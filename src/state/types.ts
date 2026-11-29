@@ -495,6 +495,8 @@ export type FormField = { id: string; label: string; required?: boolean; note?: 
   | { kind: "check"; value?: boolean }
   | { kind: "number"; min?: number; max?: number; step?: number; unit?: string; value?: number }
   | { kind: "date"; time?: boolean; value?: string }
+  /** a password or key the user types once: saved under its id in Settings › 시크릿, never sent on as words */
+  | { kind: "secret" }
 );
 
 export type Route =

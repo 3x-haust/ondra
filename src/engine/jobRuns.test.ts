@@ -72,6 +72,19 @@ async function handsOff() {
   await tick();
 }
 
+describe("a question that asks for a password", () => {
+  it("saves what was typed as a secret on this Mac and sends on only that it was saved", async () => {
+    const saved = vi.spyOn(native, "secretSet").mockResolvedValue({ global: ["MAC_PASSWORD"], projects: {} });
+    await working([job()]);
+    setState("tasks", (t) => t.id === "job", "status", "waiting");
+    setState("decisions", [{ id: "dp", taskId: "job", at: 1, kind: "ask", question: "키체인 암호가 필요해요", context: [], options: [{ id: "save", label: "저장하고 계속" }], form: [{ id: "MAC_PASSWORD", label: "Mac 로그인 암호", kind: "secret", required: true }] }]);
+    await decide("dp", "save", { MAC_PASSWORD: "hunter2-pass" });
+    expect(saved).toHaveBeenCalledWith({ name: "MAC_PASSWORD", value: "hunter2-pass" });
+    await vi.waitFor(() => expect(calls().some((c) => String(c.message ?? "").includes("Mac 로그인 암호: 시크릿에 저장함"))).toBe(true));
+    expect(JSON.stringify([calls(), task("job").entries, state.memory])).not.toContain("hunter2-pass");
+  });
+});
+
 describe("extension confirmation cards", () => {
   const ask = () => emit({ type: "extension_ui_request", id: "secure-input", method: "confirm", title: "보안 입력", message: "로그인 창", timeout: 1000 });
 

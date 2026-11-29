@@ -23,6 +23,18 @@ describe("a question with things to fill in", () => {
     expect(readFields([{ nope: 1 }])).toBeUndefined();
   });
 
+  it("a password field: named as a secret can be, never shown back", () => {
+    const f = readFields([
+      { id: "MAC_PASSWORD", label: "Mac 로그인 암호", kind: "secret", required: true },
+      { id: "my password", label: "이름이 안 되는 칸", kind: "password" },
+    ])!;
+    expect(f).toEqual([{ id: "MAC_PASSWORD", label: "Mac 로그인 암호", kind: "secret", required: true }]);
+    expect(initial(f[0])).toBeUndefined();
+    expect(missing(f, {})).toBe("Mac 로그인 암호");
+    const answer = formAnswer({ options: [{ id: "go", label: "저장하고 계속" }], form: f }, "go", { MAC_PASSWORD: "hunter2-pass" });
+    expect(answer).toBe("저장하고 계속\n- Mac 로그인 암호: 시크릿에 저장함");
+  });
+
   it("keeps ids apart and caps how many there are", () => {
     const f = readFields(Array.from({ length: 30 }, () => ({ id: "a", label: "a" })))!;
     expect(f).toHaveLength(12);

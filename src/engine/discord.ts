@@ -42,7 +42,7 @@ import { expand, isRefusal } from "./rpc";
 import { maybeScout, offerNote } from "./agentScout";
 import { AGENT_CHAT, setState, state, taskById } from "../state/store";
 import type { AgentSettings, CaptainMessage, Decision, FormField, SpaceId, Task } from "../state/types";
-import { initial, missing, type FormValues } from "./form";
+import { initial, missing, takesSecret, type FormValues } from "./form";
 
 /**
  * What it is like when the user hasn't said otherwise. Kept short on purpose: a "be funny" section
@@ -588,7 +588,7 @@ export function formModal(d: Decision, optionId: string, typed: FormField[], v: 
           label: cut(f.label + (f.kind === "number" && f.unit ? ` (${f.unit})` : ""), 45),
           style: f.kind === "text" && f.long ? 2 : 1,
           required: !!f.required,
-          ...(now !== undefined && now !== "" ? { value: String(now).slice(0, 4000) } : {}),
+          ...(now !== undefined && now !== "" && f.kind !== "secret" ? { value: String(now).slice(0, 4000) } : {}),
           ...(hint(f) ? { placeholder: cut(hint(f), 100) } : {}),
         }],
       };
@@ -614,7 +614,7 @@ async function controlsFor(d: Decision): Promise<unknown[]> {
 const OWN = "ondra:own:";
 const OWN_SENT = "ondra:ownsent:";
 /** a question that takes words of the user's own: every one but a tool's yes/no (a security approval) */
-const ownAnswer = (d: Decision) => !d.ui;
+const ownAnswer = (d: Decision) => !d.ui && !takesSecret(d);
 /** the popup 직접 답하기 opens */
 export function ownModal(d: Decision): unknown {
   return {
@@ -714,7 +714,8 @@ async function formSent(i: DiscordInteraction, d: Decision, optionId: string, ty
   });
   const gap = missing(d.form!, v);
   if (gap) {
-    drafts.set(d.id, v);
+    // a password typed is not kept for the next try: typed again
+    drafts.set(d.id, Object.fromEntries(Object.entries(v).filter(([id]) => d.form!.find((f) => f.id === id)?.kind !== "secret")));
     await armForm(d);
     await discordInteractionReply(i.id, { content: `'${gap}'을(를) 채워 주세요`, flags: 64 }, true).catch(() => {});
     return;
@@ -1478,7 +1479,8 @@ const pendingIn = (channel: string) => jobDecisions().some((d) => posted.get(d.i
 /** The user's words in a channel with a question waiting, when they answer it ("그냥 끝내", "2"): that choice. */
 async function answered(channel: string, text: string): Promise<boolean> {
   const d = [...jobDecisions()].reverse().find((x) => posted.get(x.id) === channel);
-  if (!d || !text.trim()) return false;
+  // a password goes in only through its popup: words here are never taken as it
+  if (!d || !text.trim() || takesSecret(d)) return false;
   // things to fill in: the reply is the answer, in their words
   if (d.form?.length) {
     drafts.delete(d.id);
