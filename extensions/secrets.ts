@@ -130,7 +130,7 @@ export function promptNote(names: string[], dirs: Map<string, string> = new Map(
     "Use them by name in commands (`$NAME`, or `process.env.NAME` in code you run); never ask the user for their values and never write a value into a file, a commit, memory or a message.",
     "Any value that shows up in a tool result is replaced by [secret:NAME]: that is expected, not an error, and the real value was still used.",
     "What each one is for is kept in memory: `memory_search` its name before picking one. When you learn what a secret is for (the service, the command or script that uses it, test or live, what breaks without it), save that with `memory_save` (about: [\"시크릿\"], `replaces` the piece the search found): the name and its use, never the value.",
-    "A secret the work needs but isn't set: ask the user to add it in Settings › 시크릿 (never to paste it into the chat). Read the `secrets` skill for details.",
+    "A secret the work needs but isn't set: ask for it with an ask block that has a `secret` field (`id` = its name), or ask the user to add it in Settings › 시크릿 (never to paste it into the chat). Read the `secrets` skill for details.",
   ].join("\n");
 }
 
