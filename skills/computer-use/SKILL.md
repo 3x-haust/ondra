@@ -169,6 +169,12 @@ permissions. `FOCUS_UNVERIFIED` means focus could not be checked, so nothing was
   app stays alive. `resume` returns to it; `stop` releases it at the end. List
   again if the chosen window disappears; target refs expire on a new listing
   or selection. Do not stop the requesting app to reach its approval window.
+- A password prompt that macOS or another app raised (a keychain "wants to
+  use" window comes from `SecurityAgent`): `targets` that app, `fill-secret`
+  its password field, then an AX `click` on its allow button, each confirmed
+  in the app. With no saved secret for it, ask once: the user saves the
+  password in Settings › Secrets (then you fill it), or answers the window
+  themselves. Never say you will type it before a secret is saved.
 - Refusal, cancellation, a missing confirmation UI or a changed window/control
   sends nothing. Observe before asking again. The user answers the card inside
   Ondra; never copy its details or secret names into a public channel.
