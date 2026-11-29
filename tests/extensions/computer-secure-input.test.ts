@@ -90,7 +90,7 @@ describe("computer secure input", () => {
     await current.call({action: "start", app: "Secure"});
     const confirm = vi.fn(async () => true);
     const result = await current.call(fill, confirm);
-    expect(confirm).toHaveBeenCalledWith("보안 동작을 허용할까요?", "Agent · Permission · fill-secret · LOGIN_SECRET", {signal: undefined, timeout: 120_000});
+    expect(confirm).toHaveBeenCalledWith("보안 동작을 허용할까요?", "Agent · Permission · fill-secret · LOGIN_SECRET", {signal: undefined, timeout: 600_000});
     expect(result.content[0].text).toContain("password replacement accepted");
     expect(result.content[0].text).toContain("Login or approval is not yet verified");
     expect(current.requests().find(r => r.op === "prepare").action).toEqual({kind: "fill-secret", ref: "f", secret: "LOGIN_SECRET"});
@@ -130,6 +130,27 @@ describe("computer secure input", () => {
     expect(confirm).toHaveBeenCalledTimes(1);
     expect(current.requests().filter(r => r.op === "act")).toHaveLength(1);
     expect(current.requests().filter(r => r.op === "commit-approval")).toHaveLength(0);
+  });
+
+  it("asks once for a batch, naming what follows, and still commits each held action", async () => {
+    await current.call({action: "start", app: "Secure"});
+    const confirm = vi.fn(async () => true);
+    const result = await current.call({action: "act", steps: [fill.input, {kind: "click", ref: 3}]}, confirm);
+    expect(result.isError).toBeUndefined();
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect((confirm.mock.calls[0] as unknown[])[1]).toBe("Agent · Permission · fill-secret · LOGIN_SECRET (then: click 「Allow」)");
+    expect(current.requests().filter(r => r.op === "commit-approval")).toHaveLength(2);
+    expect(current.requests().filter(r => r.op === "act")).toHaveLength(0);
+  });
+
+  it("a card nobody answered is a timeout, not a refusal", async () => {
+    await current.call({action: "start", app: "Secure"});
+    const now = Date.now();
+    const clock = vi.spyOn(Date, "now").mockReturnValue(now);
+    const confirm = vi.fn(async () => { clock.mockReturnValue(now + 600_000); return false; });
+    await expect(current.call(fill, confirm)).rejects.toThrow("APPROVAL_TIMEOUT");
+    clock.mockRestore();
+    expect(current.requests().some(r => r.op === "commit-approval")).toBe(false);
   });
 
   it("does not retry a changed target using ordinary act", async () => {

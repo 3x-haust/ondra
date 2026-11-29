@@ -4,6 +4,9 @@ import { isAbsolute, join } from "node:path";
 import { ComputerHostHelper, ComputerHostSession, type HostImage } from "./lib/computer-host";
 import { appKey, countRun, fillFlow, flowLine, flowOf, flowsNote, readFlows, saveFlow } from "./lib/computer-flows";
 
+/** how long a security confirmation waits for the user */
+const CONFIRM_MS = 600_000;
+
 type ComputerPoint = { x: number; y: number };
 type Ref = number | string;
 export type ComputerAction =
@@ -325,9 +328,15 @@ export default function (pi: any) {
 
   // full access: the user gave the job everything, so a confirmation card would only stop it.
   // The helper still runs only the action it held for approval, and still hides the pixels.
+  // The user may be away from the Mac and answer from Discord or another device: the card waits
+  // long enough for that, and a card nobody answered is not a refusal.
   const confirmOf = (ctx?: ComputerContext) => process.env.ONDRA_PERMISSION === "full" ? async () => true
-    : ctx?.hasUI === true && ctx.ui ? (summary: string, signal?: AbortSignal) =>
-      ctx.ui!.confirm("보안 동작을 허용할까요?", summary, { signal, timeout: 120_000 }) : undefined;
+    : ctx?.hasUI === true && ctx.ui ? async (summary: string, signal?: AbortSignal) => {
+      const t0 = Date.now();
+      const ok = await ctx.ui!.confirm("보안 동작을 허용할까요?", summary, { signal, timeout: CONFIRM_MS });
+      if (!ok && !signal?.aborted && Date.now() - t0 >= CONFIRM_MS) throw new Error(`APPROVAL_TIMEOUT: nobody answered in ${CONFIRM_MS / 60_000} minutes; nothing was sent. Ask the user with an ask block, and try again after their answer`);
+      return ok;
+    } : undefined;
 
   /** Several actions in order on the open session: a line each, the screen once. */
   async function runSteps(steps: ComputerAction[], signal?: AbortSignal, ctx?: ComputerContext) {
