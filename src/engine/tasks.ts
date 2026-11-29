@@ -4,6 +4,7 @@
 import { liveKey } from "./live";
 import { mcpArgs } from "./services";
 import { formAnswer, readFields, type FormValues } from "./form";
+import { noteSecrets } from "./secretMemory";
 import { answerRound, readClarity, readRound, roundDecision, roundText } from "./round";
 import { answerExtensionUi, clearExtensionUi, extensionUi } from "./extensionUi";
 import { far, farDecide, markFarRead, startFar } from "./hosts";
@@ -24,7 +25,7 @@ import { closePlan, moveTo, nextPlan, openAsked, planText, unexplained } from ".
 import type { Account, Block, Decision, Entry, Evidence, Handoff, Permission, Priority, PrWatch, Shell, Size, Task, TokenStats, ToolCall, Usage, Weight } from "../state/types";
 import { setLive, toast } from "../state/ui";
 import { allowedDevices, refreshDevices } from "../state/devices";
-import { inTauri, jobDevicesRelease, accountDirPath, agentKill, agentStopCommand, agentSpawn, browserCheck, browserRelease, type Env, gitChanges, spaceEnv, workerEnv, workerExtensions, worktreeCreate, worktreeLanded, worktreeMerge, worktreeRemove, fsRead, ghPrState, gitOnGithub, gitSyncHome, ghWatch } from "../lib/native";
+import { secretSet, inTauri, jobDevicesRelease, accountDirPath, agentKill, agentStopCommand, agentSpawn, browserCheck, browserRelease, type Env, gitChanges, spaceEnv, workerEnv, workerExtensions, worktreeCreate, worktreeLanded, worktreeMerge, worktreeRemove, fsRead, ghPrState, gitOnGithub, gitSyncHome, ghWatch } from "../lib/native";
 import { canWake, hasNews, parseSnap, prNews, wakeText, type PrNews } from "./prWatch";
 import { prose, readFences } from "./fences";
 import { notesMarkdown, readNotes, writeNotes } from "./notes";
@@ -3577,6 +3578,13 @@ export async function decide(decisionId: string, optionId: string, values?: Form
     if (m) await farDecide(m, optionId, values);
     return;
   }
+  // a password typed in it (here, on another device or on Discord) is saved on this Mac first, under its
+  // field's name, and reaches the jobs running now; only its name goes on
+  if (values && d.options.some((o) => o.id === optionId))
+    for (const f of d.form ?? []) {
+      const value = f.kind === "secret" ? values[f.id] : undefined;
+      if (typeof value === "string" && value) noteSecrets(await secretSet({ name: f.id, value }), state.projects ?? []);
+    }
   // a card with things to fill in: what was filled goes back under the choice pressed
   const filled = d.form?.length && values && d.options.some((o) => o.id === optionId) ? formAnswer(d, optionId, values) : undefined;
   track("decision_answered", { waited_s: Math.max(0, Math.round((Date.now() - d.at) / 1000)) });

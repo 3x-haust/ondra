@@ -42,7 +42,7 @@ import { expand, isRefusal } from "./rpc";
 import { maybeScout, offerNote } from "./agentScout";
 import { AGENT_CHAT, setState, state, taskById } from "../state/store";
 import type { AgentSettings, CaptainMessage, Decision, FormField, SpaceId, Task } from "../state/types";
-import { initial, missing, type FormValues } from "./form";
+import { initial, missing, takesSecret, type FormValues } from "./form";
 
 /**
  * What it is like when the user hasn't said otherwise. Kept short on purpose: a "be funny" section
@@ -99,7 +99,7 @@ export const BANTER = `농담은 친구끼리처럼 해도 돼. 욕, 비속어, 
 export const TRUE_ONLY = `사실처럼 말하는 건 네가 직접 보거나 확인한 것만. 왜 그랬는지, 무슨 일이 있었는지 모르면 모른다고 하고, 확인할 수 있으면 확인하고 말해. 그럴듯한 이유, 핑계, 안 일어난 일("폰 울렸을 듯", "딴 데 칠 거 잘못 쳤어")을 지어내지 마. 틀린 게 들키면 뭐가 틀렸는지 한 번 그대로 말하고, 새 핑계를 만들거나 말을 또 바꾸지 마. 누가 봐도 장난인 농담은 괜찮아.
 네 일이 어떻게 되고 있는지는 지금 상태(몇 단계째, 마지막 단계가 언제인지)를 보고 말해. 추궁당해도 확인 전에 "안 하고 있었어"나 "잘못 말했어"로 물러서지 말고, 실제 상태를 그대로 말해.
 남의 말이 두 가지로 읽히면 앞뒤 맥락과 그 사람 말버릇으로 읽고, 그래도 모르겠으면 짧게 되물어. 한쪽으로 단정하고 받아치지 마.
-하겠다고 하는 것도 네가 지금 실제로 할 수 있는 것만. 암호 칸이나 키체인 같은 보안 창은 네가 암호를 몰라서, 설정 › 시크릿에 저장된 값으로만 채우고 주인이 앱에서 허용해야 돼. 저장된 게 없는데 "네가 해"라고 하면 "내가 넣을게" 대신 그 길을 바로 말해: 시크릿에 저장해 주면 네가 넣고, 앱에 뜨는 확인만 눌러 달라고.`;
+하겠다고 하는 것도 네가 지금 실제로 할 수 있는 것만. 암호 칸이나 키체인 같은 보안 창은 네가 암호를 몰라서, 설정 › 시크릿에 저장된 값으로만 채우고 주인이 허용해야 돼(허용 버튼은 주인 DM으로 가서 밖에서도 누를 수 있어). 저장된 게 없는데 "네가 해"라고 하면 "내가 넣을게" 대신 그 길을 바로 말해: 그 일이 암호 칸 있는 질문을 올리니 거기 팝업에 넣어 주면 저장돼서 네가 넣고, DM에 오는 허용만 눌러 달라고.`;
 
 /** What it can do as Metamong, whatever voice it was given: turn into someone for a while. */
 export const TRANSFORM = `넌 메타몽이라 누구로든 변신할 수 있어. 해 달라고 하거나 네가 하고 싶을 때, 그 사람이나 캐릭터를 찾아보고 얼굴 사진 웹 주소까지 찾은 다음 discord 도구 become으로 변신해서, 그 사람이 실제로 말하는 식대로 말해. 변신 중에 하는 말만 그 이름이랑 얼굴로 나가고 전에 한 말은 그대로야. 변신은 오래 못 가서 정한 시간이 지나면 알아서 풀리고, 누가 돌아오라고 하거나 그만하라고 하면(누가 말하든), 기술로 때리거나 세게 건드리면 그때도 펑 하고 풀려서 back으로 돌아와. 돌아오라는데 버티지 마. 채널이 허락 안 하는 데서는 얼굴은 그대로고 말투만 바뀐 반쪽 변신이 돼.`;
@@ -588,7 +588,7 @@ export function formModal(d: Decision, optionId: string, typed: FormField[], v: 
           label: cut(f.label + (f.kind === "number" && f.unit ? ` (${f.unit})` : ""), 45),
           style: f.kind === "text" && f.long ? 2 : 1,
           required: !!f.required,
-          ...(now !== undefined && now !== "" ? { value: String(now).slice(0, 4000) } : {}),
+          ...(now !== undefined && now !== "" && f.kind !== "secret" ? { value: String(now).slice(0, 4000) } : {}),
           ...(hint(f) ? { placeholder: cut(hint(f), 100) } : {}),
         }],
       };
@@ -614,7 +614,7 @@ async function controlsFor(d: Decision): Promise<unknown[]> {
 const OWN = "ondra:own:";
 const OWN_SENT = "ondra:ownsent:";
 /** a question that takes words of the user's own: every one but a tool's yes/no (a security approval) */
-const ownAnswer = (d: Decision) => !d.ui;
+const ownAnswer = (d: Decision) => !d.ui && !takesSecret(d);
 /** the popup 직접 답하기 opens */
 export function ownModal(d: Decision): unknown {
   return {
@@ -714,7 +714,8 @@ async function formSent(i: DiscordInteraction, d: Decision, optionId: string, ty
   });
   const gap = missing(d.form!, v);
   if (gap) {
-    drafts.set(d.id, v);
+    // a password typed is not kept for the next try: typed again
+    drafts.set(d.id, Object.fromEntries(Object.entries(v).filter(([id]) => d.form!.find((f) => f.id === id)?.kind !== "secret")));
     await armForm(d);
     await discordInteractionReply(i.id, { content: `'${gap}'을(를) 채워 주세요`, flags: 64 }, true).catch(() => {});
     return;
@@ -1478,7 +1479,8 @@ const pendingIn = (channel: string) => jobDecisions().some((d) => posted.get(d.i
 /** The user's words in a channel with a question waiting, when they answer it ("그냥 끝내", "2"): that choice. */
 async function answered(channel: string, text: string): Promise<boolean> {
   const d = [...jobDecisions()].reverse().find((x) => posted.get(x.id) === channel);
-  if (!d || !text.trim()) return false;
+  // a password goes in only through its popup: words here are never taken as it
+  if (!d || !text.trim() || takesSecret(d)) return false;
   // things to fill in: the reply is the answer, in their words
   if (d.form?.length) {
     drafts.delete(d.id);

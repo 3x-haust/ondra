@@ -170,14 +170,22 @@ permissions. `FOCUS_UNVERIFIED` means focus could not be checked, so nothing was
   again if the chosen window disappears; target refs expire on a new listing
   or selection. Do not stop the requesting app to reach its approval window.
 - A password prompt that macOS or another app raised (a keychain "wants to
-  use" window comes from `SecurityAgent`): `targets` that app, `fill-secret`
-  its password field, then an AX `click` on its allow button, each confirmed
-  in the app. With no saved secret for it, ask once: the user saves the
-  password in Settings › Secrets (then you fill it), or answers the window
-  themselves. Never say you will type it before a secret is saved.
+  use" window comes from `SecurityAgent`): `targets` that app, then one `act`
+  with `steps`: `fill-secret` its password field, then an AX `click` on its
+  allow button. One confirmation covers the whole call (the card names every
+  step), so the user, wherever they are, presses allow once.
+- No saved secret for it (`SECRET_UNAVAILABLE`): send an ask block with a
+  `secret` field whose `id` is the name to save it under (`MAC_PASSWORD`),
+  and end your turn. The user can type it in the app, on another device or
+  in a Discord popup; it is saved in Settings › Secrets and reaches this
+  session as it is, so the window and target stay: fill again. Never say you
+  will type it before a secret is saved.
+- The card waits 10 minutes. `APPROVAL_TIMEOUT` means nobody answered (not a
+  refusal): ask with an ask block, then try again after the answer.
 - Refusal, cancellation, a missing confirmation UI or a changed window/control
-  sends nothing. Observe before asking again. The user answers the card inside
-  Ondra; never copy its details or secret names into a public channel.
+  sends nothing. Observe before asking again. The user answers the card in
+  Ondra, on another device or in their Discord DM; never copy its details or
+  secret names into a public channel.
 - Seeing a secure field, selected approval target, security process or secret
   text disables `look` for the rest of that helper session, including after
   `resume`. Ordinary sheets alone do not disable it. Incomplete inspection or a

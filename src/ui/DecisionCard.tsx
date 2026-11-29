@@ -8,7 +8,7 @@ import { ignoredKey, noModifiers, shortcutOverlay, viewKey } from "../lib/shortc
 import { openBrowser, openTask, paneEl, type View } from "../state/ui";
 import { usePaneFocused, useView } from "../state/panes";
 import { decide } from "../engine/tasks";
-import { initial, missing, type FormValues } from "../engine/form";
+import { initial, missing, takesSecret, type FormValues } from "../engine/form";
 import { FormFields } from "./FormFields";
 import { BlockView } from "./Blocks";
 import { Icon } from "./Icon";
@@ -82,7 +82,8 @@ export function DecisionCard(props: { d: Decision; showTask?: boolean; crumb?: b
   };
   // one action answers: a click on a choice, or its number. Your own words are the one answer that
   // needs a second step (writing them); the arrows only move the highlight, Enter answers it
-  const own_ = () => !props.d.ui && !props.ownBelow;
+  // a question asking for a password has no line for words: the password field is the only way it goes in
+  const own_ = () => !props.d.ui && !props.ownBelow && !takesSecret(props.d);
   const n = () => props.d.options.length;
   const count = () => n() + (own_() ? 1 : 0);
   const [hi, setHi] = createSignal(-1);

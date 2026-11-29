@@ -1,5 +1,5 @@
 // The things to fill in on a question card (an ask block's `fields`): text, choices, a checkbox,
-// a number, a date. Values live in the card; they go back with the choice pressed.
+// a number, a date, a password. Values live in the card; they go back with the choice pressed.
 import { For, Match, Show, Switch } from "solid-js";
 import type { SetStoreFunction } from "solid-js/store";
 import type { FormField } from "../state/types";
@@ -35,6 +35,9 @@ export function FormFields(props: { form: FormField[]; values: FormValues; set: 
                     <textarea id={fid(f)} class="dform-input" rows={3} value={(props.values[f.id] as string) ?? ""} placeholder={x().placeholder ?? ""} onInput={(e) => props.set(f.id, e.currentTarget.value)} />
                   </Show>
                 )}
+              </Match>
+              <Match when={f.kind === "secret"}>
+                <input id={fid(f)} class="dform-input" type="password" autocomplete="off" value={(props.values[f.id] as string) ?? ""} onInput={(e) => props.set(f.id, e.currentTarget.value)} onKeyDown={noEnter} />
               </Match>
               <Match when={f.kind === "choice" && f}>
                 {(x) => (

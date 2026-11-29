@@ -130,7 +130,7 @@ export function promptNote(names: string[], dirs: Map<string, string> = new Map(
     "Use them by name in commands (`$NAME`, or `process.env.NAME` in code you run); never ask the user for their values and never write a value into a file, a commit, memory or a message.",
     "Any value that shows up in a tool result is replaced by [secret:NAME]: that is expected, not an error, and the real value was still used.",
     "What each one is for is kept in memory: `memory_search` its name before picking one. When you learn what a secret is for (the service, the command or script that uses it, test or live, what breaks without it), save that with `memory_save` (about: [\"시크릿\"], `replaces` the piece the search found): the name and its use, never the value.",
-    "A secret the work needs but isn't set: ask the user to add it in Settings › 시크릿 (never to paste it into the chat). Read the `secrets` skill for details.",
+    "A secret the work needs but isn't set: ask for it with an ask block that has a `secret` field (`id` = its name), or ask the user to add it in Settings › 시크릿 (never to paste it into the chat). Read the `secrets` skill for details.",
   ].join("\n");
 }
 
@@ -238,14 +238,44 @@ export function auditSecrets(entry: Record<string, unknown>, env: NodeJS.Process
   }
 }
 
+/**
+ * Secrets saved after this engine started: Ondra sends its secret variables again
+ * (`/ondra-secrets {"NAME": "value", "ONDRA_SECRET_NAMES": "NAME,…", …}`, engine.rs). Only those
+ * names and Ondra's own lists are set; anything else in it is left alone.
+ */
+export function takeSecrets(args: string, env: NodeJS.ProcessEnv): void {
+  let vars: unknown;
+  try {
+    vars = JSON.parse(args);
+  } catch {
+    return;
+  }
+  if (!vars || typeof vars !== "object" || Array.isArray(vars)) return;
+  const v = vars as Record<string, unknown>;
+  const names = new Set(String(v.ONDRA_SECRET_NAMES ?? "").split(",").filter(Boolean));
+  for (const [k, x] of Object.entries(v)) {
+    if (typeof x !== "string") continue;
+    if (names.has(k) || /^ONDRA_SECRET_(NAMES|MASKS|DIRS|MASK_\d+)$/.test(k)) env[k] = x;
+  }
+}
+
 export default function (pi: ExtensionAPI) {
-  const named = envSecrets(process.env);
-  const names = named.map((s) => s.name);
-  const secretsIn = secretSource(process.env);
+  const names = () => envSecrets(process.env).map((s) => s.name);
+  let secretsIn = secretSource(process.env);
   const log = (entry: Record<string, unknown>) => auditSecrets(entry);
 
-  if (names.length)
-    pi.on("before_agent_start", (event) => ({ systemPrompt: `${event.systemPrompt}\n\n${promptNote(names, secretDirs(process.env))}` }));
+  pi.registerCommand("ondra-secrets", {
+    description: "Ondra: secrets saved since this engine started",
+    handler: async (args: string) => {
+      takeSecrets(args, process.env);
+      secretsIn = secretSource(process.env);
+    },
+  });
+
+  pi.on("before_agent_start", (event) => {
+    const now = names();
+    if (now.length) return { systemPrompt: `${event.systemPrompt}\n\n${promptNote(now, secretDirs(process.env))}` };
+  });
 
   pi.on("tool_call", (event, ctx) => {
     // memory outlives the job and goes to other jobs: a value in it is refused, the name is fine
@@ -258,8 +288,8 @@ export default function (pi: ExtensionAPI) {
       return;
     }
     // a watch (background.ts) runs a shell command too
-    if ((event.toolName !== "bash" && event.toolName !== "monitor") || !names.length) return;
-    const used = namesUsed(String((event.input as { command?: unknown })?.command ?? ""), names);
+    if (event.toolName !== "bash" && event.toolName !== "monitor") return;
+    const used = namesUsed(String((event.input as { command?: unknown })?.command ?? ""), names());
     if (used.length) log({ kind: "used", tool: event.toolName, names: used });
   });
 

@@ -61,9 +61,11 @@ Never put a value, or part of one, in memory: a save with a value is refused.
 
 ## Missing or wrong
 
-- Not set at all: tell the user its name and what it is for, and ask them to
-  add it in **Settings › 시크릿** (the project's, or "전체" for every job). A
-  new value reaches jobs started after it is saved.
+- Not set at all: ask for it with an ask block that has a `secret` field
+  (`id` = the name, label = what it is for); the user can answer from the app,
+  another device or Discord, and it is saved in **Settings › 시크릿** for every
+  job. Or ask them to add it there themselves (the project's, or "전체"). A
+  new value reaches running jobs as soon as it is saved.
 - Never ask the user to paste a key into the chat. If they paste one anyway,
   use it for what they asked, don't repeat it back, and suggest saving it in
   Settings › 시크릿 so it stays out of chats from then on.

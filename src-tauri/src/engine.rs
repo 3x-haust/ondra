@@ -29,6 +29,9 @@ struct Proc {
     stdin: ChildStdin,
     /// Tells a process apart from the one it replaced under the same id.
     generation: u64,
+    /// What it was started with (no secret values: those are added at start), so the secrets
+    /// saved later can be worked out for it the same way.
+    env: Vec<(String, String)>,
 }
 
 impl Proc {
@@ -516,7 +519,7 @@ fn spawn_engine(
     engine.procs.lock().unwrap().insert(id.clone(), Proc {
         #[cfg(windows)]
         _prompt_files: prompt_files,
-        child, stdin, generation,
+        child, stdin, generation, env,
     });
 
     {
@@ -584,6 +587,26 @@ pub fn agent_send(engine: State<'_, Engine>, id: String, command: Value) -> Resu
     let mut line = serde_json::to_string(&command).map_err(|e| e.to_string())?;
     line.push('\n');
     p.stdin.write_all(line.as_bytes()).and_then(|_| p.stdin.flush()).map_err(|e| e.to_string())
+}
+
+/// A secret just saved reaches every running engine now, without a restart (which would end what
+/// it holds open: an app it launched, a window waiting for a password): its secret variables,
+/// read again here, go to it as `/ondra-secrets` (extensions/secrets.ts), never through the page.
+pub async fn push_secrets(app: AppHandle) {
+    let _ = crate::secrets::off_main(move || {
+        let engine = app.state::<Engine>();
+        let started: Vec<(String, Vec<(String, String)>)> = engine.procs.lock().unwrap().iter().map(|(id, p)| (id.clone(), p.env.clone())).collect();
+        for (id, env) in started {
+            let Some(vars) = crate::secrets::engine_env(&app, &env) else { continue };
+            let vars: serde_json::Map<String, Value> = vars.into_iter().map(|(k, v)| (k, Value::String(v))).collect();
+            let mut line = json!({ "type": "prompt", "id": "ondra-secrets", "message": format!("/ondra-secrets {}", Value::Object(vars)) }).to_string();
+            line.push('\n');
+            if let Some(p) = engine.procs.lock().unwrap().get_mut(&id) {
+                let _ = p.stdin.write_all(line.as_bytes()).and_then(|_| p.stdin.flush());
+            }
+        }
+    })
+    .await;
 }
 
 #[tauri::command]
@@ -810,7 +833,7 @@ mod tests {
             std::thread::sleep(Duration::from_millis(20));
         }
         assert!(running.len() >= 2, "the command and its sleep run below the engine");
-        let mut p = Proc { child, stdin, generation: 0 };
+        let mut p = Proc { child, stdin, generation: 0, env: Vec::new() };
         p.terminate();
         std::thread::sleep(Duration::from_millis(100));
         let alive: Vec<i32> = ps_rows().iter().map(|r| r.pid).collect();

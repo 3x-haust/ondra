@@ -4,6 +4,10 @@
 import type { Decision, FormField } from "../state/types";
 
 const MAX_FIELDS = 12;
+/** a name a secret can be saved under (Settings › 시크릿; src-tauri/src/secrets.rs valid_name) */
+const SECRET_NAME = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/;
+/** a question that takes a password or key: answered only by its fields, never in words */
+export const takesSecret = (d: Pick<Decision, "form">) => !!d.form?.some((f) => f.kind === "secret");
 const s = (v: unknown, n: number) => (typeof v === "string" || typeof v === "number" ? String(v).trim().slice(0, n) : "");
 const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : typeof v === "string" && v.trim() && Number.isFinite(Number(v)) ? Number(v) : undefined);
 
@@ -27,6 +31,9 @@ export function readFields(raw: unknown): FormField[] | undefined {
       const multi = kind === "multi" || o.multi === true;
       const value = (Array.isArray(o.value) ? o.value : o.value !== undefined ? [o.value] : []).map((x) => s(x, 80)).filter((x) => choices.includes(x));
       out.push({ ...common, kind: "choice", options: choices, ...(multi ? { multi: true } : {}), ...(value.length ? { value: multi ? value : value.slice(0, 1) } : {}) });
+    } else if (kind === "secret" || kind === "password") {
+      // its id is the secret's name (the one fill-secret and $NAME use); a card can't save under any other
+      if (SECRET_NAME.test(id)) out.push({ ...common, kind: "secret" });
     } else if (kind === "check" || kind === "checkbox" || kind === "bool" || kind === "boolean") {
       out.push({ ...common, kind: "check", ...(o.value === true ? { value: true } : {}) });
     } else if (kind === "number" || kind === "slider" || kind === "range") {
@@ -53,6 +60,7 @@ export function initial(f: FormField): FormValues[string] {
     case "choice": return f.multi ? [...(f.value ?? [])] : f.value?.[0];
     case "check": return !!f.value;
     case "number": return f.value ?? (f.min !== undefined && f.max !== undefined ? f.min : undefined);
+    case "secret": return undefined;
     default: return f.value;
   }
 }
@@ -69,6 +77,7 @@ export function missing(form: FormField[], v: FormValues): string | undefined {
 
 const shown = (f: FormField, x: FormValues[string]): string => {
   if (x === undefined || x === "" || (Array.isArray(x) && !x.length)) return "(비움)";
+  if (f.kind === "secret") return "시크릿에 저장함";
   if (f.kind === "check") return x ? "예" : "아니오";
   if (Array.isArray(x)) return x.join(", ");
   if (f.kind === "number") return `${x}${f.unit ?? ""}`;

@@ -121,7 +121,7 @@ focus. When an action has no effect, take the skill's next way and keep going;
 after three ways fail on one action, ask the user to do that step if it takes
 them a moment; else report the limit, naming what you tried.`;
 /** for the job that asks the user (a subagent never does) */
-const SECURE = `Password/keychain windows: offer fill-secret (a saved secret) first; never promise.`;
+const SECURE = `Password windows: fill-secret+allow in one steps call; none saved: ask, secret field`;
 
 const NO_BROWSER = `Browser: none on this computer. Read pages with web_fetch. A step that needs a browser
 (a sign-in, clicks, a screenshot of a page) is the user's to do, or unverified.`;

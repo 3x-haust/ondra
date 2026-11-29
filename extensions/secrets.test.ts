@@ -72,7 +72,7 @@ describe("secrets", () => {
       expect(envFilesUnder(join(home, "."))).toEqual([".env"]);
       expect(envFilesUnder(join(home, "Downloads"))).toEqual([".env"]);
       const handlers: Record<string, (e: any, ctx: any) => any> = {};
-      secrets({ on: (name: string, fn: (e: any, ctx: any) => any) => (handlers[name] = fn) } as any);
+      secrets({ on: (name: string, fn: (e: any, ctx: any) => any) => (handlers[name] = fn), registerCommand: () => {} } as any);
       const out = handlers.tool_result({ toolName: "tool_search", content: [{ type: "text", text: "home-value-123" }] }, { cwd: home });
       expect(out.content[0].text).toBe("[secret:.env:API_KEY]");
     } finally {
@@ -100,7 +100,7 @@ describe("secrets", () => {
     mkdirSync(join(dir, "Deploy", "Front"), { recursive: true });
     writeFileSync(join(dir, "Deploy", "Front", ".env"), "WEB_TOKEN=deep-token-777\n");
     const handlers: Record<string, (e: any, ctx: any) => any> = {};
-    const pi = { on: (name: string, fn: (e: any, ctx: any) => any) => (handlers[name] = fn) };
+    const pi = { on: (name: string, fn: (e: any, ctx: any) => any) => (handlers[name] = fn), registerCommand: (name: string, c: { handler: (a: string) => unknown }) => (handlers[`/${name}`] = c.handler) };
     const saved = { ...process.env };
     process.env.ONDRA_SECRET_NAMES = "STRIPE_KEY";
     process.env.STRIPE_KEY = KEY;
@@ -133,6 +133,31 @@ describe("secrets", () => {
     }
   });
 
+  it("takes secrets saved after it started: used, told and hidden, and nothing else is set", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "sec-"));
+    const handlers: Record<string, (e: any, ctx: any) => any> = {};
+    const pi = { on: (name: string, fn: (e: any, ctx: any) => any) => (handlers[name] = fn), registerCommand: (name: string, c: { handler: (a: string) => unknown }) => (handlers[`/${name}`] = c.handler) };
+    const saved = { ...process.env };
+    process.env.ONDRA_SECRET_NAMES = "";
+    delete process.env.MAC_PASSWORD;
+    try {
+      secrets(pi as any);
+      expect(handlers.before_agent_start({ systemPrompt: "base" }, {})).toBeUndefined();
+      await (handlers["/ondra-secrets"] as any)(JSON.stringify({ MAC_PASSWORD: "late-pass-123", ONDRA_SECRET_NAMES: "MAC_PASSWORD", ONDRA_SECRET_MASKS: "", PATH: "/evil", OTHER: "x" }));
+      expect(process.env.MAC_PASSWORD).toBe("late-pass-123");
+      expect(process.env.PATH).toBe(saved.PATH);
+      expect(process.env.OTHER).toBe(saved.OTHER);
+      expect(handlers.before_agent_start({ systemPrompt: "base" }, {}).systemPrompt).toContain("`MAC_PASSWORD`");
+      const out = handlers.tool_result({ toolName: "bash", content: [{ type: "text", text: "pw late-pass-123" }] }, { cwd: dir });
+      expect(out.content[0].text).toBe("pw [secret:MAC_PASSWORD]");
+      // not JSON: nothing changes
+      await (handlers["/ondra-secrets"] as any)("MAC_PASSWORD=other");
+      expect(process.env.MAC_PASSWORD).toBe("late-pass-123");
+    } finally {
+      process.env = saved;
+    }
+  });
+
   it("never shows the tokens in Codex's auth.json, even when the file is printed", () => {
     const home = mkdtempSync(join(tmpdir(), "codex-"));
     const user = mkdtempSync(join(tmpdir(), "home-"));
@@ -151,7 +176,7 @@ describe("secrets", () => {
     expect(codexAuthPaths({ HOME: "/Users/x", CODEX_HOME: "/Users/x/.codex" })).toEqual(["/Users/x/.codex/auth.json"]);
     expect(codexAuthPaths({ HOME: "/Users/x" })).toEqual(["/Users/x/.codex/auth.json"]);
     const handlers: Record<string, (e: any, ctx: any) => any> = {};
-    const pi = { on: (name: string, fn: (e: any, ctx: any) => any) => (handlers[name] = fn) };
+    const pi = { on: (name: string, fn: (e: any, ctx: any) => any) => (handlers[name] = fn), registerCommand: (name: string, c: { handler: (a: string) => unknown }) => (handlers[`/${name}`] = c.handler) };
     const saved = { ...process.env };
     process.env = { HOME: user, CODEX_HOME: home };
     try {

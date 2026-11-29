@@ -60,13 +60,24 @@ func jsonLine(_ obj: [String: Any]) -> String {
     return String(data: data, encoding: .utf8)!
 }
 let hostAppPID = ProcessInfo.processInfo.environment["ONDRA_COMPUTER_HOST_APP_PID"].flatMap(Int32.init)
-let secretNames = Set((ProcessInfo.processInfo.environment["ONDRA_SECRET_NAMES"] ?? "").split(separator: ",").map(String.init))
-let secretValues = secretNames.compactMap { ProcessInfo.processInfo.environment[$0] }.filter { !$0.isEmpty }.sorted { $0.count > $1.count }
-let secretPattern: NSRegularExpression? = {
-    guard !secretValues.isEmpty else { return nil }
-    do { return try NSRegularExpression(pattern: secretValues.map(NSRegularExpression.escapedPattern).joined(separator: "|")) }
-    catch { exit(1) } // no observation may leave a helper whose redaction could not start
+/// The saved secrets it may fill and must hide, by name: from its start, and those saved since
+/// (request "secrets"), so a password saved while a window waits fills it without a restart.
+var secrets: [String: String] = {
+    let env = ProcessInfo.processInfo.environment
+    var out: [String: String] = [:]
+    for name in (env["ONDRA_SECRET_NAMES"] ?? "").split(separator: ",").map(String.init) {
+        if let value = env[name], !value.isEmpty { out[name] = value }
+    }
+    return out
 }()
+func secretRegex(_ values: [String]) -> NSRegularExpression?? {
+    let sorted = values.sorted { $0.count > $1.count }
+    guard !sorted.isEmpty else { return .some(nil) }
+    return try? NSRegularExpression(pattern: sorted.map(NSRegularExpression.escapedPattern).joined(separator: "|"))
+}
+// no observation may leave a helper whose redaction could not start
+var secretPattern: NSRegularExpression? = { guard let p = secretRegex(Array(secrets.values)) else { exit(1) }; return p }()
+let secretMissing = "no saved secret by that name: ask the user with an ask block that has a secret field of that name (they can answer it from Discord or another device); once answered it reaches this session, so fill again"
 func redacted(_ text: String) -> String {
     secretPattern?.stringByReplacingMatches(in: text, range: NSRange(text.startIndex..., in: text), withTemplate: "[redacted]") ?? text
 }
@@ -1000,9 +1011,8 @@ func performAction(pid: pid_t, action: [String: Any], map: AXMap, approved: Bool
         if userActive(in: pid) { throw ActError.message("USER_ACTIVE", "the user is working in this app; nothing was sent") }
         if kind == "fill-secret" {
             guard elementIsSecure(el) else { throw ActError.message("NOT_SECURE_FIELD", "fill-secret requires a password field") }
-            guard let name = action["secret"] as? String, secretNames.contains(name),
-                  let value = ProcessInfo.processInfo.environment[name], !value.isEmpty else {
-                throw ActError.message("SECRET_UNAVAILABLE", "save a nonempty secret in Settings before filling this field")
+            guard let name = action["secret"] as? String, let value = secrets[name] else {
+                throw ActError.message("SECRET_UNAVAILABLE", secretMissing)
             }
             capturesRestricted = true
             guard AXUIElementSetAttributeValue(el, kAXValueAttribute as CFString, value as CFTypeRef) == .success else {
@@ -3003,8 +3013,7 @@ func handle(_ req: [String: Any]) -> [String: Any] {
         }
         if kind == "fill-secret" {
             guard elementIsSecure(el) else { return fail(id, "NOT_SECURE_FIELD", "fill-secret requires a password field") }
-            guard let name = action["secret"] as? String, secretNames.contains(name),
-                  let value = ProcessInfo.processInfo.environment[name], !value.isEmpty else { return fail(id, "SECRET_UNAVAILABLE", "save a nonempty secret in Settings before filling this field") }
+            guard let name = action["secret"] as? String, secrets[name] != nil else { return fail(id, "SECRET_UNAVAILABLE", secretMissing) }
         }
         let target = selectedTarget ?? ApprovalTarget(pid: pid, window: window, root: approvalRoot(el, window: window))
         let approval = UUID().uuidString
@@ -3019,6 +3028,14 @@ func handle(_ req: [String: Any]) -> [String: Any] {
     case "cancel-approval":
         pendingApproval = nil
         return ok(id, ["cancelled": true])
+    case "secrets":
+        // saved since it started: hidden from then on, and only then fillable
+        var next = secrets
+        for (name, value) in req["values"] as? [String: String] ?? [:] where !value.isEmpty { next[name] = value }
+        guard let pattern = secretRegex(Array(next.values)) else { return fail(id, "SECRET_UNAVAILABLE", "the new secret could not be hidden; nothing changed") }
+        secrets = next
+        secretPattern = pattern
+        return ok(id, ["names": secrets.keys.sorted()])
     case "observe":
         guard let pidN = req["pid"] as? Int else { return fail(id, "BAD_REQUEST", "missing pid") }
         guard let tree = observeTree(pid: pid_t(pidN), map: map) else {

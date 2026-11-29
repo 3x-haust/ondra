@@ -727,6 +727,34 @@ describe("the whole way round", () => {
     await vi.waitFor(() => expect(decide).toHaveBeenCalledWith("d8", "보내기", { env: "prod", memo: "오늘 저녁", n: 4 }));
   });
 
+  it("a password on Discord goes in only through its popup: no 직접 답하기, never prefilled or kept, words aren't it", async () => {
+    await ready();
+    const modals = vi.spyOn(native, "discordModalSet").mockResolvedValue(undefined);
+    setState("tasks", [{ id: "t1", title: "키체인 열기", entries: [], agent: { channel: "c1" } } as never]);
+    setState("decisions", [{ id: "d6", taskId: "t1", at: 1, kind: "ask", question: "키체인 암호가 필요해요", context: [], options: [{ id: "save", label: "저장하고 계속" }], form: [
+      { id: "MAC_PASSWORD", label: "Mac 로그인 암호", kind: "secret", required: true },
+      { id: "memo", label: "메모", kind: "text", required: true },
+    ] }]);
+    const tasks = await import("./tasks");
+    const decide = vi.spyOn(tasks, "decide").mockResolvedValue(undefined);
+    await vi.waitFor(() => expect(modals).toHaveBeenCalledWith("ondra:pick:d6:save", expect.objectContaining({ custom_id: "ondra:form:d6:save" })), { timeout: 5000 });
+    expect(modals).not.toHaveBeenCalledWith("ondra:own:d6", expect.anything());
+    const posted = vi.mocked(native.discordSend).mock.calls.find((c) => String(c[1]).includes("키체인 암호가 필요해요"));
+    expect(JSON.stringify(posted?.[3] ?? [])).not.toContain("직접 답하기");
+    // words in the channel are never taken as the password
+    emit({ kind: "message", message: msg({ id: "w6", content: "hunter2-pass" }) });
+    await new Promise((r) => setTimeout(r, 50));
+    expect(decide).not.toHaveBeenCalled();
+    const on = (x: object) => emit({ kind: "interaction", interaction: { id: "i6", channel: "c1", user: { id: OWNER, name: "x", bot: false }, message: "q6", ...x } as never });
+    // sent with the memo empty: held, and the popup armed again comes without the password in it
+    modals.mockClear();
+    on({ kind: "modal", custom_id: "ondra:form:d6:save", fields: { f0: "hunter2-pass", f1: " " } });
+    await vi.waitFor(() => expect(modals).toHaveBeenCalledWith("ondra:pick:d6:save", expect.anything()));
+    expect(JSON.stringify(modals.mock.calls)).not.toContain("hunter2-pass");
+    on({ kind: "modal", custom_id: "ondra:form:d6:save", fields: { f0: "hunter2-pass", f1: "지금" } });
+    await vi.waitFor(() => expect(decide).toHaveBeenCalledWith("d6", "save", { MAC_PASSWORD: "hunter2-pass", memo: "지금" }));
+  });
+
   it("직접 답하기 opens a popup; what they write there is the answer, as under a question in the app", async () => {
     await ready();
     const modals = vi.spyOn(native, "discordModalSet").mockResolvedValue();

@@ -14,6 +14,7 @@ function fixture() {
 import { appendFileSync, existsSync } from "node:fs";
 import { createInterface } from "node:readline";
 let secure = false, selected = false, held, filled = false;
+const late = {};
 const tree = () => ({id: "w", role: "AXWindow", children: [
   {id: "f", role: "AXTextField", subrole: "AXSecureTextField", secure: true},
   {id: "b", role: "AXButton", title: filled ? "Continue" : "Allow", actions: ["AXPress"]}
@@ -30,7 +31,7 @@ for await (const line of createInterface({input: process.stdin})) {
     case "resume": selected = false; result = {resumed: true}; break;
     case "prepare":
       if (req.action.kind === "fill-secret" && req.action.ref !== "f") error = "NOT_SECURE_FIELD";
-      else if (req.action.kind === "fill-secret" && !process.env.ONDRA_SECRET_NAMES.split(",").includes(req.action.secret)) error = "SECRET_UNAVAILABLE";
+      else if (req.action.kind === "fill-secret" && !process.env.ONDRA_SECRET_NAMES.split(",").includes(req.action.secret) && !(req.action.secret in late)) error = "SECRET_UNAVAILABLE";
       else if (secure || req.action.kind === "fill-secret") {
         held = req.action;
         result = {required: true, approval: "once", summary: "Agent · Permission · " + req.action.kind + (req.action.secret ? " · " + req.action.secret : "")};
@@ -41,6 +42,7 @@ for await (const line of createInterface({input: process.stdin})) {
       else { filled = held.kind === "fill-secret"; result = {tree: tree(), via: filled ? "secure-ax" : "ax", sensitive: true, backgroundPreserved: true}; held = undefined; }
       break;
     case "cancel-approval": held = undefined; break;
+    case "secrets": Object.assign(late, req.values); break;
     case "act": secure = true; result = {tree: tree(), backgroundPreserved: true}; break;
     case "look": error = "SECURE_CAPTURE_REFUSED"; break;
   }
@@ -90,7 +92,7 @@ describe("computer secure input", () => {
     await current.call({action: "start", app: "Secure"});
     const confirm = vi.fn(async () => true);
     const result = await current.call(fill, confirm);
-    expect(confirm).toHaveBeenCalledWith("보안 동작을 허용할까요?", "Agent · Permission · fill-secret · LOGIN_SECRET", {signal: undefined, timeout: 120_000});
+    expect(confirm).toHaveBeenCalledWith("보안 동작을 허용할까요?", "Agent · Permission · fill-secret · LOGIN_SECRET", {signal: undefined, timeout: 600_000});
     expect(result.content[0].text).toContain("password replacement accepted");
     expect(result.content[0].text).toContain("Login or approval is not yet verified");
     expect(current.requests().find(r => r.op === "prepare").action).toEqual({kind: "fill-secret", ref: "f", secret: "LOGIN_SECRET"});
@@ -130,6 +132,43 @@ describe("computer secure input", () => {
     expect(confirm).toHaveBeenCalledTimes(1);
     expect(current.requests().filter(r => r.op === "act")).toHaveLength(1);
     expect(current.requests().filter(r => r.op === "commit-approval")).toHaveLength(0);
+  });
+
+  it("asks once for a batch, naming what follows, and still commits each held action", async () => {
+    await current.call({action: "start", app: "Secure"});
+    const confirm = vi.fn(async () => true);
+    const result = await current.call({action: "act", steps: [fill.input, {kind: "click", ref: 3}]}, confirm);
+    expect(result.isError).toBeUndefined();
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect((confirm.mock.calls[0] as unknown[])[1]).toBe("Agent · Permission · fill-secret · LOGIN_SECRET (then: click 「Allow」)");
+    expect(current.requests().filter(r => r.op === "commit-approval")).toHaveLength(2);
+    expect(current.requests().filter(r => r.op === "act")).toHaveLength(0);
+  });
+
+  it("a card nobody answered is a timeout, not a refusal", async () => {
+    await current.call({action: "start", app: "Secure"});
+    const now = Date.now();
+    const clock = vi.spyOn(Date, "now").mockReturnValue(now);
+    const confirm = vi.fn(async () => { clock.mockReturnValue(now + 600_000); return false; });
+    await expect(current.call(fill, confirm)).rejects.toThrow("APPROVAL_TIMEOUT");
+    clock.mockRestore();
+    expect(current.requests().some(r => r.op === "commit-approval")).toBe(false);
+  });
+
+  it("fills a secret saved after the session started, handed to the helper once", async () => {
+    await current.call({action: "start", app: "Secure"});
+    vi.stubEnv("ONDRA_SECRET_NAMES", "LOGIN_SECRET,LATE_SECRET");
+    vi.stubEnv("LATE_SECRET", "late!");
+    const late = {action: "act", input: {kind: "fill-secret", ref: 2, secret: "LATE_SECRET"}};
+    const confirm = vi.fn(async () => true);
+    await current.call(late, confirm);
+    await current.call(late, confirm);
+    expect(current.requests().filter(r => r.op === "secrets").map(({id: _, ...r}) => r)).toEqual([{op: "secrets", values: {LATE_SECRET: "late!"}}]);
+    expect(current.requests().filter(r => r.op === "commit-approval")).toHaveLength(2);
+    // a name Ondra didn't save is never handed over, whatever the environment holds
+    vi.stubEnv("PATH_LIKE", "x");
+    await expect(current.call({action: "act", input: {kind: "fill-secret", ref: 2, secret: "PATH_LIKE"}}, confirm)).rejects.toThrow("SECRET_UNAVAILABLE");
+    expect(current.requests().filter(r => r.op === "secrets")).toHaveLength(1);
   });
 
   it("does not retry a changed target using ordinary act", async () => {

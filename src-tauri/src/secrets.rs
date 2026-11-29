@@ -582,7 +582,13 @@ pub async fn secret_set(
     write_dotenv: Option<bool>,
     add_ignore: Option<bool>,
 ) -> Result<Saved, String> {
-    off_main(move || set_secret(app, name, value, project, folder, write_dotenv, add_ignore)).await?
+    let saved = {
+        let app = app.clone();
+        off_main(move || set_secret(app, name, value, project, folder, write_dotenv, add_ignore)).await??
+    };
+    // a job already running (a password window waiting on it) gets it now
+    crate::engine::push_secrets(app).await;
+    Ok(saved)
 }
 
 fn set_secret(
@@ -778,9 +784,17 @@ fn dir_of(acct: &str) -> Option<&str> {
 /// has, plus the list of their names; the values it doesn't get as a variable (a deeper folder's
 /// key of the same name) go in as ONDRA_SECRET_MASK_n so they are hidden from output too.
 pub fn inject(app: &AppHandle, cmd: &mut Command, env: &[(String, String)]) {
-    let Some(marker) = env.iter().rev().find(|(k, _)| k == MARKER).map(|(_, v)| v.as_str()) else { return };
+    for (k, v) in engine_env(app, env).unwrap_or_default() {
+        cmd.env(k, v);
+    }
+}
+
+/// The variables a job's engine gets for its secrets (none without MARKER in `env`, its start env).
+pub fn engine_env(app: &AppHandle, env: &[(String, String)]) -> Option<Vec<(String, String)>> {
+    let marker = env.iter().rev().find(|(k, _)| k == MARKER).map(|(_, v)| v.as_str())?;
     let project = marker.strip_prefix("p:").filter(|p| valid_project(p));
     let picked = chosen(&read_saved(app), project);
+    let mut out = Vec::new();
     let mut held = Vec::new();
     let mut dirs = Vec::new();
     for (name, acct) in picked.set {
@@ -789,7 +803,7 @@ pub fn inject(app: &AppHandle, cmd: &mut Command, env: &[(String, String)]) {
             continue;
         }
         if let Some(value) = store::get(&acct) {
-            cmd.env(&name, value);
+            out.push((name.clone(), value));
             if let Some(d) = dir_of(&acct) {
                 dirs.push(format!("{name}={d}"));
             }
@@ -800,13 +814,14 @@ pub fn inject(app: &AppHandle, cmd: &mut Command, env: &[(String, String)]) {
     for (i, (label, acct)) in picked.masked.into_iter().enumerate() {
         if let Some(value) = store::get(&acct) {
             let var = format!("ONDRA_SECRET_MASK_{i}");
-            cmd.env(&var, value);
+            out.push((var.clone(), value));
             masks.push(format!("{var}={label}"));
         }
     }
-    cmd.env(NAMES, held.join(","));
-    cmd.env(MASKS, masks.join(","));
-    cmd.env(DIRS, dirs.join(","));
+    out.push((NAMES.into(), held.join(",")));
+    out.push((MASKS.into(), masks.join(",")));
+    out.push((DIRS.into(), dirs.join(",")));
+    Some(out)
 }
 
 #[cfg(test)]

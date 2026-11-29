@@ -310,11 +310,14 @@ export class ComputerHostHelper {
   private pending?: Pending;
   private seq = 0;
   private closed = false;
+  /** the saved secrets it holds, by name: those it started with, then those sent since */
+  private readonly secrets = new Map<string, string>();
 
   constructor(private readonly command: string, private readonly args: string[] = []) {}
 
   start(): void {
     if (this.child) return;
+    for (const n of savedNames()) if (process.env[n]) this.secrets.set(n, process.env[n]!);
     const child = spawn(this.command, this.args, { stdio: ["pipe", "pipe", "pipe"] });
     this.child = child;
     child.stdout.setEncoding("utf8");
@@ -356,8 +359,18 @@ export class ComputerHostHelper {
     });
   }
 
+  /** A secret saved after it started (Ondra hands it to the engine, extensions/secrets.ts): given to it before it is filled. */
+  async takeSecret(name: string, signal?: AbortSignal): Promise<void> {
+    const value = process.env[name];
+    if (!value || this.secrets.get(name) === value || !savedNames().includes(name)) return;
+    await this.request("secrets", { values: { [name]: value } }, signal);
+    this.secrets.set(name, value);
+  }
+
   stop(): void { this.closed = true; try { this.child?.stdin.end(); } catch { /* closing */ } this.child?.kill(); this.child = undefined; }
 }
+
+const savedNames = () => (process.env.ONDRA_SECRET_NAMES ?? "").split(",").filter(Boolean);
 
 /** How long stop waits for the helper's release: its worst case is a quit grace (1.2 s), a kill
  *  (≤2 s) and the copy's cleanup. */
@@ -468,7 +481,15 @@ export class ComputerHostSession {
   async steps(actions: HostAction[], signal?: AbortSignal, confirm?: HostConfirm): Promise<HostResult> {
     return this.guard(async () => {
       const done: Record<string, unknown>[] = [];
+      // one yes covers the call: the card says what comes after, and each held action still runs only as held
+      let granted = false;
       for (let i = 0; i < actions.length; i++) {
+        const ask: HostConfirm | undefined = confirm && (async (summary, sig) => {
+          if (granted) return true;
+          const later = actions.slice(i + 1).map((a) => this.describe(a));
+          granted = await confirm(later.length ? `${summary} (then: ${later.join(", ")})` : summary, sig);
+          return granted;
+        });
         try {
           const last = i === actions.length - 1;
           if (actions[i].kind === "wait") {
@@ -476,7 +497,7 @@ export class ComputerHostSession {
             if (last) return { steps: done, observation: await this.showNow(signal) };
             continue;
           }
-          const r = await this.once(await this.locate(actions[i], signal), last, signal, confirm);
+          const r = await this.once(await this.locate(actions[i], signal), last, signal, ask);
           const { observation, observationError, ...step } = r;
           done.push(step);
           if (i === actions.length - 1) return { steps: done, ...(observation ? { observation } : { observationError }) };
@@ -490,6 +511,12 @@ export class ComputerHostSession {
       }
       return { steps: done };
     });
+  }
+
+  /** A step as a confirmation card names it: its kind, the element's name, the secret's name. */
+  private describe(a: HostAction): string {
+    const name = a.ref !== undefined ? this.obs.label(String(a.ref)) : typeof a.find === "string" ? a.find.trim() : undefined;
+    return [a.kind, name ? `「${name}」` : "", typeof a.secret === "string" ? a.secret : ""].filter(Boolean).join(" ");
   }
 
   /** Read the screen again without showing it (refs and `find` see it; the model's view stays). */
@@ -573,6 +600,7 @@ export class ComputerHostSession {
     const ref = action.ref ?? (isRecord(action.from) ? action.from.ref : undefined);
     const label = ref !== undefined ? this.obs.label(String(ref)) : undefined;
     const button = action.kind === "click" && ref !== undefined && this.obs.isButton(String(ref)) ? label : undefined;
+    if (action.kind === "fill-secret") await this.helper.takeSecret(String(action.secret), signal);
     const prepared = await this.helper.request("prepare", { pid: this.requirePid(), action: translated }, signal);
     let r: HostResult;
     if (prepared.required === true || action.kind === "fill-secret") {
