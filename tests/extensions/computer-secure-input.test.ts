@@ -14,6 +14,7 @@ function fixture() {
 import { appendFileSync, existsSync } from "node:fs";
 import { createInterface } from "node:readline";
 let secure = false, selected = false, held, filled = false;
+const late = {};
 const tree = () => ({id: "w", role: "AXWindow", children: [
   {id: "f", role: "AXTextField", subrole: "AXSecureTextField", secure: true},
   {id: "b", role: "AXButton", title: filled ? "Continue" : "Allow", actions: ["AXPress"]}
@@ -30,7 +31,7 @@ for await (const line of createInterface({input: process.stdin})) {
     case "resume": selected = false; result = {resumed: true}; break;
     case "prepare":
       if (req.action.kind === "fill-secret" && req.action.ref !== "f") error = "NOT_SECURE_FIELD";
-      else if (req.action.kind === "fill-secret" && !process.env.ONDRA_SECRET_NAMES.split(",").includes(req.action.secret)) error = "SECRET_UNAVAILABLE";
+      else if (req.action.kind === "fill-secret" && !process.env.ONDRA_SECRET_NAMES.split(",").includes(req.action.secret) && !(req.action.secret in late)) error = "SECRET_UNAVAILABLE";
       else if (secure || req.action.kind === "fill-secret") {
         held = req.action;
         result = {required: true, approval: "once", summary: "Agent · Permission · " + req.action.kind + (req.action.secret ? " · " + req.action.secret : "")};
@@ -41,6 +42,7 @@ for await (const line of createInterface({input: process.stdin})) {
       else { filled = held.kind === "fill-secret"; result = {tree: tree(), via: filled ? "secure-ax" : "ax", sensitive: true, backgroundPreserved: true}; held = undefined; }
       break;
     case "cancel-approval": held = undefined; break;
+    case "secrets": Object.assign(late, req.values); break;
     case "act": secure = true; result = {tree: tree(), backgroundPreserved: true}; break;
     case "look": error = "SECURE_CAPTURE_REFUSED"; break;
   }
@@ -151,6 +153,22 @@ describe("computer secure input", () => {
     await expect(current.call(fill, confirm)).rejects.toThrow("APPROVAL_TIMEOUT");
     clock.mockRestore();
     expect(current.requests().some(r => r.op === "commit-approval")).toBe(false);
+  });
+
+  it("fills a secret saved after the session started, handed to the helper once", async () => {
+    await current.call({action: "start", app: "Secure"});
+    vi.stubEnv("ONDRA_SECRET_NAMES", "LOGIN_SECRET,LATE_SECRET");
+    vi.stubEnv("LATE_SECRET", "late!");
+    const late = {action: "act", input: {kind: "fill-secret", ref: 2, secret: "LATE_SECRET"}};
+    const confirm = vi.fn(async () => true);
+    await current.call(late, confirm);
+    await current.call(late, confirm);
+    expect(current.requests().filter(r => r.op === "secrets").map(({id: _, ...r}) => r)).toEqual([{op: "secrets", values: {LATE_SECRET: "late!"}}]);
+    expect(current.requests().filter(r => r.op === "commit-approval")).toHaveLength(2);
+    // a name Ondra didn't save is never handed over, whatever the environment holds
+    vi.stubEnv("PATH_LIKE", "x");
+    await expect(current.call({action: "act", input: {kind: "fill-secret", ref: 2, secret: "PATH_LIKE"}}, confirm)).rejects.toThrow("SECRET_UNAVAILABLE");
+    expect(current.requests().filter(r => r.op === "secrets")).toHaveLength(1);
   });
 
   it("does not retry a changed target using ordinary act", async () => {

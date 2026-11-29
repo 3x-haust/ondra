@@ -310,11 +310,14 @@ export class ComputerHostHelper {
   private pending?: Pending;
   private seq = 0;
   private closed = false;
+  /** the saved secrets it holds, by name: those it started with, then those sent since */
+  private readonly secrets = new Map<string, string>();
 
   constructor(private readonly command: string, private readonly args: string[] = []) {}
 
   start(): void {
     if (this.child) return;
+    for (const n of savedNames()) if (process.env[n]) this.secrets.set(n, process.env[n]!);
     const child = spawn(this.command, this.args, { stdio: ["pipe", "pipe", "pipe"] });
     this.child = child;
     child.stdout.setEncoding("utf8");
@@ -356,8 +359,18 @@ export class ComputerHostHelper {
     });
   }
 
+  /** A secret saved after it started (Ondra hands it to the engine, extensions/secrets.ts): given to it before it is filled. */
+  async takeSecret(name: string, signal?: AbortSignal): Promise<void> {
+    const value = process.env[name];
+    if (!value || this.secrets.get(name) === value || !savedNames().includes(name)) return;
+    await this.request("secrets", { values: { [name]: value } }, signal);
+    this.secrets.set(name, value);
+  }
+
   stop(): void { this.closed = true; try { this.child?.stdin.end(); } catch { /* closing */ } this.child?.kill(); this.child = undefined; }
 }
+
+const savedNames = () => (process.env.ONDRA_SECRET_NAMES ?? "").split(",").filter(Boolean);
 
 /** How long stop waits for the helper's release: its worst case is a quit grace (1.2 s), a kill
  *  (≤2 s) and the copy's cleanup. */
@@ -587,6 +600,7 @@ export class ComputerHostSession {
     const ref = action.ref ?? (isRecord(action.from) ? action.from.ref : undefined);
     const label = ref !== undefined ? this.obs.label(String(ref)) : undefined;
     const button = action.kind === "click" && ref !== undefined && this.obs.isButton(String(ref)) ? label : undefined;
+    if (action.kind === "fill-secret") await this.helper.takeSecret(String(action.secret), signal);
     const prepared = await this.helper.request("prepare", { pid: this.requirePid(), action: translated }, signal);
     let r: HostResult;
     if (prepared.required === true || action.kind === "fill-secret") {
