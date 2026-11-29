@@ -27,7 +27,7 @@ export const QUIET_FOR = 2 * 60_000;
 const QUIET_NOTE = (min: number) =>
   `(Ondra) Your work shows on Discord only through your own words, and people there have heard nothing from you for ${min} minutes, so it looks like you stopped. In a line or two, in their language, say what you have actually checked or found so far, or where you are stuck; then go on.`;
 
-/** "… is typing" lasts about 10 s: kept up while it works */
+/** "… is typing" lasts about 10 s: kept up while it works (not while its turn is over and it only waits) */
 export const TYPING_EVERY = 8000;
 const MAX_LINE = 1800;
 
@@ -106,7 +106,7 @@ async function relay(t: Task, w: Watch, now: number) {
     const { whisper } = await import("./tasks");
     if (whisper(t.id, QUIET_NOTE(Math.round((now - (w.saidAt ?? now)) / 60_000)))) w.askedAt = now;
   }
-  if (t.status === "running" && now - w.typingAt >= TYPING_EVERY) {
+  if (t.status === "running" && !t.idle && now - w.typingAt >= TYPING_EVERY) {
     w.typingAt = now;
     await discordTyping(room).catch(() => {});
   }

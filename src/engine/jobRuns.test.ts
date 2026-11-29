@@ -573,6 +573,23 @@ describe("a job waiting on its background commands", () => {
     expect(sent("prompt")[1]).toContain("without a done block");
   });
 
+  it("doesn't wait for an app it launched and turns to the user its words wait on", async () => {
+    await working([job()]);
+    status(1, 0, { cmds: ["ONDRA_DATA_DIR=/tmp/try ./src-tauri/target/debug/bundle/macos/Ondra.app/Contents/MacOS/ondra"] });
+    await ends("앞서 요청한 키체인 승인을 기다리고 있어요.");
+    expect(task("job").status).toBe("waiting");
+  });
+
+  it("is idle while it only waits on them, and not once a turn starts again", async () => {
+    await working([job()]);
+    status(1, 0);
+    await ends("빌드를 백그라운드로 돌렸어요. 끝나면 이어서 해요.");
+    expect(task("job")).toMatchObject({ status: "running", idle: true });
+    emit({ type: "agent_start" });
+    await tick();
+    expect(task("job").idle).toBeFalsy();
+  });
+
   it("waits on the user when its last words ask them, even with a build running", async () => {
     await working([job()]);
     status(1, 0);

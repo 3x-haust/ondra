@@ -120,6 +120,8 @@ activation and raw CGEvent/AX/PID input are blocked: they take the user's
 focus. When an action has no effect, take the skill's next way and keep going;
 after three ways fail on one action, ask the user to do that step if it takes
 them a moment; else report the limit, naming what you tried.`;
+/** for the job that asks the user (a subagent never does) */
+const SECURE = `Password/keychain windows: offer fill-secret (a saved secret) first; never promise.`;
 
 const NO_BROWSER = `Browser: none on this computer. Read pages with web_fetch. A step that needs a browser
 (a sign-in, clicks, a screenshot of a page) is the user's to do, or unverified.`;
@@ -127,6 +129,7 @@ const NO_BROWSER = `Browser: none on this computer. Read pages with web_fetch. A
 const WITHOUT: Record<"browser" | "computer", [string, string][]> = {
   computer: [
     ["a Mac app on this machine → computer-use; ", ""],
+    [`\n${SECURE}`, ""],
     [COMPUTER, `Desktop apps: no tool drives another app's window on this computer. A step only
 an app's window can do is the user's: ask them for it (exact steps), or report it as unverified.`],
   ],
@@ -299,6 +302,7 @@ Other jobs of this space, running or past (a job the user names, what an
 earlier job did, work going on next to yours): jobs_search, job_read, and
 job_tell to send one a message (through use).
 ${COMPUTER}
+${SECURE}
 Web: your built-in web_search when you have it (else web_lookup through use), web_fetch (through
 use) to read a page; public pages need no browser. A page behind a
 login (Notion, Google Docs, an admin): memory_search how this user reads that

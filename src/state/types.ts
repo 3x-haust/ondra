@@ -267,6 +267,8 @@ export interface Task {
   worktree?: Worktree;
   /** Finished or needs you, and not opened since. */
   unread?: boolean;
+  /** Running, but its turn is over: it only waits on its background commands (nothing is being written). */
+  idle?: boolean;
   /** Set on a subagent: the fork that started it. */
   parentId?: string;
   /** Steps that must finish first; their results go into this job's first prompt. */

@@ -65,6 +65,15 @@ describe("the agent's work, in the open", () => {
     expect(files).toEqual([["c1", "/tmp/after.png"]]);
   });
 
+  it("isn't typing while its turn is over and it only waits on its background commands", async () => {
+    setState("tasks", [job({ agent: { channel: "c1" }, idle: true })]);
+    for (let min = 0; min < 80; min++) await workTick(1000 + min * 60_000);
+    expect(typing).toEqual([]);
+    setState("tasks", (t) => t.id === "t1", "idle", undefined);
+    await workTick(100 * 60_000);
+    expect(typing).toEqual(["c1"]);
+  });
+
   it("no tool output in full, and secrets and private paths hidden", async () => {
     setState("tasks", [job({ agent: { channel: "c1" } })]);
     await workTick(1000);

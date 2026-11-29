@@ -18,8 +18,20 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use tauri::AppHandle;
 
+/// The keychain service of the vault. A debug build run on its own data (`ONDRA_DATA_DIR`, a test
+/// copy) keeps its own vault there, so it never reads the user's: macOS would ask for their
+/// password, as it does for any build it doesn't know.
 #[cfg(not(windows))]
-const SERVICE: &str = "ai.ondra.secret";
+fn service() -> String {
+    service_for(if cfg!(debug_assertions) { std::env::var_os("ONDRA_DATA_DIR") } else { None })
+}
+#[cfg(not(windows))]
+fn service_for(data_dir: Option<std::ffi::OsString>) -> String {
+    match data_dir {
+        Some(d) => format!("ai.ondra.secret:{}", d.to_string_lossy()),
+        None => "ai.ondra.secret".into(),
+    }
+}
 /// Set on a job's engine env: "1" (global secrets) or "p:<project id>" (global and that project's).
 pub const MARKER: &str = "ONDRA_SECRETS";
 /// What the engine is told: the names it holds (comma-separated).
@@ -157,7 +169,7 @@ mod store {
         if let Some(v) = cache.as_ref() {
             return Ok(v.clone());
         }
-        let vault = match get_generic_password(super::SERVICE, VAULT) {
+        let vault = match get_generic_password(&super::service(), VAULT) {
             Ok(bytes) => serde_json::from_slice(&bytes).map_err(|_| "키체인의 시크릿을 읽지 못했어요".to_string())?,
             Err(e) if e.code() == NOT_FOUND => BTreeMap::new(),
             // denied or locked: nothing is written over what is there
@@ -169,7 +181,7 @@ mod store {
 
     fn save(vault: BTreeMap<String, String>) -> Result<(), String> {
         let json = serde_json::to_vec(&vault).map_err(|e| e.to_string())?;
-        set_generic_password(super::SERVICE, VAULT, &json).map_err(|e| format!("키체인에 저장하지 못했어요: {e}"))?;
+        set_generic_password(&super::service(), VAULT, &json).map_err(|e| format!("키체인에 저장하지 못했어요: {e}"))?;
         *CACHE.lock().unwrap() = Some(vault);
         Ok(())
     }
@@ -251,20 +263,20 @@ mod store {
         pairs.iter().try_for_each(|(k, v)| set(k, v))
     }
     pub fn set(account: &str, value: &str) -> Result<(), String> {
-        store(super::SERVICE, account, LABEL, value)
+        store(&super::service(), account, LABEL, value)
     }
     pub fn get(account: &str) -> Option<String> {
-        lookup(super::SERVICE, account)
+        lookup(&super::service(), account)
     }
     pub fn has(account: &str) -> bool {
         get(account).is_some()
     }
     /// The keyring can be written and read (unlocked, a Secret Service running).
     pub fn check() -> Result<(), String> {
-        store(super::SERVICE, ".check", LABEL, "1").map_err(|e| format!("키링을 열지 못했어요: {e}"))
+        store(&super::service(), ".check", LABEL, "1").map_err(|e| format!("키링을 열지 못했어요: {e}"))
     }
     pub fn delete(account: &str) -> Result<(), String> {
-        clear(super::SERVICE, account);
+        clear(&super::service(), account);
         Ok(())
     }
 }
@@ -800,6 +812,15 @@ pub fn inject(app: &AppHandle, cmd: &mut Command, env: &[(String, String)]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(not(windows))]
+    #[test]
+    fn a_copy_on_its_own_data_keeps_its_own_vault() {
+        assert_eq!(service_for(None), "ai.ondra.secret");
+        let own = service_for(Some(std::ffi::OsString::from("/tmp/ondra-try")));
+        assert_ne!(own, "ai.ondra.secret");
+        assert_ne!(own, service_for(Some(std::ffi::OsString::from("/tmp/ondra-other"))));
+    }
 
     #[test]
     fn same_values_together() {

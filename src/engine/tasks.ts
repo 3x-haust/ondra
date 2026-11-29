@@ -503,7 +503,7 @@ function describeTool(name: string, args: any): ToolCall & { now: string } {
 
 // a CI watch (gh run watch, gh pr checks --watch) ends with the run it watches
 const keepsRunning = (cmd: string) =>
-  /(&\s*$|&\s*disown|\bnohup\b|tail\s+-f|\b(dev|serve|start)\s*$|\bvite\b(?!\s+build)|tauri dev|next dev)/.test(cmd) ||
+  /(&\s*$|&\s*disown|\bnohup\b|tail\s+-f|\b(dev|serve|start)\s*$|\bvite\b(?!\s+build)|tauri dev|next dev|\.app\/Contents\/MacOS\/)/.test(cmd) ||
   (/--watch\b|\bwatch\b/.test(cmd) && !/\bgh\s+(run\s+watch|pr\s+checks)\b/.test(cmd));
 
 /**
@@ -1629,6 +1629,7 @@ function handlers(id: string, run: Run) {
         case "agent_start":
           run.streaming = true;
           run.idle = false;
+          if (taskById(id)?.idle) updateTask(id, (x) => void (x.idle = undefined));
           run.turnStart ||= Date.now();
           break;
         case "extension_ui_request":
@@ -2180,6 +2181,7 @@ async function settle(id: string, run: Run) {
     run.idle = true;
     updateTask(id, (x) => {
       x.status = "running";
+      x.idle = true;
       x.now = `백그라운드 명령 ${waitFor}개 기다리는 중`;
     });
     return;
@@ -2278,6 +2280,7 @@ async function wakeForBackground(id: string, run: Run) {
   run.idle = false;
   updateTask(id, (x) => {
     x.status = "running";
+    x.idle = undefined;
     x.now = "백그라운드 결과로 이어가는 중";
   });
   try {
