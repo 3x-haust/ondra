@@ -833,7 +833,7 @@ mod tests {
             std::thread::sleep(Duration::from_millis(20));
         }
         assert!(running.len() >= 2, "the command and its sleep run below the engine");
-        let mut p = Proc { child, stdin, generation: 0 };
+        let mut p = Proc { child, stdin, generation: 0, env: Vec::new() };
         p.terminate();
         std::thread::sleep(Duration::from_millis(100));
         let alive: Vec<i32> = ps_rows().iter().map(|r| r.pid).collect();
