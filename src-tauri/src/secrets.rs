@@ -801,6 +801,15 @@ pub fn inject(app: &AppHandle, cmd: &mut Command, env: &[(String, String)]) {
 mod tests {
     use super::*;
 
+    #[cfg(not(windows))]
+    #[test]
+    fn a_copy_on_its_own_data_keeps_its_own_vault() {
+        assert_eq!(service_for(None), "ai.ondra.secret");
+        let own = service_for(Some(std::ffi::OsString::from("/tmp/ondra-try")));
+        assert_ne!(own, "ai.ondra.secret");
+        assert_ne!(own, service_for(Some(std::ffi::OsString::from("/tmp/ondra-other"))));
+    }
+
     #[test]
     fn same_values_together() {
         let pl = |p: Option<&str>, i: &str| Place { project: p.map(String::from), item: i.into() };
