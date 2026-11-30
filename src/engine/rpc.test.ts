@@ -1,11 +1,21 @@
 import { describe, expect, it } from "vitest";
-import { explain, isRefusal, providerSays } from "./rpc";
+import { explain, isRefusal, isUsageLimit, providerSays } from "./rpc";
 
 describe("provider errors", () => {
   it("reads the provider's own message out of the status and JSON", () => {
     const raw = `429 {"type":"error","error":{"type":"rate_limit_error","message":"This request would exceed your account's rate limit. Please try again later."}}`;
     expect(providerSays(raw)).toBe("This request would exceed your account's rate limit. Please try again later.");
     expect(explain(raw)).toBe("사용 한도 도달 · This request would exceed your account's rate limit. Please try again later.");
+  });
+  it("says the limit for every refusal the router counts as one, not a sign-in", () => {
+    for (const raw of [
+      `{"type":"error","error":{"type":"rate_limit_error","message":"Error"},"request_id":"req_011CVb4031xLogin"}`,
+      "Too many requests · try logging in again later",
+      "This request would exceed your account's limit (403 tier)",
+    ]) {
+      expect(isUsageLimit(raw)).toBe(true);
+      expect(explain(raw)).toMatch(/^사용 한도 도달/);
+    }
   });
   it("cuts a long message at a word", () => {
     const raw = `429 ${"limit reached ".repeat(20)}`;
