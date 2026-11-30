@@ -40,7 +40,8 @@ import { effortFor, failedModelIn, modelFor, nextModel } from "./models";
 import { canUseTools, connModel, isDirect, toolsRefused } from "./connections";
 import { hostedToolEvents } from "./hostedSearch";
 import { handoffPrompt, playbookOf, relatedMemory, relatedQuery, taskPrompt, taskSystem } from "./prompts";
-import { clearStderr, engine, expand, explain, isAlive, isModelError, listen, markAlive, markDead, request as rpcRequest, stderrOf } from "./rpc";
+import { clearStderr, engine, expand, explain, isAlive, isModelError, isSignIn, isUsageLimit, listen, markAlive, markDead, request as rpcRequest, stderrOf } from "./rpc";
+import { dayTime } from "./routineTime";
 
 const KIND_IDS: unknown[] = KINDS.map((k) => k.id);
 
@@ -222,17 +223,23 @@ const autoPool = (space: Task["space"]) => {
 /** how full an account's fullest plan window is, in percent */
 const load = (id: string) => Math.max(0, ...usageOf(id).map((l) => l.used));
 
-/** The provider refused for the account's limit (a plan window used up, or too much at once). */
-export const isUsageLimit = (e: string) => /rate.?limit|usage.?limit|exceed your account|\b429\b|quota|too many requests/i.test(e) && !/context|too long|prompt is too/i.test(e);
-
 /** accounts the provider said no to → until when they sit out 자동 routing */
 const limitedUntil = new Map<string, number>();
 const limited = (id: string, at = Date.now()) => (limitedUntil.get(id) ?? 0) > at;
 /** An account hit its limit: 자동 leaves it until its full window resets (10 minutes for a short burst limit). */
 export function markLimited(accountId: string, at = Date.now()) {
-  const full = usageOf(accountId, at).filter((l) => l.used >= 95 && l.resetsAt);
-  limitedUntil.set(accountId, full.length ? Math.max(...full.map((l) => l.resetsAt!)) : at + 10 * 60_000);
+  limitedUntil.set(accountId, resetsAt(accountId, at) ?? at + 10 * 60_000);
   void refreshLimits(accountId, true);
+}
+/** When an account's full plan windows start over, as the provider says (undefined: none full, or not told). */
+export function resetsAt(accountId: string, at = Date.now()): number | undefined {
+  const full = usageOf(accountId, at).filter((l) => l.used >= FULL && l.resetsAt);
+  return full.length ? Math.max(...full.map((l) => l.resetsAt!)) : undefined;
+}
+/** What a job that stopped on a full account says: the limit, with when it lifts if the provider told. */
+function limitText(accountId: string, now = Date.now()): string {
+  const at = resetsAt(accountId, now);
+  return at ? tr("사용 한도 도달 · {time}에 다시 쓸 수 있어요", { time: dayTime(at, now) }) : tr("사용 한도 도달 · 한도가 풀리면 다시 시도해 주세요");
 }
 /** A window this full (%) is nearly out: no new work goes there, and a job on it hands off while it still can. */
 const FULL = 95;
@@ -1595,18 +1602,22 @@ function fail(id: string, message: string) {
   agentKill(agentOf(id));
   markDead(agentOf(id));
   setLive(id, "");
+  // the engine can't get through on an account out of room (its sign-in refused, or not refreshed):
+  // that is the limit, and signing in again wouldn't help
+  const job = taskById(id);
+  const said = job && isSignIn(message) && accountFull(job.accountId) ? limitText(job.accountId) : explain(message);
   updateTask(id, (t) => {
     closeOpen(t);
     t.status = "failed";
     t.unread = true;
-    t.error = explain(message);
+    t.error = said;
     t.now = "실패";
     // a summary or unverified list here is an earlier run's (one finished, then reopened): shown on
     // a failed job they told the user it had shipped ("릴리스를 공개했어요" on a job that failed later)
     t.summary = undefined;
     t.digest = undefined;
     t.unverified = undefined;
-    push(t, { kind: "error", text: explain(message) });
+    push(t, { kind: "error", text: said });
   });
   releaseBrowser(id);
   const t = taskById(id);
