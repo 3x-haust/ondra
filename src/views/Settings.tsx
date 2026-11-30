@@ -43,13 +43,13 @@ import {
 import { RemoteSettings } from "./RemoteSettings";
 import { PetSettings } from "./PetSettings";
 import { AgentPage } from "./FarAgentSettings";
-import { FarSettingsPage } from "./FarSettingsPage";
+import { FarGroups, FarSettingsPage } from "./FarSettingsPage";
 import { ReviewSettings } from "./ReviewSettings";
 import { askPermission } from "../lib/permissions";
 import { ago, agoIn, now } from "../ui/bits";
 import { Icon } from "../ui/Icon";
 import { thisComputer } from "../ui/ComputerPicker";
-import { t } from "../i18n";
+import { inLang, t } from "../i18n";
 import { canTrack, track } from "../lib/telemetry";
 import { LoginSheet } from "./Login";
 import { ConnectionSheet } from "./Connection";
@@ -335,9 +335,9 @@ function General() {
         </Show>
       </div>
 
-      <Show when={!far()}>
-        <LocalChecks />
-        <ReviewSettings />
+      {/* the picked device's own default models, checks and reviewers, as it lists them */}
+      <Show when={far()} keyed fallback={<><LocalChecks /><ReviewSettings /></>}>
+        {(host) => <FarGroups host={host} tab="general" />}
       </Show>
 
       <GroupTitle title={t("공통 지침")}>
@@ -356,6 +356,14 @@ function General() {
         </div>
       </div>
 
+      <Show when={far()}>
+        <GroupTitle title={t("정보|about")} />
+        <div class="set-group">
+          <Row title={t("익명 사용 통계 보내기")} desc={t("무엇을 시켰는지, 파일, 계정은 보내지 않아요")}>
+            <Switch_ label={t("익명 사용 통계 보내기")} on={cfg<boolean>("telemetry")} set={(v) => setCfg("telemetry", v)} />
+          </Row>
+        </div>
+      </Show>
       <Show when={!far()}>
       <GroupTitle title={t("정보|about")} />
       <div class="set-group">
@@ -715,6 +723,23 @@ const loginWord = (a: Account) => (signedIn(a) ? "서비스 추가" : "로그인
 /** what kind of model source a row is: a plan login, an API key, or a model on this Mac */
 const kindOf = (a: Account) => (!a.connection ? t("구독") : presetOf(a.connection.preset).local || /localhost|127\.0\.0\.1|0\.0\.0\.0|\.local\b/.test(a.connection.baseUrl) ? t("로컬") : t("API"));
 
+/** an account's name before the person names it: its services, its connection, else its workspace's ("회사 2") */
+const madeName = (a: Account) => state.spaces.find((s) => s.id === a.space)?.label ?? "계정";
+const autoName = (a: Account) => servicesOf(a).join(" · ") || (a.connection ? t(presetOf(a.connection.preset).name) : "") || accountName({ ...a, label: madeName(a) });
+/** the person's name for an account; cleared (or the made-up one typed): back to that */
+export const renameAccount = (id: string, v: string) => updateAccount(id, (x) => (x.label = v.trim() && v.trim() !== autoName(x) ? v.trim() : madeName(x)));
+/** an account and its login gone (an older version's 기본 signs in through the user's own ~/.pi/agent: that folder stays) */
+export const removeAccount = (id: string) => {
+  accountRemove(id);
+  setState("accounts", (l) => l.filter((x) => x.id !== id));
+};
+/** a workspace's name as typed; its default name shown in the app's language keeps the stored one */
+export const renameSpace = (id: SpaceId, typed: string) => {
+  const cur = state.spaces.find((x) => x.id === id);
+  const l = typed.trim();
+  if (cur && l) setState("spaces", (x) => x.id === id, "label", [inLang("ko", () => t(cur.label)), inLang("en", () => t(cur.label))].includes(l) ? cur.label : l);
+};
+
 /**
  * One model source in a workspace's list: its logo, its name with its kind and who it is under,
  * plan use on the right, and the rest (sign in again, edit, move, delete) in its ⋯ menu.
@@ -728,9 +753,8 @@ function AccountRow(props: { id: string; onLogin: () => void; onEdit: () => void
   const windows = () => (signedIn(a()) && !a().connection ? usageOf(props.id, now()) : []);
   const credits = () => (signedIn(a()) && !a().connection ? creditsOf(props.id) : undefined);
   // provider + email until the person names it; clearing the name goes back to that
-  const made = () => state.spaces.find((s) => s.id === a().space)?.label ?? "계정";
-  const auto = () => servicesOf(a()).join(" · ") || (a().connection ? t(presetOf(a().connection!.preset).name) : "") || accountName({ ...a(), label: made() });
-  const rename = (v: string) => updateAccount(props.id, (x) => (x.label = v.trim() && v.trim() !== auto() ? v.trim() : made()));
+  const auto = () => autoName(a());
+  const rename = (v: string) => renameAccount(props.id, v);
   // the kind, then who it is (the email, unless the name already shows it) or how many models
   const sub = () => {
     const shown = ownLabel(a()) || auto();
@@ -752,11 +776,7 @@ function AccountRow(props: { id: string; onLogin: () => void; onEdit: () => void
       label: a().connection ? t("연결 삭제") : t("계정 삭제"),
       icon: "trash",
       danger: true,
-      run: () => {
-        // an older version's 기본 signs in through the user's own ~/.pi/agent: that folder stays
-        accountRemove(props.id);
-        setState("accounts", (l) => l.filter((x) => x.id !== props.id));
-      },
+      run: () => removeAccount(props.id),
     },
   ];
   return (
@@ -1082,7 +1102,7 @@ export function keyRows(): KeyRow[] {
 const [recording, setRecording] = createSignal(false);
 export { recording as recordingKeys };
 
-const writeBindings = (next: Record<string, string>) => setState("settings", { keybindings: next });
+export const writeBindings = (next: Record<string, string>) => setState("settings", { keybindings: next });
 const mods = (e: Pick<KeyboardEvent, "metaKey" | "ctrlKey" | "altKey" | "shiftKey">) =>
   chordLabel({ code: "", meta: e.metaKey, ctrl: e.ctrlKey, alt: e.altKey, shift: e.shiftKey });
 

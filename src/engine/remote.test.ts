@@ -28,7 +28,10 @@ vi.mock("../lib/native", async (orig) => ({
 // a picker (UI): only its names are used here
 vi.mock("../ui/AccountPicker", () => ({ accountName: (a: { id: string }) => a.id, service: (p: string) => p }));
 // the settings pages (UI helpers): the tab and the language asked for
-vi.mock("../views/farPages", () => ({ farPage: async (tab: string, l: string) => ({ groups: [{ rows: [{ title: `${tab} ${l}` }] }] }) }));
+vi.mock("../views/farPages", () => ({
+  farPage: async (tab: string, l: string) => ({ groups: [{ rows: [{ title: `${tab} ${l}` }] }] }),
+  farChange: async (tab: string, c: { row: string; set: unknown }, l: string) => ({ groups: [{ rows: [{ id: c.row, title: `${tab} ${l}`, control: { kind: "switch", on: c.set } }] }] }),
+}));
 const { initRemote, removeDevice, setDeviceSpaces } = await import("./remote");
 
 const DEV = "d".repeat(64);
@@ -170,6 +173,12 @@ describe("a tab of this device's settings, for the settings page of a device tha
     watchWith({});
     expect((await call("settingsPage", ["hooks", "ko"]))?.error).toBe("bad request");
   });
+  it("is changed from there, and comes back as it is now", async () => {
+    watchWith({ same: true });
+    expect((await call("settingsChange", ["hooks", { row: "hk1", set: false }, "en"]))?.value).toEqual({ groups: [{ rows: [{ id: "hk1", title: "hooks en", control: { kind: "switch", on: false } }] }] });
+    watchWith({});
+    expect((await call("settingsChange", ["hooks", { row: "hk1", set: true }, "ko"]))?.error).toBe("bad request");
+  });
 });
 
 describe("this device's Discord agent, for a device that shows it", () => {
@@ -220,6 +229,15 @@ describe("this device's Discord agent, for a device that shows it", () => {
     expect((await call("agentForget", ["nope"]))?.error).toBeTruthy();
     expect((await call("agentForget", ["n1"]))?.error).toBeUndefined();
     expect(state.agentNotes).toEqual([]);
+  });
+  it("its settings are changed from a device that shows it, checked as the agent's are, never its token's value", async () => {
+    watchWith({});
+    expect((await call("setAgentSetting", ["agent.voice", "짧게"]))?.error).toBeTruthy();
+    watchWith({ agent: true });
+    expect((await call("setAgentSetting", ["agent.voice", "  짧게  "]))?.value).toBe("짧게");
+    expect(state.settings.agent?.voice).toBe("짧게");
+    expect((await call("setAgentSetting", ["agent.others", "maybe"]))?.error).toMatch(/true or false/);
+    expect((await call("setAgentSetting", ["theme", "dark"]))?.error).toMatch(/no setting/);
   });
   it("none of it to a device that doesn't show it (an older Ondra)", async () => {
     watchWith({});
