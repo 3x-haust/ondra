@@ -133,7 +133,11 @@ function FarAgentSettings(props: { host: string }) {
           <div class="ag-where">
             <select class="select" aria-label={t("워크스페이스")} value={s().space ?? "none"} onChange={(e) => put("agent.space", e.currentTarget.value, () => agent()?.settings && setMirror("hosts", props.host, "agent", "settings", (x) => ({ ...x, space: e.currentTarget.value === "none" ? undefined : e.currentTarget.value, account: undefined })))}>
               <option value="none">{t("없음")}</option>
-              <For each={spaceIds()}>{(id) => <option value={id}>{spaceName(id)}</option>}</For>
+              {/* that device's own by name, a third device's under its name */}
+              <optgroup label={hostName(props.host)}>
+                <For each={own()}>{(x) => <option value={x.id}>{t(x.label)}</option>}</For>
+              </optgroup>
+              <For each={spaceIds().filter((id) => !own().some((x) => x.id === id))}>{(id) => <option value={id}>{spaceName(id)}</option>}</For>
             </select>
             <Show when={home()}>
               <select class="select" aria-label={t("AI 계정")} value={s().account ?? "auto"} onChange={(e) => setS("agent.account", "account", e.currentTarget.value === "auto" ? undefined : e.currentTarget.value, e.currentTarget.value)}>
