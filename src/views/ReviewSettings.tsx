@@ -14,7 +14,10 @@ import { GroupTitle } from "./Settings";
 import { t } from "../i18n";
 
 /** at most this many models on one review (each runs both lenses) */
-const MAX = 3;
+export const MAX_REVIEWERS = 3;
+const MAX = MAX_REVIEWERS;
+/** the models that review a workspace's changes */
+export const setReviewers = (space: SpaceId, next: Reviewer[]) => setState("settings", "reviewersBySpace", (m) => ({ ...(m ?? {}), [space]: next }));
 
 /** the service an account logs in to, for its mark */
 const brand = (a?: Account) => {
@@ -27,7 +30,7 @@ export function ReviewSettings() {
   // the workspace's own accounts that have models
   const accounts = () => state.accounts.filter((a) => a.space === space() && a.providers.length > 0);
   const list = () => reviewersFor(space());
-  const save = (next: Reviewer[]) => setState("settings", "reviewersBySpace", (m) => ({ ...(m ?? {}), [space()]: next }));
+  const save = (next: Reviewer[]) => setReviewers(space(), next);
   const at = (i: number, r: Reviewer) => save(list().map((x, j) => (j === i ? r : x)));
   const add = (id: string) => {
     const a = state.accounts.find((x) => x.id === id);

@@ -20,7 +20,7 @@ import { SkillProposals } from "./SkillProposals";
 export { skillLine };
 
 type Kind = "bundled" | "changed" | "mine" | "imported";
-interface Entry {
+export interface Entry {
   key: string;
   name: string;
   description: string;
@@ -73,6 +73,50 @@ const slug = (s: string) =>
 const compose = (name: string, description: string, body: string) =>
   `---\nname: ${name}\ndescription: ${description.replace(/\s+/g, " ").trim()}\n---\n\n${body.trim()}\n`;
 
+/** a skill as the list shows it: one of Ondra's (bundled, or changed into this device's copy) */
+export const ondraEntry = (f: SkillFile, description: string): Entry => ({ key: `o:${f.name}`, name: f.name, description, path: f.path, kind: f.overridden ? "changed" : "bundled" });
+/** the skills in state.skills: made here, or imported from another tool */
+export const mineEntries = (): Entry[] =>
+  state.skills.map((s) => ({
+    key: `i:${s.path}`,
+    name: s.name,
+    description: s.description,
+    path: mdOf(s.path),
+    statePath: s.path,
+    kind: madeHere(s.path) ? "mine" : "imported",
+    from: madeHere(s.path) ? undefined : s.source,
+  }));
+
+/** a skill's SKILL.md saved: a bundled one becomes this device's copy, an imported one a skill of its own */
+export async function writeSkill(e: Entry, text: string): Promise<"own" | "copy" | "saved"> {
+  if (e.kind === "imported") {
+    const name = slug(parseSkill(text).name || e.name) || "skill";
+    const dir = await skillSave(name, text, false);
+    setState("skills", (x) => x.path === e.statePath, (x) => ({ ...x, name, path: dir, source: "ondra" as const }));
+    return "own";
+  }
+  await skillSave(e.name, text, e.kind === "bundled" || e.kind === "changed");
+  if (e.kind === "mine") {
+    const d = parseSkill(text).description;
+    if (d) setState("skills", (x) => x.path === e.statePath, "description", d);
+  }
+  return e.kind === "bundled" ? "copy" : "saved";
+}
+/** an imported skill out of the list, a changed one back to the original, one made here deleted */
+export async function dropSkill(e: Entry) {
+  if (e.kind === "changed") return skillRemove(e.name, true);
+  if (e.kind === "mine") await skillRemove(e.path.split("/").slice(-2, -1)[0] ?? e.name, false);
+  setState("skills", (l) => l.filter((s) => s.path !== e.statePath));
+}
+/** a new skill of this device's own; throws why not */
+export async function newSkill(name: string, description: string, body: string, taken: string[]) {
+  const id = slug(name);
+  if (!id) throw new Error(t("이름은 영문, 숫자, -만 돼요"));
+  if (taken.includes(id)) throw new Error(t("같은 이름의 스킬이 있어요"));
+  if (!description.trim()) throw new Error(t("설명을 적어 주세요"));
+  const dir = await skillSave(id, compose(id, description, body), false);
+  setState("skills", (l) => [...l, { name: id, path: dir, description: description.trim(), source: "ondra" as const, enabled: true, menu: true }]);
+}
 
 function SkillSheet(props: { entry: Entry; onClose: () => void; onChanged: () => void }) {
   const [text, { mutate }] = createResource(() => props.entry.path, async (p) => (await fsRead(p)).text ?? "");
@@ -86,24 +130,16 @@ function SkillSheet(props: { entry: Entry; onClose: () => void; onChanged: () =>
   const save = async () => {
     setBusy(true);
     try {
-      const k = e().kind;
-      if (k === "imported") {
-        const name = slug(parsed().name || e().name) || "skill";
-        const dir = await skillSave(name, draft(), false);
-        setState("skills", (x) => x.path === e().statePath, (x) => ({ ...x, name, path: dir, source: "ondra" as const }));
+      const became = await writeSkill(e(), draft());
+      if (became === "own") {
         toast(t("내 스킬로 저장했어요"));
         props.onChanged();
         props.onClose();
         return;
       }
-      await skillSave(e().name, draft(), k === "bundled" || k === "changed");
-      if (k === "mine") {
-        const d = parseSkill(draft()).description;
-        if (d) setState("skills", (x) => x.path === e().statePath, "description", d);
-      }
       mutate(draft());
       setEditing(false);
-      toast(k === "bundled" ? t("내 사본으로 저장했어요") : t("저장했어요"));
+      toast(became === "copy" ? t("내 사본으로 저장했어요") : t("저장했어요"));
       props.onChanged();
     } catch (err) {
       toast(err instanceof Error ? err.message : String(err), "bad");
@@ -113,17 +149,12 @@ function SkillSheet(props: { entry: Entry; onClose: () => void; onChanged: () =>
   };
   const remove = async () => {
     const k = e().kind;
-    if (k === "imported") {
-      setState("skills", (l) => l.filter((s) => s.path !== e().statePath));
-      toast(t("목록에서 뺐어요"));
-    } else if (k === "changed") {
-      await skillRemove(e().name, true).catch((err) => toast(String(err), "bad"));
-      toast(t("원래대로 돌렸어요"));
-    } else {
-      if (!sure()) return void setSure(true);
-      await skillRemove(e().path.split("/").slice(-2, -1)[0] ?? e().name, false).catch((err) => toast(String(err), "bad"));
-      setState("skills", (l) => l.filter((s) => s.path !== e().statePath));
-      toast(t("삭제했어요"));
+    if (k === "mine" && !sure()) return void setSure(true);
+    try {
+      await dropSkill(e());
+      toast(k === "imported" ? t("목록에서 뺐어요") : k === "changed" ? t("원래대로 돌렸어요") : t("삭제했어요"));
+    } catch (err) {
+      toast(String(err), "bad");
     }
     props.onChanged();
     props.onClose();
@@ -172,12 +203,8 @@ function NewSkill(props: { onClose: () => void; onChanged: () => void; taken: st
   const [err, setErr] = createSignal("");
   const id = () => slug(name());
   const save = async () => {
-    if (!id()) return setErr(t("이름은 영문, 숫자, -만 돼요"));
-    if (props.taken.includes(id())) return setErr(t("같은 이름의 스킬이 있어요"));
-    if (!desc().trim()) return setErr(t("설명을 적어 주세요"));
     try {
-      const dir = await skillSave(id(), compose(id(), desc(), body()), false);
-      setState("skills", (l) => [...l, { name: id(), path: dir, description: desc().trim(), source: "ondra" as const, enabled: true, menu: true }]);
+      await newSkill(name(), desc(), body(), props.taken);
       toast(t("스킬을 만들었어요"));
       props.onChanged();
       props.onClose();
@@ -233,30 +260,11 @@ export function SkillsTab() {
   onMount(() => {
     if (state.skills.some((s) => !s.enabled || !s.menu)) setState("skills", () => true, (s) => ({ ...s, enabled: true, menu: true }));
   });
-  const ondra = createMemo<(Entry & { hidden: boolean })[]>(() =>
-    (files() ?? []).map(({ f, description, hidden }) => ({
-      key: `o:${f.name}`,
-      name: f.name,
-      description,
-      path: f.path,
-      kind: f.overridden ? "changed" : "bundled",
-      hidden,
-    })),
-  );
+  const ondra = createMemo<(Entry & { hidden: boolean })[]>(() => (files() ?? []).map(({ f, description, hidden }) => ({ ...ondraEntry(f, description), hidden })));
   // the ones the user calls with "/skill:…", and the ones the work picks up by itself (not in the menu)
   const callable = createMemo(() => ondra().filter((e) => !e.hidden));
   const auto = createMemo(() => ondra().filter((e) => e.hidden));
-  const mine = createMemo<Entry[]>(() =>
-    state.skills.map((s) => ({
-      key: `i:${s.path}`,
-      name: s.name,
-      description: s.description,
-      path: mdOf(s.path),
-      statePath: s.path,
-      kind: madeHere(s.path) ? "mine" : "imported",
-      from: madeHere(s.path) ? undefined : s.source,
-    })),
-  );
+  const mine = createMemo<Entry[]>(mineEntries);
   const Row = (p: { e: Entry }) => (
     <div class="item-row sk-row" role="button" tabIndex={0} onClick={() => setOpen(p.e)} onKeyDown={(ev) => ev.key === "Enter" && setOpen(p.e)}>
       <Icon name="skill" size={16} class="muted" />

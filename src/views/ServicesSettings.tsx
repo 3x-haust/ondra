@@ -5,7 +5,7 @@
 import { createResource, createSignal, For, Show } from "solid-js";
 import { toast } from "../state/ui";
 import { openExternal } from "../lib/native";
-import { addServer, PRESETS, readServers, removeServer, serverConfig, serverName, serverStates, setEnabled, signIn, type Preset, type Server, type ServerState } from "../engine/services";
+import { addCustomServer, addServer, PRESETS, readServers, removeServer, serverConfig, serverName, serverStates, setEnabled, signIn, type Preset, type Server, type ServerState } from "../engine/services";
 import { Icon } from "../ui/Icon";
 import { PageHead } from "./Settings";
 import { createSpacePick, SpacePick } from "./SpacePick";
@@ -53,12 +53,8 @@ export function ServicesSettings() {
     try {
       let name: string;
       if (a === "custom") {
-        name = serverName(customName());
-        const at = customAt().trim();
-        if (!name || !at) return;
-        // an address is a remote server; anything else is a command run on this Mac
-        const parts = at.split(/\s+/);
-        await addServer(space(), name, /^https?:\/\//.test(at) ? serverConfig({ name, url: at }) : serverConfig({ name, command: parts[0], args: parts.slice(1) }));
+        if (!serverName(customName()) || !customAt().trim()) return;
+        name = await addCustomServer(space(), customName(), customAt());
       } else {
         name = a.id;
         if (a.ownApp && (!clientId().trim() || !secret().trim())) return;
