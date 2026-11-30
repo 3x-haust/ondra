@@ -6,7 +6,7 @@ import { testState } from "../state/testing";
 import type { Task } from "../state/types";
 import { startRpc } from "./rpc";
 import { checkEvidence } from "./proof";
-import { cardFromThread, decide, finishTask, mergeCards, pauseTask, resumeTask, sleptFor, startTask, stopStalledCommands, tell, turnUsage } from "./tasks";
+import { cardFromThread, decide, finishTask, markLimited, mergeCards, pauseTask, resumeTask, sleptFor, startTask, stopStalledCommands, tell, turnUsage } from "./tasks";
 
 // What the Orbit jobs of 11-06 to 11-14 ran into: another job's words read as the user's, a job
 // failed by Ondra's own new session, a stale "released" summary on a failed job, a failed job
@@ -278,6 +278,23 @@ describe("a job that fails after it had finished once", () => {
 
     expect(task("job").summary).toBeUndefined();
     expect(task("job").unverified).toBeUndefined();
+  });
+});
+
+describe("a job whose account is out of room", () => {
+  // the limit lifted: the next test starts with room
+  afterEach(() => markLimited("default", 0));
+
+  it("says the limit, not a sign-in, when the engine can't get through on it", async () => {
+    await working([job()]);
+    markLimited("default");
+    const signIn = `Authentication failed for "anthropic". Credentials may have expired or network is unavailable. Run '/login anthropic' to re-authenticate.`;
+    emit({ type: "message_end", message: { role: "assistant", stopReason: "error", errorMessage: signIn } });
+    emit({ type: "agent_settled" });
+    await vi.waitFor(() => expect(task("job").status).toBe("failed"));
+
+    expect(task("job").error).toMatch(/^사용 한도 도달/);
+    expect(task("job").error).not.toContain("로그인");
   });
 });
 

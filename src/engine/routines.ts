@@ -17,7 +17,7 @@ import { toast } from "../state/ui";
 import { t } from "../i18n";
 import { eventText, newEvents, parseEvents, searchFilter } from "./routineEvents";
 import { dayTime, describeWhen, LATE_OK, nextRun } from "./routineTime";
-import { archiveTask, createTask, finished, lastReport } from "./tasks";
+import { accountFull, agentAccount, archiveTask, autoRouted, chooseAccount, createTask, finished, lastReport, resetsAt, spareAccount } from "./tasks";
 import { relay } from "./jobs";
 import { splitProjectId } from "../state/mirror";
 import { viaHost } from "./hosts";
@@ -133,6 +133,8 @@ export function runRoutine(id: string, o: { now?: number; happened?: string; man
     return undefined;
   }
   const last = r.lastTask ? taskById(r.lastTask) : undefined;
+  // out of room: it stays due and starts once the limit lifts (one started by hand still runs)
+  if (!o.manual && waitsForLimit(r)) return undefined;
   // the next run waits for the last one to end: a pile of runs (or of queued messages) helps no one
   if (last && !finished(last) && !o.manual) {
     patchRoutine(id, { lastStatus: "skipped", nextAt: nextRun(r.when, now) });
@@ -173,6 +175,26 @@ export function runRoutine(id: string, o: { now?: number; happened?: string; man
     ...(r.when.kind === "once" ? { enabled: false } : {}),
   });
   return taskId;
+}
+
+/** The account a run starts on: the last run's when it carries on in it, else the one a new job gets. */
+function runAccount(r: Routine, last: Task | undefined): string | undefined {
+  if (r.mode === "continue" && last) return last.accountId;
+  return r.accountId ?? (r.agent ? agentAccount(r.space, r.agent.channel) : undefined) ?? (chooseAccount(r.space, r.title) || undefined);
+}
+
+/**
+ * Its account is out of room (the provider refused it, or a plan window is full) and 자동 has no other
+ * with room: a run would only fail, so it waits until the limit lifts. A routine run on another
+ * device is that device's to judge.
+ */
+export function waitsForLimit(r: Routine): boolean {
+  if (r.host || r.alarm) return false;
+  const last = r.lastTask ? taskById(r.lastTask) : undefined;
+  const account = runAccount(r, last);
+  if (!account || !accountFull(account)) return false;
+  const moves = autoRouted({ space: r.space, accountPinned: r.mode === "continue" ? last?.accountPinned : undefined }) && !!spareAccount(r.space, account);
+  return !moves;
 }
 
 /** Is a timed routine due? A time missed long ago (asleep, closed) still runs, once. A snoozed alarm is due at its snooze. */
@@ -248,6 +270,8 @@ export async function pollRoutine(r: Routine, now = Date.now()): Promise<void> {
   if (r.when.kind !== "event" || !r.enabled || r.draft) return;
   const p = r.project ? projectById(r.project) : undefined;
   if (!p) return;
+  // what came in meanwhile is still new when the limit lifts
+  if (waitsForLimit(r)) return;
   const when = r.when;
   const search = searchFilter(when.event) ? (when.filter ?? "") : "";
   let raw = "";
@@ -355,6 +379,11 @@ export function routineLine(r: Routine, now = Date.now()): string {
   if (r.alarm && !r.enabled && r.when.kind === "once" && r.runs > 0) return t("울렸어요");
   if (!r.enabled) return t("꺼짐");
   if (r.lastStatus === "running") return t("실행 중");
+  if ((r.when.kind === "event" || (r.nextAt !== undefined && r.nextAt <= now)) && waitsForLimit(r)) {
+    const last = r.lastTask ? taskById(r.lastTask) : undefined;
+    const at = resetsAt(runAccount(r, last) ?? "", now);
+    return at ? t("사용 한도 · {when}에 다시 돌아요", { when: dayTime(at, now) }) : t("사용 한도 · 한도가 풀리면 다시 돌아요");
+  }
   if (r.when.kind === "event") return r.lastError ? t("확인 못 함: {why}", { why: r.lastError.slice(0, 60) }) : t("{n}분마다 확인해요", { n: EVENT_EVERY / 60_000 });
   if (r.nextAt) {
     const d = new Date(r.nextAt);

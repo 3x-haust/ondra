@@ -8,7 +8,8 @@ import { CAPTAIN_SYSTEM } from "./prompts";
 import { eventText, newEvents, parseEvents } from "./routineEvents";
 import { addRoutine, ALARM_LATE, idleRun, NOTHING, pollRoutine, quietRun, ringAlarm, routineById, routineLine, runRoutine, runMessage, saidNothing, saveRoutine, settleRun, SNOOZE_MIN, snoozeAlarm, tickRoutines } from "./routines";
 import { dayTime, describeWhen, nextRun, parseWhen } from "./routineTime";
-import { agentOf } from "./tasks";
+import { agentOf, markLimited } from "./tasks";
+import { refreshLimits } from "../state/limits";
 import { markDead } from "./rpc";
 
 // local wall times: the tests run in whatever zone the machine has
@@ -241,6 +242,36 @@ describe("routine runs", () => {
     expect(routineById(r.id)!.nextAt).toBeGreaterThan(Date.now());
     expect(CAPTAIN_SYSTEM).toContain('"routine"');
     expect(CAPTAIN_SYSTEM).toContain('"draft": true');
+  });
+
+  it("waits while its account is out of room, and runs once when the limit lifts", async () => {
+    setState("accounts", [{ id: "lim", label: "lim", space: "home", providers: ["anthropic"], model: "", badModels: [], stats: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } }] as never);
+    setState("accountPick", {});
+    const timed = make();
+    const event = make({ when: { kind: "event", event: "pr" } });
+    saveRoutine(timed.id, { nextAt: Date.now() - 60_000 });
+    const watch = vi.spyOn(native, "ghWatch").mockResolvedValue("[]");
+    vi.spyOn(native, "spaceEnv").mockResolvedValue([]);
+    // the provider refused it, and says its 5-hour window is used up until 2 hours from now
+    const resets = Date.now() + 2 * 3_600_000;
+    const windows = vi.spyOn(native, "accountLimits").mockResolvedValue([{ provider: "anthropic", window: 300, used: 100, resetsAt: resets }]);
+    await refreshLimits("lim", true);
+    markLimited("lim");
+
+    await tickRoutines(Date.now());
+    expect(routineById(timed.id)!.runs).toBe(0);
+    expect(watch).not.toHaveBeenCalled();
+    expect(routineLine(routineById(timed.id)!)).toBe(`사용 한도 · ${dayTime(resets)}에 다시 돌아요`);
+    // started by hand, it still runs
+    expect(runRoutine(event.id, { manual: true })).toBeDefined();
+
+    // the window started over
+    windows.mockResolvedValue([{ provider: "anthropic", window: 300, used: 2, resetsAt: Date.now() + 5 * 3_600_000 }]);
+    await refreshLimits("lim", true);
+    markLimited("lim", 0);
+    await tickRoutines(Date.now() + 60_000);
+    expect(routineById(timed.id)!.runs).toBe(1);
+    expect(watch).toHaveBeenCalled();
   });
 
   it("runMessage gives the event part and the quiet rule", () => {

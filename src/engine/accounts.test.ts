@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { setState, state } from "../state/store";
-import { accountFull, autoRouted, chooseAccount, hitLimit, isUsageLimit, markLimited, movesAt, spaceAccount, spareAccount } from "./tasks";
+import { accountFull, autoRouted, chooseAccount, hitLimit, markLimited, movesAt, spaceAccount, spareAccount } from "./tasks";
+import { isUsageLimit } from "./rpc";
 
 describe("accounts stay in their space", () => {
   it("never picks another space's account", () => {
