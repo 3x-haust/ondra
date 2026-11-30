@@ -17,7 +17,7 @@ import { decide, resumeTask, startTask, tell } from "../engine/tasks";
 import { costDetail, jobCost } from "../ui/cost";
 import { ago, compact, IssueTag, long, soon, statusLabel, taskTitle, tokens } from "../ui/bits";
 import { browserStreamPort } from "../lib/native";
-import { srcOf } from "../engine/far";
+import { HostCtx, srcOf } from "../engine/far";
 import { Icon } from "../ui/Icon";
 import { DotGrid } from "../ui/DotGrid";
 import { Markdown } from "../ui/Markdown";
@@ -941,7 +941,9 @@ function Drawer(props: { t: Task; onClose: () => void }) {
         >
           <div class="cv-dr-now">
             <StatusRow t={job()} sheet />
-            <Markdown class="cv-dr-result" text={outcome().text} />
+            <HostCtx.Provider value={() => job().host}>
+              <Markdown class="cv-dr-result" text={outcome().text} />
+            </HostCtx.Provider>
             {/* what the card's "확인 안 됨" badge stands for */}
             <Show when={unchecked(job())}>
               <p class="cv-dr-unverified">

@@ -13,6 +13,7 @@ import { agentDecisions, state, tasksShown } from "../state/store";
 import { hostSpaceId, linkWord, mirror, splitSpaceId } from "../state/mirror";
 import { messagesIn } from "../state/shared";
 import { farForgetNote, hostName } from "../engine/hosts";
+import { HostCtx } from "../engine/far";
 import { describeWhen } from "../engine/routineTime";
 import { setView } from "../state/ui";
 import { setSettingsOf } from "./Settings";
@@ -102,6 +103,8 @@ export function AgentView() {
         <PaneControls />
       </header>
 
+      {/* that device's chat: the pictures in it are there */}
+      <HostCtx.Provider value={host}>
       <Show when={part() === "talk"}>
         <Show when={msgs().length || asks().length} fallback={<p class="agent-empty">{t("디스코드에서 {name}에게 말을 걸면 여기에 남아요", { name: a().name })}</p>}>
           <div class="thread" ref={(el) => onCleanup(keepBottom(el, undefined, { key: () => inSpace(state.space, "agent/talk") }))}>
@@ -129,6 +132,7 @@ export function AgentView() {
           </div>
         </Show>
       </Show>
+      </HostCtx.Provider>
 
       <Show when={part() === "work"}>
         <div class="agent-part" ref={scrollKept(() => inSpace(state.space, `agent/${part()}`))}>
