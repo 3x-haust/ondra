@@ -574,6 +574,8 @@ export default {
   "내 PR에 댓글·리뷰가 달리면": "When my PRs get comments or reviews",
   "내게 리뷰 요청이 오면": "When I'm asked to review",
   "다음 실행 {when}": "Next run {when}",
+  "사용 한도 · {when}에 다시 돌아요": "Usage limit · runs again at {when}",
+  "사용 한도 · 한도가 풀리면 다시 돌아요": "Usage limit · runs again once it resets",
   "루틴": "Routines",
   "루틴 «{name}» 실행": "Routine «{name}» run",
   "루틴 «{name}»: {when}": "Routine «{name}»: {when}",
