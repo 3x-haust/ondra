@@ -18,7 +18,7 @@ import { switchSpace } from "../state/workspace";
 import { discarded } from "../state/progress";
 import { fsFiles, pickFolder } from "../lib/native";
 import { rememberPickedFiles } from "../engine/pickedFiles";
-import { listFiles, sendFiles, srcOf } from "../engine/far";
+import { HostCtx, listFiles, sendFiles, srcOf } from "../engine/far";
 import { splitProjectId } from "../state/mirror";
 import { jobShot, resultOfTask } from "../engine/results";
 import { expand, tilde } from "../engine/rpc";
@@ -887,6 +887,8 @@ export function MainView() {
         )}
       </Show>
       <Show when={!drafting()}>
+      {/* on another device: what is attached was sent there, and its jobs' pictures are there */}
+      <HostCtx.Provider value={() => computer()?.host}>
       <header class="head" data-tauri-drag-region>
         <SidebarToggle />
         <h1 class="head-title">
@@ -979,6 +981,7 @@ export function MainView() {
           </div>
         </div>
       </Show>
+      </HostCtx.Provider>
       </Show>
     </div>
   );
