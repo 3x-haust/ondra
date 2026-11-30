@@ -70,6 +70,13 @@ export const toolOn = (r: Row) => {
   return r.optional ? extra.includes(r.name) : r.mcp ? !isOff(r.name, extra) : true;
 };
 
+/** switch a tool on or off for jobs: an optional tool is listed by name when on; an MCP tool by "-name" when off */
+export const turnTool = (r: Pick<Row, "name" | "mcp">, on: boolean) => {
+  const entry = r.mcp ? `-${r.name}` : r.name;
+  const add = r.mcp ? !on : on;
+  setState("settings", "extraTools", (l) => (add ? [...new Set([...(l ?? []), entry])] : (l ?? []).filter((n) => n !== entry)));
+};
+
 export function ToolsTab() {
   const [force, setForce] = createSignal(0);
   const [data] = createResource(() => ({ n: force() }), ({ n }) => loadWorkerTools(n > 0));
@@ -84,12 +91,6 @@ export function ToolsTab() {
       .map((g) => ({ ...g, rows: g.rows.filter((r) => !k || `${r.name} ${r.line} ${r.full} ${r.source}`.toLowerCase().includes(k)) }))
       .filter((g) => g.rows.length);
   });
-  // an optional tool is listed by name when on; an MCP tool by "-name" when off
-  const turn = (r: Row, on: boolean) => {
-    const entry = r.mcp ? `-${r.name}` : r.name;
-    const add = r.mcp ? !on : on;
-    setState("settings", "extraTools", (l) => (add ? [...new Set([...(l ?? []), entry])] : (l ?? []).filter((n) => n !== entry)));
-  };
   const toggle = (key: string) => {
     // selecting text in an open row doesn't fold it
     if (window.getSelection()?.toString()) return;
@@ -147,7 +148,7 @@ export function ToolsTab() {
                                 role="switch"
                                 aria-checked={toolOn(r)}
                                 aria-label={r.name}
-                                onClick={(e) => (e.stopPropagation(), turn(r, !toolOn(r)))}
+                                onClick={(e) => (e.stopPropagation(), turnTool(r, !toolOn(r)))}
                               >
                                 <i />
                               </button>

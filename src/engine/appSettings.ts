@@ -81,7 +81,7 @@ export const SETTINGS: Record<string, Entry> = {
 };
 
 /** the settings of 일반 another connected device may see and change here (Settings › 일반 with that device picked) */
-export const SHARED_SETTINGS = ["theme", "language", "links", "permission", "isolate", "githubWrite", "autoMergeFixes", "appCheck", "learn", "ruleChecks", "skillReflect", "browserPip", "jobSound", "jobSoundVolume", "instructions"] as const;
+export const SHARED_SETTINGS = ["theme", "language", "links", "permission", "isolate", "githubWrite", "autoMergeFixes", "appCheck", "learn", "ruleChecks", "skillReflect", "browserPip", "jobSound", "jobSoundVolume", "instructions", "telemetry"] as const;
 export type SharedSetting = (typeof SHARED_SETTINGS)[number];
 /** their values now */
 export const sharedSettings = (): Record<string, unknown> => Object.fromEntries(SHARED_SETTINGS.map((k) => [k, SETTINGS[k].get()]));
@@ -91,6 +91,24 @@ export async function setShared(key: string, v: unknown): Promise<unknown> {
   const c = checked(key, v);
   if (!c.ok) throw new Error(c.why);
   await SETTINGS[key].set(c.value as never);
+  return SETTINGS[key].get();
+}
+
+/** the Discord agent's settings another device's 에이전트 tab changes (sent to it with the agent, not in SHARED_SETTINGS) */
+export const AGENT_SHARED = ["agent.on", "agent.name", "agent.ownerId", "agent.others", "agent.voice", "agent.space", "agent.account", "agent.channels", "agent.token"] as const;
+/** one changed from there: checked as the agent's are; a new place picks its account again, as the tab here does;
+ *  the token by the name of a secret saved here (its value never leaves this device) */
+export async function setAgentShared(key: string, v: unknown): Promise<unknown> {
+  if (!(AGENT_SHARED as readonly string[]).includes(key)) throw new Error(`no setting ${key}`);
+  if (key === "agent.token") {
+    const r = (await writeSettings({ [key]: v }))[key] as { changed: boolean; why?: string };
+    if (!r.changed) throw new Error(r.why ?? "bad request");
+    return true;
+  }
+  const c = checked(key, v);
+  if (!c.ok) throw new Error(c.why);
+  if (key === "agent.space") await setAgent({ space: c.value === "none" ? undefined : c.value, account: undefined });
+  else await SETTINGS[key].set(c.value as never);
   return SETTINGS[key].get();
 }
 

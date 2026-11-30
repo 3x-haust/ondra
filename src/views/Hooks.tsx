@@ -31,7 +31,15 @@ export const EVENTS: { id: HookEvent; label: string }[] = [
   { id: "start", label: "작업이 시작될 때" },
   { id: "stop", label: "답이 끝날 때" },
 ];
-const forTools = (e: HookEvent) => e === "before_tool" || e === "after_tool";
+export const forTools = (e: HookEvent) => e === "before_tool" || e === "after_tool";
+export const saveHooks = (list: Hook[]) => hooksSave(JSON.stringify(list, null, 2));
+/** a new hook is empty and off */
+export const newHook = (space?: string, p: Partial<Hook> = {}): Hook => ({ id: uid("hk"), event: "before_tool", matcher: "", command: "", enabled: false, space, ...p });
+/** a hook turns on with its first command, and off when the command is cleared */
+export const commandPatch = (h: Hook, command: string): Partial<Hook> => {
+  const has = !!command.trim();
+  return { command, enabled: has ? (h.command.trim() ? h.enabled : true) : false };
+};
 
 export function HooksTab() {
   const [list, setList] = createSignal<Hook[]>([]);
@@ -51,16 +59,12 @@ export function HooksTab() {
   });
   const save = (next: Hook[]) => {
     setList(next);
-    hooksSave(JSON.stringify(next, null, 2)).catch((e) => toast(t("저장하지 못했어요 · {e}", { e: String(e) }), "bad"));
+    saveHooks(next).catch((e) => toast(t("저장하지 못했어요 · {e}", { e: String(e) }), "bad"));
   };
   const patch = (id: string, p: Partial<Hook>) => save(list().map((h) => (h.id === id ? { ...h, ...p } : h)));
-  // a new hook is empty and off; it turns on with its first command, and off when the command is cleared
-  const setCommand = (h: Hook, command: string) => {
-    const has = !!command.trim();
-    patch(h.id, { command, enabled: has ? (h.command.trim() ? h.enabled : true) : false });
-  };
+  const setCommand = (h: Hook, command: string) => patch(h.id, commandPatch(h, command));
   const add = () => {
-    save([...list(), { id: uid("hk"), event: "before_tool", matcher: "", command: "", enabled: false, space: space() }]);
+    save([...list(), newHook(space())]);
     requestAnimationFrame(() => [...document.querySelectorAll<HTMLTextAreaElement>(".hk-cmd")].pop()?.focus());
   };
 

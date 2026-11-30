@@ -27,7 +27,7 @@ import { isAgentChat, onWrite, ownSpaces, projectById, setState, spaceById, stat
 import { applyUi, sharedUi, uiSpace } from "../state/shared";
 import { viewState } from "../state/viewState";
 import { onDraft } from "../state/drafts";
-import { sharedSettings, setShared } from "./appSettings";
+import { sharedSettings, setAgentShared, setShared } from "./appSettings";
 import * as captain from "./captain";
 import { permissionOf } from "../state/persist";
 import type { CaptainMessage, Decision, SpaceId, Task } from "../state/types";
@@ -378,6 +378,16 @@ const SHARED_CALLS: Record<string, (c: Conn, args: unknown[]) => unknown> = {
   settingsPage: async (c, [tab, l]) => {
     if (!sharesWith(c) || typeof tab !== "string") throw new Error("bad request");
     return (await import("../views/farPages")).farPage(tab, l === "en" ? "en" : "ko");
+  },
+  // a change made in that device's Settings to a tab of this device's (views/farPages.ts): the tab as it is now
+  settingsChange: async (c, [tab, change, l]) => {
+    if (!sharesWith(c) || typeof tab !== "string") throw new Error("bad request");
+    return (await import("../views/farPages")).farChange(tab, change as never, l === "en" ? "en" : "ko");
+  },
+  // that device's 에이전트 tab: one of the Discord agent's settings here (the token never: it stays in this keychain)
+  setAgentSetting: (c, [key, value]) => {
+    if (!showsAgent(c)) throw new Error("bad request");
+    return setAgentShared(String(key), value);
   },
   // 잊기 in that device's 에이전트 tab: one of the agent's own notes here
   agentForget: (c, [id]) => {

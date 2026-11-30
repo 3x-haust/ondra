@@ -94,6 +94,16 @@ export async function addServer(space: string, name: string, server: Server, sec
   await mcpSave(space, { ...all, [name]: server });
 }
 
+/** a server named by the user: an address is a remote server; anything else a command run on this device */
+export async function addCustomServer(space: string, typedName: string, at: string): Promise<string> {
+  const name = serverName(typedName);
+  const where = at.trim();
+  if (!name || !where) throw new Error("bad request");
+  const parts = where.split(/\s+/);
+  await addServer(space, name, /^https?:\/\//.test(where) ? serverConfig({ name, url: where }) : serverConfig({ name, command: parts[0], args: parts.slice(1) }));
+  return name;
+}
+
 export async function removeServer(space: string, name: string): Promise<void> {
   // its sign-in goes too, then its entry and its secret
   await mcpCli(space, ["logout", name]).catch(() => undefined);
