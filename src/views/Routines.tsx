@@ -3,9 +3,9 @@
 // this Mac's projects and the other Macs' ones: a routine on another device's project runs there.
 // An alarm is a routine with no job: its words, a time and a repeat (no project, no way of running);
 // when it rings the chat gets a line (AlarmLine) and the Mac a notice with a sound.
-import { createMemo, createSignal, For, Show } from "solid-js";
+import { createContext, createMemo, createSignal, For, Show, useContext } from "solid-js";
 import { projectById, projectsShown, state } from "../state/store";
-import type { Route, Routine, RoutineEvent, RoutineWhen } from "../state/types";
+import type { Route, Routine, RoutineEvent, RoutineWhen, SpaceId } from "../state/types";
 import { openTask, setView, toast } from "../state/ui";
 import { Icon } from "../ui/Icon";
 import { t } from "../i18n";
@@ -33,8 +33,49 @@ const localInput = (at: number) => {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 };
 
+/** what the routines page reads and changes: this device's routines, or a connected device's
+ *  (views/FarRoutines.tsx), so the page is the same for both */
+export interface RoutineSource {
+  /** that device's workspaces to pick from (none: this device's own, as SpacePick has them) */
+  spaces?: () => { id: string; label: string }[];
+  /** the routines of a workspace, the one being made among them */
+  list: (space: SpaceId) => Routine[];
+  /** its state: next time, last run, off */
+  line: (r: Routine) => string;
+  projectName: (id: string) => string | undefined;
+  projects: (space: SpaceId) => { id: string; label: string }[];
+  save: (id: string, patch: Partial<Routine>) => void;
+  /** a routine being made: kept until 저장 */
+  add: (d: Parameters<typeof addRoutine>[0]) => string;
+  remove: (id: string) => void;
+  run: (id: string) => void;
+  /** its last run, to open (none: not here) */
+  last?: (r: Routine) => (() => void) | undefined;
+}
+
+const localRoutines: RoutineSource = {
+  list: (space) => [...routinesIn(space).filter((r) => !r.agent), ...(state.routines ?? []).filter((r) => r.space === space && r.draft && !r.agent && editing() === r.id)],
+  line: (r) => routineLine(r),
+  projectName: (id) => projectById(id)?.name,
+  projects: (space) => projectsShown(space).map((p) => ({ id: p.id, label: p.host ? `${p.name} · ${p.hostName ?? t("기기")}` : p.name })),
+  save: (id, patch) => saveRoutine(id, patch),
+  add: (d) => addRoutine(d),
+  remove: (id) => removeRoutine(id),
+  run: (id) => {
+    const job = runRoutine(id, { manual: true });
+    if (job) openTask(job);
+  },
+  last: (r) => {
+    const id = r.lastTask ? (runsOf(r.id).slice(-1)[0]?.id ?? r.lastTask) : undefined;
+    return id ? () => openTask(id) : undefined;
+  },
+};
+const Source = createContext<RoutineSource>(localRoutines);
+export const RoutineSourceOf = Source.Provider;
+
 /** The form for one routine: what, where, when, how. Saves into a copy until 저장. */
 function Editor(props: { r: Routine; onDone: () => void }) {
+  const src = useContext(Source);
   const r = props.r;
   const [title, setTitle] = createSignal(r.title);
   const [prompt, setPrompt] = createSignal(r.prompt);
@@ -48,7 +89,7 @@ function Editor(props: { r: Routine; onDone: () => void }) {
   const [filter, setFilter] = createSignal(r.when.kind === "event" ? (r.when.filter ?? "") : "");
   const [mode, setMode] = createSignal(r.mode);
   const [quiet, setQuiet] = createSignal(r.quiet);
-  const projects = createMemo(() => projectsShown(r.space));
+  const projects = createMemo(() => src.projects(r.space));
 
   const when = (): RoutineWhen | undefined => {
     switch (kind()) {
@@ -72,11 +113,11 @@ function Editor(props: { r: Routine; onDone: () => void }) {
     if (!w || problem()) return;
     if (alarm) {
       // an alarm's name is its words; it stays in the chat it was set in
-      saveRoutine(r.id, { title: prompt().trim().slice(0, 80), prompt: prompt().trim(), when: w, snoozeAt: undefined, ...(r.draft ? { draft: false, enabled: true } : {}) });
+      src.save(r.id, { title: prompt().trim().slice(0, 80), prompt: prompt().trim(), when: w, snoozeAt: undefined, ...(r.draft ? { draft: false, enabled: true } : {}) });
       toast(t("알람 «{name}»: {when}", { name: prompt().trim().slice(0, 40), when: describeWhen(w) }));
       return props.onDone();
     }
-    saveRoutine(r.id, { title: title().trim() || prompt().trim().slice(0, 40), prompt: prompt().trim(), project: project() || undefined, when: w, mode: mode(), quiet: quiet(), ...(r.draft ? { draft: false, enabled: true } : {}) });
+    src.save(r.id, { title: title().trim() || prompt().trim().slice(0, 40), prompt: prompt().trim(), project: project() || undefined, when: w, mode: mode(), quiet: quiet(), ...(r.draft ? { draft: false, enabled: true } : {}) });
     toast(t("루틴 «{name}»: {when}", { name: title().trim() || prompt().trim().slice(0, 40), when: describeWhen(w) }));
     props.onDone();
   };
@@ -131,7 +172,7 @@ function Editor(props: { r: Routine; onDone: () => void }) {
       <div class="rt-line">
         <select class="select" value={project()} onChange={(e) => setProject(e.currentTarget.value)} aria-label={t("프로젝트")}>
           <option value="">{t("프로젝트 없이")}</option>
-          <For each={projects()}>{(p) => <option value={p.id}>{p.host ? `${p.name} · ${p.hostName ?? t("기기")}` : p.name}</option>}</For>
+          <For each={projects()}>{(p) => <option value={p.id}>{p.label}</option>}</For>
         </select>
         <select class="select" value={mode()} onChange={(e) => setMode(e.currentTarget.value as Routine["mode"])} aria-label={t("실행 방식")}>
           <option value="continue">{t("지난 실행에 이어서")}</option>
@@ -154,39 +195,40 @@ function Editor(props: { r: Routine; onDone: () => void }) {
 }
 
 /** the form closed: a draft made here goes (one main proposed stays as its card) */
-const stopEditing = (r: Routine) => (r.draft && !r.from ? removeRoutine(r.id) : undefined, setEditing(null));
+const stopEditing = (r: Routine, src: RoutineSource = localRoutines) => (r.draft && !r.from ? src.remove(r.id) : undefined, setEditing(null));
 
 /** One routine's row: on/off, name, when · where · next, and its actions. */
 export function RoutineRow(props: { r: Routine }) {
+  const src = useContext(Source);
   const r = () => props.r;
   const [confirm, setConfirm] = createSignal(false);
-  const where = () => (r().project ? (projectById(r().project)?.name ?? t("지운 프로젝트")) : "");
-  const last = () => (r().lastTask ? runsOf(r().id).slice(-1)[0]?.id ?? r().lastTask : undefined);
+  const where = () => (r().project ? (src.projectName(r().project!) ?? t("지운 프로젝트")) : "");
+  const last = () => src.last?.(r());
   return (
     <Show
       when={editing() !== r().id}
-      fallback={<Editor r={r()} onDone={() => stopEditing(r())} />}
+      fallback={<Editor r={r()} onDone={() => stopEditing(r(), src)} />}
     >
       <div class="rt-row" classList={{ off: !r().enabled }}>
-        <Switch_ on={r().enabled} set={(on) => saveRoutine(r().id, { enabled: on })} label={r().enabled ? t("켜짐") : t("꺼짐")} />
+        <Switch_ on={r().enabled} set={(on) => src.save(r().id, { enabled: on })} label={r().enabled ? t("켜짐") : t("꺼짐")} />
         <button class="rt-main" onClick={() => setEditing(r().id)} title={r().prompt}>
           <b><Show when={r().alarm}><Icon name="bell" size={13} class="rt-bell" /></Show>{r().title}</b>
-          <span class="rt-sub">{[r().alarm ? t("알람") : "", describeWhen(r().when), r().alarm ? "" : where(), routineLine(r())].filter(Boolean).join(" · ")}</span>
+          <span class="rt-sub">{[r().alarm ? t("알람") : "", describeWhen(r().when), r().alarm ? "" : where(), src.line(r())].filter(Boolean).join(" · ")}</span>
         </button>
         <Show
           when={!confirm()}
           fallback={
             <>
-              <button class="btn sm danger" onClick={() => (removeRoutine(r().id), setConfirm(false))}>{t("삭제")}</button>
+              <button class="btn sm danger" onClick={() => (src.remove(r().id), setConfirm(false))}>{t("삭제")}</button>
               <button class="btn ghost sm" onClick={() => setConfirm(false)}>{t("취소")}</button>
             </>
           }
         >
           <Show when={!r().alarm && last()}>
-            <button class="icon-btn sm" title={t("최근 실행 보기")} aria-label={t("최근 실행 보기")} onClick={() => openTask(last()!)}><Icon name="history" size={14} /></button>
+            <button class="icon-btn sm" title={t("최근 실행 보기")} aria-label={t("최근 실행 보기")} onClick={() => last()?.()}><Icon name="history" size={14} /></button>
           </Show>
           <Show when={!r().alarm}>
-            <button class="icon-btn sm" title={t("지금 실행")} aria-label={t("지금 실행")} onClick={() => { const id = runRoutine(r().id, { manual: true }); if (id) openTask(id); }}><Icon name="play" size={14} /></button>
+            <button class="icon-btn sm" title={t("지금 실행")} aria-label={t("지금 실행")} onClick={() => src.run(r().id)}><Icon name="play" size={14} /></button>
           </Show>
           <button class="icon-btn sm" title={t("삭제")} aria-label={t("삭제")} onClick={() => setConfirm(true)}><Icon name="trash" size={14} /></button>
         </Show>
@@ -196,22 +238,32 @@ export function RoutineRow(props: { r: Routine }) {
 }
 
 export function RoutinesSettings() {
+  return <RoutinesPage src={localRoutines} />;
+}
+
+/** Settings › 루틴, of this device or a connected one (`src`) */
+export function RoutinesPage(props: { src: RoutineSource }) {
+  const src = props.src;
   // opened on a routine (a chat card's 수정): its workspace
   const [space, setSpace] = createSpacePick(() => routineById(editing() ?? "")?.space ?? state.space);
+  // that device's: the one picked while it has it, else its first
+  const [farSpace, setFarSpace] = createSignal<SpaceId>();
+  const spaceNow = () => (src.spaces ? (src.spaces().find((x) => x.id === farSpace()) ?? src.spaces()[0])?.id ?? "" : space());
   // another workspace picked: the form open in this one closes
   const pick = (id: string) => {
-    const r = routineById(editing() ?? "");
-    if (r) stopEditing(r);
-    setSpace(id);
+    const r = src.list(spaceNow()).find((x) => x.id === editing());
+    if (r) stopEditing(r, src);
+    if (src.spaces) setFarSpace(id);
+    else setSpace(id);
   };
   // the Discord agent's are in its tab
-  const list = () => [...routinesIn(space()).filter((r) => !r.agent), ...(state.routines ?? []).filter((r) => r.space === space() && r.draft && !r.agent && editing() === r.id)];
-  const add = () => setEditing(addRoutine({ space: space(), title: "", prompt: "", when: { kind: "daily", time: "09:00", days: [1, 2, 3, 4, 5] }, mode: "continue", draft: true }));
-  const addAlarm = () => setEditing(addRoutine({ space: space(), title: "", prompt: "", when: { kind: "once", at: Date.now() + 3_600_000 }, mode: "fresh", quiet: false, alarm: true, draft: true }));
+  const list = () => src.list(spaceNow());
+  const add = () => setEditing(src.add({ space: spaceNow(), title: "", prompt: "", when: { kind: "daily", time: "09:00", days: [1, 2, 3, 4, 5] }, mode: "continue", draft: true }));
+  const addAlarm = () => setEditing(src.add({ space: spaceNow(), title: "", prompt: "", when: { kind: "once", at: Date.now() + 3_600_000 }, mode: "fresh", quiet: false, alarm: true, draft: true }));
   return (
-    <>
+    <Source.Provider value={src}>
       <PageHead tab="routines">
-        <SpacePick space={space()} onPick={pick} />
+        <SpacePick space={spaceNow()} onPick={pick} spaces={src.spaces?.()} />
         <Show when={list().length}>
           <button class="btn sm" onClick={addAlarm}><Icon name="bell" size={14} />{t("알람 추가")}</button>
           <button class="btn sm" onClick={add}><Icon name="plus" size={14} />{t("추가")}</button>
@@ -230,7 +282,7 @@ export function RoutinesSettings() {
           {(r) => <RoutineRow r={r} />}
         </For>
       </div>
-    </>
+    </Source.Provider>
   );
 }
 

@@ -3,7 +3,7 @@
 // given), and opens the job the pet was clicked on. A pet job makes new pets (skills/pet-maker)
 // and sends {"type":"pet","id":…} to put one on.
 import { createEffect, on } from "solid-js";
-import { onEvent, petImport, petOpened, petSay, petSet, type PetConfig, type PetWord } from "../lib/native";
+import { onEvent, petDelete, petImport, petOpened, petSay, petSet, type PetConfig, type PetWord } from "../lib/native";
 import { toast } from "../state/ui";
 import { t } from "../i18n";
 import { decisionFor, setState, state, taskById } from "../state/store";
@@ -63,6 +63,19 @@ export function wearPet(id: string) {
   // made again (a pet already out): its pictures are new, so the pets load them again
   setState("settings", "pet", { ...petConfig(), on: true, ids: ids.includes(clean) ? ids : [...ids, clean].slice(-MAX_PETS), v: Date.now() });
 }
+export type { PetConfig };
+
+/** A pet thrown away: its pictures, and it off the screen, its name and size forgotten. */
+export async function removePet(id: string) {
+  await petDelete(id);
+  const ids = petConfig().ids.filter((x) => x !== id);
+  const names = { ...(state.settings.pet?.names ?? {}) };
+  const sizes = { ...(state.settings.pet?.sizes ?? {}) };
+  delete names[id];
+  delete sizes[id];
+  setState("settings", "pet", { ...petConfig(), ids: ids.length ? ids : ["default"], names, sizes });
+}
+
 /** Settings: a pet clicked in the list goes on screen, or comes off it. */
 export const pickPet = (id: string) => setState("settings", "pet", { ...petConfig(), on: true, ids: togglePet(petIds(), id) });
 

@@ -211,6 +211,8 @@ export const worktreeRemove = (repo: string, path: string, branch: string, keepB
 /** Every file in a folder, relative paths (git-tracked + new, or a capped walk). */
 /** Git repos in a folder, one or two levels down (worktrees left out). */
 export const fsRepos = (root: string) => call<string[]>("fs_repos", { root }, ["/Users/me/Work/projects/acme", "/Users/me/Work/projects/acme-web"]);
+/** the folders right in a folder, by name */
+export const fsDirs = (path: string) => call<string[]>("fs_dirs", { path }, ["Work", "Personal", "Documents"]);
 export const fsFiles = (cwd: string, scoped = false) => call<string[]>("fs_files", { cwd, scoped }, ["src/router.ts", "src/auth/session.ts", "src/auth/oauth.ts", "README.md", "package.json"]);
 export interface FileText {
   text: string | null;

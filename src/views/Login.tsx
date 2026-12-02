@@ -14,7 +14,7 @@ import { Logo } from "../ui/Logos";
 import { t } from "../i18n";
 import { ignoredKey, noModifiers } from "../lib/shortcuts";
 
-interface Provider {
+export interface Provider {
   id: string;
   name: string;
   authType: "oauth" | "api_key";
@@ -43,10 +43,70 @@ const say = (m: string) =>
     .replace(/^Complete login in your browser.*$/i, () => t("로그인 후 주소 붙여넣기"))
     .replace(/^Enter (.+) API key:?$/i, (_, name) => t("{name} API 키", { name }));
 
-export function LoginSheet(props: { accountId: string; title?: string; onClose: () => void; /** open on the other services and API keys */ more?: boolean }) {
-  const agent = `login:${props.accountId}:${Date.now()}`;
+/** what signs in: this device's engine (localLogin), or a connected device's, reached from here (farLogin) */
+export interface LoginDriver {
+  /** started; the engine's events go to `on` */
+  start(on: (ev: any) => void): Promise<void>;
+  providers(): Promise<Provider[]>;
+  /** done once signed in (the account's logins read again) */
+  login(p: Provider): Promise<void>;
+  reply(id: string, value: string): void;
+  /** the sign-in under way stops; true when it started over (the list to read again) */
+  cancel(): Promise<boolean>;
+  close(): void;
+}
+
+export function localLogin(accountId: string): LoginDriver {
+  const agent = `login:${accountId}:${Date.now()}`;
+  // one login at a time per engine: the first event tells us its id (for cancel)
+  let loginId = "";
+  let ready: Promise<void> = Promise.resolve();
+  const spawn = async () => agentSpawn(agent, engine.info.home, ["--no-session", "--no-tools"], await accountEnv(accountId));
+  return {
+    start: (on) => {
+      listen(agent, { event: (ev) => ((ev.loginId && (loginId = ev.loginId)), on(ev)) });
+      ready = spawn();
+      return ready;
+    },
+    providers: async () => {
+      await ready;
+      return (await request(agent, { type: "get_login_providers" }, 30_000)).providers as Provider[];
+    },
+    login: async (p) => {
+      loginId = "";
+      await ready;
+      try {
+        await request(agent, { type: "login", provider: p.id, authType: p.authType }, 15 * 60_000);
+      } finally {
+        loginId = "";
+      }
+      const list = await accountProviders(accountId);
+      updateAccount(accountId, (a) => (a.providers = list));
+      void refreshModels(accountId, true);
+    },
+    reply: (id, value) => void agentSend(agent, { type: "extension_ui_response", id, value }),
+    cancel: async () => {
+      if (loginId) {
+        await request(agent, { type: "login_cancel", loginId }, 5_000).catch(() => {});
+        return false;
+      }
+      // nothing heard yet: start over with a fresh engine
+      await agentKill(agent);
+      ready = spawn();
+      await ready;
+      return true;
+    },
+    close: () => {
+      if (loginId) void agentSend(agent, { type: "login_cancel", loginId }).catch(() => {});
+      setTimeout(() => void agentKill(agent), 300);
+    },
+  };
+}
+
+export function LoginSheet(props: { accountId: string; title?: string; onClose: () => void; /** open on the other services and API keys */ more?: boolean; driver?: LoginDriver }) {
+  const driver = props.driver ?? localLogin(props.accountId);
   // the last list shows at once; the engine (≈2s to start) refreshes it behind
-  const KEY = `ondra.loginProviders.${props.accountId}`;
+  const KEY = `ondra.loginProviders.${props.driver ? "far" : props.accountId}`;
   const kept = (): Provider[] | null => {
     try {
       return JSON.parse(localStorage.getItem(KEY) ?? "null");
@@ -60,17 +120,14 @@ export function LoginSheet(props: { accountId: string; title?: string; onClose: 
   const [more, setMore] = createSignal(!!props.more);
   const [q, setQ] = createSignal("");
   const [answer, setAnswer] = createSignal("");
-  let loginId = "";
-  /** the engine is up (a kept list can be clicked before it is) */
-  let ready: Promise<void> = Promise.resolve();
   let opened = "";
 
   const load = async () => {
     try {
-      const r = await request(agent, { type: "get_login_providers" }, 30_000);
-      setProviders(r.providers as Provider[]);
+      const list = await driver.providers();
+      setProviders(list);
       try {
-        localStorage.setItem(KEY, JSON.stringify(r.providers));
+        localStorage.setItem(KEY, JSON.stringify(list));
       } catch {
         /* private mode */
       }
@@ -78,54 +135,44 @@ export function LoginSheet(props: { accountId: string; title?: string; onClose: 
       setError(e instanceof Error ? e.message : String(e));
     }
   };
-  onMount(async () => {
-    listen(agent, {
-      event: (ev) => {
-        // one login at a time per engine: the first event tells us its id (for cancel)
-        if (ev.loginId) loginId = ev.loginId;
-        const s = step();
-        if (s.kind !== "busy") return;
-        if (ev.type === "login_event") {
-          const e = ev.event;
-          // a sign-in opens in the system's browser, not the app's: providers refuse embedded
-          // webviews, and the passkeys and saved passwords are there
-          if (e.type === "auth_url") {
-            if (opened !== e.url) (opened = e.url), void openExternal(e.url);
-            setStep({ ...s, url: e.url });
-          } else if (e.type === "device_code") {
-            if (opened !== e.verificationUri) {
-              opened = e.verificationUri;
-              void navigator.clipboard.writeText(e.userCode).catch(() => {});
-              void openExternal(e.verificationUri);
-            }
-            setStep({ ...s, device: { code: e.userCode, uri: e.verificationUri } });
-          } else if (e.type === "progress" || e.type === "info") setStep({ ...s, note: e.message });
-        } else if (ev.type === "login_prompt") {
-          const p: Prompt = { id: ev.id, ...ev.prompt };
-          // "browser or copy code?" has an obvious answer on a Mac with a browser
-          if (p.type === "select" && p.options?.some((o) => o.id === "browser")) return reply(p.id, "browser");
-          setAnswer("");
-          setStep({ ...s, prompt: p });
+  const onEvent = (ev: any) => {
+    const s = step();
+    if (s.kind !== "busy") return;
+    if (ev.type === "login_event") {
+      const e = ev.event;
+      // a sign-in opens in the system's browser, not the app's: providers refuse embedded
+      // webviews, and the passkeys and saved passwords are there
+      if (e.type === "auth_url") {
+        if (opened !== e.url) (opened = e.url), void openExternal(e.url);
+        setStep({ ...s, url: e.url });
+      } else if (e.type === "device_code") {
+        if (opened !== e.verificationUri) {
+          opened = e.verificationUri;
+          void navigator.clipboard.writeText(e.userCode).catch(() => {});
+          void openExternal(e.verificationUri);
         }
-      },
-    });
-    ready = (async () => {
-      await agentSpawn(agent, engine.info.home, ["--no-session", "--no-tools"], await accountEnv(props.accountId));
-    })();
+        setStep({ ...s, device: { code: e.userCode, uri: e.verificationUri } });
+      } else if (e.type === "progress" || e.type === "info") setStep({ ...s, note: e.message });
+    } else if (ev.type === "login_prompt") {
+      const p: Prompt = { id: ev.id, ...ev.prompt };
+      // "browser or copy code?" has an obvious answer on a device with a browser
+      if (p.type === "select" && p.options?.some((o) => o.id === "browser")) return reply(p.id, "browser");
+      setAnswer("");
+      setStep({ ...s, prompt: p });
+    }
+  };
+  onMount(async () => {
     try {
-      await ready;
+      await driver.start(onEvent);
       await load();
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     }
   });
-  onCleanup(() => {
-    if (loginId) void agentSend(agent, { type: "login_cancel", loginId }).catch(() => {});
-    setTimeout(() => void agentKill(agent), 300);
-  });
+  onCleanup(() => driver.close());
 
   const reply = (id: string, value: string) => {
-    void agentSend(agent, { type: "extension_ui_response", id, value });
+    driver.reply(id, value);
     const s = step();
     if (s.kind === "busy" && s.prompt?.id === id) setStep({ ...s, prompt: undefined, note: t("확인 중") });
   };
@@ -134,19 +181,12 @@ export function LoginSheet(props: { accountId: string; title?: string; onClose: 
     opened = "";
     setError("");
     setStep({ kind: "busy", p });
-    loginId = "";
     try {
-      await ready;
-      await request(agent, { type: "login", provider: p.id, authType: p.authType }, 15 * 60_000);
-      loginId = "";
-      const list = await accountProviders(props.accountId);
-      updateAccount(props.accountId, (a) => (a.providers = list));
-      void refreshModels(props.accountId, true);
+      await driver.login(p);
       setStep({ kind: "done", p });
       toast(t("{name}에 로그인했어요", { name: TOP[p.id]?.title ?? p.name }));
       setTimeout(props.onClose, 900);
     } catch (e) {
-      loginId = "";
       const msg = e instanceof Error ? e.message : String(e);
       setStep({ kind: "pick" });
       if (!/abort|cancel/i.test(msg)) setError(msg);
@@ -156,11 +196,8 @@ export function LoginSheet(props: { accountId: string; title?: string; onClose: 
     const s = step();
     if (s.kind !== "busy") return;
     setStep({ kind: "pick" });
-    if (loginId) return void request(agent, { type: "login_cancel", loginId }, 5_000).catch(() => {});
-    // nothing heard yet: start over with a fresh engine
-    void agentKill(agent).then(async () => {
-      await agentSpawn(agent, engine.info.home, ["--no-session", "--no-tools"], await accountEnv(props.accountId));
-      await load();
+    void driver.cancel().then((again) => {
+      if (again) void load();
     });
   };
 
@@ -328,4 +365,50 @@ export function LoginSheet(props: { accountId: string; title?: string; onClose: 
       </div>
     </div>
   );
+}
+
+/** signing in on a connected device from here: its engine signs in, links open in this device's
+ *  browser, and what it asks is answered here (engine/farLogin.ts there) */
+export function farLogin(ask: <R>(o: Record<string, unknown>) => Promise<R>, account: string): LoginDriver {
+  let sid = "";
+  let timer: ReturnType<typeof setInterval> | undefined;
+  let waiting: { ok: () => void; fail: (e: Error) => void } | undefined;
+  let polling = false;
+  const poll = async (on: (ev: any) => void) => {
+    if (polling || !sid) return;
+    polling = true;
+    try {
+      const r = await ask<{ events: any[]; done?: boolean; error?: string; gone?: boolean }>({ op: "poll", sid });
+      for (const ev of r.events) on(ev);
+      if (r.done) waiting?.ok();
+      else if (r.error || r.gone) waiting?.fail(new Error(r.error ?? "cancelled"));
+      if (r.done || r.error || r.gone) waiting = undefined;
+    } catch {
+      /* heard next time */
+    } finally {
+      polling = false;
+    }
+  };
+  return {
+    start: async (on) => {
+      sid = (await ask<{ sid: string }>({ op: "open", account })).sid;
+      timer = setInterval(() => void poll(on), 800);
+    },
+    providers: () => ask({ op: "providers", sid }),
+    login: (p) =>
+      new Promise<void>((ok, fail) => {
+        waiting = { ok, fail };
+        ask({ op: "login", sid, provider: p.id, authType: p.authType }).catch((e) => ((waiting = undefined), fail(e instanceof Error ? e : new Error(String(e)))));
+      }),
+    reply: (id, value) => void ask({ op: "reply", sid, id, value }).catch(() => {}),
+    cancel: async () => {
+      waiting?.fail(new Error("cancelled"));
+      waiting = undefined;
+      return ask<boolean>({ op: "cancel", sid }).catch(() => false);
+    },
+    close: () => {
+      clearInterval(timer);
+      if (sid) void ask({ op: "close", sid }).catch(() => {});
+    },
+  };
 }

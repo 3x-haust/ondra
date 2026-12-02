@@ -388,10 +388,39 @@ const SHARED_CALLS: Record<string, (c: Conn, args: unknown[]) => unknown> = {
     if (!sharesWith(c) || typeof tab !== "string") throw new Error("bad request");
     return (await import("../views/farPages")).farChange(tab, change as never, l === "en" ? "en" : "ko");
   },
-  // that device's 에이전트 tab: one of the Discord agent's settings here (the token never: it stays in this keychain)
+  // a page of this device's settings, read and written whole for that device's Settings (engine/farSettingsHost.ts)
+  settingsRead: async (c, [page, l]) => {
+    if (!sharesWith(c) || typeof page !== "string") throw new Error("bad request");
+    return (await import("./farSettingsHost")).settingsRead(page, l === "en" ? "en" : "ko");
+  },
+  settingsWrite: async (c, [page, value]) => {
+    if (!sharesWith(c) || typeof page !== "string") throw new Error("bad request");
+    return (await import("./farSettingsHost")).settingsWrite(page, value);
+  },
+  // that device's Settings › 루틴 drawn as this device's own (engine/routinesPage.ts), and a change made there
+  routinesPage: async (c, [l]) => {
+    if (!sharesWith(c)) throw new Error("bad request");
+    return (await import("./routinesPage")).routinesPage(l === "en" ? "en" : "ko");
+  },
+  routineChange: async (c, [change, l]) => {
+    if (!sharesWith(c)) throw new Error("bad request");
+    return (await import("./routinesPage")).routineChange(change as never, l === "en" ? "en" : "ko") ?? null;
+  },
+  // that device's 에이전트 tab: one of the Discord agent's settings here (a token typed there comes in once,
+  // into this keychain, and never goes back)
   setAgentSetting: (c, [key, value]) => {
     if (!showsAgent(c)) throw new Error("bad request");
     return setAgentShared(String(key), value);
+  },
+  // that device's 에이전트 tab drawn as this device's own (engine/agentPage.ts), in its language
+  agentPage: async (c, [l]) => {
+    if (!showsAgent(c)) throw new Error("bad request");
+    return (await import("./agentPage")).agentPage(l === "en" ? "en" : "ko");
+  },
+  // the channels this device's bot is in, for that page's pickers
+  agentRooms: async (c) => {
+    if (!showsAgent(c)) throw new Error("bad request");
+    return state.settings.agent?.on ? (await import("../views/AgentPlaces")).findRooms() : [];
   },
   // the Discord agent's talk for a channel whose place is a workspace here, from the device that holds
   // the bot (engine/agentTalk.ts): the user's words for the agent's chat here, and its small questions
@@ -819,6 +848,16 @@ function forgotten(id: string, name: string, said?: string) {
   toast(t("{name}에서 시킨 작업 {n}개는 계속 돌아요", { name, n: left.length }), "info", { label: t("정리|jobs"), run: () => askStopJobs(id, name) }, { stay: true });
 }
 
+/** stop and archive the jobs that device asked for here; how many */
+export function stopJobsFrom(id: string): number {
+  const left = jobsFrom(state.tasks, id);
+  for (const x of left) {
+    if (x.status === "running" || x.status === "waiting" || x.status === "queued") jobs.stopTask(x.id);
+    updateTask(x.id, (y) => ((y.archived = true), (y.pinned = false)));
+  }
+  return left.length;
+}
+
 /** stop and archive the jobs that device asked for here, after asking (named, so it's plain which) */
 export function askStopJobs(id: string, name: string) {
   const left = jobsFrom(state.tasks, id);
@@ -830,13 +869,7 @@ export function askStopJobs(id: string, name: string) {
       title: t("{name}에서 시킨 작업 {n}개를 멈추고 보관할까요?", { name, n: left.length }),
       body: shown.join(" · "),
       action: t("멈추고 보관"),
-      run: () => {
-        for (const x of left) {
-          if (x.status === "running" || x.status === "waiting" || x.status === "queued") jobs.stopTask(x.id);
-          updateTask(x.id, (y) => ((y.archived = true), (y.pinned = false)));
-        }
-        toast(t("작업 {n}개를 보관했어요", { n: left.length }));
-      },
+      run: () => toast(t("작업 {n}개를 보관했어요", { n: stopJobsFrom(id) })),
     }),
   );
 }

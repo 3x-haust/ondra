@@ -7,7 +7,7 @@ import { setState, state, ownSpaces } from "../state/store";
 import type { Account, Reviewer, SpaceId } from "../state/types";
 import { reviewersFor } from "../engine/crosscheck";
 import { accountName } from "../ui/AccountPicker";
-import { ModelPicker } from "../ui/ModelPicker";
+import { ModelPicker, type RemoteModels } from "../ui/ModelPicker";
 import { Logo } from "../ui/Logos";
 import { Icon } from "../ui/Icon";
 import { GroupTitle } from "./Settings";
@@ -25,23 +25,41 @@ const brand = (a?: Account) => {
   return /anthropic|claude/.test(p) ? "claude" : /codex|chatgpt|openai/.test(p) ? "openai" : /gemini|google/.test(p) ? "googlegemini" : /copilot/.test(p) ? "githubcopilot" : "";
 };
 
-export function ReviewSettings() {
-  const [space, setSpace] = createSignal<SpaceId>(state.space);
+/** what the group reads and writes: this device's reviewers (the default), or a connected device's */
+export interface ReviewSource {
+  spaces: () => { id: string; label: string }[];
+  now: string;
+  list: (space: SpaceId) => Reviewer[];
+  accounts: (space: SpaceId) => { id: string; label: string; brand: string; model?: string; remote?: RemoteModels }[];
+  save: (space: SpaceId, next: Reviewer[]) => void;
+}
+
+const localReview = (): ReviewSource => ({
+  spaces: () => ownSpaces().map((s) => ({ id: s.id, label: s.label })),
+  now: state.space,
+  list: reviewersFor,
+  accounts: (space) => state.accounts.filter((a) => a.space === space && a.providers.length > 0).map((a) => ({ id: a.id, label: accountName(a, true), brand: brand(a), model: a.model })),
+  save: setReviewers,
+});
+
+export function ReviewSettings(props: { src?: ReviewSource }) {
+  const src = props.src ?? localReview();
+  const [space, setSpace] = createSignal<SpaceId>(src.now);
   // the workspace's own accounts that have models
-  const accounts = () => state.accounts.filter((a) => a.space === space() && a.providers.length > 0);
-  const list = () => reviewersFor(space());
-  const save = (next: Reviewer[]) => setReviewers(space(), next);
+  const accounts = () => src.accounts(space());
+  const list = () => src.list(space());
+  const save = (next: Reviewer[]) => src.save(space(), next);
   const at = (i: number, r: Reviewer) => save(list().map((x, j) => (j === i ? r : x)));
   const add = (id: string) => {
-    const a = state.accounts.find((x) => x.id === id);
-    if (a) save([...list(), { account: a.id, model: a.model || "" }]);
+    const a = src.accounts(space()).find((x) => x.id === id);
+    if (a) save([...list(), { account: a.id, model: a.model || a.remote?.auto || "" }]);
   };
   return (
     <>
       <GroupTitle title={t("코드 리뷰")}>
-        <Show when={ownSpaces().length > 1}>
+        <Show when={src.spaces().length > 1}>
           <div class="seg sm">
-            <For each={ownSpaces()}>{(s) => <button classList={{ on: space() === s.id }} onClick={() => setSpace(s.id)}>{s.label}</button>}</For>
+            <For each={src.spaces()}>{(s) => <button classList={{ on: space() === s.id }} onClick={() => setSpace(s.id)}>{s.label}</button>}</For>
           </div>
         </Show>
       </GroupTitle>
@@ -62,20 +80,20 @@ export function ReviewSettings() {
           <Index each={list()}>
             {/* by place, so changing a reviewer's model or effort keeps its row (and an open picker) */}
             {(r, i) => {
-              const acc = () => state.accounts.find((a) => a.id === r().account);
+              const acc = () => src.accounts(space()).find((a) => a.id === r().account);
               return (
                 <div class="prov-row">
                   <span class="prov-logo">
-                    <Show when={brand(acc())} fallback={<Icon name="key" size={16} />}>
-                      <Logo name={brand(acc())} size={18} mono />
+                    <Show when={acc()?.brand} fallback={<Icon name="key" size={16} />}>
+                      <Logo name={acc()!.brand} size={18} mono />
                     </Show>
                   </span>
                   <div class="prov-text">
-                    <span class="prov-title">{acc() ? accountName(acc()!, true) : r().account}</span>
+                    <span class="prov-title">{acc()?.label ?? r().account}</span>
                     <span class="prov-sub">{t("설계 검토 · 코드 검토")}</span>
                   </div>
                   <span class="spacer" />
-                  <ModelPicker accountId={r().account} model={r().model} thinking={r().thinking ?? ""} onChange={(m, e) => at(i, { account: r().account, model: m, ...(e ? { thinking: e } : {}) })} />
+                  <ModelPicker accountId={r().account} remote={acc()?.remote} model={r().model} thinking={r().thinking ?? ""} onChange={(m, e) => at(i, { account: r().account, model: m, ...(e ? { thinking: e } : {}) })} />
                   <button class="icon-btn sm prov-more" title={t("빼기")} aria-label={t("빼기")} onClick={() => save(list().filter((_, j) => j !== i))}>
                     <Icon name="x" size={14} />
                   </button>
@@ -97,7 +115,7 @@ export function ReviewSettings() {
               }}
             >
               <option value="" disabled>{t("모델 추가")}</option>
-              <For each={accounts()}>{(a) => <option value={a.id}>{accountName(a, true)}</option>}</For>
+              <For each={accounts()}>{(a) => <option value={a.id}>{a.label}</option>}</For>
             </select>
           </label>
         </Show>

@@ -2,52 +2,31 @@
 // Saved as JSON in the app's data folder; extensions/hooks.ts reads it in every job.
 import { createSignal, For, onMount, Show } from "solid-js";
 import { kept } from "../state/viewState";
-import { hooksLoad, hooksSave } from "../lib/native";
-import { uid, ownSpaces } from "../state/store";
+import { hooksLoad } from "../lib/native";
+import { ownSpaces } from "../state/store";
 import { toast } from "../state/ui";
 import { Fold } from "../ui/Fold";
 import { EmptyState, PageHead } from "./Settings";
+import { farData, FarLoaded } from "./farData";
 import { createSpacePick, SpacePick } from "./SpacePick";
 import { hooksFor } from "./hooksFor";
 import { Icon } from "../ui/Icon";
 import { t } from "../i18n";
 
-export type HookEvent = "before_tool" | "after_tool" | "prompt" | "start" | "stop";
-export interface Hook {
-  id: string;
-  event: HookEvent;
-  /** tool names as a regular expression ("edit|write"); empty = every tool */
-  matcher: string;
-  command: string;
-  enabled: boolean;
-  /** only for jobs of this space; unset = every space */
-  space?: string;
+export { EVENTS, forTools, saveHooks, newHook, commandPatch, type Hook, type HookEvent } from "../engine/hooksData";
+import { EVENTS, forTools, saveHooks, newHook, commandPatch, type Hook, type HookEvent } from "../engine/hooksData";
+
+/** what the hooks page reads and writes: this device's hooks, or a connected device's (FarHooks) */
+export interface HookSource {
+  /** the workspaces hooks may be for, as that device names them */
+  spaces: () => { id: string; label: string }[];
+  /** none until read */
+  list: () => Hook[] | undefined;
+  save: (next: Hook[]) => void;
 }
 
-export const EVENTS: { id: HookEvent; label: string }[] = [
-  { id: "before_tool", label: "도구를 쓰기 전" },
-  { id: "after_tool", label: "도구를 쓴 뒤" },
-  { id: "prompt", label: "요청이 올 때" },
-  { id: "start", label: "작업이 시작될 때" },
-  { id: "stop", label: "답이 끝날 때" },
-];
-export const forTools = (e: HookEvent) => e === "before_tool" || e === "after_tool";
-export const saveHooks = (list: Hook[]) => hooksSave(JSON.stringify(list, null, 2));
-/** a new hook is empty and off */
-export const newHook = (space?: string, p: Partial<Hook> = {}): Hook => ({ id: uid("hk"), event: "before_tool", matcher: "", command: "", enabled: false, space, ...p });
-/** a hook turns on with its first command, and off when the command is cleared */
-export const commandPatch = (h: Hook, command: string): Partial<Hook> => {
-  const has = !!command.trim();
-  return { command, enabled: has ? (h.command.trim() ? h.enabled : true) : false };
-};
-
-export function HooksTab() {
-  const [list, setList] = createSignal<Hook[]>([]);
-  const [loaded, setLoaded] = createSignal(false);
-  const [space, setSpace] = createSpacePick();
-  const shown = () => hooksFor(list(), space(), ownSpaces().map((s) => s.id));
-  // "훅에 넘기는 값" stays open once opened
-  const [more, setMore] = kept("settings.hooks.more", false);
+function localHooks(): HookSource {
+  const [list, setList] = createSignal<Hook[]>();
   onMount(async () => {
     try {
       const v = JSON.parse(await hooksLoad());
@@ -55,23 +34,63 @@ export function HooksTab() {
     } catch {
       setList([]);
     }
-    setLoaded(true);
   });
-  const save = (next: Hook[]) => {
-    setList(next);
-    saveHooks(next).catch((e) => toast(t("저장하지 못했어요 · {e}", { e: String(e) }), "bad"));
+  return {
+    spaces: () => ownSpaces().map((s) => ({ id: s.id, label: t(s.label) })),
+    list,
+    save: (next) => {
+      setList(next);
+      saveHooks(next).catch((e) => toast(t("저장하지 못했어요 · {e}", { e: String(e) }), "bad"));
+    },
   };
+}
+
+/** Settings › 훅 of a connected device: its hooks on this same page, written there whole */
+export function FarHooks(props: { host: string }) {
+  const far = farData<{ list: Hook[]; spaces: { id: string; label: string }[] }>(props.host, "hooks");
+  const src: HookSource = {
+    spaces: () => far.data()?.spaces ?? [],
+    list: () => far.data()?.list,
+    save: (next) => {
+      far.show((v) => ({ ...v, list: next }));
+      void far.write(next);
+    },
+  };
+  return (
+    <FarLoaded host={props.host} tab="hooks" ready={!!far.data()} older={far.older()}>
+      <HooksPage src={src} />
+    </FarLoaded>
+  );
+}
+
+export function HooksTab() {
+  return <HooksPage src={localHooks()} />;
+}
+
+function HooksPage(props: { src: HookSource }) {
+  const src = props.src;
+  const list = () => src.list() ?? [];
+  const loaded = () => !!src.list();
+  const [space, setSpace] = createSpacePick();
+  // that device's: the one picked while it has it, else its first
+  const [farSpace, setFarSpace] = createSignal<string>();
+  const spaceNow = () => (src.spaces().some((s) => s.id === (farSpace() ?? space())) ? (farSpace() ?? space()) : (src.spaces()[0]?.id ?? space()));
+  const pick = (id: string) => (setFarSpace(id), setSpace(id));
+  const shown = () => hooksFor(list(), spaceNow(), src.spaces().map((s) => s.id));
+  // "훅에 넘기는 값" stays open once opened
+  const [more, setMore] = kept("settings.hooks.more", false);
+  const save = (next: Hook[]) => src.save(next);
   const patch = (id: string, p: Partial<Hook>) => save(list().map((h) => (h.id === id ? { ...h, ...p } : h)));
   const setCommand = (h: Hook, command: string) => patch(h.id, commandPatch(h, command));
   const add = () => {
-    save([...list(), newHook(space())]);
+    save([...list(), newHook(spaceNow())]);
     requestAnimationFrame(() => [...document.querySelectorAll<HTMLTextAreaElement>(".hk-cmd")].pop()?.focus());
   };
 
   return (
     <>
       <PageHead tab="hooks">
-        <SpacePick space={space()} onPick={setSpace} />
+        <SpacePick space={spaceNow()} onPick={pick} spaces={src.spaces()} />
         <Show when={shown().length}>
           <button class="btn sm" onClick={add}><Icon name="plus" size={14} />{t("추가")}</button>
         </Show>
@@ -97,7 +116,7 @@ export function HooksTab() {
                   <span>{t("워크스페이스|one")}</span>
                   <select class="select" value={h.space ?? ""} onChange={(e) => patch(h.id, { space: e.currentTarget.value || undefined })}>
                     <option value="">{t("전체")}</option>
-                    <For each={ownSpaces()}>{(sp) => <option value={sp.id}>{t(sp.label)}</option>}</For>
+                    <For each={src.spaces()}>{(sp) => <option value={sp.id}>{sp.label}</option>}</For>
                   </select>
                 </label>
                 <Show when={forTools(h.event)}>

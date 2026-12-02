@@ -12,11 +12,13 @@ export function createSpacePick(want: () => SpaceId | undefined = () => state.sp
   return [() => ownSpace(picked() ?? want()), setPicked] as const;
 }
 
-export function SpacePick(props: { space: SpaceId; onPick: (id: SpaceId) => void }) {
+/** `spaces`: a connected device's own, when the page is that device's (as it names them) */
+export function SpacePick(props: { space: SpaceId; onPick: (id: SpaceId) => void; spaces?: { id: string; label: string }[] }) {
+  const list = () => props.spaces ?? ownSpaces().map((s) => ({ id: s.id, label: t(s.label) }));
   return (
-    <Show when={ownSpaces().length > 1}>
+    <Show when={list().length > 1}>
       <select class="select" aria-label={t("워크스페이스|one")} value={props.space} onChange={(e) => props.onPick(e.currentTarget.value)}>
-        <For each={ownSpaces()}>{(s) => <option value={s.id}>{t(s.label)}</option>}</For>
+        <For each={list()}>{(s) => <option value={s.id}>{s.label}</option>}</For>
       </select>
     </Show>
   );

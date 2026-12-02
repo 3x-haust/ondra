@@ -5,19 +5,13 @@ import { SETTINGS, type SharedSetting } from "../engine/appSettings";
 import { farSettings, setFarSetting } from "../state/shared";
 import { setZoom, zoom, ZOOMS } from "../state/zoom";
 import { accountName } from "../ui/AccountPicker";
-import { LimitCards } from "../ui/LimitBars";
-import { refreshModels } from "../engine/modelList";
-import { binding, chordLabel, defaultChord, shortcutHint, ignoredKey, isShortcutId, matchesShortcut, modifierHold, noModifiers, onWindows, overrides, primaryChord, shortcuts, viewKey, type Shortcut, type ShortcutId } from "../lib/shortcuts";
+import { binding, chordLabel, defaultChord, shortcutHint, isShortcutId, matchesShortcut, modifierHold, noModifiers, onWindows, overrides, primaryChord, shortcuts, viewKey, type Overrides, type Shortcut, type ShortcutId } from "../lib/shortcuts";
 import { assign, changed, chordOf, conflictOf, modifierOnly, moveTo, refusal, reset } from "../lib/keybindings";
 import { appCommands } from "../state/commands";
 import { createEffect, createMemo, createResource, createSignal, For, Match, on, onCleanup, onMount, Show, Switch } from "solid-js";
-import { deviceSpaces, ownSpaces, projectsShown, setState, state, tasksShown, uid, updateAccount } from "../state/store";
-import { mirror, setMirror } from "../state/mirror";
+import { deviceSpaces, setState, state, updateAccount } from "../state/store";
+import { mirror } from "../state/mirror";
 import { scrollKept } from "../state/viewState";
-import type { Account, SpaceId } from "../state/types";
-import { creditsOf, emails, loadEmail, refreshLimits, usageOf } from "../state/limits";
-import { confirmAsk, ctxFor, openMenuAt, type MenuEntry } from "../ui/taskMenu";
-import { busyIn, moveSpace, moving } from "../engine/spaceMove";
 import { hostName } from "../engine/hosts";
 import { ModelPicker, PERMISSIONS } from "../ui/ModelPicker";
 import { openTask, setView, type SettingsTab, toast, view } from "../state/ui";
@@ -26,55 +20,39 @@ import { allSessions, continueSession, importFrom, scan, scanning, sources } fro
 import { engine, tilde } from "../engine/rpc";
 import { checksDir, command, loadLocalChecks, localChecks, setCheckOff } from "../engine/localChecks";
 import { componentNote, componentOf } from "../engine/components";
-import {
-  accountProviders,
-  accountRemove,
-  androidSdkStatus,
-  inTauri,
-  onAndroidSdk,
-  openNotices,
-  pickFolder,
-  revealPath,
-  toolStatus,
-  spaceGhLogin,
-  spaceGitIdentity,
-  spaceTools,
-} from "../lib/native";
-import { RemoteSettings } from "./RemoteSettings";
-import { PetSettings } from "./PetSettings";
+import { androidSdkStatus, onAndroidSdk, openNotices, revealPath, toolStatus } from "../lib/native";
+import { FarRemote, RemoteSettings } from "./RemoteSettings";
+import { Accounts, FarAccounts, FolderWalk } from "./AccountsPage";
+import { FarPets, PetSettings } from "./PetSettings";
 import { AgentPage } from "./FarAgentSettings";
 import { FarGroups, FarSettingsPage } from "./FarSettingsPage";
+import { farData, FarLoaded } from "./farData";
+import type { FarGeneral } from "../engine/generalPage";
 import { ReviewSettings } from "./ReviewSettings";
 import { askPermission } from "../lib/permissions";
-import { ago, agoIn, now } from "../ui/bits";
+import { ago, agoIn } from "../ui/bits";
 import { Icon } from "../ui/Icon";
 import { thisComputer } from "../ui/ComputerPicker";
-import { inLang, t } from "../i18n";
+import { t } from "../i18n";
 import { canTrack, track } from "../lib/telemetry";
 import { LoginSheet } from "./Login";
-import { ConnectionSheet } from "./Connection";
-import { presetOf } from "../engine/connections";
-import { keyText, SHORTCUT_EXTRAS } from "./ShortcutSheet";
-import { SkillsTab } from "./SkillsTab";
-import { ToolsTab } from "./Tools";
+import { keyText as keyTextOf, SHORTCUT_EXTRAS } from "./ShortcutSheet";
+import { FarSkills, SkillsTab } from "./SkillsTab";
+import { FarTools, ToolsTab } from "./Tools";
 import { RoutinesSettings } from "./Routines";
-import { SecretsSettings } from "./SecretsSettings";
-import { ServicesSettings } from "./ServicesSettings";
-import { installCommand, removeCommand } from "../engine/spaceCli";
-import { HooksTab } from "./Hooks";
-import { Logo, logoFor } from "../ui/Logos";
+import { FarRoutines } from "./FarRoutines";
+import { FarSecretsPage, SecretsSettings } from "./SecretsSettings";
+import { FarServices, ServicesSettings } from "./ServicesSettings";
+import { FarHooks, HooksTab } from "./Hooks";
 import { appName } from "../lib/brand";
-import { Sheet } from "../ui/Sheet";
 import { getVersion } from "@tauri-apps/api/app";
 import { available, checkedAt, checkUpdate, freshen, installNow, jobsWorking, restartQueued, restartWhenIdle, updateProgress, updateReady, updateStatus } from "../engine/update";
 import { setNotesFor } from "../engine/releaseNotes";
 import { version as appVersion } from "../../package.json";
 import { isBeta } from "../lib/beta";
-import { LogIn } from "lucide-solid";
 import appIcon from "../../src-tauri/icons/128x128@2x.png";
 
 /** a workspace folder as shown: "~" is the home folder */
-const folderName = (f: string | undefined) => (!f || f === "~" ? t("홈 폴더") : f);
 
 
 export function Switch_(props: { on: boolean; set: (on: boolean) => void; label?: string }) {
@@ -199,9 +177,16 @@ export const sharingDevices = () => Object.keys(mirror.hosts).filter((h) => mirr
 const farNow = () => farPicked(sharingDevices());
 
 // ───────────────── general
-function General() {
+function General(props: { host?: string }) {
   // this device's settings, or the picked device's (changed there)
-  const far = farNow;
+  const far = () => props.host;
+  // the rows the shared settings don't carry: read there (engine/generalPage.ts)
+  const extra = props.host ? farData<FarGeneral>(props.host, "general") : undefined;
+  if (extra) {
+    const timer = setInterval(() => !document.hidden && void extra.load(), 5000);
+    onCleanup(() => clearInterval(timer));
+  }
+  const ex = () => extra?.data();
   const cfg = <T,>(k: SharedSetting): T => (far() ? farSettings(far()!)?.[k] : SETTINGS[k].get()) as T;
   const setCfg = (k: SharedSetting, v: unknown) => {
     const host = far();
@@ -227,11 +212,18 @@ function General() {
         <Row title={t("테마")}>
           <ThemePick value={cfg("theme")} set={(v) => setCfg("theme", v)} />
         </Row>
-        <Show when={!far()}>
+        <Show when={!far() || ex()}>
         <Row title={t("화면 크기")} desc={t("{a} 크게 · {b} 작게", { a: shortcutHint("zoomIn"), b: shortcutHint("zoomOut") })}>
           <div class="seg">
             <For each={ZOOMS}>
-              {(z) => <button classList={{ on: Math.abs(zoom() - z) < 0.001 }} onClick={() => setZoom(z)}>{`${Math.round(z * 100)}%`}</button>}
+              {(z) => (
+                <button
+                  classList={{ on: Math.abs((far() ? (ex()?.zoom ?? 1) : zoom()) - z) < 0.001 }}
+                  onClick={() => (extra ? (extra.show((v) => ({ ...v, zoom: z })), void extra.write({ op: "zoom", z })) : setZoom(z))}
+                >
+                  {`${Math.round(z * 100)}%`}
+                </button>
+              )}
             </For>
           </div>
         </Row>
@@ -264,6 +256,20 @@ function General() {
                 thinking={effortFor(a.id) || ""}
                 effortOf={(m) => effortFor(a.id, m) || ""}
                 onChange={(m, e) => updateAccount(a.id, (x) => setModelEffort(x, m, e))}
+              />
+            </Row>
+          )}
+        </For>
+        <For each={ex()?.models ?? []}>
+          {(a) => (
+            <Row title={(ex()?.models.length ?? 0) > 1 ? `${t("기본 모델")} · ${a.label}` : t("기본 모델")}>
+              <ModelPicker
+                accountId={a.id}
+                remote={a.remote}
+                model={a.model}
+                thinking={a.thinking}
+                effortOf={(m) => a.efforts[m] ?? ""}
+                onChange={(m, e) => void extra!.write({ op: "model", id: a.id, model: m, effort: e })}
               />
             </Row>
           )}
@@ -337,7 +343,35 @@ function General() {
 
       {/* the picked device's own default models, checks and reviewers, as it lists them */}
       <Show when={far()} keyed fallback={<><LocalChecks /><ReviewSettings /></>}>
-        {(host) => <FarGroups host={host} tab="general" />}
+        {(host) => (
+          <Show when={ex()} keyed fallback={<Show when={extra!.older()}><FarGroups host={host} tab="general" /></Show>}>
+            {(g) => (
+              <>
+                <GroupTitle title={t("자동 검사")} />
+                <div class="set-group">
+                  <Show when={g.checks.length} fallback={<div class="set-row"><span class="set-note">{t("내 컴퓨터에만 두는 자동 검사가 아직 없어요")}</span></div>}>
+                    <For each={g.checks}>
+                      {(c) => (
+                        <Row title={c.rule} desc={`${c.project} · ${c.command}`}>
+                          <Switch_ label={c.rule} on={!c.off} set={(v) => void extra!.write({ op: "check", dir: c.dir, on: v })} />
+                        </Row>
+                      )}
+                    </For>
+                  </Show>
+                </div>
+                <ReviewSettings
+                  src={{
+                    spaces: () => ex()?.review.spaces ?? [],
+                    now: g.review.now,
+                    list: (sp) => ex()?.review.list[sp] ?? [],
+                    accounts: (sp) => (ex()?.review.accounts ?? []).filter((a) => a.space === sp),
+                    save: (sp, next) => (extra!.show((v) => ({ ...v, review: { ...v.review, list: { ...v.review.list, [sp]: next } } })), void extra!.write({ op: "reviewers", space: sp, list: next })),
+                  }}
+                />
+              </>
+            )}
+          </Show>
+        )}
       </Show>
 
       <GroupTitle title={t("공통 지침")}>
@@ -350,7 +384,7 @@ function General() {
             rows={6}
             aria-label={t("공통 지침")}
             placeholder={t("모든 작업에 적용할 지침")}
-            value={cfg<string>("instructions")}
+            value={cfg<string>("instructions") ?? ""}
             onChange={(e) => saveInstructions(e.currentTarget.value)}
           />
         </div>
@@ -359,6 +393,12 @@ function General() {
       <Show when={far()}>
         <GroupTitle title={t("정보|about")} />
         <div class="set-group">
+          <Show when={ex()?.update}>
+            {(u) => <FarUpdateRow u={u()} act={(d) => void extra!.write({ op: "update", do: d })} />}
+          </Show>
+          <For each={ex()?.parts ?? []}>
+            {(p) => <Row title={p.title}>{p.warn ? <span class="pill warn">{p.value}</span> : <span class="set-note">{p.value}</span>}</Row>}
+          </For>
           <Row title={t("익명 사용 통계 보내기")} desc={t("무엇을 시켰는지, 파일, 계정은 보내지 않아요")}>
             <Switch_ label={t("익명 사용 통계 보내기")} on={cfg<boolean>("telemetry")} set={(v) => setCfg("telemetry", v)} />
           </Row>
@@ -432,6 +472,32 @@ function Components() {
   );
 }
 
+/** a connected device's version and update, as its 일반 has them; checked and installed there */
+function FarUpdateRow(props: { u: FarGeneral["update"]; act: (d: "check" | "install" | "whenIdle") => void }) {
+  const u = () => props.u;
+  return (
+    <div class="set-row two about-row" data-set={t("업데이트 확인")}>
+      <img class="about-icon" src={appIcon} alt="" />
+      <div class="set-label">
+        <b>{`${appName()} ${u().version}${isBeta(u().version) ? ` ${t("베타")}` : ""}`}</b>
+        <Show when={u().note}><span class="set-sub">{u().note}</span></Show>
+      </div>
+      <div class="set-value">
+        <button class="btn ghost sm" onClick={() => setNotesFor(u().available ?? u().version)}>{t("릴리스 노트")}</button>
+        <Show when={!u().busy}>
+          <Show when={u().available} fallback={<button class="btn sm" disabled={u().checking} onClick={() => props.act("check")}>{t("업데이트 확인")}</button>}>
+            <Show when={!u().queued} fallback={<button class="btn sm" onClick={() => props.act("install")}>{t("지금 다시 시작")}</button>}>
+              <button class="btn primary sm" onClick={() => props.act(u().working ? "whenIdle" : "install")}>
+                {!u().ready ? t("{v} 설치", { v: u().available! }) : u().working ? t("작업 끝나면 다시 시작") : t("다시 시작|update")}
+              </button>
+            </Show>
+          </Show>
+        </Show>
+      </div>
+    </div>
+  );
+}
+
 function UpdateRow() {
   // outside the app (fixture) the package's own version
   const [version] = createResource(() => getVersion().catch(() => appVersion));
@@ -480,456 +546,7 @@ function UpdateRow() {
 }
 
 /** One space in a dialog: a new one, or editing an existing one. */
-function SpaceSheet(props: { id: SpaceId | "new"; onClose: () => void }) {
-  const cur = props.id === "new" ? undefined : state.spaces.find((x) => x.id === props.id);
-  // the default names are stored in Korean ("회사"/"개인") and shown in the app's language
-  const shown = cur ? t(cur.label) : "";
-  const [label, setLabel] = createSignal(shown);
-  const [folder, setFolder] = createSignal(cur?.folder ?? "~");
-  const [rules, setRules] = createSignal(cur?.rules ?? "");
-  // its terminal command ("work"): Ondra makes it; the user may rename it
-  const [command, setCommand] = createSignal(cur?.command ?? "");
-  // this space's own GitHub login and git name/email (jobs here push and commit with them)
-  const [tools, setTools] = createSignal<Awaited<ReturnType<typeof spaceTools>>>(null);
-  const [gitName, setGitName] = createSignal<string>();
-  const [gitEmail, setGitEmail] = createSignal<string>();
-  const loadTools = () => cur && void spaceTools(state.spaces.find((x) => x.id === cur.id) ?? cur).then(setTools);
-  loadTools();
-  // gh login happens in a terminal and the browser: check again when Ondra is back in front
-  window.addEventListener("focus", loadTools);
-  onCleanup(() => window.removeEventListener("focus", loadTools));
-  let name!: HTMLInputElement;
-  onMount(() => requestAnimationFrame(() => (name.focus(), name.select())));
-  let saved = false;
-  const save = () => {
-    if (saved) return;
-    if (name) setLabel(name.value);
-    const l = label().trim();
-    if (!l) return name.focus();
-    saved = true;
-    const id = cur?.id ?? uid("sp");
-    if (cur) setState("spaces", (x) => x.id === cur.id, { label: l === shown ? cur.label : l, folder: folder(), rules: rules() });
-    if (cur && (gitName() !== undefined || gitEmail() !== undefined))
-      void spaceGitIdentity(cur, gitName() ?? tools()?.git_name ?? "", gitEmail() ?? tools()?.git_email ?? "");
-    else if (!cur) setState("spaces", (list) => [...list, { id, label: l, folder: folder(), rules: rules() }]);
-    // its terminal command, made with it (or renamed, or brought in step with its folder)
-    const now = state.spaces.find((x) => x.id === id);
-    const typed = command().trim();
-    if (now && now.id !== "home" && (typed || !now.cliHome?.trim()))
-      void installCommand(now, typed && typed !== now.command ? typed : undefined).then((r) => {
-        if (r.error) toast(r.error, "bad");
-        else if (r.command && r.command !== cur?.command) toast(r.offPath ? t("~/.local/bin을 PATH에 넣으면 터미널에서 {cmd}로 들어가요", { cmd: r.command }) : t("터미널에서 {cmd}를 치면 이 워크스페이스로 들어가요", { cmd: r.command }));
-      });
-    props.onClose();
-  };
-  return (
-    <Sheet
-      title={cur ? t(cur.label) : t("새 워크스페이스")}
-      class="sp-sheet"
-      onClose={props.onClose}
-      foot={
-        <>
-          <Show when={cur && cur.id !== "home"}><SpaceDelete id={cur!.id} onDone={props.onClose} /></Show>
-          <Show when={cur && cur.id !== "home" && state.settings.hosts?.length}><SpaceMove id={cur!.id} onDone={props.onClose} /></Show>
-          <span class="spacer" />
-          <button class="btn sm" onClick={props.onClose}>{t("취소")}</button>
-          <button class="btn primary sm" disabled={!label().trim()} onMouseDown={(e) => e.preventDefault()} onClick={save}>{cur ? t("저장") : t("만들기")}</button>
-        </>
-      }
-    >
-      <div class="sp-form">
-        <label class="sp-field">
-          <span>{t("이름")}</span>
-          <input
-            ref={name}
-            class="input"
-            value={label()}
-            onInput={(e) => setLabel(e.currentTarget.value)}
-            onKeyDown={(e) => {
-              if (e.key !== "Enter" || ignoredKey(e) || !noModifiers(e)) return;
-              e.preventDefault();
-              save();
-            }}
-            onCompositionEnd={(e) => setLabel(e.currentTarget.value)}
-          />
-        </label>
-        <div class="sp-field">
-          <span>{t("기본 폴더")}</span>
-          <button
-            class="sp-pick"
-            onClick={async () => {
-              const p = await pickFolder(t("기본 폴더"));
-              if (p) setFolder(tilde(p));
-            }}
-          >
-            <Icon name="folder" size={14} />
-            <Show when={folder() && folder() !== "~"} fallback={<span>{folderName(folder())}</span>}><code title={folder()}>{folder()}</code></Show>
-            <span class="spacer" />
-            <span class="muted">{t("변경|action")}</span>
-          </button>
-        </div>
-        <Show when={cur?.id !== "home"}>
-          <div class="sp-field">
-            <span>{t("터미널 명령")}</span>
-            <div class="sp-cmd">
-              <input
-                class="input"
-                placeholder={t("만들 때 정해져요")}
-                aria-label={t("터미널 명령")}
-                autocomplete="off"
-                spellcheck={false}
-                value={command()}
-                onInput={(e) => setCommand(e.currentTarget.value.toLowerCase().replace(/[^a-z0-9_-]/g, ""))}
-              />
-              <span class="set-note">{t("터미널에서 치면 이 워크스페이스의 로그인(gh, git, claude, codex …)으로 바뀌어요. exit로 돌아와요.")}</span>
-            </div>
-          </div>
-        </Show>
-        <Show when={cur}>
-          <div class="sp-field">
-            <span>{t("CLI 홈")}</span>
-            <button
-              class="sp-pick"
-              title={tools()?.home ? tilde(tools()!.home!) : undefined}
-              onClick={async () => {
-                const p = await pickFolder(t("CLI 홈 폴더"));
-                if (!p) return;
-                setState("spaces", (x) => x.id === cur!.id, { cliHome: tilde(p) });
-                loadTools();
-              }}
-            >
-              <LogIn size={14} stroke-width={1.5} absoluteStrokeWidth class="icon" aria-hidden="true" />
-              <Show when={tools()?.home} fallback={<span>{t("기본 로그인")}</span>}><code>{tilde(tools()!.home!)}</code></Show>
-              <span class="spacer" />
-              <span class="muted">{t("변경|action")}</span>
-            </button>
-          </div>
-          <div class="sp-field">
-            <span>GitHub</span>
-            <div class="sp-gh">
-              <Show when={tools()?.gh_user} fallback={<span class="muted">{t("로그인 안 됨")}</span>}>
-                <code>{tools()!.gh_user}</code>
-              </Show>
-              <span class="spacer" />
-              <button class="btn sm" onClick={() => void spaceGhLogin(state.spaces.find((x) => x.id === cur!.id) ?? cur!)}>{tools()?.gh_user ? t("다시 로그인") : t("로그인")}</button>
-            </div>
-          </div>
-          <div class="sp-field">
-            <span>{t("커밋 작성자")}</span>
-            <div class="sp-git-row">
-              <input class="input" placeholder={t("이름")} aria-label={t("이름")} value={gitName() ?? tools()?.git_name ?? ""} onInput={(e) => setGitName(e.currentTarget.value)} />
-              <input class="input" placeholder={t("이메일")} aria-label={t("이메일")} value={gitEmail() ?? tools()?.git_email ?? ""} onInput={(e) => setGitEmail(e.currentTarget.value)} />
-            </div>
-          </div>
-        </Show>
-        <label class="sp-field sp-top">
-          <span>{t("워크스페이스 지침")}</span>
-          <textarea class="textarea" rows={4} placeholder={t("이 워크스페이스 작업에 적용할 지침")} value={rules()} onInput={(e) => setRules(e.currentTarget.value)} />
-        </label>
-      </div>
-    </Sheet>
-  );
-}
-
-/** Removing a space keeps its work: jobs, projects, accounts and memory move to 개인. */
-function SpaceDelete(props: { id: SpaceId; onDone?: () => void }) {
-  const [sure, setSure] = createSignal(false);
-  const n = () => tasksShown(props.id).length + projectsShown(props.id).length;
-  const home = () => t(state.spaces.find((s) => s.id === "home")?.label ?? "개인");
-  const remove = () => {
-    const to = "home";
-    setState("tasks", (x) => x.space === props.id, "space", to);
-    setState("projects", (p) => p.space === props.id, "space", to);
-    // another Mac's projects added here move too, and their jobs with them
-    setState("settings", "hostProjects", (l) => (l ?? []).map((p) => (p.space === props.id ? { ...p, space: to } : p)));
-    for (const h of Object.keys(mirror.hosts)) setMirror("hosts", h, "tasks", (x) => x.space === props.id, "space", to);
-    setState("accounts", (a) => a.space === props.id, "space", to);
-    setState("memory", (m) => m.space === props.id, "space", to);
-    setState("captain", (m) => m.space === props.id, "space", to);
-    if (state.space === props.id) setState("space", to);
-    const gone = state.spaces.find((s) => s.id === props.id);
-    if (gone) void removeCommand(gone);
-    setState("spaces", (l) => l.filter((s) => s.id !== props.id));
-    toast(t("워크스페이스를 삭제했어요"));
-    props.onDone?.();
-  };
-  return (
-    <button
-      class="btn ghost sm set-del"
-      classList={{ sure: sure() }}
-      onClick={() => (sure() ? remove() : setSure(true))}
-      onBlur={() => setSure(false)}
-      title={n() ? t("작업과 프로젝트 {n}개는 {to} 워크스페이스로 옮겨요", { n: n(), to: home() }) : undefined}
-    >
-      <Icon name="trash" size={14} />
-      {sure() ? t("삭제할까요?") : t("삭제")}
-    </button>
-  );
-}
-
-/** Moving a space to a Mac this one works on: everything of it goes there and is gone from here. */
-function SpaceMove(props: { id: SpaceId; onDone?: () => void }) {
-  const label = () => t(state.spaces.find((s) => s.id === props.id)?.label ?? "");
-  const go = async (host: string) => {
-    try {
-      const r = await moveSpace(props.id, host);
-      props.onDone?.();
-      toast(t("{space} 워크스페이스를 {name}(으)로 옮겼어요", { space: t(r.label), name: hostName(host) }));
-      if (r.missing.length) toast(t("{name}에 없는 프로젝트 폴더가 있어요 · {list}", { name: hostName(host), list: r.missing.join(", ") }), "info", undefined, { stay: true });
-    } catch (e) {
-      toast(t("옮기지 못했어요 · {why}", { why: e instanceof Error ? e.message : String(e) }), "bad");
-    }
-  };
-  const ask = (host: string) => {
-    const busy = busyIn(state, props.id).length;
-    if (busy) return void toast(t("진행 중인 작업 {n}개가 끝나야 옮길 수 있어요", { n: busy }), "bad");
-    confirmAsk({
-      title: t("{space} 워크스페이스를 {name}(으)로 옮길까요?", { space: label(), name: hostName(host) }),
-      body: t("코드와 API 키는 이 기기에 남아요"),
-      action: t("옮기기"),
-      run: () => void go(host),
-    });
-  };
-  const open = (e: MouseEvent & { currentTarget: HTMLButtonElement }) => {
-    const on = (state.settings.hosts ?? []).filter((h) => mirror.hosts[h.id]?.status === "ok");
-    if (!on.length) return void toast(t("연결된 기기가 없어요"), "bad");
-    openMenuAt("space-move", () => on.map((h) => ({ id: `mv-${h.id}`, label: hostName(h.id), icon: "arrow", run: () => ask(h.id) })), e.currentTarget.getBoundingClientRect());
-  };
-  const now = () => (moving()?.space === props.id ? moving() : undefined);
-  return (
-    <button class="btn ghost sm" disabled={!!moving()} onClick={open} title={t("작업과 대화, 메모리, 프로젝트, 루틴, 계정 로그인, 설정이 그 기기로 가요. 다 옮기면 이 기기에서는 빠져요.")}>
-      <Icon name="arrow" size={14} />
-      {now() ? t("옮기는 중 {pct}%", { pct: Math.floor((now()!.done / Math.max(1, now()!.total)) * 100) }) : t("다른 기기로 옮기기")}
-    </button>
-  );
-}
-
-// ───────────────── accounts
-const providerName = (p: string) =>
-  /anthropic|claude/.test(p) ? "Claude" : /codex|chatgpt|openai/.test(p) ? "ChatGPT" : /gemini|google/.test(p) ? "Gemini" : /copilot/.test(p) ? "Copilot" : p;
-const servicesOf = (a: Account) => (a.connection ? [] : [...new Set(a.providers.map(providerName))]);
-/** the name the person gave an account; "" when it still has a made-up one ("기본", "회사", "회사 2") */
-const ownLabel = (a: Account) => {
-  const made = ["기본", "계정", ...state.spaces.map((s) => s.label)].flatMap((l) => [l, t(l)]);
-  return a.label && !made.some((l) => a.label === l || a.label.startsWith(`${l} `)) ? a.label : "";
-};
-/** signed in = the account has a provider login (the same test the account chip uses) */
-const signedIn = (a: Account) => a.providers.length > 0 || !!a.connection;
-
-/** what the per-account sign-in button says (signed in: another service for this account);
- *  its sheet carries the same title */
-const loginWord = (a: Account) => (signedIn(a) ? "서비스 추가" : "로그인");
-
-/** what kind of model source a row is: a plan login, an API key, or a model on this Mac */
-const kindOf = (a: Account) => (!a.connection ? t("구독") : presetOf(a.connection.preset).local || /localhost|127\.0\.0\.1|0\.0\.0\.0|\.local\b/.test(a.connection.baseUrl) ? t("로컬") : t("API"));
-
-/** an account's name before the person names it: its services, its connection, else its workspace's ("회사 2") */
-const madeName = (a: Account) => state.spaces.find((s) => s.id === a.space)?.label ?? "계정";
-const autoName = (a: Account) => servicesOf(a).join(" · ") || (a.connection ? t(presetOf(a.connection.preset).name) : "") || accountName({ ...a, label: madeName(a) });
-/** the person's name for an account; cleared (or the made-up one typed): back to that */
-export const renameAccount = (id: string, v: string) => updateAccount(id, (x) => (x.label = v.trim() && v.trim() !== autoName(x) ? v.trim() : madeName(x)));
-/** an account and its login gone (an older version's 기본 signs in through the user's own ~/.pi/agent: that folder stays) */
-export const removeAccount = (id: string) => {
-  accountRemove(id);
-  setState("accounts", (l) => l.filter((x) => x.id !== id));
-};
-/** a workspace's name as typed; its default name shown in the app's language keeps the stored one */
-export const renameSpace = (id: SpaceId, typed: string) => {
-  const cur = state.spaces.find((x) => x.id === id);
-  const l = typed.trim();
-  if (cur && l) setState("spaces", (x) => x.id === id, "label", [inLang("ko", () => t(cur.label)), inLang("en", () => t(cur.label))].includes(l) ? cur.label : l);
-};
-
-/**
- * One model source in a workspace's list: its logo, its name with its kind and who it is under,
- * plan use on the right, and the rest (sign in again, edit, move, delete) in its ⋯ menu.
- */
-function AccountRow(props: { id: string; onLogin: () => void; onEdit: () => void }) {
-  const a = () => state.accounts.find((x) => x.id === props.id)!;
-  const [typed, setTyped] = createSignal<string>();
-  let nameEl!: HTMLInputElement;
-  // the plan windows the composer shows (5시간 / 주간), only while signed in; a direct connection has none
-  onMount(() => signedIn(a()) && !a().connection && void refreshLimits(props.id));
-  const windows = () => (signedIn(a()) && !a().connection ? usageOf(props.id, now()) : []);
-  const credits = () => (signedIn(a()) && !a().connection ? creditsOf(props.id) : undefined);
-  // provider + email until the person names it; clearing the name goes back to that
-  const auto = () => autoName(a());
-  const rename = (v: string) => renameAccount(props.id, v);
-  // the kind, then who it is (the email, unless the name already shows it) or how many models
-  const sub = () => {
-    const shown = ownLabel(a()) || auto();
-    const who = a().connection ? t("모델 {n}개", { n: a().connection!.models.length }) : emails[props.id] && !shown.includes(emails[props.id]) ? emails[props.id] : !signedIn(a()) ? t("로그인 필요") : "";
-    return [kindOf(a()), who].filter(Boolean).join(" · ");
-  };
-  const logo = () => (a().connection ? (logoFor(a().connection!.preset) ? a().connection!.preset : "") : (servicesOf(a())[0] ?? ""));
-  const menu = (): MenuEntry[] => [
-    a().connection
-      ? { id: "edit", label: t("편집"), icon: "pencil", run: props.onEdit }
-      : { id: "login", label: t(loginWord(a())), icon: "key", run: props.onLogin },
-    { id: "rename", label: t("이름 바꾸기"), icon: "pencil", run: () => requestAnimationFrame(() => (nameEl.focus(), nameEl.select())) },
-    ...(ownSpaces().length > 1
-      ? (["sep", ...ownSpaces().filter((s) => s.id !== a().space).map((s) => ({ id: `to-${s.id}`, label: t("{name}(으)로 옮기기", { name: t(s.label) }), icon: "arrow", run: () => updateAccount(props.id, (x) => (x.space = s.id)) }))] as MenuEntry[])
-      : []),
-    "sep",
-    {
-      id: "delete",
-      label: a().connection ? t("연결 삭제") : t("계정 삭제"),
-      icon: "trash",
-      danger: true,
-      run: () => removeAccount(props.id),
-    },
-  ];
-  return (
-    <div class="prov-row" classList={{ ctx: ctxFor() === `acc:${props.id}`, "has-lim": windows().length > 0 || !!credits() }}>
-      <span class="prov-logo" title={a().connection?.baseUrl}>
-        <Show when={logo()} fallback={<Icon name={a().connection ? "link" : "key"} size={16} />}>
-          <Logo name={logo() === "Claude" ? "claude" : logo()} size={18} />
-        </Show>
-      </span>
-      <div class="prov-text">
-        <span class="acc-name-wrap" data-v={typed() ?? (ownLabel(a()) || auto())}>
-          <input
-            ref={nameEl}
-            class="acc-name"
-            size={1}
-            aria-label={t("계정 이름")}
-            title={accountName(a())}
-            placeholder={auto()}
-            value={ownLabel(a())}
-            onInput={(e) => setTyped(e.currentTarget.value || undefined)}
-            onChange={(e) => (rename(e.currentTarget.value), setTyped(undefined))}
-            onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
-          />
-        </span>
-        <span class="prov-sub">{sub()}</span>
-      </div>
-      <span class="spacer" />
-      <Show when={!signedIn(a())}>
-        <button class="btn sm primary" onClick={props.onLogin}>{t("로그인")}</button>
-      </Show>
-      <button
-        class="icon-btn sm prov-more"
-        title={t("더 보기")}
-        aria-label={t("더 보기")}
-        onClick={(e) => openMenuAt(`acc:${props.id}`, menu, e.currentTarget.getBoundingClientRect())}
-      >
-        <Icon name="more" size={16} />
-      </button>
-      <LimitCards limits={windows()} service={servicesOf(a())[0]} credits={credits()} now={now()} />
-    </div>
-  );
-}
-
-async function refreshProviders() {
-  // outside the app there is no login to read: keep what the account chip shows
-  if (!inTauri) return;
-  for (const a of state.accounts) {
-    const providers = await accountProviders(a.id);
-    updateAccount(a.id, (x) => (x.providers = providers));
-  }
-}
-
-/** a 계정 추가 asked for from outside Settings, waiting for the 계정 tab to pick it up */
-const [addFor, setAddFor] = createSignal<SpaceId | null>(null);
-/** Opens Settings › 계정 and starts 계정 추가 for this workspace (e.g. from a no-account card). */
-export function openAddAccount(space: SpaceId = state.space) {
-  setAddFor(space);
-  setView({ name: "settings", tab: "accounts" });
-}
-
-function Accounts() {
-  /** the sign-in sheet open now, and the words on the button that opened it */
-  const [login, setLogin] = createSignal<{ id: string; title: string } | null>(null);
-  /** 계정 추가: an account that exists only once its sign-in goes through */
-  const [pending, setPending] = createSignal<{ id: string; space: SpaceId } | null>(null);
-  onMount(() => {
-    refreshProviders();
-    for (const a of state.accounts) void loadEmail(a.id).catch(() => {});
-    window.addEventListener("focus", refreshProviders);
-    onCleanup(() => window.removeEventListener("focus", refreshProviders));
-  });
-  const add = (space: SpaceId) => {
-    const id = uid("acc");
-    setPending({ id, space });
-    setLogin({ id, title: "계정 추가" });
-  };
-  // a request from outside (openAddAccount): start it once this tab is up
-  createEffect(() => {
-    const s = addFor();
-    if (!s) return;
-    setAddFor(null);
-    if (!pending() && state.spaces.some((x) => x.id === s)) add(s);
-  });
-  const closed = async () => {
-    const p = pending();
-    setLogin(null);
-    setPending(null);
-    if (!p) return;
-    // signed in: the account is made now, with what it signed in to; else nothing is left behind
-    const providers = await accountProviders(p.id).catch(() => [] as string[]);
-    if (!providers.length) return void accountRemove(p.id).catch(() => {});
-    const n = state.accounts.filter((a) => a.space === p.space).length + 1;
-    setState("accounts", (l) => [
-      ...l,
-      { id: p.id, space: p.space, label: `${t(state.spaces.find((s) => s.id === p.space)?.label ?? "계정")} ${n}`, providers, model: "", badModels: [], stats: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } },
-    ]);
-    void refreshModels(p.id, true);
-    void loadEmail(p.id).catch(() => {});
-  };
-  // each workspace with its own accounts: its name, folder and instructions are set here too
-  const [editing, setEditing] = createSignal<SpaceId | "new" | null>(null);
-  /** 직접 연결: a new one in a workspace, or an existing one to edit */
-  const [conn, setConn] = createSignal<{ space: SpaceId; accountId?: string } | null>(null);
-  return (
-    <>
-      <PageHead tab="accounts">
-        <button class="btn sm" onClick={() => setEditing("new")}><Icon name="plus" size={14} />{t("워크스페이스 추가")}</button>
-      </PageHead>
-      {/* this device's own workspaces (another device's are set up on it) */}
-      <For each={ownSpaces()}>
-        {(s) => (
-          <>
-            <GroupTitle title={t(s.label)}>
-              <button class="btn ghost sm" onClick={() => setEditing(s.id)} title={`${folderName(s.folder)} · ${t("작업 {n}개", { n: tasksShown(s.id).filter((x) => !x.parentId && !x.answer && !x.archived).length })}`}>
-                <Icon name="gear" size={14} />
-                {t("워크스페이스 설정")}
-              </button>
-            </GroupTitle>
-            {/* every model source of this workspace in one list: plan logins, API keys and local models alike */}
-            <div class="set-group prov-list">
-              <For each={state.accounts.filter((a) => a.space === s.id)}>
-                {(a) => <AccountRow id={a.id} onLogin={() => setLogin({ id: a.id, title: loginWord(a) })} onEdit={() => setConn({ space: a.space, accountId: a.id })} />}
-              </For>
-              <Show when={pending()?.space === s.id}>
-                <div class="prov-row">
-                  <span class="prov-logo"><span class="spin sm" /></span>
-                  <div class="prov-text"><span class="prov-title">{t("새 계정")}</span><span class="prov-sub">{t("로그인 중")}</span></div>
-                </div>
-              </Show>
-              <button
-                class="prov-add"
-                classList={{ ctx: ctxFor() === `add:${s.id}` }}
-                disabled={!!pending()}
-                onClick={(e) =>
-                  openMenuAt(`add:${s.id}`, () => [
-                    { id: "plan", label: t("구독 계정으로 로그인"), icon: "key", run: () => add(s.id) },
-                    { id: "api", label: t("API 키 · 로컬 모델 연결"), icon: "link", run: () => setConn({ space: s.id }) },
-                  ], e.currentTarget.getBoundingClientRect())
-                }
-              >
-                <Icon name="plus" size={15} />
-                {t("연결")}
-              </button>
-            </div>
-          </>
-        )}
-      </For>
-      <Show when={login()}>{(l) => <LoginSheet accountId={l().id} title={t(l().title)} onClose={() => void closed()} />}</Show>
-      <Show when={editing()}>{(id) => <SpaceSheet id={id()} onClose={() => setEditing(null)} />}</Show>
-      <Show when={conn()}>{(c) => <ConnectionSheet space={c().space} accountId={c().accountId} onClose={() => setConn(null)} />}</Show>
-    </>
-  );
-}
+export { openAddAccount, removeAccount, renameAccount, renameSpace } from "./AccountsPage";
 
 // ───────────────── import
 /** "지침 3 · 스킬 2" / "3 instructions · 2 skills": the non-zero counts */
@@ -937,29 +554,91 @@ function counts(c: { rules?: number; skills?: number; memories?: number; session
   const parts: [number | undefined, string][] = [[c.rules, "지침 {n}"], [c.skills, "스킬 {n}"], [c.memories, "메모리 {n}"], [c.sessions, "세션 {n}"]];
   return parts.filter(([n]) => n).map(([n, k]) => t(k, { n: n! })).join(" · ");
 }
+/** what the 가져오기 page reads and does: this device's other tools, or a connected device's (FarImport) */
+export interface ImportView {
+  sources: () => { id: string; name: string; found: boolean; loggedIn?: boolean; n: { rules: number; skills: number; memories: number; sessions: number } }[];
+  scanning: () => boolean;
+  scan: () => void;
+  run: (pick: { rules: boolean; skills: boolean; memories: boolean }) => Promise<{ rules: number; skills: number; memories: number }>;
+  sessions: () => { path: string; title: string; cwd: string; updatedAt: number; messages: number; sourceName: string; done: boolean }[];
+  pickUp: (path: string) => Promise<void>;
+}
+
+const localImport = (): ImportView => ({
+  sources: () => sources().map((s) => ({ id: s.id, name: s.name, found: s.found, loggedIn: s.loggedIn, n: { rules: s.rules.length, skills: s.skills.length, memories: s.memories.length, sessions: s.sessions.length } })),
+  scanning,
+  scan: () => void scan(),
+  run: async (pick) => importFrom(sources().filter((s) => s.found), pick),
+  sessions: () => {
+    const imported = new Set(state.tasks.map((x) => x.origin?.path));
+    return allSessions().map((s) => ({ ...s, cwd: tilde(s.cwd), done: imported.has(s.path) }));
+  },
+  pickUp: async (path) => {
+    const s = allSessions().find((x) => x.path === path);
+    if (s) openTask(await continueSession(s, state.space, s.sourceName));
+  },
+});
+
 function Import() {
+  onMount(() => !sources().length && scan());
+  return <ImportPage src={localImport()} />;
+}
+
+/** Settings › 가져오기 of a connected device: what its other tools have, taken in there */
+function FarImport(props: { host: string }) {
+  const far = farData<{ sources: ReturnType<ImportView["sources"]>; sessions: ReturnType<ImportView["sessions"]>; scanning: boolean }>(props.host, "import");
+  const [scanningHere, setScanning] = createSignal(false);
+  const src: ImportView = {
+    sources: () => far.data()?.sources ?? [],
+    scanning: () => scanningHere() || !!far.data()?.scanning,
+    scan: () => (setScanning(true), void far.write({ op: "scan" }).finally(() => setScanning(false))),
+    run: async (pick) => {
+      try {
+        return await far.ask({ op: "run", ...pick });
+      } finally {
+        void far.load();
+      }
+    },
+    sessions: () => far.data()?.sessions ?? [],
+    pickUp: async (path) => {
+      await far.ask({ op: "pickUp", path });
+      toast(t("{name}에서 이어받았어요", { name: hostName(props.host) }));
+      void far.load();
+    },
+  };
+  return (
+    <FarLoaded host={props.host} tab="import" ready={!!far.data()} older={far.older()}>
+      <ImportPage src={src} />
+    </FarLoaded>
+  );
+}
+
+function ImportPage(props: { src: ImportView }) {
+  const src = props.src;
   const [pick, setPick] = createSignal({ rules: true, skills: true, memories: true });
   const [query, setQuery] = createSignal("");
   const [importing, setImporting] = createSignal<string | null>(null);
-  onMount(() => !sources().length && scan());
-  const found = () => sources().filter((s) => s.found);
+  const found = () => src.sources().filter((s) => s.found);
   const sessions = createMemo(() => {
     const q = query().trim().toLowerCase();
-    const imported = new Set(state.tasks.map((x) => x.origin?.path));
-    return allSessions()
+    return src
+      .sessions()
       .filter((s) => !q || `${s.title} ${s.cwd} ${s.sourceName}`.toLowerCase().includes(q))
-      .map((s) => ({ ...s, done: imported.has(s.path) }))
       .slice(0, 80);
   });
-  const run = () => {
-    const r = importFrom(found(), pick());
-    const parts = counts({ rules: r.rules, skills: r.skills, memories: r.memories });
-    toast(parts ? t("가져왔어요 · {parts}", { parts }) : t("새로 가져올 것 없음"));
-  };
-  const pickUp = async (s: ReturnType<typeof allSessions>[number]) => {
-    setImporting(s.path);
+  const run = async () => {
     try {
-      openTask(await continueSession(s, state.space, s.sourceName));
+      const r = await src.run(pick());
+      const parts = counts({ rules: r.rules, skills: r.skills, memories: r.memories });
+      toast(parts ? t("가져왔어요 · {parts}", { parts }) : t("새로 가져올 것 없음"));
+    } catch (e) {
+      toast(e instanceof Error ? e.message : String(e), "bad");
+    }
+  };
+  const pickUp = async (path: string) => {
+    setImporting(path);
+    try {
+      await src.pickUp(path);
     } catch (e) {
       toast(e instanceof Error ? e.message : String(e), "bad");
     } finally {
@@ -973,23 +652,23 @@ function Import() {
         when={found().length}
         fallback={
           <div class="set-group">
-            <EmptyState icon="download" title={scanning() ? t("찾는 중") : t("가져올 게 아직 없어요")} desc={t("다른 AI 도구에서 쓰던 지침·스킬·세션을 찾으면 여기에 보여요")}>
-              <button class="btn sm" onClick={scan} disabled={scanning()}><Icon name="refresh" size={14} />{t("다시 찾기")}</button>
+            <EmptyState icon="download" title={src.scanning() ? t("찾는 중") : t("가져올 게 아직 없어요")} desc={t("다른 AI 도구에서 쓰던 지침·스킬·세션을 찾으면 여기에 보여요")}>
+              <button class="btn sm" onClick={() => src.scan()} disabled={src.scanning()}><Icon name="refresh" size={14} />{t("다시 찾기")}</button>
             </EmptyState>
           </div>
         }
       >
       <GroupTitle title={t("찾은 도구")}>
-        <button class="btn ghost sm" onClick={scan} disabled={scanning()}><Icon name="refresh" size={14} />{scanning() ? t("찾는 중") : t("다시 찾기")}</button>
+        <button class="btn ghost sm" onClick={() => src.scan()} disabled={src.scanning()}><Icon name="refresh" size={14} />{src.scanning() ? t("찾는 중") : t("다시 찾기")}</button>
       </GroupTitle>
       <div class="set-group">
-        <For each={sources()}>
+        <For each={src.sources()}>
           {(s) => (
             <div class="set-row src-row" classList={{ off: !s.found }}>
               <div class="set-label"><b>{s.name}</b></div>
               <div class="set-value">
                 <Show when={s.found} fallback={<span class="set-note">{t("없음|missing")}</span>}>
-                  <span class="set-note">{counts({ rules: s.rules.length, skills: s.skills.length, memories: s.memories.length, sessions: s.sessions.length }) || t("없음|missing")}</span>
+                  <span class="set-note">{counts(s.n) || t("없음|missing")}</span>
                   <Show when={s.loggedIn}><span class="pill ok">{t("로그인됨")}</span></Show>
                 </Show>
               </div>
@@ -1002,14 +681,14 @@ function Import() {
             <label class="check"><input type="checkbox" checked={pick().skills} onChange={(e) => setPick({ ...pick(), skills: e.currentTarget.checked })} />{t("스킬")}</label>
             <label class="check"><input type="checkbox" checked={pick().memories} onChange={(e) => setPick({ ...pick(), memories: e.currentTarget.checked })} />{t("메모리")}</label>
             <span class="spacer" />
-            <button class="btn primary sm" disabled={!pick().rules && !pick().skills && !pick().memories} onClick={run}>{t("가져오기")}</button>
+            <button class="btn primary sm" disabled={!pick().rules && !pick().skills && !pick().memories} onClick={() => void run()}>{t("가져오기")}</button>
           </div>
         </Show>
       </div>
 
       <GroupTitle title={t("세션")} />
       <div class="set-group">
-        <Show when={allSessions().length}>
+        <Show when={src.sessions().length}>
           <label class="set-search">
             <Icon name="search" size={14} />
             <input placeholder={t("세션 검색")} value={query()} onInput={(e) => setQuery(e.currentTarget.value)} />
@@ -1020,10 +699,10 @@ function Import() {
             <div class="item-row">
               <div class="item-main">
                 <b>{s.title || t("제목 없음")}</b>
-                <p>{s.sourceName} · {tilde(s.cwd) || t("폴더 모름")} · {agoIn(s.updatedAt)} · {t("메시지 {n}개", { n: s.messages })}</p>
+                <p>{s.sourceName} · {s.cwd || t("폴더 모름")} · {agoIn(s.updatedAt)} · {t("메시지 {n}개", { n: s.messages })}</p>
               </div>
               <Show when={!s.done} fallback={<span class="set-note">{t("가져옴")}</span>}>
-                <button class="btn sm" disabled={importing() === s.path} onClick={() => pickUp(s)}>{importing() === s.path ? t("여는 중") : t("이어받기")}</button>
+                <button class="btn sm" disabled={importing() === s.path} onClick={() => void pickUp(s.path)}>{importing() === s.path ? t("여는 중") : t("이어받기")}</button>
               </Show>
             </div>
           )}
@@ -1039,6 +718,28 @@ function Permissions() {
   const [status, { refetch }] = createResource(toolStatus);
   const timer = setInterval(() => !document.hidden && refetch(), 3000);
   onCleanup(() => clearInterval(timer));
+  return <PermissionsPage status={() => status()} ask={(k) => void askPermission(k)} />;
+}
+
+/** macOS 권한 of a connected Mac: asked there (its System Settings opens there, for someone at it) */
+function FarPermissions(props: { host: string }) {
+  const far = farData<{ mac: boolean; accessibility?: boolean; screenRecording?: boolean }>(props.host, "tools");
+  const timer = setInterval(() => !document.hidden && void far.load(), 3000);
+  onCleanup(() => clearInterval(timer));
+  return (
+    <FarLoaded host={props.host} tab="tools" ready={!!far.data()} older={far.older()}>
+      <Show when={far.data()?.mac} fallback={<><PageHead tab="tools" /><div class="set-group"><div class="empty-line">{t("이 기기에는 macOS 권한이 없어요")}</div></div></>}>
+        <PermissionsPage
+          status={() => far.data()}
+          ask={(k) => void far.write({ op: "ask", kind: k }).then((ok) => ok && toast(t("{name}에서 허용해 주세요", { name: hostName(props.host) })))}
+          note={t("macOS 권한은 그 Mac 앞에서 허용해야 해요")}
+        />
+      </Show>
+    </FarLoaded>
+  );
+}
+
+function PermissionsPage(props: { status: () => { accessibility?: boolean; screenRecording?: boolean } | undefined; ask: (kind: "accessibility" | "screen") => void; note?: string }) {
   const perm = (granted: boolean | undefined, ask: () => void) => (
     <Show when={granted} fallback={<><span class="pill warn">{t("허용 필요")}</span><button class="btn sm" onClick={ask}>{t("허용")}</button></>}>
       <span class="pill ok">{t("허용됨")}</span>
@@ -1047,12 +748,13 @@ function Permissions() {
   return (
     <>
       <PageHead tab="tools" />
+      <Show when={props.note}><p class="set-note">{props.note}</p></Show>
       <div class="set-group">
         <Row title={t("손쉬운 사용")} desc={t("작업이 다른 앱을 누르고 입력하려면 필요해요")}>
-          {perm(status()?.accessibility, () => void askPermission("accessibility"))}
+          {perm(props.status()?.accessibility, () => props.ask("accessibility"))}
         </Row>
         <Row title={t("화면 기록")} desc={t("작업이 앱 화면을 보려면 필요해요")}>
-          {perm(status()?.screenRecording, () => void askPermission("screen"))}
+          {perm(props.status()?.screenRecording, () => props.ask("screen"))}
         </Row>
       </div>
     </>
@@ -1110,15 +812,49 @@ const modCount = (s: Shortcut) => [s.meta, s.ctrl, s.alt, s.shift].filter(Boolea
 
 type KeyNote = { id: string; text: string; chord?: Shortcut; other?: ShortcutId };
 
+/** what the 단축키 page reads and writes: this device's keys, or a connected device's (FarShortcuts) */
+interface KeySource { rows: () => KeyRow[]; o: () => Overrides; write: (next: Record<string, string>) => void }
+
 function Shortcuts() {
+  return <ShortcutsPage src={{ rows: keyRows, o: overrides, write: writeBindings }} />;
+}
+
+/** Settings › 단축키 of a connected device: its keys on this same page, written there */
+function FarShortcuts(props: { host: string }) {
+  const far = farData<{ rows: KeyRow[]; o: Record<string, string> }>(props.host, "shortcuts");
+  const src: KeySource = {
+    rows: () => far.data()?.rows ?? [],
+    o: () => far.data()?.o ?? {},
+    write: (next) => {
+      far.show((v) => ({ ...v, o: next }));
+      void far.write(next);
+    },
+  };
+  return (
+    <FarLoaded host={props.host} tab="shortcuts" ready={!!far.data()} older={far.older()}>
+      <ShortcutsPage src={src} far />
+    </FarLoaded>
+  );
+}
+
+function ShortcutsPage(props: { src: KeySource; far?: boolean }) {
+  const src = props.src;
+  const overrides = () => src.o();
+  const writeBindings = (next: Record<string, string>) => src.write(next);
+  /** a row's keys as that device has them */
+  const keyText = (id: ShortcutId, chord?: Shortcut) => {
+    const b = chord ?? binding(id, overrides());
+    return b ? keyTextOf(id, b) : "";
+  };
   const [q, setQ] = createSignal("");
   const [rec, setRec] = createSignal<string | null>(null);
   const [held, setHeld] = createSignal("");
   const [note, setNote] = createSignal<KeyNote | null>(null);
   // a hold of modifiers alone (hints): the most held at once, kept until they are all let go
   let peak: Shortcut | null = null;
-  const rows = createMemo(keyRows);
-  createEffect(() => setRecording(rec() !== null));
+  const rows = createMemo(() => src.rows());
+  // keys this device's own would take while one records: only for its own page
+  createEffect(() => !props.far && setRecording(rec() !== null));
   onCleanup(() => setRecording(false));
   const shown = createMemo(() => {
     const query = q().trim().toLowerCase();
@@ -1222,7 +958,7 @@ function Shortcuts() {
                         <button
                           id={`kb-${r.id}`}
                           class="kb-chip"
-                          classList={{ rec: rec() === r.id, none: !binding(r.id), changed: changed(overrides(), r.id) }}
+                          classList={{ rec: rec() === r.id, none: !binding(r.id, overrides()), changed: changed(overrides(), r.id) }}
                           data-shortcuts={rec() === r.id ? "local" : undefined}
                           title={rec() === r.id ? undefined : t("눌러서 바꾸기")}
                           aria-label={`${r.label} ${keyText(r.id) || t("없음")}, ${t("눌러서 바꾸기")}`}
@@ -1414,6 +1150,9 @@ export function SettingsNav(props: { onBack: () => void }) {
   );
 }
 
+/** the tabs whose page is the same for another device's settings (each reads them through its source) */
+const DRAWN_SAME = new Set(["general", "agent", "routines", "hooks", "secrets", "services", "skills", "pet", "agent-tools", "tools", "import", "shortcuts", "remote", "accounts"]);
+
 export function SettingsPage(props: { onBack: () => void }) {
   const key = (e: KeyboardEvent) => {
     if (e.key !== "Escape" || !viewKey(e) || !noModifiers(e)) return;
@@ -1423,11 +1162,11 @@ export function SettingsPage(props: { onBack: () => void }) {
   onMount(() => window.addEventListener("keydown", key, true));
   onCleanup(() => window.removeEventListener("keydown", key, true));
   let body!: HTMLDivElement;
-  // the page another device's settings show: "<device>\n<tab>"
+  // the page another device's settings show, when it isn't drawn as this device's own: "<device>\n<tab>"
   const farPage = createMemo(() => {
     const h = farNow();
     const tab = settingsTab();
-    return h && tab !== "general" && tab !== "agent" ? `${h}\n${tab}` : undefined;
+    return h && !DRAWN_SAME.has(tab) ? `${h}\n${tab}` : undefined;
   });
   // each tab opens where it was left, at its top the first time; a row found by the search wins
   // a row found by the search: once its tab is drawn, bring it into view and light it for a moment
@@ -1452,26 +1191,53 @@ export function SettingsPage(props: { onBack: () => void }) {
           {/* another device picked: its page, but 일반 and 에이전트 show it themselves */}
           <Show when={farPage()} keyed fallback={
           <Switch>
-            <Match when={settingsTab() === "general"}><General /></Match>
-            <Match when={settingsTab() === "shortcuts"}><Shortcuts /></Match>
-            <Match when={settingsTab() === "remote"}><RemoteSettings /></Match>
-            <Match when={settingsTab() === "accounts"}><Accounts /></Match>
-            <Match when={settingsTab() === "import"}><Import /></Match>
-            <Match when={settingsTab() === "agent-tools"}><ToolsTab /></Match>
-            <Match when={settingsTab() === "secrets"}><SecretsSettings /></Match>
-            <Match when={settingsTab() === "services"}><ServicesSettings /></Match>
-            <Match when={settingsTab() === "routines"}><RoutinesSettings /></Match>
-            <Match when={settingsTab() === "pet"}><PetSettings /></Match>
+            <Match when={settingsTab() === "general"}>
+              <Show when={farNow()} keyed fallback={<General />}>{(h) => <General host={h} />}</Show>
+            </Match>
+            <Match when={settingsTab() === "shortcuts"}>
+              <Show when={farNow()} keyed fallback={<Shortcuts />}>{(h) => <FarShortcuts host={h} />}</Show>
+            </Match>
+            <Match when={settingsTab() === "remote"}>
+              <Show when={farNow()} keyed fallback={<RemoteSettings />}>{(h) => <FarRemote host={h} />}</Show>
+            </Match>
+            <Match when={settingsTab() === "accounts"}>
+              <Show when={farNow()} keyed fallback={<Accounts />}>{(h) => <FarAccounts host={h} />}</Show>
+            </Match>
+            <Match when={settingsTab() === "import"}>
+              <Show when={farNow()} keyed fallback={<Import />}>{(h) => <FarImport host={h} />}</Show>
+            </Match>
+            <Match when={settingsTab() === "agent-tools"}>
+              <Show when={farNow()} keyed fallback={<ToolsTab />}>{(h) => <FarTools host={h} />}</Show>
+            </Match>
+            <Match when={settingsTab() === "secrets"}>
+              <Show when={farNow()} keyed fallback={<SecretsSettings />}>{(h) => <FarSecretsPage host={h} />}</Show>
+            </Match>
+            <Match when={settingsTab() === "services"}>
+              <Show when={farNow()} keyed fallback={<ServicesSettings />}>{(h) => <FarServices host={h} />}</Show>
+            </Match>
+            <Match when={settingsTab() === "routines"}>
+              <Show when={farNow()} keyed fallback={<RoutinesSettings />}>{(h) => <FarRoutines host={h} />}</Show>
+            </Match>
+            <Match when={settingsTab() === "pet"}>
+              <Show when={farNow()} keyed fallback={<PetSettings />}>{(h) => <FarPets host={h} />}</Show>
+            </Match>
             <Match when={settingsTab() === "agent"}><AgentPage /></Match>
-            <Match when={settingsTab() === "skills"}><SkillsTab /></Match>
-            <Match when={settingsTab() === "hooks"}><HooksTab /></Match>
-            <Match when={settingsTab() === "tools"}><Permissions /></Match>
+            <Match when={settingsTab() === "skills"}>
+              <Show when={farNow()} keyed fallback={<SkillsTab />}>{(h) => <FarSkills host={h} />}</Show>
+            </Match>
+            <Match when={settingsTab() === "hooks"}>
+              <Show when={farNow()} keyed fallback={<HooksTab />}>{(h) => <FarHooks host={h} />}</Show>
+            </Match>
+            <Match when={settingsTab() === "tools"}>
+              <Show when={farNow()} keyed fallback={<Permissions />}>{(h) => <FarPermissions host={h} />}</Show>
+            </Match>
           </Switch>
           }>
             {(f) => <FarSettingsPage host={f.split("\n")[0]} tab={f.split("\n")[1] as SettingsTab} />}
           </Show>
         </div>
       </div>
+      <FolderWalk />
     </div>
   );
 }

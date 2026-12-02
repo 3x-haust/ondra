@@ -239,6 +239,36 @@ describe("this device's Discord agent, for a device that shows it", () => {
     expect((await call("setAgentSetting", ["agent.others", "maybe"]))?.error).toMatch(/true or false/);
     expect((await call("setAgentSetting", ["theme", "dark"]))?.error).toMatch(/no setting/);
   });
+  it("its channels set apart are changed from there as the tab here keeps them, checked", async () => {
+    watchWith({ agent: true });
+    const space = state.spaces[0].id;
+    expect((await call("setAgentSetting", ["agent.places", [{ channel: "123", label: "#orbit · 서버", space }]]))?.error).toBeUndefined();
+    expect(state.settings.agent?.places).toEqual([{ channel: "123", label: "#orbit · 서버", space }]);
+    expect((await call("setAgentSetting", ["agent.places", [{ channel: "123" }, { channel: "123" }]]))?.error).toBeTruthy();
+    expect((await call("setAgentSetting", ["agent.places", [{ channel: "abc" }]]))?.error).toBeTruthy();
+    expect((await call("setAgentSetting", ["agent.places", [{ channel: "1", space: "nowhere" }]]))?.error).toMatch(/no workspace/);
+    expect(state.settings.agent?.places).toEqual([{ channel: "123", label: "#orbit · 서버", space }]);
+    expect((await call("setAgentSetting", ["agent.tokenValue", ""]))?.error).toBeTruthy();
+  });
+  it("its 에이전트 page goes, as this device has it, only to a device that shows it", async () => {
+    watchWith({});
+    expect((await call("agentPage", ["en"]))?.error).toBeTruthy();
+    watchWith({ agent: true });
+    // the page is read by a module loaded when first asked: its answer may take more than a few ticks
+    const n = seq + 1;
+    void call("agentPage", ["en"]);
+    const r = await vi.waitFor(() => {
+      const d = sent.map((c) => c.data as { t?: string; seq?: number; value?: unknown; error?: string } | undefined).find((x) => x?.t === "ret" && x.seq === n);
+      if (!d) throw new Error("no answer yet");
+      return d;
+    });
+    expect(r?.error).toBeUndefined();
+    const page = r?.value as { a: { places?: unknown[] }; token: boolean; homes: Record<string, string>; choices: { spaces: unknown[] }[] };
+    expect(page.token).toBe(false);
+    expect(page.homes[""]).toBeTruthy();
+    expect(page.choices[0].spaces.length).toBe(state.spaces.filter((s) => !s.host).length);
+    expect(JSON.stringify(page)).not.toMatch(/claimAt/);
+  });
   it("none of it to a device that doesn't show it (an older Ondra)", async () => {
     watchWith({});
     await vi.waitFor(() => expect(ofKind("chat").length).toBeGreaterThan(0));
