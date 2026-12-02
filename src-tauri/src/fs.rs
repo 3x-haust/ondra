@@ -207,6 +207,26 @@ pub async fn fs_repos(root: String) -> Vec<String> {
     tauri::async_runtime::spawn_blocking(move || repos(Path::new(&root))).await.unwrap_or_default()
 }
 
+/// The folders right in `path` (not hidden), by name: a folder picked on a connected device's
+/// screen walks this device's folders with it. Empty when it is no folder.
+fn dirs(path: &Path) -> Vec<String> {
+    let Ok(rd) = std::fs::read_dir(path) else { return vec![] };
+    let mut out: Vec<String> = rd
+        .flatten()
+        .filter(|e| e.file_type().map(|t| t.is_dir()).unwrap_or(false))
+        .filter_map(|e| e.file_name().into_string().ok())
+        .filter(|n| !n.starts_with('.'))
+        .collect();
+    out.sort_by_key(|n| n.to_lowercase());
+    out.truncate(1000);
+    out
+}
+
+#[tauri::command]
+pub async fn fs_dirs(path: String) -> Vec<String> {
+    tauri::async_runtime::spawn_blocking(move || dirs(Path::new(&path))).await.unwrap_or_default()
+}
+
 #[cfg(test)]
 mod repo_tests {
     use super::*;

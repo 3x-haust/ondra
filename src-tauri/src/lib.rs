@@ -491,6 +491,7 @@ pub fn run() {
             worktree::worktree_create,
             fs::fs_files,
             fs::fs_repos,
+            fs::fs_dirs,
             fs::fs_read,
             fs::fs_write,
             fs::fs_grep,

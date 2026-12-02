@@ -5,19 +5,80 @@
 import { createResource, createSignal, For, Show } from "solid-js";
 import { toast } from "../state/ui";
 import { openExternal } from "../lib/native";
-import { addCustomServer, addServer, PRESETS, readServers, removeServer, serverConfig, serverName, serverStates, setEnabled, signIn, type Preset, type Server, type ServerState } from "../engine/services";
+import { addCustomServer, addServer, PRESETS, readServers, removeServer, serverConfig, serverName, serverStates, setEnabled, signIn, type Preset, type ServerState } from "../engine/services";
 import { Icon } from "../ui/Icon";
 import { PageHead } from "./Settings";
+import { farData, FarLoaded } from "./farData";
+import { hostName } from "../engine/hosts";
 import { createSpacePick, SpacePick } from "./SpacePick";
 import { t } from "../i18n";
 
 const STATE_LABEL: Record<string, string> = { connected: "연결됨", "needs-auth": "로그인 필요", failed: "연결 안 됨", disabled: "꺼짐", connecting: "연결 중" };
 
+/** what the page reads and changes: this device's services, or a connected device's (FarServices).
+ *  Names, on or off and how each is: an address, a key or a command stays on its device */
+export interface ServiceSource {
+  /** that device's workspaces (none: this device's own, as SpacePick has them) */
+  spaces?: () => { id: string; label: string }[];
+  /** whose they are, said with a sign-in (the browser opens there) */
+  device?: string;
+  servers: (space: string) => Promise<Record<string, { enabled?: boolean }>>;
+  states: (space: string) => Promise<ServerState[]>;
+  add: (space: string, preset: string, clientId: string, secret: string) => Promise<void>;
+  addCustom: (space: string, name: string, at: string) => Promise<string>;
+  remove: (space: string, name: string) => Promise<void>;
+  setEnabled: (space: string, name: string, on: boolean) => Promise<void>;
+  signIn: (space: string, name: string) => Promise<{ ok: boolean; said: string }>;
+}
+
+const localServices: ServiceSource = {
+  servers: readServers,
+  states: serverStates,
+  add: (space, id, clientId, secret) => {
+    const a = PRESETS.find((p) => p.id === id)!;
+    return addServer(space, id, serverConfig({ name: id, url: a.url, clientId: clientId.trim() || undefined, secret: !!secret.trim(), scope: a.ownApp?.scope, about: a.about }), secret);
+  },
+  addCustom: addCustomServer,
+  remove: removeServer,
+  setEnabled,
+  signIn,
+};
+
 export function ServicesSettings() {
-  const [space, setSpace] = createSpacePick();
-  const [servers, { refetch: reread }] = createResource(space, readServers, { initialValue: {} as Record<string, Server> });
+  return <ServicesPage src={localServices} />;
+}
+
+/** Settings › 서비스 of a connected device: its services on this same page, changed there */
+export function FarServices(props: { host: string }) {
+  const far = farData<{ spaces: { id: string; label: string }[] }>(props.host, "services");
+  const ask = <T,>(op: Record<string, unknown>) => far.ask<T>(op);
+  const src: ServiceSource = {
+    spaces: () => far.data()?.spaces ?? [],
+    device: hostName(props.host),
+    servers: (space) => ask({ op: "servers", space }),
+    states: (space) => ask({ op: "states", space }),
+    add: (space, preset, clientId, secret) => ask({ op: "add", space, preset, clientId, secret }),
+    addCustom: (space, name, at) => ask({ op: "custom", space, name, at }),
+    remove: (space, name) => ask({ op: "remove", space, name }),
+    setEnabled: (space, name, on) => ask({ op: "enable", space, name, on }),
+    signIn: (space, name) => ask({ op: "signIn", space, name }),
+  };
+  return (
+    <FarLoaded host={props.host} tab="services" ready={!!far.data()} older={far.older()}>
+      <ServicesPage src={src} />
+    </FarLoaded>
+  );
+}
+
+function ServicesPage(props: { src: ServiceSource }) {
+  const src = props.src;
+  const [own, setOwn] = createSpacePick();
+  const [farSpace, setFarSpace] = createSignal<string>();
+  const space = () => (src.spaces ? ((src.spaces().find((x) => x.id === farSpace()) ?? src.spaces()[0])?.id ?? "") : own());
+  const setSpace = (id: string) => (src.spaces ? setFarSpace(id) : setOwn(id));
+  const [servers, { refetch: reread }] = createResource(space, (s) => src.servers(s).catch(() => ({}) as Record<string, { enabled?: boolean }>), { initialValue: {} as Record<string, { enabled?: boolean }> });
   // the engine connects to each to say how it is: a moment, so it comes after the list
-  const [states, { refetch: recheck }] = createResource(space, (s) => serverStates(s).catch(() => [] as ServerState[]), { initialValue: [] });
+  const [states, { refetch: recheck }] = createResource(space, (s) => src.states(s).catch(() => [] as ServerState[]), { initialValue: [] });
   const stateOf = (name: string) => states().find((s) => s.name === name);
   const refresh = () => (reread(), recheck());
 
@@ -35,8 +96,8 @@ export function ServicesSettings() {
   const login = async (name: string) => {
     setBusy(name);
     try {
-      toast(t("브라우저에서 로그인해 주세요"));
-      const r = await signIn(space(), name);
+      toast(src.device ? t("{name}의 브라우저에서 로그인해 주세요", { name: src.device }) : t("브라우저에서 로그인해 주세요"));
+      const r = await src.signIn(space(), name);
       if (r.ok) toast(t("{name}에 연결했어요", { name }));
       else toast(r.said || t("로그인하지 못했어요"), "bad");
     } catch (e) {
@@ -54,11 +115,11 @@ export function ServicesSettings() {
       let name: string;
       if (a === "custom") {
         if (!serverName(customName()) || !customAt().trim()) return;
-        name = await addCustomServer(space(), customName(), customAt());
+        name = await src.addCustom(space(), customName(), customAt());
       } else {
         name = a.id;
         if (a.ownApp && (!clientId().trim() || !secret().trim())) return;
-        await addServer(space(), name, serverConfig({ name, url: a.url, clientId: clientId().trim() || undefined, secret: !!secret().trim(), scope: a.ownApp?.scope, about: a.about }), secret());
+        await src.add(space(), name, clientId(), secret());
       }
       reset();
       reread();
@@ -71,7 +132,7 @@ export function ServicesSettings() {
   const remove = async (name: string) => {
     setConfirm(null);
     try {
-      await removeServer(space(), name);
+      await src.remove(space(), name);
       refresh();
     } catch (e) {
       err(e);
@@ -84,7 +145,7 @@ export function ServicesSettings() {
   return (
     <>
       <PageHead tab="services">
-        <SpacePick space={space()} onPick={(id) => (setSpace(id), reset(), setConfirm(null))} />
+        <SpacePick space={space()} spaces={src.spaces?.()} onPick={(id) => (setSpace(id), reset(), setConfirm(null))} />
       </PageHead>
       <p class="set-note">{t("연결한 서비스는 이 워크스페이스의 메인과 작업만 써요. 필요할 때만 불러 써서 평소 대화를 무겁게 하지 않아요.")}</p>
 
@@ -105,7 +166,7 @@ export function ServicesSettings() {
                   <button class="btn sm" disabled={busy() === name} onClick={() => login(name)}>{busy() === name ? t("기다리는 중") : t("로그인")}</button>
                 </Show>
                 <label class="check" title={t("켜기")}>
-                  <input type="checkbox" checked={!off()} onChange={(e) => setEnabled(space(), name, e.currentTarget.checked).then(refresh, err)} />
+                  <input type="checkbox" checked={!off()} onChange={(e) => src.setEnabled(space(), name, e.currentTarget.checked).then(refresh, err)} />
                 </label>
                 <Show
                   when={confirm() === name}

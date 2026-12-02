@@ -8,17 +8,18 @@
 // A project added from another device keeps its secrets there (its jobs run there): picking it asks
 // that device (engine/remote.ts secret*), which takes in its .env files and says the names it keeps. A
 // value typed here goes there once, to be saved in that device's keychain; none ever comes back.
-import { createMemo, createResource, createSignal, For, on, Show, createEffect, untrack } from "solid-js";
-import { secretDelete, secretList, secretOverview, secretSet, secretSync, type SavedSecrets, type SecretGroup } from "../lib/native";
+import { createMemo, createResource, createSignal, For, on, Show, createEffect } from "solid-js";
+import type { SavedSecrets, SecretGroup } from "../lib/native";
 import { projectsShown, state } from "../state/store";
 import { splitProjectId } from "../state/mirror";
 import { viaHost } from "../engine/hosts";
 import type { FarSecrets } from "../engine/remote";
-import { forgetSecret, noteSecrets } from "../engine/secretMemory";
+import { secretsDelete, secretsDeleteGroup, secretsNow, secretsSet, secretsSync } from "../engine/secretOps";
 import { toast } from "../state/ui";
 import { Icon } from "../ui/Icon";
 import { PageHead } from "./Settings";
 import { createSpacePick, SpacePick } from "./SpacePick";
+import { farData, FarLoaded } from "./farData";
 import { t } from "../i18n";
 
 const GLOBAL = "";
@@ -28,21 +29,94 @@ const split = (item: string) => {
   return i < 0 ? { dir: "", name: item } : { dir: item.slice(0, i), name: item.slice(i + 1) };
 };
 
+type ProjectPick = { id: string; name: string; host?: string; hostName?: string };
+
+/** what the page reads and changes: this device's keychain, or a connected device's (FarSecretsPage) */
+export interface SecretSource {
+  /** that device's workspaces (none: this device's own, as SpacePick has them) */
+  spaces?: () => { id: string; label: string }[];
+  projects: (space: string) => ProjectPick[];
+  projectName: (id: string) => string | undefined;
+  saved: () => SavedSecrets;
+  groups: () => SecretGroup[];
+  /** the workspace's .env files come in; how many */
+  sync: (space: string) => Promise<number>;
+  set: (o: { name: string; value: string; project?: string; writeDotenv?: boolean; addIgnore?: boolean }) => Promise<void>;
+  del: (name: string, project?: string) => Promise<void>;
+  delGroup: (g: SecretGroup) => Promise<void>;
+}
+
+function localSecrets(): SecretSource {
+  const [now, { mutate, refetch }] = createResource(secretsNow, { initialValue: { saved: { global: [], projects: {} }, groups: [] } });
+  // the merged rows are read again with every change
+  const put = async (s?: SavedSecrets) => (s && mutate((x) => ({ ...x, saved: s })), void refetch());
+  return {
+    projects: (space) => projectsShown(space),
+    projectName: (id) => (state.projects ?? []).find((x) => x.id === id)?.name,
+    saved: () => now().saved,
+    groups: () => now().groups,
+    sync: async (space) => {
+      const r = await secretsSync(space);
+      await put(r.saved);
+      return r.added;
+    },
+    set: async (o) => put(await secretsSet(o)),
+    del: async (name, project) => put(await secretsDelete(name, project)),
+    delGroup: async (g) => put(await secretsDeleteGroup(g.places)),
+  };
+}
+
 export function SecretsSettings() {
-  const [saved, { mutate: setSaved }] = createResource(secretList, { initialValue: { global: [], projects: {} } as SavedSecrets });
-  // 전체: every secret, the ones with the same value (base64 of one key in two places …) as one row
-  const [groups, { refetch: regroup }] = createResource(secretOverview, { initialValue: [] as SecretGroup[] });
-  // each secret also gets a memory piece (where it is, what it is for), so jobs find its use there
-  const mutate = (s: SavedSecrets) => (setSaved(s), regroup(), noteSecrets(s, state.projects ?? []));
-  // the picked workspace's projects (this device's own workspaces only)
-  const [space, setSpace] = createSpacePick();
-  const projects = createMemo(() => projectsShown(space()));
-  const mine = createMemo(() => projects().filter((p) => !p.host));
+  return <SecretsPage src={localSecrets()} />;
+}
+
+/** what a connected device's 시크릿 page reads there (engine/farSettingsHost.ts) */
+export interface FarSecretsRead { saved: SavedSecrets; groups: SecretGroup[]; spaces: { id: string; label: string }[]; projects: Record<string, ProjectPick[]> }
+
+/** Settings › 시크릿 of a connected device: its keychain on this same page. A value typed here goes
+ *  there once, into its keychain; none ever comes back */
+export function FarSecretsPage(props: { host: string }) {
+  const far = farData<FarSecretsRead>(props.host, "secrets");
+  const ask = async <T,>(op: Record<string, unknown>): Promise<T> => {
+    try {
+      return await far.ask<T>(op);
+    } finally {
+      void far.load();
+    }
+  };
+  const src: SecretSource = {
+    spaces: () => far.data()?.spaces ?? [],
+    projects: (space) => far.data()?.projects[space] ?? [],
+    projectName: (id) => Object.values(far.data()?.projects ?? {}).flat().find((p) => p.id === id)?.name,
+    saved: () => far.data()?.saved ?? { global: [], projects: {} },
+    groups: () => far.data()?.groups ?? [],
+    sync: async (space) => (await ask<{ added: number }>({ op: "sync", space })).added,
+    set: (o) => ask({ op: "set", ...o }),
+    del: (name, project) => ask({ op: "del", name, project }),
+    delGroup: (g) => ask({ op: "delGroup", places: g.places }),
+  };
+  return (
+    <FarLoaded host={props.host} tab="secrets" ready={!!far.data()} older={far.older()}>
+      <SecretsPage src={src} />
+    </FarLoaded>
+  );
+}
+
+function SecretsPage(props: { src: SecretSource }) {
+  const src = props.src;
+  const saved = () => src.saved();
+  const groups = () => src.groups();
+  // the picked workspace's projects (that device's own workspaces only)
+  const [own, setOwn] = createSpacePick();
+  const [farSpace, setFarSpace] = createSignal<string>();
+  const space = () => (src.spaces ? ((src.spaces().find((x) => x.id === farSpace()) ?? src.spaces()[0])?.id ?? "") : own());
+  const setSpace = (id: string) => (src.spaces ? setFarSpace(id) : setOwn(id));
+  const projects = createMemo(() => src.projects(space()));
   const [scope, setScope] = createSignal(GLOBAL);
   const project = () => projects().find((p) => p.id === scope());
-  // another device's project: its names as that device last said them
+  // a third device's project (one this device shows): its names as that device last said them
   const [far, setFar] = createSignal<Record<string, string[]>>({});
-  const farOf = () => splitProjectId(project()?.id);
+  const farOf = () => (project()?.host ? splitProjectId(project()?.id) : undefined);
   const items = () => (farOf() ? (far()[scope()] ?? []) : (saved().projects[scope()] ?? []));
   const askFar = async <T extends FarSecrets>(fn: string, arg: unknown): Promise<T> => {
     const at = farOf()!;
@@ -61,12 +135,12 @@ export function SecretsSettings() {
     }),
   );
   const placeLabel = (pl: SecretGroup["places"][number]) => {
-    const p = pl.project ? (state.projects ?? []).find((x) => x.id === pl.project) : undefined;
+    const name = pl.project ? src.projectName(pl.project) : undefined;
     const dir = split(pl.item).dir;
-    return pl.project ? `${p?.name ?? t("지운 프로젝트")}${dir ? `/${dir}` : ""}` : t("모든 작업");
+    return pl.project ? `${name ?? t("지운 프로젝트")}${dir ? `/${dir}` : ""}` : t("모든 작업");
   };
   const groupKey = (g: SecretGroup) => g.places.map((pl) => `${pl.project ?? ""}/${pl.item}`).join("|");
-  const count = (id: string) => (splitProjectId(id) ? far()[id] : saved().projects[id])?.length ?? 0;
+  const count = (id: string) => (projects().find((p) => p.id === id)?.host ? far()[id] : saved().projects[id])?.length ?? 0;
   const [name, setName] = createSignal("");
   const [value, setValue] = createSignal("");
   const [toEnv, setToEnv] = createSignal(true);
@@ -78,11 +152,11 @@ export function SecretsSettings() {
 
   // what the projects' .env files already hold comes in by itself (on opening, and for each workspace picked)
   createEffect(
-    on(space, async () => {
+    on(space, async (sp) => {
+      if (!sp) return;
       try {
-        const r = await secretSync(untrack(mine).map((p) => [p.id, p.folder]));
-        mutate(r.saved);
-        if (r.added.length) toast(t("프로젝트 .env에서 {n}개를 가져왔어요", { n: r.added.length }));
+        const added = await src.sync(sp);
+        if (added) toast(t("프로젝트 .env에서 {n}개를 가져왔어요", { n: added }));
       } catch (e) {
         toast(e instanceof Error ? e.message : String(e), "bad");
       }
@@ -99,7 +173,7 @@ export function SecretsSettings() {
       if (at) {
         // .env isn't ignored by git there: asked here first, as for this Mac's
         if ((await askFar("secretSet", { project: at.id, name: clean(), value: value(), writeDotenv: toEnv(), addIgnore })).notIgnored) return void setAskIgnore(true);
-      } else mutate(await secretSet({ name: clean(), value: value(), project: p?.id, folder: p?.folder, writeDotenv: !!p && toEnv(), addIgnore }));
+      } else await src.set({ name: clean(), value: value(), project: p?.id, writeDotenv: !!p && toEnv(), addIgnore });
       toast(replaced ? t("{name}을(를) 바꿨어요", { name: clean() }) : t("{name}을(를) 저장했어요", { name: clean() }));
       setName("");
       setValue("");
@@ -117,10 +191,7 @@ export function SecretsSettings() {
       const p = project();
       const at = farOf();
       if (at) await askFar("secretDelete", { project: at.id, name: item });
-      else {
-        mutate(await secretDelete({ name: item, project: p?.id, folder: p?.folder }));
-        forgetSecret(p?.id, item);
-      }
+      else await src.del(item, p?.id);
     } catch (e) {
       toast(e instanceof Error ? e.message : String(e), "bad");
     }
@@ -129,13 +200,7 @@ export function SecretsSettings() {
   // a merged row goes from every place it is saved
   const removeGroup = async (g: SecretGroup) => {
     try {
-      let last: SavedSecrets | undefined;
-      for (const pl of g.places) {
-        const p = pl.project ? (state.projects ?? []).find((x) => x.id === pl.project) : undefined;
-        last = await secretDelete({ name: pl.item, project: pl.project ?? undefined, folder: p?.folder });
-        forgetSecret(pl.project ?? undefined, pl.item);
-      }
-      if (last) mutate(last);
+      await src.delGroup(g);
     } catch (e) {
       toast(e instanceof Error ? e.message : String(e), "bad");
     }
@@ -145,7 +210,7 @@ export function SecretsSettings() {
   return (
     <>
       <PageHead tab="secrets">
-        <SpacePick space={space()} onPick={(id) => (setSpace(id), setScope(GLOBAL), setAskIgnore(false), setConfirm(null))} />
+        <SpacePick space={space()} spaces={src.spaces?.()} onPick={(id) => (setSpace(id), setScope(GLOBAL), setAskIgnore(false), setConfirm(null))} />
         <select class="select" aria-label={t("적용 범위")} value={scope()} onChange={(e) => (setScope(e.currentTarget.value), setAskIgnore(false), setConfirm(null))}>
           <option value={GLOBAL}>{t("전체")}</option>
           {/* another device's project names that device: its secrets are kept there */}

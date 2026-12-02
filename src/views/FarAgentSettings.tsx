@@ -1,22 +1,25 @@
-// Settings › 에이전트 with a connected device picked: that device's Discord agent settings, as it
-// sends them with its agent (engine/remote.ts agentSettingsNow), changed on that device from here
-// (setAgentSetting): shown at once, then as it sends them back.
-import { createSignal, For, Show } from "solid-js";
-import { mirror, setMirror, type FarAgentSettings } from "../state/mirror";
-import { hostName, viaHost } from "../engine/hosts";
+// Settings › 에이전트 with a connected device picked: that device's Discord agent settings on the same
+// page this device's are (views/AgentSettings.tsx), read there (engine/remote.ts agentPage, agentRooms)
+// and changed there (setAgentSetting): shown at once, then as that device has them. Read again when its
+// agent changes and when the window comes back to the front.
+import { createEffect, createResource, on, onCleanup, Show } from "solid-js";
+import { createStore, reconcile } from "solid-js/store";
+import { mirror } from "../state/mirror";
+import { askHost, hostName } from "../engine/hosts";
+import type { FarAgentPage } from "../engine/agentPage";
+import type { AgentSettings } from "../state/types";
 import { toast } from "../state/ui";
-import { Logo } from "../ui/Logos";
-import { Icon } from "../ui/Icon";
-import { AgentSettings } from "./AgentSettings";
-import { farPicked, GroupTitle, PageHead, Row, sharingDevices, Switch_ } from "./Settings";
-import { t } from "../i18n";
+import { lang, t } from "../i18n";
+import { AgentSettings as LocalAgentSettings, AgentSettingsPage } from "./AgentSettings";
+import type { AgentSource, Room } from "./agentSource";
+import { farPicked, PageHead, sharingDevices } from "./Settings";
 
 /** the 에이전트 page: this device's settings, or the picked device's (an older Ondra there sends none) */
 export function AgentPage() {
   return (
-    <Show when={farPicked(sharingDevices())} keyed fallback={<AgentSettings />}>
+    <Show when={farPicked(sharingDevices())} keyed fallback={<LocalAgentSettings />}>
       {(host) => (
-        <Show when={mirror.hosts[host]?.agent?.settings} fallback={<OlderAgent host={host} />}>
+        <Show when={mirror.hosts[host]?.agent} fallback={<Note host={host} />}>
           <FarAgentSettings host={host} />
         </Show>
       )}
@@ -24,175 +27,105 @@ export function AgentPage() {
   );
 }
 
-function OlderAgent(props: { host: string }) {
+function Note(props: { host: string; loading?: boolean }) {
   return (
     <>
       <PageHead tab="agent" />
-      <div class="set-group"><div class="empty-line">{t("{name}의 Ondra를 업데이트하면 볼 수 있어요", { name: hostName(props.host) })}</div></div>
+      <div class="set-group">
+        <div class="empty-line">{props.loading ? t("불러오는 중…") : t("{name}의 Ondra를 업데이트하면 볼 수 있어요", { name: hostName(props.host) })}</div>
+      </div>
     </>
   );
 }
 
-function FarAgentSettings(props: { host: string }) {
-  const h = () => mirror.hosts[props.host];
-  const agent = () => h()?.agent;
-  const s = (): FarAgentSettings => agent()?.settings ?? { token: false, others: true, places: [], channels: [], rooms: {} };
-  /** a place there: none, one of its workspaces, or a third device's ("MacBook › 회사") */
-  const spaceName = (id?: string) => {
-    if (!id) return t("없음");
-    const named = s().spaces?.[id];
-    const label = named?.label ?? h()?.info?.spaces.find((x) => x.id === id)?.label ?? id;
-    return `${named?.device ?? hostName(props.host)} › ${label}`;
-  };
-  const accountLabel = (id?: string) => (id ? (h()?.info?.accounts.find((x) => x.id === id)?.name ?? id) : t("자동"));
-  const where = (space?: string, account?: string) => [spaceName(space), accountLabel(account)].filter(Boolean).join(" · ");
-  /** a channel by the name its bot knows, else the one saved with it ("#orbit · server") */
-  const room = (id: string, saved?: string) => {
-    const [name, server] = (saved ?? "").split(" · ");
-    return { name: (s().rooms[id] ?? (name || id)).replace(/^#/, ""), server };
-  };
-  const statusLine = () => {
-    const st = agent()?.status ?? { state: "off" as const };
-    if (st.state === "on") return t("{name}(으)로 연결돼 있어요", { name: agent()?.name ?? "" });
-    if (st.state === "connecting") return t("연결하는 중이에요");
-    if (st.state === "stopped") return st.why ?? t("연결이 멈췄어요");
-    return s().token ? t("꺼져 있어요") : t("봇 토큰을 넣으면 켤 수 있어요");
-  };
-  const dot = () => ({ on: "is-ok", connecting: "is-connecting", stopped: "is-denied", off: "" })[agent()?.status.state ?? "off"];
+const older = (e: unknown) => (e instanceof Error ? e.message : String(e)).startsWith("unknown:");
 
-  /** one setting changed there: shown here at once, as it was when that device says no */
-  const put = (key: string, value: unknown, shown?: () => void) => {
-    const was = JSON.stringify(agent() ?? null);
-    shown?.();
-    void viaHost(props.host, "setAgentSetting", [key, value]).catch((e) => {
-      if (was !== "null") setMirror("hosts", props.host, "agent", JSON.parse(was));
-      const msg = e instanceof Error ? e.message : String(e);
-      toast(msg.startsWith("unknown:") ? t("{name}의 Ondra를 업데이트하면 바꿀 수 있어요", { name: hostName(props.host) }) : `${t("{name}의 설정을 바꾸지 못했어요", { name: hostName(props.host) })}${msg && msg !== "bad request" ? ` · ${msg}` : ""}`, "bad");
-    });
+/** a change sent there: each key as that device's settings take it (engine/appSettings.ts AGENT_SHARED) */
+function changesOf(now: AgentSettings, patch: Partial<AgentSettings>): [string, unknown][] {
+  const out: [string, unknown][] = [];
+  // a new place picks its account again there, as here
+  const moved = "space" in patch && (patch.space ?? "") !== (now.space ?? "");
+  if (moved) out.push(["agent.space", patch.space ?? "none"]);
+  else if ("account" in patch && (patch.account ?? "") !== (now.account ?? "")) out.push(["agent.account", patch.account ?? "auto"]);
+  if ("places" in patch) out.push(["agent.places", patch.places ?? []]);
+  if ("channels" in patch) out.push(["agent.channels", patch.channels ?? []]);
+  if ("others" in patch) out.push(["agent.others", patch.others !== false]);
+  if ("voice" in patch) out.push(["agent.voice", patch.voice ?? ""]);
+  if ("name" in patch) out.push(["agent.name", patch.name ?? ""]);
+  if ("ownerId" in patch) out.push(["agent.ownerId", patch.ownerId ?? ""]);
+  return out;
+}
+
+function FarAgentSettings(props: { host: string }) {
+  const name = () => hostName(props.host);
+  const [st, setSt] = createStore<{ page?: FarAgentPage; older?: boolean }>({});
+  const load = () =>
+    askHost<FarAgentPage>(props.host, "agentPage", [lang()], 60_000).then(
+      (p) => (setSt("page", reconcile(p, { merge: true })), setSt("older", false)),
+      (e) => older(e) && setSt("older", true),
+    );
+  // read again as its agent changes there (its status, its settings) and when the window is back
+  createEffect(on(() => JSON.stringify(mirror.hosts[props.host]?.agent ? { ...mirror.hosts[props.host].agent, notes: undefined, routines: undefined } : null), () => void load()));
+  createEffect(on(() => mirror.hosts[props.host]?.hub, () => void load(), { defer: true }));
+  const again = () => void load();
+  window.addEventListener("focus", again);
+  onCleanup(() => window.removeEventListener("focus", again));
+  const [rooms, { refetch: findRooms }] = createResource(
+    () => (st.page?.a.on ? props.host : undefined),
+    (h) => askHost<Room[]>(h, "agentRooms", [], 60_000).catch(() => [] as Room[]),
+    { initialValue: [] },
+  );
+
+  const fail = (e: unknown) => {
+    const msg = e instanceof Error ? e.message : String(e);
+    toast(older(e) ? t("{name}의 Ondra를 업데이트하면 바꿀 수 있어요", { name: name() }) : `${t("{name}의 설정을 바꾸지 못했어요", { name: name() })}${msg && msg !== "bad request" ? ` · ${msg}` : ""}`, "bad");
   };
-  const setS = (key: string, field: keyof FarAgentSettings, value: unknown, sent = value) => put(key, sent, () => agent()?.settings && setMirror("hosts", props.host, "agent", "settings", field, value as never));
-  // its workspaces, and the third device's ones it names; the account picked in the workspace its chat lives in
-  const own = () => h()?.info?.spaces ?? [];
-  const spaceIds = () => [...new Set([...own().map((x) => x.id), ...Object.keys(s().spaces ?? {})])];
-  const home = () => (s().space && own().some((x) => x.id === s().space) ? s().space : !s().space ? own()[0]?.id : undefined);
-  const accounts = () => (h()?.info?.accounts ?? []).filter((a) => a.space === home());
-  const [token, setToken] = createSignal<string | null>(null);
+  /** settings changed there, in order: shown here at once, then as that device has them */
+  const send = async (changes: [string, unknown][]) => {
+    try {
+      for (const [k, v] of changes) await askHost(props.host, "setAgentSetting", [k, v], 60_000);
+    } catch (e) {
+      fail(e);
+      throw e;
+    } finally {
+      void load();
+    }
+  };
+
+  const src: AgentSource = {
+    a: () => st.page?.a ?? { on: false, name: "메타몽" },
+    hasToken: () => !!st.page?.token,
+    status: () => st.page?.status ?? { state: "off" },
+    hub: () => st.page?.hub,
+    rooms: () => rooms() ?? [],
+    choices: () => st.page?.choices ?? [],
+    home: (channel) => st.page?.homes[channel ?? ""] ?? st.page?.homes[""] ?? "",
+    accounts: (space) => st.page?.accounts[space] ?? [],
+    pickAccount: (space) => !st.page?.farSpaces.includes(space ?? ""),
+    set: (patch) => {
+      const now = src.a();
+      const changes = changesOf(now, patch);
+      if (!changes.length) return;
+      setSt("page", "a", (x) => ({ ...x, ...patch }));
+      void send(changes).catch(() => {});
+    },
+    saveToken: async (v) => {
+      await send([["agent.tokenValue", v]]);
+      void findRooms();
+    },
+    take: async () => {
+      await send([["agent.on", true]]);
+      void findRooms();
+    },
+    turnOff: () => {
+      setSt("page", "a", "on", false);
+      void send([["agent.on", false]]).catch(() => {});
+    },
+  };
 
   return (
-    <>
-      <PageHead tab="agent" />
-      <GroupTitle title={t("디스코드")} />
-      <div class="set-group prov-list">
-        <div class="prov-row ag-head">
-          <span class="prov-logo"><Logo name="discord" size={18} mono /></span>
-          <div class="prov-text">
-            <span class="prov-title">{agent()?.name}</span>
-            <span class="prov-sub ag-status" classList={{ bad: agent()?.status.state === "stopped" }}>
-              <span class={`cn-dot ${dot()}`} aria-hidden="true" />
-              {statusLine()}
-            </span>
-          </div>
-          <span class="spacer" />
-          <Show when={s().token} fallback={<span class="set-quiet">{t("꺼짐")}</span>}>
-            <Switch_ label={t("디스코드에서 쓰기")} on={!!agent()?.on} set={(v) => put("agent.on", v, () => setMirror("hosts", props.host, "agent", "on", v))} />
-          </Show>
-        </div>
-        <Row title={t("봇 토큰")}>
-          <span class="set-quiet">{s().token ? t("키체인에 있어요") : t("없어요")}</span>
-          <button class="btn ghost sm" onClick={() => setToken(token() === null ? "" : null)}>{s().token ? t("바꾸기") : t("넣기")}</button>
-        </Row>
-        <Show when={token() !== null}>
-          <form class="set-row far-form col" onSubmit={(e) => (e.preventDefault(), token()!.trim() && (put("agent.token", token()!.trim()), setToken(null)))}>
-            <label class="far-field">
-              <span>{t("{name}의 시크릿 이름", { name: hostName(props.host) })}</span>
-              <input class="input" placeholder="DISCORD_BOT_TOKEN" autocomplete="off" spellcheck={false} value={token()!} onInput={(e) => setToken(e.currentTarget.value)} />
-            </label>
-            <div class="far-edit-foot">
-              <button type="button" class="btn ghost sm" onClick={() => setToken(null)}>{t("취소")}</button>
-              <button class="btn primary sm" disabled={!token()!.trim()}>{t("저장")}</button>
-            </div>
-          </form>
-        </Show>
-        <Row title={t("이름")}>
-          <input class="input far-text" aria-label={t("이름")} value={agent()?.name ?? ""} onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()} onChange={(e) => e.currentTarget.value.trim() && put("agent.name", e.currentTarget.value.trim(), () => setMirror("hosts", props.host, "agent", "name", e.currentTarget.value.trim()))} />
-        </Row>
-        <Row title={t("내 디스코드 ID")}>
-          <input class="input far-text" aria-label={t("내 디스코드 ID")} inputmode="numeric" placeholder={t("봇을 만든 계정")} value={s().ownerId ?? ""} onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()} onChange={(e) => setS("agent.ownerId", "ownerId", e.currentTarget.value.replace(/\D/g, "") || undefined, e.currentTarget.value.replace(/\D/g, ""))} />
-        </Row>
-      </div>
-
-      <GroupTitle title={t("일하는 곳")} />
-      <div class="set-group prov-list">
-        <div class="prov-row">
-          <span class="prov-logo"><Icon name="globe" size={16} /></span>
-          <div class="prov-text">
-            <span class="prov-title">{t("모든 채널")}</span>
-            <span class="prov-sub">{!s().space ? t("프로젝트 이름으로 공간을 찾고, 모르면 물어봐요") : s().places.length ? t("아래 채널 말고 전부") : t("시킨 일은 여기서 해요")}</span>
-          </div>
-          <span class="spacer" />
-          <div class="ag-where">
-            <select class="select" aria-label={t("워크스페이스")} value={s().space ?? "none"} onChange={(e) => put("agent.space", e.currentTarget.value, () => agent()?.settings && setMirror("hosts", props.host, "agent", "settings", (x) => ({ ...x, space: e.currentTarget.value === "none" ? undefined : e.currentTarget.value, account: undefined })))}>
-              <option value="none">{t("없음")}</option>
-              {/* that device's own by name, a third device's under its name */}
-              <optgroup label={hostName(props.host)}>
-                <For each={own()}>{(x) => <option value={x.id}>{t(x.label)}</option>}</For>
-              </optgroup>
-              <For each={spaceIds().filter((id) => !own().some((x) => x.id === id))}>{(id) => <option value={id}>{spaceName(id)}</option>}</For>
-            </select>
-            <Show when={home()}>
-              <select class="select" aria-label={t("AI 계정")} value={s().account ?? "auto"} onChange={(e) => setS("agent.account", "account", e.currentTarget.value === "auto" ? undefined : e.currentTarget.value, e.currentTarget.value)}>
-                <option value="auto">{t("자동")}</option>
-                <For each={accounts()}>{(a) => <option value={a.id}>{a.name}</option>}</For>
-              </select>
-            </Show>
-          </div>
-        </div>
-        <For each={s().places}>
-          {(p) => (
-            <div class="prov-row">
-              <span class="prov-logo ag-hash">#</span>
-              <div class="prov-text">
-                <span class="prov-title">{room(p.channel, p.label).name}</span>
-                <Show when={room(p.channel, p.label).server}>{(server) => <span class="prov-sub">{server()}</span>}</Show>
-              </div>
-              <span class="spacer" />
-              <span class="set-quiet">{where(p.space, p.account)}</span>
-            </div>
-          )}
-        </For>
-      </div>
-
-      <GroupTitle title={t("다른 사람")} />
-      <div class="set-group">
-        <Row title={t("다른 사람과 대화")}>
-          <Switch_ label={t("다른 사람과 대화")} on={s().others} set={(v) => setS("agent.others", "others", v)} />
-        </Row>
-        <Show when={s().others}>
-          <Row title={t("대화할 채널")}>
-            <div class="ag-chips">
-              <Show when={s().channels.length} fallback={<span class="set-quiet">{t("부르는 곳 어디서나")}</span>}>
-                <For each={s().channels}>
-                  {(id) => (
-                    <span class="ag-chip">
-                      #{room(id).name}
-                      <button class="ag-chip-x" title={t("빼기")} aria-label={t("{name} 빼기", { name: room(id).name })} onClick={() => setS("agent.channels", "channels", s().channels.filter((x) => x !== id))}>
-                        <Icon name="x" size={11} />
-                      </button>
-                    </span>
-                  )}
-                </For>
-              </Show>
-            </div>
-          </Row>
-        </Show>
-      </div>
-
-      <GroupTitle title={t("말투와 성격")} />
-      <div class="set-group">
-        <div class="set-row col" data-set={t("말투와 성격")}>
-          <textarea class="textarea plain" rows={4} aria-label={t("말투와 성격")} placeholder={t("기본 말투예요")} value={s().voice ?? ""} onChange={(e) => setS("agent.voice", "voice", e.currentTarget.value.trim() || undefined, e.currentTarget.value)} />
-        </div>
-      </div>
-    </>
+    <Show when={st.page} fallback={<Note host={props.host} loading={!st.older} />}>
+      <AgentSettingsPage src={src} place={name()} />
+    </Show>
   );
 }

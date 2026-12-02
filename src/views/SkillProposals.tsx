@@ -11,7 +11,16 @@ import { t } from "../i18n";
 import { GroupTitle } from "./Settings";
 import "../styles/skill-proposals.css";
 
-function Proposal(props: { p: SkillProposal }) {
+/** what the proposals read and change: this device's, or a connected device's (its jobs open only here) */
+export interface ProposalSource {
+  list: () => SkillProposal[];
+  apply: (id: string) => Promise<unknown>;
+  dismiss: (id: string) => void;
+  openJob?: (taskId: string) => void;
+}
+const localProposals: ProposalSource = { list: openProposals, apply: applyProposal, dismiss: dismissProposal, openJob: openTask };
+
+function Proposal(props: { p: SkillProposal; src: ProposalSource }) {
   const [busy, setBusy] = createSignal(false);
   const diff = () => {
     const after = applyEdits(props.p.base, props.p.edits);
@@ -28,7 +37,7 @@ function Proposal(props: { p: SkillProposal }) {
       <div class="sp-jobs">
         <For each={props.p.lessons}>
           {(l) => (
-            <button class="sp-job" title={t("작업 열기")} onClick={() => openTask(l.taskId)}>
+            <button class="sp-job" title={props.src.openJob ? t("작업 열기") : undefined} disabled={!props.src.openJob} onClick={() => props.src.openJob?.(l.taskId)}>
               <span class="sp-job-title">{l.title ?? t("작업")}</span>
               <span class="sp-job-why">{l.problem.split(" · ").map((x) => t(x)).join(" · ")}</span>
             </button>
@@ -60,21 +69,22 @@ function Proposal(props: { p: SkillProposal }) {
           <span class="sp-note">{t("기본 스킬은 내 사본으로 고쳐요 · 원래대로 되돌릴 수 있어요")}</span>
         </Show>
         <span class="spacer" />
-        <button class="btn ghost sm" disabled={busy()} onClick={() => dismissProposal(props.p.id)}>{t("무시")}</button>
-        <button class="btn primary sm" disabled={busy()} onClick={() => (setBusy(true), void applyProposal(props.p.id).finally(() => setBusy(false)))}>{t("적용")}</button>
+        <button class="btn ghost sm" disabled={busy()} onClick={() => props.src.dismiss(props.p.id)}>{t("무시")}</button>
+        <button class="btn primary sm" disabled={busy()} onClick={() => (setBusy(true), void props.src.apply(props.p.id).finally(() => setBusy(false)))}>{t("적용")}</button>
       </div>
     </div>
   );
 }
 
 /** The open proposals, newest first; nothing when there are none. */
-export function SkillProposals() {
-  const list = () => [...openProposals()].sort((a, b) => b.at - a.at);
+export function SkillProposals(props: { src?: ProposalSource }) {
+  const src = () => props.src ?? localProposals;
+  const list = () => [...src().list()].sort((a, b) => b.at - a.at);
   return (
     <Show when={list().length}>
       <GroupTitle title={t("다듬기 제안")} />
       <div class="sp-list">
-        <For each={list()}>{(p) => <Proposal p={p} />}</For>
+        <For each={list()}>{(p) => <Proposal p={p} src={src()} />}</For>
       </div>
     </Show>
   );

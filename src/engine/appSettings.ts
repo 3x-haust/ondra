@@ -3,9 +3,9 @@
 // in Settings themselves, by name. Nothing else of the app's state is reachable this way, and no
 // secret value ever passes through: the Discord token is moved natively from a saved secret.
 import { agentHome } from "./agentPlaces";
-import { discordTokenFromSecret, discordTokenHas } from "../lib/native";
+import { discordTokenFromSecret, discordTokenHas, discordTokenSet } from "../lib/native";
 import { setState, state } from "../state/store";
-import type { Permission } from "../state/types";
+import type { AgentPlace, Permission } from "../state/types";
 import { reviewersFor } from "./crosscheck";
 
 type Kind = { type: "bool" } | { type: "int"; min: number; max: number } | { type: "enum"; of: string[] } | { type: "text"; max: number } | { type: "list"; max: number };
@@ -95,11 +95,24 @@ export async function setShared(key: string, v: unknown): Promise<unknown> {
 }
 
 /** the Discord agent's settings another device's 에이전트 tab changes (sent to it with the agent, not in SHARED_SETTINGS) */
-export const AGENT_SHARED = ["agent.on", "agent.name", "agent.ownerId", "agent.others", "agent.voice", "agent.space", "agent.account", "agent.channels", "agent.token"] as const;
+export const AGENT_SHARED = ["agent.on", "agent.name", "agent.ownerId", "agent.others", "agent.voice", "agent.space", "agent.account", "agent.channels", "agent.token", "agent.tokenValue", "agent.places"] as const;
 /** one changed from there: checked as the agent's are; a new place picks its account again, as the tab here does;
- *  the token by the name of a secret saved here (its value never leaves this device) */
+ *  the token by the name of a secret saved here, or typed there (agent.tokenValue: it comes in once, into this
+ *  keychain, and never goes back); the channels set apart as the tab here keeps them (agent.places) */
 export async function setAgentShared(key: string, v: unknown): Promise<unknown> {
   if (!(AGENT_SHARED as readonly string[]).includes(key)) throw new Error(`no setting ${key}`);
+  if (key === "agent.tokenValue") {
+    const token = typeof v === "string" ? v.trim() : "";
+    if (!token || token.length > 200) throw new Error("bad request");
+    await discordTokenSet(token);
+    if (state.settings.agent?.on) void import("./discord").then((m) => m.startAgent());
+    return true;
+  }
+  if (key === "agent.places") {
+    const places = checkedPlaces(v);
+    await setAgent({ places });
+    return state.settings.agent?.places ?? [];
+  }
   if (key === "agent.token") {
     const r = (await writeSettings({ [key]: v }))[key] as { changed: boolean; why?: string };
     if (!r.changed) throw new Error(r.why ?? "bad request");
@@ -110,6 +123,26 @@ export async function setAgentShared(key: string, v: unknown): Promise<unknown> 
   if (key === "agent.space") await setAgent({ space: c.value === "none" ? undefined : c.value, account: undefined });
   else await SETTINGS[key].set(c.value as never);
   return SETTINGS[key].get();
+}
+
+/** the channels set apart, as another device's 에이전트 tab sends them: each a channel once, its place a
+ *  workspace of this device or a connected one (or none) and an account of this device's */
+export function checkedPlaces(v: unknown): AgentPlace[] {
+  if (!Array.isArray(v) || v.length > 50) throw new Error("bad request");
+  const seen = new Set<string>();
+  return v.map((x) => {
+    const p = (x ?? {}) as Record<string, unknown>;
+    const channel = typeof p.channel === "string" ? p.channel : "";
+    const ok = (k: string) => p[k] === undefined || typeof p[k] === "string";
+    if (!/^\d{1,24}$/.test(channel) || seen.has(channel) || !ok("label") || !ok("space") || !ok("account")) throw new Error("bad request");
+    seen.add(channel);
+    const space = (p.space as string | undefined) || undefined;
+    const account = (p.account as string | undefined) || undefined;
+    if (space && !state.spaces.some((s) => s.id === space)) throw new Error(`no workspace ${space}`);
+    if (account && !state.accounts.some((a) => a.id === account)) throw new Error(`no account ${account}`);
+    const label = typeof p.label === "string" ? p.label.slice(0, 120) : undefined;
+    return { channel, ...(label ? { label } : {}), ...(space ? { space } : {}), ...(account ? { account } : {}) } as AgentPlace;
+  });
 }
 
 /** the places, for agent.space: none, or a workspace of this device or a connected one */

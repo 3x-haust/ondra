@@ -5,6 +5,10 @@ import { kept } from "../state/viewState";
 import { setState, state } from "../state/store";
 import { tokens } from "../ui/bits";
 import { PageHead } from "./Settings";
+import { createStore } from "solid-js/store";
+import { askHost } from "../engine/hosts";
+import { farFail, older } from "./farData";
+import { FarSettingsPage } from "./FarSettingsPage";
 import { Icon } from "../ui/Icon";
 import { t } from "../i18n";
 import { loadWorkerTools, type EngineContext } from "./contextData";
@@ -15,7 +19,7 @@ export { firstSentence, isKorean, skillSource, skillTokens, toolLine, toolMore, 
 
 const hasHangul = (s: string) => /[가-힣]/.test(s);
 
-interface Row {
+export interface Row {
   key: string;
   name: string;
   line: string;
@@ -32,7 +36,7 @@ interface Row {
   tool?: boolean;
   full: string;
 }
-interface Group {
+export interface Group {
   title: string;
   hint?: string;
   rows: Row[];
@@ -77,9 +81,67 @@ export const turnTool = (r: Pick<Row, "name" | "mcp">, on: boolean) => {
   setState("settings", "extraTools", (l) => (add ? [...new Set([...(l ?? []), entry])] : (l ?? []).filter((n) => n !== entry)));
 };
 
-export function ToolsTab() {
+/** what the page reads and changes: this device's tools, or a connected device's (FarTools) */
+export interface ToolSource {
+  /** the groups, with how many tools are on and their tokens */
+  data: () => { groups: Group[]; n: number; tok: number } | undefined;
+  loading: () => boolean;
+  error: () => unknown;
+  /** read again from a new engine */
+  refresh: () => void;
+  on: (r: Row) => boolean;
+  turn: (r: Row, on: boolean) => void;
+}
+
+function localTools(): ToolSource {
   const [force, setForce] = createSignal(0);
-  const [data] = createResource(() => ({ n: force() }), ({ n }) => loadWorkerTools(n > 0));
+  const [ctx] = createResource(() => ({ n: force() }), ({ n }) => loadWorkerTools(n > 0));
+  const data = createMemo(() => {
+    const c = ctx();
+    return c ? { groups: groupsOf(c), n: enabledTools(c).length, tok: enabledToolTokens(c) } : undefined;
+  });
+  return { data, loading: () => ctx.loading, error: () => ctx.error, refresh: () => setForce((n) => n + 1), on: toolOn, turn: turnTool };
+}
+
+export function ToolsTab() {
+  return <ToolsPage src={localTools()} />;
+}
+
+/** what a connected device's 도구 page reads there: its groups, each row with whether it is on */
+export interface FarToolsRead { groups: (Group & { rows: (Row & { on: boolean })[] })[]; n: number; tok: number }
+
+/** Settings › 도구 of a connected device: its tools on this same page, switched there */
+export function FarTools(props: { host: string }) {
+  const [st, setSt] = createStore<{ v?: FarToolsRead; loading: boolean; error?: unknown }>({ loading: true });
+  const load = (force = false) => {
+    setSt("loading", true);
+    askHost<FarToolsRead>(props.host, "settingsWrite", ["agent-tools", { op: "load", force }], 180_000).then(
+      (v) => setSt({ v, loading: false, error: undefined }),
+      (e) => setSt({ loading: false, error: e }),
+    );
+  };
+  load();
+  const src: ToolSource = {
+    data: () => st.v,
+    loading: () => st.loading,
+    error: () => (st.v ? undefined : st.error),
+    refresh: () => load(true),
+    on: (r) => !!(r as Row & { on?: boolean }).on,
+    turn: (r, on) => {
+      setSt("v", "groups", () => true, "rows", (x) => x.key === r.key, "on", on);
+      void askHost(props.host, "settingsWrite", ["agent-tools", { op: "turn", name: r.name, mcp: !!r.mcp, on }], 60_000).catch((e) => (farFail(props.host, e), load()));
+    },
+  };
+  return (
+    <Show when={!(st.error && older(st.error))} fallback={<FarSettingsPage host={props.host} tab="agent-tools" />}>
+      <ToolsPage src={src} />
+    </Show>
+  );
+}
+
+function ToolsPage(props: { src: ToolSource }) {
+  const src = props.src;
+  const data = () => src.data();
   const [q, setQ] = createSignal("");
   // the row opened is still open when the tab is shown again
   const [open, setOpen] = kept<string | null>("settings.tools.open", null);
@@ -87,7 +149,7 @@ export function ToolsTab() {
     const c = data();
     if (!c) return [];
     const k = q().trim().toLowerCase();
-    return groupsOf(c)
+    return c.groups
       .map((g) => ({ ...g, rows: g.rows.filter((r) => !k || `${r.name} ${r.line} ${r.full} ${r.source}`.toLowerCase().includes(k)) }))
       .filter((g) => g.rows.length);
   });
@@ -100,9 +162,9 @@ export function ToolsTab() {
     <>
       <PageHead tab="agent-tools">
         <Show when={data()}>
-          {(c) => <span class="tl-total" title={t("켜진 도구가 요청마다 쓰는 토큰")}>{t("켜진 도구 {n}개 · {tok} 토큰", { n: enabledTools(c()).length, tok: tokens(enabledToolTokens(c())) })}</span>}
+          {(c) => <span class="tl-total" title={t("켜진 도구가 요청마다 쓰는 토큰")}>{t("켜진 도구 {n}개 · {tok} 토큰", { n: c().n, tok: tokens(c().tok) })}</span>}
         </Show>
-        <button class="btn sm" disabled={data.loading} onClick={() => setForce((n) => n + 1)}>
+        <button class="btn sm" disabled={src.loading()} onClick={() => src.refresh()}>
           <Icon name="refresh" size={14} />{t("새로고침")}
         </button>
       </PageHead>
@@ -110,7 +172,7 @@ export function ToolsTab() {
         <Icon name="search" size={14} />
         <input placeholder={t("검색")} aria-label={t("도구 검색")} value={q()} onInput={(e) => setQ(e.currentTarget.value)} />
       </label>
-      <Show when={!data.error} fallback={<div class="set-group"><div class="empty-line">{t("불러오지 못했어요")} · {String(data.error?.message ?? data.error)}</div></div>}>
+      <Show when={!src.error()} fallback={<div class="set-group"><div class="empty-line">{t("불러오지 못했어요")} · {String((src.error() as Error)?.message ?? src.error())}</div></div>}>
         <Show when={data()} fallback={<div class="set-group"><div class="empty-line tl-wait">{t("불러오는 중…")}</div></div>}>
           <For each={groups()} fallback={<div class="set-group"><div class="empty-line">{t("결과 없음")}</div></div>}>
             {(g, i) => (
@@ -126,7 +188,7 @@ export function ToolsTab() {
                 <div class="set-group tl-group">
                   <For each={g.rows}>
                     {(r) => (
-                      <div class="tl-row" classList={{ off: !toolOn(r), open: open() === r.key, still: r.tool }}>
+                      <div class="tl-row" classList={{ off: !src.on(r), open: open() === r.key, still: r.tool }}>
                         {/* a tool's row does nothing on a click; a skill's opens to its whole description */}
                         <div class="tl-head" onClick={() => !r.tool && toggle(r.key)}>
                           <Show when={!r.tool} fallback={<span class="tl-open"><span class="tl-name">{r.name}</span></span>}>
@@ -144,11 +206,11 @@ export function ToolsTab() {
                             <Show when={r.tool && (r.optional || r.mcp)}>
                               <button
                                 class="switch"
-                                classList={{ on: toolOn(r) }}
+                                classList={{ on: src.on(r) }}
                                 role="switch"
-                                aria-checked={toolOn(r)}
+                                aria-checked={src.on(r)}
                                 aria-label={r.name}
-                                onClick={(e) => (e.stopPropagation(), turnTool(r, !toolOn(r)))}
+                                onClick={(e) => (e.stopPropagation(), src.turn(r, !src.on(r)))}
                               >
                                 <i />
                               </button>

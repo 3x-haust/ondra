@@ -3,52 +3,142 @@
 import { createResource, createSignal, For, onCleanup, Show } from "solid-js";
 import { setState, state, ownSpaces } from "../state/store";
 import { mirror } from "../state/mirror";
-import { addHost, hiddenProjects, reconnect, showHostProject } from "../engine/hosts";
-import { answerPair, askStopJobs, connectLink, dropDevice, getReady, keepAwake, remote, setDeviceSpaces } from "../engine/remote";
+import { addHost, disconnectHost, hiddenProjects, hostName, reconnect, showHostProject } from "../engine/hosts";
+import { answerPair, connectLink, dropDevice, getReady, keepAwake, remote, removeDevice, setDeviceSpaces, stopJobsFrom } from "../engine/remote";
 import { jobsFrom } from "../engine/remoteRules";
 import { hostState } from "../ui/ComputerPicker";
-import { askRemoveDevice, hostConnectItem } from "../ui/macActions";
 import { toast } from "../state/ui";
 import { ago } from "../ui/bits";
 import { Icon } from "../ui/Icon";
-import { openMenuAt, type MenuEntry, type MenuItem } from "../ui/taskMenu";
+import { confirmAsk, openMenuAt, type MenuEntry, type MenuItem } from "../ui/taskMenu";
+import { farData, FarLoaded } from "./farData";
 import { GroupTitle, PageHead, Row, Switch_ } from "./Settings";
 import { t } from "../i18n";
 
 const [mine] = createResource(() => import("@tauri-apps/api/app").then((m) => m.getVersion()).catch(() => ""));
 
-/** one device connected here: this Mac's connection to it, its projects added here, what it may use here */
-function DeviceRow(props: { id: string }) {
-  const host = () => state.settings.hosts?.find((x) => x.id === props.id);
-  const dev = () => remote().devices.find((d) => d.id === props.id);
-  const name = () => host()?.name ?? dev()?.name ?? "Mac";
-  const h = () => mirror.hosts[props.id];
-  const live = () => Object.values(remote().live).some((d) => d.id === props.id);
+/** one device as the page shows it, as the device whose page it is has it */
+export interface DeviceView {
+  id: string;
+  name: string;
+  /** one it uses: its name can be changed, 다시 연결 offered */
+  uses: boolean;
+  dot: string;
+  said: string;
+  projects: number;
+  /** the workspaces it may use there, when not every one */
+  spaces?: number;
+  version?: { mine: string; theirs: string };
+  hidden: { id: string; name: string }[];
+  reconnect: boolean;
+  /** 연결 끊기 or 다시 연결 (one it uses), 연결 끊기 (one only let in, connected now) */
+  connect?: "disconnect" | "reconnect" | "drop";
+  /** the workspaces it may use, to switch (one let in, more than one workspace) */
+  may: { id: string; label: string; on: boolean }[];
+  jobs: number;
+}
+export interface RemoteView {
+  devices: DeviceView[];
+  leaving: string[];
+  awake: { shown: boolean; on: boolean; desc: string };
+  /** devices asking to connect there */
+  asks: { conn: number; name: string }[];
+}
+
+/** the page's devices, as this device has them (also for a connected device's Settings, in its language) */
+export function remoteView(version: string): RemoteView {
+  const ids = (state.settings.hosts ?? []).map((h) => h.id);
+  const all = [...ids, ...remote().devices.map((d) => d.id).filter((id) => !ids.includes(id))];
+  const ua = navigator.userAgent;
+  return {
+    devices: all.map((id): DeviceView => {
+      const host = state.settings.hosts?.find((x) => x.id === id);
+      const dev = remote().devices.find((d) => d.id === id);
+      const h = mirror.hosts[id];
+      const live = Object.values(remote().live).some((d) => d.id === id);
+      const theirs = h?.info?.version;
+      const may = state.settings.deviceSpaces?.[id] ?? ownSpaces().map((x) => x.id);
+      return {
+        id,
+        name: host?.name ?? dev?.name ?? "Mac",
+        uses: !!host,
+        dot: host ? (h?.status ?? (host.off ? "off" : "connecting")) : live ? "ok" : "lost",
+        said: host ? hostState(id) : live ? t("연결됨") : t("{ago} 접속", { ago: ago(dev!.lastSeen) }),
+        projects: (state.settings.hostProjects ?? []).filter((l) => l.host === id).length,
+        ...(dev && !allSpaces(id) ? { spaces: state.settings.deviceSpaces?.[id]?.length ?? 0 } : {}),
+        ...(theirs && version && theirs !== version ? { version: { mine: version, theirs } } : {}),
+        hidden: hiddenProjects(id),
+        reconnect: !!host && h?.status !== "ok" && h?.status !== "waiting",
+        connect: host ? (host.off ? "reconnect" : "disconnect") : live ? "drop" : undefined,
+        may: dev && ownSpaces().length > 1 ? ownSpaces().map((x) => ({ id: x.id, label: t(x.label), on: may.includes(x.id) })) : [],
+        jobs: jobsFrom(state.tasks, id).length,
+      };
+    }),
+    leaving: (state.settings.leaving ?? []).map((l) => l.name),
+    awake: {
+      shown: /Macintosh|Windows|Linux/.test(ua),
+      on: !!state.settings.remoteAwake,
+      desc: /Windows/.test(ua) ? t("다른 기기와 연결돼 있는 동안 이 PC가 잠들지 않아요") : /Macintosh/.test(ua) ? t("전원에 연결돼 있는 동안 이 Mac이 잠들지 않아요") : t("Ondra가 켜져 있는 동안 이 기기가 잠들지 않아요"),
+    },
+    asks: remote().asks.map((x) => ({ conn: x.conn, name: x.device.name })),
+  };
+}
+
+/** what the page reads and does: this device's connections, or a connected device's (FarRemote) */
+export interface RemoteSource {
+  view: () => RemoteView | undefined;
+  /** whose page: none for this device's own */
+  device?: string;
+  rename: (id: string, name: string) => void;
+  reconnect: (id: string) => void;
+  connect: (id: string, how: NonNullable<DeviceView["connect"]>) => void;
+  setSpaces: (id: string, spaces: string[] | undefined) => void;
+  stopJobs: (id: string) => Promise<number>;
+  remove: (id: string) => void;
+  show: (host: string, project: string) => void;
+  /** its one-time connect link, and when it stops working */
+  link: () => Promise<{ link?: string; until?: number }>;
+  add: (link: string) => Promise<boolean>;
+  awake: (on: boolean) => void;
+  answer?: (conn: number, ok: boolean) => void;
+}
+
+const localRemote = (): RemoteSource => ({
+  view: () => remoteView(mine() ?? ""),
+  rename: (id, name) => setState("settings", "hosts", (l) => (l ?? []).map((x) => (x.id === id ? { ...x, name } : x))),
+  reconnect,
+  connect: (id, how) => (how === "reconnect" ? reconnect(id) : how === "drop" ? dropDevice(id) : (disconnectHost(id), dropDevice(id))),
+  setSpaces: setDeviceSpaces,
+  stopJobs: async (id) => stopJobsFrom(id),
+  remove: (id) => void removeDevice(id),
+  show: showHostProject,
+  link: async () => ({ link: await connectLink(), until: remote().pair?.until }),
+  add: (link) => addHost(link),
+  awake: (v) => (setState("settings", "remoteAwake", v), keepAwake()),
+});
+
+/** one device connected there: that device's connection to it, its projects added there, what it may use there */
+function DeviceRow(props: { d: DeviceView; src: RemoteSource }) {
+  const d = () => props.d;
   // a name of the user's own for it, used everywhere (sidebar, the run chip, jobs)
   const [naming, setNaming] = createSignal(false);
   const rename = (v: string) => {
     setNaming(false);
     const next = v.trim();
-    if (next && next !== name()) setState("settings", "hosts", (l) => (l ?? []).map((x) => (x.id === props.id ? { ...x, name: next } : x)));
+    if (next && next !== d().name) props.src.rename(d().id, next);
   };
-  // this Mac's own connection to it; a device that only comes in here (an older Ondra there) by its own
-  const dot = () => (host() ? (h()?.status ?? (host()!.off ? "off" : "connecting")) : live() ? "ok" : "lost");
-  const said = () => (host() ? hostState(props.id) : live() ? t("연결됨") : t("{ago} 접속", { ago: ago(dev()!.lastSeen) }));
-  const theirs = () => h()?.info?.version;
-  const off = () => !!theirs() && !!mine() && theirs() !== mine();
-  const linked = () => (state.settings.hostProjects ?? []).filter((l) => l.host === props.id);
   return (
     <>
       <div class="set-row cn-host">
         <div class="set-label">
-          <span class={`cn-dot is-${dot()}`} aria-hidden="true" />
+          <span class={`cn-dot is-${d().dot}`} aria-hidden="true" />
           <Icon name="monitor" size={16} class="muted" />
           <Show
             when={naming()}
             fallback={
-              <Show when={host()} fallback={<b>{name()}</b>}>
+              <Show when={d().uses} fallback={<b>{d().name}</b>}>
                 <button class="cn-name" title={t("이름 바꾸기")} onClick={() => setNaming(true)}>
-                  <b>{name()}</b>
+                  <b>{d().name}</b>
                 </button>
               </Show>
             }
@@ -56,26 +146,26 @@ function DeviceRow(props: { id: string }) {
             <input
               class="input cn-name-input"
               aria-label={t("이름")}
-              value={name()}
+              value={d().name}
               ref={(el) => setTimeout(() => (el.focus(), el.select()), 0)}
               onBlur={(e) => rename(e.currentTarget.value)}
               onKeyDown={(e) => (e.key === "Enter" ? rename(e.currentTarget.value) : e.key === "Escape" && (e.stopPropagation(), setNaming(false)))}
             />
           </Show>
-          <span class="muted">{said()}</span>
-          <Show when={linked().length}>
-            <span class="muted cn-count">· {t("프로젝트 {n}개", { n: linked().length })}</span>
+          <span class="muted">{d().said}</span>
+          <Show when={d().projects}>
+            <span class="muted cn-count">· {t("프로젝트 {n}개", { n: d().projects })}</span>
           </Show>
-          <Show when={dev() && !allSpaces(props.id)}>
-            <span class="muted cn-count">· {t("워크스페이스 {n}개", { n: state.settings.deviceSpaces?.[props.id]?.length ?? 0 })}</span>
+          <Show when={d().spaces !== undefined}>
+            <span class="muted cn-count">· {t("워크스페이스 {n}개", { n: d().spaces! })}</span>
           </Show>
-          <Show when={off()}>
-            <span class="cn-ver" title={t("두 기기의 Ondra 버전이 달라요: 이 기기 {a}, 다른 기기 {b}", { a: mine()!, b: theirs()! })}>{t("버전 다름")}</span>
+          <Show when={d().version}>
+            {(v) => <span class="cn-ver" title={t("두 기기의 Ondra 버전이 달라요: 이 기기 {a}, 다른 기기 {b}", { a: v().mine, b: v().theirs })}>{t("버전 다름")}</span>}
           </Show>
         </div>
         <div class="set-value">
-          <Show when={host() && h()?.status !== "ok" && h()?.status !== "waiting"}>
-            <button class="btn sm" onClick={() => reconnect(props.id)}>
+          <Show when={d().reconnect}>
+            <button class="btn sm" onClick={() => props.src.reconnect(d().id)}>
               <Icon name="refresh" size={13} />
               {t("다시 연결")}
             </button>
@@ -84,14 +174,14 @@ function DeviceRow(props: { id: string }) {
             class="icon-btn sm"
             title={t("더 보기")}
             aria-label={t("더 보기")}
-            onClick={(e) => openMenuAt(`device:${props.id}`, () => deviceMenu(props.id, name(), live(), host() ? () => setNaming(true) : undefined), e.currentTarget.getBoundingClientRect())}
+            onClick={(e) => openMenuAt(`device:${d().id}`, () => deviceMenu(d(), props.src, () => setNaming(true)), e.currentTarget.getBoundingClientRect())}
           >
             <Icon name="more" size={16} />
           </button>
         </div>
       </div>
-      {/* its projects hidden here (목록에서 숨기기 in the sidebar): each can come back */}
-      <For each={hiddenProjects(props.id)}>
+      {/* its projects hidden there (목록에서 숨기기 in the sidebar): each can come back */}
+      <For each={d().hidden}>
         {(p) => (
           <div class="set-row cn-proj">
             <div class="set-label">
@@ -99,7 +189,7 @@ function DeviceRow(props: { id: string }) {
               <span class="muted">{p.name}</span>
             </div>
             <div class="set-value">
-              <button class="btn sm ghost" onClick={() => showHostProject(props.id, p.id)}>{t("다시 보이기")}</button>
+              <button class="btn sm ghost" onClick={() => props.src.show(d().id, p.id)}>{t("다시 보이기")}</button>
             </div>
           </div>
         )}
@@ -122,28 +212,30 @@ function LeavingRow(props: { name: string }) {
   );
 }
 
-/** 기기 추가: this Mac's link for the other device, or the other device's link pasted here. Either way, once
- *  the other side allows it, both use each other. */
-function AddDevice() {
+/** 기기 추가: that device's link for the other device, or the other device's link pasted there. Either way,
+ *  once the other side allows it, both use each other. */
+function AddDevice(props: { src: RemoteSource }) {
   const [open, setOpen] = createSignal(false);
   const [link, setLink] = createSignal("");
+  const [until, setUntil] = createSignal(0);
   const [now, setNow] = createSignal(Date.now());
   const tick = setInterval(() => setNow(Date.now()), 1000);
   onCleanup(() => clearInterval(tick));
-  const left = () => Math.max(0, (remote().pair?.until ?? 0) - now());
+  const left = () => Math.max(0, until() - now());
   const mmss = () => {
     const s = Math.ceil(left() / 1000);
     return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
   };
-  const show = () => (getReady(), setOpen(true));
+  const show = () => (props.src.device || getReady(), setOpen(true));
   const copy = async () => {
-    const l = await connectLink();
-    if (!l) return toast(t("아직 연결을 준비하고 있어요"), "bad");
-    await navigator.clipboard.writeText(l);
+    const l = await props.src.link().catch(() => ({}) as { link?: string; until?: number });
+    if (!l.link) return toast(t("아직 연결을 준비하고 있어요"), "bad");
+    setUntil(l.until ?? 0);
+    await navigator.clipboard.writeText(l.link);
     toast(t("연결 링크를 복사했어요"));
   };
   const add = async () => {
-    if (await addHost(link())) {
+    if (await props.src.add(link()).catch(() => false)) {
       setLink("");
       setOpen(false);
     } else toast(t("연결 링크가 아니에요"), "bad");
@@ -160,7 +252,7 @@ function AddDevice() {
     >
       <div class="set-row">
         <div class="set-label cn-stack">
-          <b>{t("이 기기의 연결 링크")}</b>
+          <b>{props.src.device ? t("{name}의 연결 링크", { name: props.src.device }) : t("이 기기의 연결 링크")}</b>
           <span class="muted cn-hint">{left() ? t("한 번만 쓸 수 있어요 · {t} 뒤 만료", { t: mmss() }) : t("연결할 기기의 기기 추가에 붙여 넣어요")}</span>
         </div>
         <div class="set-value">
@@ -185,46 +277,115 @@ function AddDevice() {
 /** may that device use every workspace here (none picked out) */
 const allSpaces = (id: string) => !state.settings.deviceSpaces?.[id];
 
-/** one device: its name (one this Mac uses), 연결 끊기 or 다시 연결, the workspaces it may use here, its jobs here, 제거 */
-function deviceMenu(id: string, name: string, live: boolean, rename?: () => void): MenuEntry[] {
-  const may = state.settings.deviceSpaces?.[id] ?? ownSpaces().map((s) => s.id);
+/** one device: its name (one used), 연결 끊기 or 다시 연결, the workspaces it may use, its jobs, 제거 */
+function deviceMenu(d: DeviceView, src: RemoteSource, rename: () => void): MenuEntry[] {
   const toggle = (space: string) => {
+    const may = d.may.filter((x) => x.on).map((x) => x.id);
     const next = may.includes(space) ? may.filter((x) => x !== space) : [...may, space];
     // every one of them again: back to "all" (a workspace made later is included too)
-    setDeviceSpaces(id, ownSpaces().every((s) => next.includes(s.id)) ? undefined : next);
+    src.setSpaces(d.id, d.may.every((x) => next.includes(x.id)) ? undefined : next);
   };
-  const n = jobsFrom(state.tasks, id).length;
-  const allowed = remote().devices.some((d) => d.id === id);
+  const stop = () =>
+    confirmAsk({
+      title: t("{name}에서 시킨 작업 {n}개를 멈추고 보관할까요?", { name: d.name, n: d.jobs }),
+      action: t("멈추고 보관"),
+      run: () => void src.stopJobs(d.id).then((n) => toast(t("작업 {n}개를 보관했어요", { n }))),
+    });
+  const remove = () => {
+    const body = t("두 기기 모두 서로를 더 쓸 수 없어요");
+    confirmAsk({
+      title: t("{name}을(를) 제거할까요?", { name: d.name }),
+      body: d.jobs ? `${body} · ${t("그 기기에서 시킨 작업 {n}개는 계속 돌아요", { n: d.jobs })}` : body,
+      action: t("제거"),
+      danger: true,
+      run: () => src.remove(d.id),
+    });
+  };
+  const connect: MenuItem[] = d.connect === "reconnect" ? [{ id: "reconnect", label: t("다시 연결"), icon: "refresh", run: () => src.connect(d.id, "reconnect") }] : d.connect ? [{ id: "disconnect", label: t("연결 끊기"), icon: "unplug", run: () => src.connect(d.id, d.connect!) }] : [];
   const groups: MenuItem[][] = [
-    rename ? [{ id: "rename", label: t("이름 바꾸기"), icon: "pencil", run: rename }, hostConnectItem(id)] : live ? [{ id: "disconnect", label: t("연결 끊기"), icon: "unplug", run: () => dropDevice(id) }] : [],
-    allowed && ownSpaces().length > 1 ? ownSpaces().map((s) => ({ id: `space:${s.id}`, label: s.label, icon: "folder", checked: may.includes(s.id), run: () => toggle(s.id) })) : [],
-    n ? [{ id: "jobs", label: t("그 기기에서 시킨 작업 {n}개 정리", { n }), icon: "archive", run: () => askStopJobs(id, name) }] : [],
-    [{ id: "remove", label: t("제거"), icon: "trash", danger: true, run: () => askRemoveDevice(id) }],
+    [...(d.uses ? [{ id: "rename", label: t("이름 바꾸기"), icon: "pencil", run: rename }] : []), ...connect],
+    d.may.map((s) => ({ id: `space:${s.id}`, label: s.label, icon: "folder", checked: s.on, run: () => toggle(s.id) })),
+    d.jobs ? [{ id: "jobs", label: t("그 기기에서 시킨 작업 {n}개 정리", { n: d.jobs }), icon: "archive", run: stop }] : [],
+    [{ id: "remove", label: t("제거"), icon: "trash", danger: true, run: remove }],
   ];
   return groups.filter((g) => g.length).flatMap((g, i): MenuEntry[] => (i ? ["sep", ...g] : g));
 }
 
-/** every device connected, both ways: the ones this Mac uses first, then ones only let in (an older Ondra there) */
-const deviceIds = () => {
-  const ids = (state.settings.hosts ?? []).map((h) => h.id);
-  return [...ids, ...remote().devices.map((d) => d.id).filter((id) => !ids.includes(id))];
-};
-
 export function RemoteSettings() {
+  return <RemotePage src={localRemote()} />;
+}
+
+/** Settings › 연결 of a connected device: its connections on this same page, changed there */
+export function FarRemote(props: { host: string }) {
+  const far = farData<RemoteView>(props.host, "remote");
+  const timer = setInterval(() => !document.hidden && void far.load(), 5000);
+  onCleanup(() => clearInterval(timer));
+  const op = (o: Record<string, unknown>) => void far.write(o);
+  const src: RemoteSource = {
+    view: far.data,
+    device: hostName(props.host),
+    rename: (id, name) => op({ op: "rename", id, name }),
+    reconnect: (id) => op({ op: "reconnect", id }),
+    connect: (id, how) => op({ op: "connect", id, how }),
+    setSpaces: (id, spaces) => op({ op: "spaces", id, spaces: spaces ?? null }),
+    stopJobs: async (id) => {
+      try {
+        return await far.ask<number>({ op: "stopJobs", id });
+      } finally {
+        void far.load();
+      }
+    },
+    remove: (id) => op({ op: "remove", id }),
+    show: (host, project) => op({ op: "show", host, project }),
+    link: () => far.ask({ op: "link" }),
+    add: async (link) => {
+      try {
+        return await far.ask<boolean>({ op: "add", link });
+      } finally {
+        void far.load();
+      }
+    },
+    awake: (on) => op({ op: "awake", on }),
+    answer: (conn, ok) => op({ op: "answer", conn, ok }),
+  };
+  return (
+    <FarLoaded host={props.host} tab="remote" ready={!!far.data()} older={far.older()}>
+      <RemotePage src={src} />
+    </FarLoaded>
+  );
+}
+
+function RemotePage(props: { src: RemoteSource }) {
+  const src = props.src;
+  const v = () => src.view();
   return (
     <>
       <PageHead tab="remote" />
+      {/* a device asking to connect there: answered here too (there it is asked on its screen) */}
+      <For each={src.answer ? (v()?.asks ?? []) : []}>
+        {(a) => (
+          <div class="rc-ask" role="alertdialog" aria-label={t("연결 요청")}>
+            <Icon name="monitor" size={18} />
+            <div class="rc-ask-main">
+              <b>{t("{name}에서 {device}에 연결하려고 해요", { name: a.name, device: src.device ?? "" })}</b>
+              <span class="muted">{t("허용하면 두 기기 모두 서로의 프로젝트를 보고 작업을 시작할 수 있어요")}</span>
+            </div>
+            <button class="btn sm ghost" onClick={() => src.answer!(a.conn, false)}>{t("거절")}</button>
+            <button class="btn sm primary" onClick={() => src.answer!(a.conn, true)}>{t("허용")}</button>
+          </div>
+        )}
+      </For>
       <GroupTitle title={t("기기|list")} />
       <div class="set-group">
-        <For each={deviceIds()}>{(id) => <DeviceRow id={id} />}</For>
-        <For each={state.settings.leaving ?? []}>{(l) => <LeavingRow name={l.name} />}</For>
-        <AddDevice />
+        <For each={v()?.devices ?? []}>{(d) => <DeviceRow d={d} src={src} />}</For>
+        <For each={v()?.leaving ?? []}>{(name) => <LeavingRow name={name} />}</For>
+        <AddDevice src={src} />
       </div>
-      <Show when={/Macintosh|Windows|Linux/.test(navigator.userAgent)}>
-        <GroupTitle title={t("이 기기")} />
+      <Show when={v()?.awake.shown}>
+        <GroupTitle title={src.device ?? t("이 기기")} />
         <div class="set-group">
-          <Row title={t("잠자기 방지")} desc={/Windows/.test(navigator.userAgent) ? t("다른 기기와 연결돼 있는 동안 이 PC가 잠들지 않아요") : /Macintosh/.test(navigator.userAgent) ? t("전원에 연결돼 있는 동안 이 Mac이 잠들지 않아요") : t("Ondra가 켜져 있는 동안 이 기기가 잠들지 않아요")}>
-            <Switch_ on={!!state.settings.remoteAwake} set={(v) => (setState("settings", "remoteAwake", v), keepAwake())} label={t("잠자기 방지")} />
+          <Row title={t("잠자기 방지")} desc={v()!.awake.desc}>
+            <Switch_ on={v()!.awake.on} set={(on) => src.awake(on)} label={t("잠자기 방지")} />
           </Row>
         </div>
       </Show>

@@ -14,7 +14,9 @@ import { t } from "../i18n";
 import { EmptyState, GroupTitle, PageHead } from "./Settings";
 import { skillLine } from "../engine/agentTools";
 import { menuHidden } from "../engine/skillMenu";
-import { SkillProposals } from "./SkillProposals";
+import { SkillProposals, type ProposalSource } from "./SkillProposals";
+import { farData, farFail, FarLoaded } from "./farData";
+import type { SkillProposal } from "../state/types";
 
 // the slash list and others read the same line
 export { skillLine };
@@ -118,8 +120,40 @@ export async function newSkill(name: string, description: string, body: string, 
   setState("skills", (l) => [...l, { name: id, path: dir, description: description.trim(), source: "ondra" as const, enabled: true, menu: true }]);
 }
 
-function SkillSheet(props: { entry: Entry; onClose: () => void; onChanged: () => void }) {
-  const [text, { mutate }] = createResource(() => props.entry.path, async (p) => (await fsRead(p)).text ?? "");
+/** what the page reads and changes: this device's skills, or a connected device's (FarSkills) */
+export interface SkillSource {
+  ondra: () => Promise<{ f: SkillFile; description: string; hidden: boolean }[]>;
+  mine: () => Entry[];
+  read: (e: Entry) => Promise<string>;
+  write: (e: Entry, text: string) => Promise<"own" | "copy" | "saved">;
+  drop: (e: Entry) => Promise<void>;
+  create: (name: string, description: string, body: string, taken: string[]) => Promise<void>;
+  /** where its SKILL.md is, as that device writes it */
+  where: (e: Entry) => string;
+  proposals?: ProposalSource;
+}
+
+const localSkills: SkillSource = {
+  ondra: async () => {
+    const list = await skillList();
+    // descriptions come from each SKILL.md
+    return Promise.all(
+      list.map(async (f: SkillFile) => {
+        const r = await fsRead(f.path).catch(() => ({ text: "" }));
+        return { f, description: parseSkill(r.text ?? "").description ?? "", hidden: menuHidden(r.text ?? "") };
+      }),
+    );
+  },
+  mine: mineEntries,
+  read: async (e) => (await fsRead(e.path)).text ?? "",
+  write: writeSkill,
+  drop: dropSkill,
+  create: newSkill,
+  where: (e) => tilde(e.path),
+};
+
+function SkillSheet(props: { src: SkillSource; entry: Entry; onClose: () => void; onChanged: () => void }) {
+  const [text, { mutate }] = createResource(() => props.entry, (e) => props.src.read(e));
   const [editing, setEditing] = createSignal(false);
   const [draft, setDraft] = createSignal("");
   const [busy, setBusy] = createSignal(false);
@@ -130,7 +164,7 @@ function SkillSheet(props: { entry: Entry; onClose: () => void; onChanged: () =>
   const save = async () => {
     setBusy(true);
     try {
-      const became = await writeSkill(e(), draft());
+      const became = await props.src.write(e(), draft());
       if (became === "own") {
         toast(t("내 스킬로 저장했어요"));
         props.onChanged();
@@ -151,7 +185,7 @@ function SkillSheet(props: { entry: Entry; onClose: () => void; onChanged: () =>
     const k = e().kind;
     if (k === "mine" && !sure()) return void setSure(true);
     try {
-      await dropSkill(e());
+      await props.src.drop(e());
       toast(k === "imported" ? t("목록에서 뺐어요") : k === "changed" ? t("원래대로 돌렸어요") : t("삭제했어요"));
     } catch (err) {
       toast(String(err), "bad");
@@ -185,7 +219,7 @@ function SkillSheet(props: { entry: Entry; onClose: () => void; onChanged: () =>
       <div class="sk-meta">
         <div><span class="pill">{t(KIND_LABEL[e().kind])}{e().from ? ` · ${FROM[e().from!] ?? e().from}` : ""}</span></div>
         <Show when={parsed().description || e().description}><p>{parsed().description || e().description}</p></Show>
-        <span class="sk-path selectable">{tilde(e().path)}</span>
+        <span class="sk-path selectable">{props.src.where(e())}</span>
       </div>
       <Show when={!text.loading} fallback={<p class="muted">{t("불러오는 중…")}</p>}>
         <Show when={editing()} fallback={<Markdown text={parsed().body} />}>
@@ -196,7 +230,7 @@ function SkillSheet(props: { entry: Entry; onClose: () => void; onChanged: () =>
   );
 }
 
-function NewSkill(props: { onClose: () => void; onChanged: () => void; taken: string[] }) {
+function NewSkill(props: { src: SkillSource; onClose: () => void; onChanged: () => void; taken: string[] }) {
   const [name, setName] = createSignal("");
   const [desc, setDesc] = createSignal("");
   const [body, setBody] = createSignal("");
@@ -204,7 +238,7 @@ function NewSkill(props: { onClose: () => void; onChanged: () => void; taken: st
   const id = () => slug(name());
   const save = async () => {
     try {
-      await newSkill(name(), desc(), body(), props.taken);
+      await props.src.create(name(), desc(), body(), props.taken);
       toast(t("스킬을 만들었어요"));
       props.onChanged();
       props.onClose();
@@ -244,16 +278,43 @@ function NewSkill(props: { onClose: () => void; onChanged: () => void; taken: st
 }
 
 export function SkillsTab() {
-  const [files, { refetch }] = createResource(async () => {
-    const list = await skillList();
-    // descriptions come from each SKILL.md
-    return Promise.all(
-      list.map(async (f: SkillFile) => {
-        const r = await fsRead(f.path).catch(() => ({ text: "" }));
-        return { f, description: parseSkill(r.text ?? "").description ?? "", hidden: menuHidden(r.text ?? "") };
-      }),
-    );
+  // every skill is always given to jobs and offered in the menu
+  onMount(() => {
+    if (state.skills.some((s) => !s.enabled || !s.menu)) setState("skills", () => true, (s) => ({ ...s, enabled: true, menu: true }));
   });
+  return <SkillsPage src={localSkills} />;
+}
+
+/** Settings › 스킬 of a connected device: its skills on this same page, read and changed there */
+export function FarSkills(props: { host: string }) {
+  const far = farData<{ mine: Entry[]; proposals: SkillProposal[]; where: Record<string, string> }>(props.host, "skills");
+  const ask = async <T,>(op: Record<string, unknown>): Promise<T> => {
+    try {
+      return await far.ask<T>(op);
+    } finally {
+      void far.load();
+    }
+  };
+  const src: SkillSource = {
+    ondra: () => far.ask({ op: "ondra" }),
+    mine: () => far.data()?.mine ?? [],
+    read: (e) => far.ask({ op: "read", key: e.key }),
+    write: (e, text) => ask({ op: "write", key: e.key, text }),
+    drop: (e) => ask({ op: "drop", key: e.key }),
+    create: (name, description, body) => ask({ op: "create", name, description, body }),
+    where: (e) => far.data()?.where[e.key] ?? e.path,
+    proposals: { list: () => far.data()?.proposals ?? [], apply: (id) => ask({ op: "apply", id }), dismiss: (id) => void ask({ op: "dismiss", id }).catch((e) => farFail(props.host, e)) },
+  };
+  return (
+    <FarLoaded host={props.host} tab="skills" ready={!!far.data()} older={far.older()}>
+      <SkillsPage src={src} />
+    </FarLoaded>
+  );
+}
+
+function SkillsPage(props: { src: SkillSource }) {
+  const src = props.src;
+  const [files, { refetch }] = createResource(() => src.ondra());
   const [open, setOpen] = createSignal<Entry | null>(null);
   const [adding, setAdding] = createSignal(false);
   // every skill is always given to jobs and offered in the menu
@@ -264,7 +325,7 @@ export function SkillsTab() {
   // the ones the user calls with "/skill:…", and the ones the work picks up by itself (not in the menu)
   const callable = createMemo(() => ondra().filter((e) => !e.hidden));
   const auto = createMemo(() => ondra().filter((e) => e.hidden));
-  const mine = createMemo<Entry[]>(mineEntries);
+  const mine = createMemo<Entry[]>(() => src.mine());
   const Row = (p: { e: Entry }) => (
     <div class="item-row sk-row" role="button" tabIndex={0} onClick={() => setOpen(p.e)} onKeyDown={(ev) => ev.key === "Enter" && setOpen(p.e)}>
       <Icon name="skill" size={16} class="muted" />
@@ -281,7 +342,7 @@ export function SkillsTab() {
   return (
     <>
       <PageHead tab="skills" />
-      <SkillProposals />
+      <SkillProposals src={src.proposals} />
       <GroupTitle title={t("기본")} />
       <div class="set-group">
         <For each={callable()} fallback={<div class="empty-line">{files.loading ? t("불러오는 중…") : t("스킬 없음")}</div>}>
@@ -309,10 +370,10 @@ export function SkillsTab() {
         </For>
       </div>
       <Show when={open()}>
-        {(e) => <SkillSheet entry={e()} onClose={() => setOpen(null)} onChanged={() => void refetch()} />}
+        {(e) => <SkillSheet src={src} entry={e()} onClose={() => setOpen(null)} onChanged={() => void refetch()} />}
       </Show>
       <Show when={adding()}>
-        <NewSkill onClose={() => setAdding(false)} onChanged={() => void refetch()} taken={[...ondra(), ...mine()].map((e) => e.name)} />
+        <NewSkill src={src} onClose={() => setAdding(false)} onChanged={() => void refetch()} taken={[...ondra(), ...mine()].map((e) => e.name)} />
       </Show>
     </>
   );

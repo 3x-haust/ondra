@@ -6,7 +6,7 @@ import { Sheet } from "../ui/Sheet";
 import { Icon } from "../ui/Icon";
 import { t } from "../i18n";
 import { accountById, setState, uid, updateAccount } from "../state/store";
-import type { Connection, ConnectionApi, ConnectionModel, SpaceId } from "../state/types";
+import type { Account, Connection, ConnectionApi, ConnectionModel, SpaceId } from "../state/types";
 import { accountRemove, providerCheck, providerModels, providerSave, type FoundModel, type ProviderFail, type ProviderTarget } from "../lib/native";
 import { APIS, defaults, firstModel, GENERIC_PRESETS, modelFromFound, normalBase, PRESETS, presetForm, presetOf, providerEntry, providerId } from "../engine/connections";
 import { refreshModels } from "../engine/modelList";
@@ -32,8 +32,55 @@ function failText(f: unknown): { text: string; detail?: string } {
 type Checked = { ok: true; ms: number; tools: boolean | null } | { ok: false; text: string; detail?: string } | "busy";
 type Row = ConnectionModel & { on: boolean };
 
-export function ConnectionSheet(props: { space: SpaceId; accountId?: string; onClose: () => void }) {
-  const editing = props.accountId ? accountById(props.accountId) : undefined;
+/** a connection made or changed: its key and models written for the account, the account made or changed */
+export interface ConnSave {
+  accountId: string;
+  space: SpaceId;
+  editing: boolean;
+  label: string;
+  /** null: the stored key stays */
+  key: string | null;
+  headers: ProviderTarget["headers"];
+  next: Connection;
+}
+
+export async function saveConnection(o: ConnSave): Promise<void> {
+  try {
+    await providerSave(o.accountId, o.next.provider, providerEntry(o.next, o.label), o.key, o.headers);
+  } catch (e) {
+    if (!o.editing) void accountRemove(o.accountId).catch(() => {});
+    throw new Error(typeof e === "string" ? t(e) : failText(e).text);
+  }
+  const { next, label, accountId } = o;
+  if (o.editing) {
+    updateAccount(accountId, (a) => {
+      a.label = label;
+      a.connection = next;
+      a.providers = [...new Set([...a.providers.filter((p) => !p.startsWith("direct-")), next.provider])];
+      if (!next.models.some((m) => `${next.provider}/${m.id}` === a.model)) a.model = firstModel(next);
+      a.badModels = [];
+    });
+  } else {
+    setState("accounts", (l) => [
+      ...l,
+      { id: accountId, space: o.space, label, providers: [next.provider], model: firstModel(next), badModels: [], stats: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, connection: next },
+    ]);
+  }
+  void refreshModels(accountId, true);
+}
+
+/** what the sheet asks: this device (the default), or a connected device the connection is for */
+export interface ConnOps {
+  /** the account being changed, as that device has it */
+  editing?: Account;
+  models: (t: ProviderTarget) => Promise<FoundModel[]>;
+  check: (t: ProviderTarget, id: string, reasoning: boolean) => ReturnType<typeof providerCheck>;
+  save: (o: ConnSave) => Promise<void>;
+}
+
+export function ConnectionSheet(props: { space: SpaceId; accountId?: string; onClose: () => void; ops?: ConnOps }) {
+  const ops: ConnOps = props.ops ?? { editing: props.accountId ? accountById(props.accountId) : undefined, models: providerModels, check: providerCheck, save: saveConnection };
+  const editing = ops.editing;
   const conn = editing?.connection;
   const accountId = props.accountId ?? uid("acc");
   const [preset, setPreset] = createSignal(conn?.preset ?? "ollama");
@@ -90,7 +137,7 @@ export function ConnectionSheet(props: { space: SpaceId; accountId?: string; onC
     setListing(true);
     setListErr(undefined);
     try {
-      const found = await providerModels(target());
+      const found = await ops.models(target());
       merge(found);
       // one model only: it is the one to use
       if (found.length === 1) setRows((r) => r.map((x) => (x.id === found[0].id ? { ...x, on: true } : x)));
@@ -116,7 +163,7 @@ export function ConnectionSheet(props: { space: SpaceId; accountId?: string; onC
     for (const r of chosen()) {
       setChecks((c) => ({ ...c, [r.id]: "busy" }));
       try {
-        const res = await providerCheck(target(), r.id, r.reasoning);
+        const res = await ops.check(target(), r.id, r.reasoning);
         if (res.tools !== null) edit(r.id, (x) => ({ ...x, tools: !!res.tools }));
         setChecks((c) => ({ ...c, [r.id]: { ok: true, ms: res.ms, tools: res.tools } }));
       } catch (e) {
@@ -149,27 +196,11 @@ export function ConnectionSheet(props: { space: SpaceId; accountId?: string; onC
     };
     try {
       const keyArg = editing ? (keyTouched() ? key().trim() : null) : key().trim();
-      await providerSave(accountId, provider, providerEntry(next, label), keyArg, target().headers);
+      await ops.save({ accountId, space: props.space, editing: !!editing, label, key: keyArg, headers: target().headers, next });
     } catch (e) {
       setSaving(false);
-      if (!editing) void accountRemove(accountId).catch(() => {});
-      return setSaveErr(typeof e === "string" ? t(e) : failText(e).text);
+      return setSaveErr(e instanceof Error ? e.message : String(e));
     }
-    if (editing) {
-      updateAccount(accountId, (a) => {
-        a.label = label;
-        a.connection = next;
-        a.providers = [...new Set([...a.providers.filter((p) => !p.startsWith("direct-")), provider])];
-        if (!next.models.some((m) => `${provider}/${m.id}` === a.model)) a.model = firstModel(next);
-        a.badModels = [];
-      });
-    } else {
-      setState("accounts", (l) => [
-        ...l,
-        { id: accountId, space: props.space, label, providers: [provider], model: firstModel(next), badModels: [], stats: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, connection: next },
-      ]);
-    }
-    void refreshModels(accountId, true);
     setSaving(false);
     props.onClose();
   };
