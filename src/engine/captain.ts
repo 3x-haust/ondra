@@ -615,11 +615,13 @@ const sigOf = new Map<string, string>();
 export async function mainTools(): Promise<string[]> {
   const all = await workerExtensions();
   const lazy = all.find((e) => leaf(e) === "lazy-core.ts");
-  const names = new Set(["web.ts", "skills.ts", "jobs.ts", "secrets.ts", "ondra.ts", "discord.ts", "use.ts"]);
+  const names = new Set(["web.ts", "skills.ts", "jobs.ts", "secrets.ts", "ondra.ts", "discord.ts", "use.ts", "codemode.ts"]);
   const direct = all.filter((e) => names.has(leaf(e))).flatMap((e) => ["--extension", e]);
   // a copy of the extensions from before this file existed: keep the plain tools
   if (!lazy) return ["--exclude-tools", "edit,write", ...direct];
-  return ["--no-builtin-tools", "--extension", lazy, ...direct, ...WORKER_TOOLS];
+  // codemode: a script that calls its tools in one go (many looks at once, big output filtered down),
+  // next to calling them one by one (extensions/codemode.ts says under its result what it called)
+  return ["--no-builtin-tools", "--extension", lazy, ...direct, ...WORKER_TOOLS, ...(direct.some((e) => leaf(e) === "codemode.ts") ? ["--tools", "+codemode"] : [])];
 }
 async function instructionSig(dir: string): Promise<string> {
   const dirs = instructionFolders(dir);
@@ -695,11 +697,24 @@ const MAIN_CALLS = 10;
 type Turn = { text: string; calls: number; misses: number; nudged: boolean; cmds: Map<string, { command: string; at: number; stopped?: boolean }> };
 const turnOf = new Map<string, Turn>();
 const steerMain = (space: string, message: string) => void request(agentOf(space), { type: "steer", message }).catch(() => {});
+/** codemode calls running in main now, by tool call id: the calls their scripts make count as theirs */
+const scripts = new Set<string>();
 function guardTurn(space: string, ev: any) {
   const t = turnOf.get(space);
   if (!t) return;
   const id = String(ev.toolCallId ?? "");
   const tool = String(ev.toolName ?? "");
+  // a script's own calls: one script is one call, and what failed in it is the script's to handle
+  // (a command it runs still counts as running, for a main that seems stuck)
+  if (ev.parentToolCallId && scripts.has(String(ev.parentToolCallId))) {
+    if (ev.type === "tool_execution_start" && tool === "bash" && typeof ev.args?.command === "string") t.cmds.set(id, { command: ev.args.command, at: Date.now() });
+    else if (ev.type !== "tool_execution_start") t.cmds.delete(id);
+    return;
+  }
+  if (tool === "codemode") {
+    if (ev.type === "tool_execution_start") scripts.add(id);
+    else scripts.delete(id);
+  }
   if (ev.type === "tool_execution_start") {
     t.calls++;
     if (tool === "bash" && typeof ev.args?.command === "string") t.cmds.set(id, { command: ev.args.command, at: Date.now() });
@@ -799,6 +814,8 @@ export function mainStep(tool: string, args: any, done: boolean): string | undef
   if (tool === "read") return pick("파일 읽는 중", "파일 읽음", stepName(String(args?.path ?? "").split("/").pop(), 30));
   if (tool === "grep" || tool === "find" || tool === "ls") return pick("파일 찾는 중", "파일 찾음", stepName(args?.pattern ?? args?.path, 30));
   if (tool === "bash") return pick("명령 실행 중", "명령 실행함", stepName(args?.command, 30));
+  // a script's own calls show as their steps while it runs
+  if (tool === "codemode") return done ? "여러 단계 한 번에 함" : "여러 단계 한 번에 하는 중";
   return undefined;
 }
 
