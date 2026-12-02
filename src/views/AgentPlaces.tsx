@@ -47,7 +47,8 @@ const thisName = () => state.settings.thisMac?.name || t("이 기기");
 /**
  * A place (none, or a workspace of this device or a connected one, by device) and the account its
  * chat runs on: in that workspace when it is this device's, else in the one its chat lives in (a
- * place on another device runs its work on that device's accounts: none to pick here).
+ * place on another device runs its work, and its talk while that device talks for it, on that
+ * device's accounts: none to pick here).
  */
 function Where(props: { space: SpaceId | undefined; account: string | undefined; home: SpaceId; set: (p: { space?: SpaceId; account?: string }) => void }) {
   return (

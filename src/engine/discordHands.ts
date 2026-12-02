@@ -8,6 +8,7 @@ import { botUserId } from "./discord";
 import { back, become } from "./agentForm";
 import { allowed, pingsIn, tagged } from "./discordPeople";
 import { localLinks, openRow } from "./discordFiles";
+import { askHost } from "./hosts";
 
 /**
  * Links to this Mac's files and folders in its words (a picture "![](/tmp/board.png)" too): files
@@ -46,12 +47,22 @@ export function noTokens(v: unknown): unknown {
 }
 const rich = (a: Args) => ["components", "embeds", "poll", "files", "reply_to", "flags"].some((k) => a[k] !== undefined) || a.ping === true;
 
-export async function discordHands(worker: string | undefined, a: Args): Promise<unknown> {
+/**
+ * `far`: asked by the agent's chat on another device, which talks for a channel here (agentTalk.ts):
+ * its files are that device's, so none go up from here.
+ */
+export async function discordHands(worker: string | undefined, a: Args, far = false): Promise<unknown> {
   // a job doesn't speak on the user's server, and nothing runs while the agent is off;
   // the agent's own chat only ("captain:home~@agent"): the user's main in the app never posts to Discord
   if (!worker?.startsWith("captain:") || !worker.endsWith("~@agent")) return { error: "only the Discord agent's own chat can use its hands" };
   const agent = state.settings.agent;
-  if (!agent?.on) return { error: "the Discord agent is off (Settings › 에이전트)" };
+  if (!agent?.on) {
+    // the bot is on another device and this one talks for a channel of its: the hands are there
+    const hub = far ? undefined : (await import("./agentHub")).hubElsewhere();
+    if (hub) return askHost(hub, "agentHands", [a], 120_000).catch((e) => ({ error: e instanceof Error ? e.message : String(e) }));
+    return { error: "the Discord agent is off (Settings › 에이전트)" };
+  }
+  if (far && a.files !== undefined) return { error: "files can't go up from your device: the bot runs on another one. Put a link to it, or say what it is" };
   const action = str(a.action);
   switch (action) {
     case "servers":
@@ -89,7 +100,7 @@ export async function discordHands(worker: string | undefined, a: Args): Promise
       const channel = str(a.channel);
       // "@name" of someone known is made their mention
       const { text: named, pings } = tagged(str(a.text), botUserId());
-      if (typeof a.text === "string") a = await withLocal({ ...a, text: named });
+      if (typeof a.text === "string") a = far ? { ...a, text: named } : await withLocal({ ...a, text: named });
       const text = str(a.text);
       if (!channel || (!text && !rich(a))) return { error: "channel and text (or components, embeds, poll, files) are needed" };
       // plain words: split at 2000 characters; with more, one message as Discord takes it

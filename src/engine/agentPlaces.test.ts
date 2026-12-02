@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { reconcile } from "solid-js/store";
 import { agentPlacesNone, freshState, setState } from "../state/store";
-import { agentHome, placeChoices, placeFor, placeNote } from "./agentPlaces";
+import { agentHome, placeChoices, placeFor, placeNote, talkHost } from "./agentPlaces";
+import { setMirror } from "../state/mirror";
 import type { AgentSettings } from "../state/types";
 
 const MB = "b".repeat(64);
@@ -9,6 +10,7 @@ const name = (id: string) => (id === MB ? "MacBook" : "Mac");
 
 beforeEach(() => {
   setState(reconcile(freshState()));
+  setMirror("hosts", reconcile({}));
   setState("spaces", [
     { id: "home", label: "개인", folder: "~", rules: "" },
     { id: "side", label: "사이드", folder: "~", rules: "" },
@@ -63,6 +65,37 @@ describe("where the agent's work goes", () => {
     setState("spaces", [{ id: "home", label: "개인", folder: "~", rules: "" }]);
     setState("settings", "hosts", []);
     expect(placeNote(agent({}), "c", name)).toBe("");
+  });
+});
+
+describe("a device that talks for a channel placed there", () => {
+  const a = () => agent({ places: [{ channel: "c-work", space: `h:${MB}:work` }, { channel: "c-side", space: "side" }] });
+  /** MacBook connected, sharing its chats, and new enough to talk for the agent */
+  const talks = (o: { ok?: boolean; can?: boolean; same?: boolean } = {}) => {
+    setMirror("hosts", MB, { status: o.ok === false ? "off" : "ok", projects: [], tasks: [], info: { spaces: [], accounts: [], pick: {}, ...(o.can === false ? {} : { agentTalk: true }) } } as never);
+    setState("settings", "hosts", [{ id: MB, name: "MacBook", ...(o.same === false ? {} : { same: true }) }]);
+  };
+
+  it("keeps the chat there: its main answers on its own accounts, and main is told nothing about where", () => {
+    talks();
+    expect(talkHost(a(), "c-work")).toBe(MB);
+    expect(agentHome(a(), "c-work")).toBe(`h:${MB}:work`);
+    expect(placeNote(a(), "c-work", name)).toBe("");
+    // this device's own, asked for (what it says there should that device not take the words)
+    expect(agentHome(a(), "c-work", false)).toBe("home");
+    // a channel placed here, or none, stays here
+    expect(talkHost(a(), "c-side")).toBeUndefined();
+    expect(agentHome(a(), "c-side")).toBe("side");
+    expect(talkHost(a(), "c-else")).toBeUndefined();
+  });
+
+  it("is none while that device is away, doesn't share its chats or is too old: the talk stays here", () => {
+    for (const o of [{ ok: false }, { same: false }, { can: false }]) {
+      talks(o);
+      expect(talkHost(a(), "c-work")).toBeUndefined();
+      expect(agentHome(a(), "c-work")).toBe("home");
+      expect(placeNote(a(), "c-work", name)).toContain(`"MacBook", in its workspace "회사"`);
+    }
   });
 });
 

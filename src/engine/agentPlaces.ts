@@ -2,6 +2,7 @@
 // channel or DM. A place is a workspace of this device or of a connected one (its tab here,
 // "h:<device>:<id>"), or none: then main finds the workspace by the project named, else asks.
 import { ownSpaces, projectsShown, state } from "../state/store";
+import { mirror } from "../state/mirror";
 import type { AgentSettings, SpaceId } from "../state/types";
 
 export type WorkPlace =
@@ -24,14 +25,30 @@ export function placeFor(a: AgentSettings, channel?: string): WorkPlace {
 }
 
 /**
- * The workspace the agent's chat for a channel lives in (its model calls, account and memory): the
- * channel's place when it is this device's; for another device's, this device's workspace of the
- * same name; else the first of this device's.
+ * The connected device that talks for a channel itself: its place is that device's workspace, the
+ * device shares its chats with this one and says it can (an Ondra new enough). Its own main answers
+ * there on its own accounts, and this device only carries the words to and from Discord; away, or
+ * too old, the talk stays here as before.
  */
-export function agentHome(a: AgentSettings, channel?: string): SpaceId {
+export function talkHost(a: AgentSettings, channel?: string): string | undefined {
+  const p = placeFor(a, channel);
+  if (p.kind !== "device") return undefined;
+  const h = mirror.hosts[p.host];
+  const shares = !!h?.chat || !!state.settings.hosts?.some((x) => x.id === p.host && x.same);
+  return h?.status === "ok" && h.info?.agentTalk && shares ? p.host : undefined;
+}
+
+/**
+ * The workspace the agent's chat for a channel lives in (its model calls, account and memory): the
+ * channel's place when it is this device's, or another device's that talks for it (talkHost); for
+ * another device's otherwise, this device's workspace of the same name; else the first of this device's.
+ * `far` false: this device's own, as it was before any device talked for it.
+ */
+export function agentHome(a: AgentSettings, channel?: string, far = true): SpaceId {
   const p = placeFor(a, channel);
   const own = ownSpaces();
   if (p.kind === "here") return p.space;
+  if (far && p.kind === "device" && talkHost(a, channel)) return p.space;
   const same = p.kind === "device" ? own.find((s) => s.label === p.label) : undefined;
   return (same ?? own[0])?.id ?? state.space;
 }
@@ -59,7 +76,8 @@ export const placeName = (space: string | undefined, hostName: (id: string) => s
  */
 export function placeNote(a: AgentSettings, channel: string | undefined, hostName: (id: string) => string): string {
   const p = placeFor(a, channel);
-  if (p.kind === "here") return "";
+  // its chat is in that place already (this device's, or the device that talks for it)
+  if (p.kind === "here" || talkHost(a, channel)) return "";
   if (p.kind === "device") return `Work asked here runs on the device "${hostName(p.host)}", in its workspace "${p.label}" (space id ${p.space}): new work from here goes there on its own; give another "space" on the new route only when they name another place.`;
   const places = placeChoices("this device", hostName).flatMap((d) =>
     d.spaces.map((s) => {

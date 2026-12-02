@@ -56,7 +56,8 @@ import { allowed, placeOf, roomName, seeChannels, seePeople, seeServers, tagged 
 import { localLinks, openClick, openRow } from "./discordFiles";
 import { agentHome, placeNote } from "./agentPlaces";
 import { agentTasks, decisionById, jobAgent, jobDecisions, setJobAgent } from "./agentJobs";
-import { hostName } from "./hosts";
+import { hostName, onFarMainSaid } from "./hosts";
+import { farMessage, messagesIn, onFarSayFailed } from "../state/shared";
 
 /**
  * What keeps talk with others safe. Learned from a maintainer bot on Discord that, playing along
@@ -216,7 +217,13 @@ export async function startAgent() {
   if (!unlisten) unlisten = await onEvent<DiscordEvent>("discord", (ev) => void onDiscord(ev));
   if (!unhook) {
     const { onMainSaid, onJobEndNote } = await import("./captain");
-    const off = [onMainSaid((id) => void mainSaid(id)), onJobEndNote((t) => endNote(t))];
+    const off = [
+      onMainSaid((id) => void mainSaid(id)),
+      onJobEndNote((t) => endNote(t)),
+      // the agent's chat on a device that talks for a channel: its replies, and words that never got there
+      onFarMainSaid((id) => (farAsked.delete(id), void mainSaid(id))),
+      onFarSayFailed((id) => farAsked.get(id)?.()),
+    ];
     unhook = () => off.forEach((f) => f());
   }
   // a job's thread first: its questions and words go there from the start
@@ -801,11 +808,10 @@ async function stillToSay(channel: string, text: string, since: number, a: Agent
   if (!mine && !added.length) return asIs;
   const lines = late.map((x) => `${isMine(x, botId) ? myName(a, x, botId) : x.author.id === a.ownerId ? `${x.author.name}(주인)` : x.author.name}: ${x.content}`);
   try {
-    const { oneShot } = await import("./aside");
     const out = (
-      await oneShot(
-        agentSpace(a, channel),
-        "~",
+      await askAgent(
+        a,
+        channel,
         [
           `너는 디스코드에 있는 "${a.name}"이야. 이 말을 보내려던 참이야:`,
           `<about-to-say>\n${text}\n</about-to-say>`,
@@ -904,13 +910,12 @@ async function ownerTakes(m: DiscordMessage, a: AgentSettings, text: string) {
 async function scout() {
   const a = settings();
   if (!a?.on || !me || (a.scoutAt && Date.now() - a.scoutAt < 86_400_000)) return;
-  const { oneShot } = await import("./aside");
   const space = agentSpace(a);
   await maybeScout({
     a,
     space,
     voice: voiceOf(a),
-    ask: (prompt) => oneShot(space, "~", prompt),
+    ask: (prompt) => askAgent(a, undefined, prompt),
     say: async (channel, text) => {
       const ids = await discordSend(channel, text);
       keepSaid(channel, ids);
@@ -1006,7 +1011,12 @@ function askMain(m: DiscordMessage, a: AgentSettings, text: string) {
  * The pictures and files sent with the words, saved and listed the way the app's own attachments
  * are ("첨부한 파일:"), so main sees them; one that can't be saved stays as its link.
  */
-async function withPictures(text: string, urls: string[]): Promise<string> {
+async function withPictures(text: string, urls: string[], linksOnly = false): Promise<string> {
+  if (linksOnly) {
+    for (const url of urls) text = text.split(url).join("");
+    text = text.replace(/\n{2,}/g, "\n").trim();
+    return urls.length ? `${text}\n\n첨부한 파일:\n${urls.map((u) => `- ${u}`).join("\n")}`.trim() : text;
+  }
   const saved: string[] = [];
   for (const url of urls) {
     const path = await discordSaveFile(url).catch((e) => (logError("agent", `file: ${e instanceof Error ? e.message : String(e)}`), undefined));
@@ -1064,21 +1074,53 @@ export function othersNote(m: DiscordMessage, a: AgentSettings, ways = ""): stri
 async function askFor(m: DiscordMessage, a: AgentSettings, text: string) {
   const space = agentSpace(a, m.channel);
   void discordTyping(m.channel);
-  const { throwThought } = await import("./captain");
   const before = me ? (await discordHistory(m.channel, m.id, RECENT).catch(() => [] as DiscordMessage[])).filter((x) => x.content.trim()) : [];
   const recent = recentTalk(a, before, me?.id ?? "");
-  throwThought(`${m.author.name}: ${text}`, space, { project: AGENT_CHAT, note: [othersNote(m, a, await readWays()), recent, myState(space)].filter(Boolean).join("\n"), discord: { channel: m.channel, message: m.id, ...(m.interaction ? { interaction: m.interaction } : {}) } });
+  await toChat(a, m.channel, `${m.author.name}: ${text}`, { note: [othersNote(m, a, await readWays()), recent, myState(space)].filter(Boolean).join("\n"), discord: { channel: m.channel, message: m.id, ...(m.interaction ? { interaction: m.interaction } : {}) } });
+}
+
+/**
+ * A small question of the agent's about a channel (none: every channel's): asked where that channel's
+ * talk is, on the device that talks for it, else here; asked here too when that device can't answer
+ * (a refusal stays one).
+ */
+async function askAgent(a: AgentSettings, channel: string | undefined, prompt: string): Promise<string> {
+  const { oneShot } = await import("./aside");
+  const space = agentSpace(a, channel);
+  const here = agentHome(a, channel, false);
+  if (space === here) return oneShot(space, "~", prompt);
+  return oneShot(space, "~", prompt).catch((e) => (isRefusal(e instanceof Error ? e.message : String(e)) ? Promise.reject(e) : oneShot(here, "~", prompt)));
+}
+
+/** words sent to the device that talks for their channel, by the reply id watched: said here instead
+ *  should they never get there */
+const farAsked = new Map<string, () => void>();
+
+/**
+ * Words for the agent's chat about a channel: where that channel's talk is (another device's chat, when
+ * that device talks for it: agentPlaces.ts talkHost), told how its line about a job's end is written
+ * here; words that never get there are said in this device's own chat instead.
+ */
+async function toChat(a: AgentSettings, channel: string, text: string, opts: { note: string; discord: CaptainMessage["discord"] }) {
+  // its own chat, not the user's main: what it does stays in the 에이전트 tab
+  const { throwThought } = await import("./captain");
+  const space = agentSpace(a, channel);
+  const here = agentHome(a, channel, false);
+  if (space === here) return void throwThought(text, space, { project: AGENT_CHAT, ...opts });
+  const id = throwThought(text, space, { project: AGENT_CHAT, ...opts, endNote: endNote({ id: "" }, a, channel) });
+  if (!id) return;
+  farAsked.set(id, () => (farAsked.delete(id), void throwThought(text, here, { project: AGENT_CHAT, ...opts })));
+  if (farAsked.size > 100) farAsked.delete(farAsked.keys().next().value!);
 }
 
 async function askNow(ms: DiscordMessage[], a: AgentSettings, text: string) {
   const m = ms[ms.length - 1];
   const space = agentSpace(a, m.channel);
   void discordTyping(m.channel);
-  // its own chat, not the user's main: what it does stays in the 에이전트 tab
-  const { throwThought } = await import("./captain");
   const ways = { path: await waysPath(), text: await readWays() };
   const also = ms.slice(0, -1).map((x) => x.id);
-  text = await withPictures(text, ms.flatMap((x) => x.files));
+  // a device that talks for this channel can't open files saved here: their links go
+  text = await withPictures(text, ms.flatMap((x) => x.files), space !== agentHome(a, m.channel, false));
   // every request starts fresh: what was said there comes along, the way a person scrolls up, up to
   // now (its own reply to their earlier lines too), without their words themselves
   const theirs = new Set(ms.map((x) => x.id));
@@ -1093,7 +1135,7 @@ async function askNow(ms: DiscordMessage[], a: AgentSettings, text: string) {
   // a job's own thread: words there are about that job, as words typed in its view in the app
   const job = threadJob(m.channel);
   const inThread = job ? `This channel is the thread of your job ${job.id} "${job.title}" (${job.status}). Their words here are for that job, as if typed in its view: pass them on to it (an append; one that ended carries on) unless they plainly ask you something else.` : "";
-  throwThought(text, space, { project: AGENT_CHAT, note: [ownerNote(m, a, ways), recent, asking, inThread, myState(space)].filter(Boolean).join("\n"), discord: { channel: m.channel, message: m.id, ...(also.length ? { also } : {}), ...(m.interaction ? { interaction: m.interaction } : {}) } });
+  await toChat(a, m.channel, text, { note: [ownerNote(m, a, ways), recent, asking, inThread, myState(space)].filter(Boolean).join("\n"), discord: { channel: m.channel, message: m.id, ...(also.length ? { also } : {}), ...(m.interaction ? { interaction: m.interaction } : {}) } });
   // an offer is answered by their next words there (the note above carried it)
   if (a.offer?.channel === m.channel) setAgent({ offer: undefined });
 }
@@ -1147,8 +1189,7 @@ export const chatty = (out: string) => !!out && out.length <= 800;
 export async function askedLine(d: Decision, a: AgentSettings | undefined = settings(), about?: string, said?: string, server = false): Promise<string> {
   if (a) {
     try {
-      const { oneShot } = await import("./aside");
-      const out = decided((await oneShot(agentSpace(a), "~", askPrompt(a, d, about, said, server))).trim());
+      const out = decided((await askAgent(a, undefined, askPrompt(a, d, about, said, server))).trim());
       if (/^\(?skip\)?$/i.test(out)) return said ? "" : plainAsk(d, about);
       const line = forThem(out, d.question, about);
       if (chatty(line)) return line;
@@ -1183,11 +1224,13 @@ export function pickPrompt(d: Decision, text: string): string {
   ].join("\n");
 }
 async function mainSaid(replyId: string) {
-  const msg = state.captain.find((x) => x.id === replyId);
+  // this device's chat, or that of a device that talks for a channel (its files are there, not here)
+  const far = state.captain.some((x) => x.id === replyId) ? undefined : farMessage(replyId);
+  const msg = far?.m ?? state.captain.find((x) => x.id === replyId);
   // the agent's own chat only: main's words never go to Discord
   if (!msg || msg.project !== AGENT_CHAT) return;
   // what it answers: the user's Discord message just before it, or the job whose end it is about
-  const chat = state.captain.filter((x) => x.space === msg.space && x.project === msg.project);
+  const chat = messagesIn(msg.space).filter((x) => x.project === msg.project);
   const askedMsg = msg.after ? undefined : chat.slice(0, chat.indexOf(msg)).reverse().find((x) => x.from === "me");
   const asked = askedMsg?.discord;
   const channel = asked?.channel ?? (msg.after ? channelOf(msg.after) : undefined);
@@ -1202,14 +1245,16 @@ async function mainSaid(replyId: string) {
   for (const r of msg.routes ?? []) {
     if (r.kind !== "ask") continue;
     posted.set(r.decisionId, channel);
-    const d = state.decisions.find((x) => x.id === r.decisionId);
+    const d = decisionById(r.decisionId);
     if (d) asks[d.id] = await askedLine(d, settings(), undefined, sayOf({ ...msg, routes: msg.routes?.filter((x) => x.kind !== "ask") }));
   }
   // pictures in its words (![](path)) go up as pictures, not as their path
   const pics: string[] = [];
   // their language is that of the words it answers (or the job's), not its own voice's
   // links to files and folders on this Mac: a file goes up with it, a folder becomes a button that opens it
-  const local = await localLinks(sayOf(msg, asks).replace(/!\[[^\]]*\]\(([^)]+)\)/g, (_, p: string) => (pics.push(expand(p)), "")));
+  // (another device's are on that device: its words as they are, without its pictures)
+  const words = sayOf(msg, asks).replace(/!\[[^\]]*\]\(([^)]+)\)/g, (_, p: string) => (far ? "" : (pics.push(expand(p)), "")));
+  const local = far ? { text: words, files: [] as string[], open: [] } : await localLinks(words);
   pics.push(...local.files);
   const opens = openRow(local.open);
   // a job's end it said nothing about: the user asked for it here and would hear nothing, so its own summary
@@ -1232,7 +1277,7 @@ async function mainSaid(replyId: string) {
   if (!text && !pics.length) return seen();
   // a reply only when something was said since their words; right under them, just say it
   const under = !!asked && [asked.message, ...(asked.also ?? [])].includes(lastIn.get(channel) ?? "");
-  const choices = (msg.routes ?? []).flatMap((r) => (r.kind === "ask" ? [state.decisions.find((x) => x.id === r.decisionId)] : [])).filter((d): d is Decision => !!d);
+  const choices = (msg.routes ?? []).flatMap((r) => (r.kind === "ask" ? [decisionById(r.decisionId)] : [])).filter((d): d is Decision => !!d);
   const asked1 = choices.length === 1 ? await controlsFor(choices[0]) : [];
   // Discord takes five rows on a message
   const buttons = asked1.length || opens.length ? [...asked1, ...opens].slice(0, 5) : undefined;
@@ -1495,7 +1540,7 @@ async function answered(channel: string, text: string): Promise<boolean> {
     try {
       const { oneShot } = await import("./aside");
       const a = settings();
-      const id = (await oneShot(a ? agentSpace(a) : state.space, "~", pickPrompt(d, text))).trim().replace(/[`"'.\s]/g, "");
+      const id = (await (a ? askAgent(a, undefined, pickPrompt(d, text)) : oneShot(state.space, "~", pickPrompt(d, text)))).trim().replace(/[`"'.\s]/g, "");
       o = d.options.find((x) => x.id === id);
     } catch (e) {
       logError("agent", `reading an answer: ${e instanceof Error ? e.message : String(e)}`);
@@ -1564,10 +1609,8 @@ async function talk(m: DiscordMessage, a: AgentSettings, text: string, ways = ""
   const at = around.findIndex((x) => x.id === m.id);
   const before = at >= 0 ? around.slice(Math.max(0, at - 15), at) : (await discordHistory(m.channel, m.id, 15).catch(() => [] as DiscordMessage[])).filter((x) => x.content.trim());
   const after = at >= 0 ? around.slice(at + 1) : [];
-  const { oneShot } = await import("./aside");
-  const space = agentSpace(a, m.channel);
   const memory = memoryLines({ speaker: m.author.id, people: before.filter((x) => x.author.id !== me!.id).map((x) => x.author.id), channel: m.channel, dm: !m.guild });
-  const say = (talkBefore: DiscordMessage[]) => oneShot(space, "~", talkPrompt(a, m.author.name, talkBefore, text, me!.id, memory, watching, ways, Date.now(), after, whereIs(m, true)));
+  const say = (talkBefore: DiscordMessage[]) => askAgent(a, m.channel, talkPrompt(a, m.author.name, talkBefore, text, me!.id, memory, watching, ways, Date.now(), after, whereIs(m, true)));
   // the provider's policy check can trip on something earlier in the channel: once more, on their words alone
   let out = (await say(before).catch((e) => (before.length && isRefusal(e instanceof Error ? e.message : String(e)) ? say([]) : Promise.reject(e)))).trim();
   out = decided(out);
@@ -1631,8 +1674,7 @@ export async function digest(channel: string) {
   if (!Object.keys(people).length) return;
   const dm = !h.guild;
   try {
-    const { oneShot } = await import("./aside");
-    const out = await oneShot(agentSpace(a), "~", digestPrompt(a, h.lines, { channel, dm }));
+    const out = await askAgent(a, undefined, digestPrompt(a, h.lines, { channel, dm }));
     const room = roomName(channel);
     const n = applyDigest(out, { channel, room: room && `#${room}`, dm, people });
     if (n) logInfo("agent", `memory: ${n} from ${channel}`);
