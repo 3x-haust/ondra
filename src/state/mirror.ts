@@ -97,6 +97,8 @@ export interface HostInfo {
   }[];
   /** per workspace there: the account new work would run on now */
   pick: Record<string, string>;
+  /** it talks for the Discord agent in a channel whose place is its workspace (agentSay, agentOneShot) */
+  agentTalk?: boolean;
 }
 
 /** a new job asked of another device (its "create" call). Past the first fields, what a Mac too old to

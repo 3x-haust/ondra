@@ -182,14 +182,15 @@ function addThought(key: string, delta: string) {
 }
 
 /** Send a request. Returns the id of the reply message to watch (empty if nothing was sent). */
-export function throwThought(text: string, spaceId: SpaceId, opts: { cwd?: string; isolate?: boolean; project?: string; note?: string; discord?: CaptainMessage["discord"]; ids?: { me?: string; reply?: string } } = {}): string {
+export function throwThought(text: string, spaceId: SpaceId, opts: { cwd?: string; isolate?: boolean; project?: string; note?: string; discord?: CaptainMessage["discord"]; ids?: { me?: string; reply?: string }; endNote?: string } = {}): string {
   const t = text.trim();
   if (!t) return "";
   track("message_sent", { where: "main" });
   const project = opts.project || undefined;
-  // another device's workspace that shares its chats: said to its main, there
+  // another device's workspace that shares its chats: said to its main, there (the Discord agent's
+  // chat there with what it was told here: engine/agentPlaces.ts talkHost)
   const host = farOf(spaceId);
-  if (host) return sayFar(host, t, spaceId, project);
+  if (host) return sayFar(host, t, spaceId, project, isAgentChat(chatKey(spaceId, project)) ? { note: opts.note, discord: opts.discord, endNote: opts.endNote } : undefined);
   const space = chatKey(spaceId, project);
   // `ids`: typed on another device, which shows the lines under these already
   const me: CaptainMessage = { id: opts.ids?.me ?? uid("c"), at: Date.now(), space: spaceId, project, from: "me", text: t, ...(opts.discord ? { discord: opts.discord } : {}) };

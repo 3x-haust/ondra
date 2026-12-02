@@ -4,7 +4,7 @@
 // job; for one on another device it is set here at once and stored there (its "agentJob" call), so
 // the next copy that device sends keeps it.
 import { mirroredDecisions } from "../state/mirror";
-import { allTasks, setState, state, taskById } from "../state/store";
+import { allTasks, isAgentChat, setState, state, taskById } from "../state/store";
 import type { Decision, Task } from "../state/types";
 import { askHost } from "./hosts";
 
@@ -39,6 +39,7 @@ export function setJobAgent(id: string, patch: Partial<JobAgent>) {
 /** the agent's jobs, here and on the connected devices (subagents too) */
 export const agentTasks = (): Task[] => allTasks().filter((t) => !!t.agent);
 
-/** the questions of jobs, here and those of its jobs on the connected devices (not another device's main) */
-export const jobDecisions = (): Decision[] => [...state.decisions, ...mirroredDecisions().filter((d) => !d.taskId.startsWith("main:"))];
+/** the questions of jobs, here and those of its jobs on the connected devices; of another device's main,
+ *  only its agent chat's (it talks for a channel there: agentTalk.ts) */
+export const jobDecisions = (): Decision[] => [...state.decisions, ...mirroredDecisions().filter((d) => !d.taskId.startsWith("main:") || isAgentChat(d.taskId.slice(5)))];
 export const decisionById = (id: string) => jobDecisions().find((d) => d.id === id);

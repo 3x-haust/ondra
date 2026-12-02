@@ -224,11 +224,25 @@ export async function farForgetNote(host: string, id: string) {
   if (!ok && mirror.hosts[host]?.agent && !mirror.hosts[host].agent!.notes.some((n) => n.id === id)) setMirror("hosts", host, "agent", "notes", (l) => [...l, note]);
 }
 
+const farSaidHooks = new Set<(replyId: string) => void>();
+/** told the id of each reply of the Discord agent's chat on another device once it is written there (or
+ *  failed): the agent here passes it on, as it does its own chat's (captain.ts onMainSaid) */
+export function onFarMainSaid(fn: (replyId: string) => void): () => void {
+  farSaidHooks.add(fn);
+  return () => farSaidHooks.delete(fn);
+}
+/** the replies already told (a reply comes again with every change of that chat) */
+const farSaid = new Set<string>();
+const agentsChat = (m: FarMessage) => m.project === "@agent" || !!m.project?.startsWith("@agent:");
+
 /** that device's chats (main's and its projects') in its workspaces: what changed, or all of them */
 function applyChat(host: string, d: Record<string, unknown>) {
   if (!mirror.hosts[host]) return;
   const msgs = (Array.isArray(d.msgs) ? (d.msgs as FarMessage[]) : []).map((m) => chatHere(host, m));
   const gone = new Set(Array.isArray(d.gone) ? d.gone.map(String) : []);
+  // the agent's replies written since: one that was waiting here, or a new one (not the whole chat sent again)
+  const was = new Map((mirror.hosts[host].chat ?? []).map((m) => [m.id, m]));
+  const said = msgs.filter((m) => m.from === "captain" && !m.pending && agentsChat(m) && !farSaid.has(m.id) && (was.has(m.id) ? !!was.get(m.id)!.pending : !d.all)).map((m) => m.id);
   setMirror("hosts", host, "chat", (was) => {
     const at = new Map((d.all ? [] : (was ?? [])).filter((m) => !gone.has(m.id)).map((m) => [m.id, m]));
     // one typed here and not yet seen there stays (it's on its way)
@@ -237,6 +251,11 @@ function applyChat(host: string, d: Record<string, unknown>) {
     return [...at.values()].sort((a, b) => a.at - b.at);
   });
   if (Array.isArray(d.asks)) setMirror("hosts", host, "asks", (d.asks as Decision[]).map((x) => askHere(host, x)));
+  for (const id of said) {
+    farSaid.add(id);
+    if (farSaid.size > 500) farSaid.delete(farSaid.values().next().value!);
+    farSaidHooks.forEach((f) => f(id));
+  }
   // its workspace tabs show its own chats from now on, also while it is away
   if (!hostOf(host)?.same) setState("settings", "hosts", (l) => (l ?? []).map((x) => (x.id === host ? { ...x, same: true } : x)));
 }

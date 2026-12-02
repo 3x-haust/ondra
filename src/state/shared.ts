@@ -35,16 +35,38 @@ export const chatIn = (space: string, project?: string): FarMessage[] => message
 /** that chat's key as that device has it */
 const there = (host: string, space: string, project?: string) => ({ space: toThere(host, space), ...(project ? { project: toThere(host, project) } : {}) });
 
-/** what is typed in another device's chat: shown here at once, sent to its main there. The id of the reply to watch. */
-export function sayFar(host: string, text: string, space: string, project?: string): string {
-  const me: CaptainMessage = { id: uid("c"), at: Date.now(), space, project, from: "me", text };
+/** what the Discord agent sends with words for its chat on another device (engine/agentPlaces.ts talkHost):
+ *  main's note, where on Discord they came from, and how its line about a job's end is written there */
+export interface FarAgentSay {
+  note?: string;
+  discord?: CaptainMessage["discord"];
+  endNote?: string;
+}
+
+/** what is typed in another device's chat: shown here at once, sent to its main there. The id of the reply to watch.
+ *  `agent`: words for the Discord agent's chat there, from the device that holds the bot. */
+export function sayFar(host: string, text: string, space: string, project?: string, agent?: FarAgentSay): string {
+  const me: CaptainMessage = { id: uid("c"), at: Date.now(), space, project, from: "me", text, ...(agent?.discord ? { discord: agent.discord } : {}) };
   const reply: CaptainMessage = { id: uid("c"), at: Date.now(), space, project, from: "captain", pending: true };
   setMirror("hosts", host, "chat", (l) => [...(l ?? []), me, reply]);
-  void viaHost(host, "say", [{ me: me.id, reply: reply.id, text, ...there(host, space, project) }]).catch(() =>
-    setMirror("hosts", host, "chat", (l) => (l ?? []).filter((m) => m.id !== me.id && m.id !== reply.id)),
-  );
+  const said = agent
+    ? askHost(host, "agentSay", [{ me: me.id, reply: reply.id, text, ...there(host, space, project), ...agent }])
+    : viaHost(host, "say", [{ me: me.id, reply: reply.id, text, ...there(host, space, project) }]);
+  // it didn't get there: what was shown goes, and the reply comes back failed (the agent says so)
+  void said.catch(() => {
+    setMirror("hosts", host, "chat", (l) => (l ?? []).filter((m) => m.id !== me.id && m.id !== reply.id));
+    farSayFailed(reply.id);
+  });
   return reply.id;
 }
+
+const failHooks = new Set<(replyId: string) => void>();
+/** told the id of a reply sayFar watched when the words never reached that device */
+export function onFarSayFailed(fn: (replyId: string) => void): () => void {
+  failHooks.add(fn);
+  return () => failHooks.delete(fn);
+}
+const farSayFailed = (id: string) => failHooks.forEach((f) => f(id));
 export const stopFar = (host: string, space: string, project?: string) => viaHost(host, "mainStop", [there(host, space, project)]).catch(() => {});
 export const clearFar = (host: string, space: string, project?: string) => viaHost(host, "mainClear", [there(host, space, project)]).catch(() => {});
 /** a message of that device's chat (its id), if it is one */

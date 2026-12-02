@@ -18,6 +18,8 @@ import { modelFor } from "./models";
 import { canUseTools } from "./connections";
 import { engine, expand, explain, isAlive, listen, markAlive, markDead, request, stderrOf } from "./rpc";
 import { accountEnv, NO_ACCOUNT, spaceAccount } from "./tasks";
+import { askHost } from "./hosts";
+import { splitSpaceId } from "../state/mirror";
 import { t as tr } from "../i18n";
 
 /** read-only tools, or none for a connection's model without tool calling */
@@ -411,8 +413,11 @@ export function clearSide(scope: string) {
   sideAttached.delete(scope);
 }
 
-/** One question, one answer, no tools, nothing kept (for small helper asks). */
+/** One question, one answer, no tools, nothing kept (for small helper asks). Another device's workspace
+ *  (the Discord agent's, where that device talks for a channel: agentTalk.ts) is asked there. */
 export async function oneShot(space: SpaceId, cwd: string, prompt: string): Promise<string> {
+  const far = splitSpaceId(space);
+  if (far) return askHost<string>(far.host, "agentOneShot", [{ space: far.id, prompt }], 180_000).then((x) => (typeof x === "string" ? x : ""));
   if (!engine.checked || !engine.ready) throw new Error(tr("에이전트를 실행할 수 없어요"));
   const acc = accountFor(space);
   const agent = `ask:${uid("a")}`;

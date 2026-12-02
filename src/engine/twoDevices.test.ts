@@ -68,6 +68,10 @@ async function load() {
     settings: await import("./appSettings"),
     tasks: await import("./tasks"),
     rpc: await import("./rpc"),
+    places: await import("./agentPlaces"),
+    agentJobs: await import("./agentJobs"),
+    aside: await import("./aside"),
+    hands: await import("./discordHands"),
   };
 }
 
@@ -251,6 +255,64 @@ describe("another device's app settings", () => {
     await expect(a.m.shared.setFarSetting(B, "hosts", [])).rejects.toThrow();
     await expect(a.m.shared.setFarSetting(B, "agent.on", true)).rejects.toThrow();
     expect(b.m.store.state.settings.hosts?.length).toBe(1);
+  });
+});
+
+describe("the Discord agent on A, in a channel placed in B's workspace: B talks for it", () => {
+  const channel = "111111";
+  const discord = { channel, message: "222222" };
+
+  it("B says it can, and takes the agent's words only from the device that holds the bot", async () => {
+    await wait(() => expect(a.m.mirror.mirror.hosts[B].info?.agentTalk).toBe(true));
+    await expect(a.m.hosts.askHost(B, "agentSay", [{ space: "home", project: "@agent", text: "몰래" }])).rejects.toThrow("bad request");
+    a.m.store.setState("settings", "agent", { on: true, name: "메타몽", places: [{ channel, space: theirs }] });
+    await wait(() => expect(b.m.mirror.mirror.hosts[A].hub?.on).toBe(true));
+    expect(a.m.places.talkHost(a.m.store.state.settings.agent!, channel)).toBe(B);
+    expect(a.m.places.agentHome(a.m.store.state.settings.agent!, channel)).toBe(theirs);
+  });
+
+  it("the words go to B's agent chat with where they came from; its reply is told on A once", async () => {
+    const told: string[] = [];
+    const off = a.m.hosts.onFarMainSaid((id) => told.push(id));
+    const replyId = a.m.captain.throwThought("배포 준비해 줘", theirs, { project: "@agent", note: "(Ondra) 메모", discord, endNote: "끝 줄" });
+    await wait(() => {
+      const chat = b.m.store.state.captain.filter((m) => m.space === "home" && m.project === "@agent");
+      expect(chat.find((m) => m.from === "me" && m.text === "배포 준비해 줘")?.discord).toEqual(discord);
+      expect(chat[chat.length - 1].id).toBe(replyId);
+    });
+    // nothing of it in A's own chats
+    expect(a.m.store.state.captain.some((m) => m.text === "배포 준비해 줘")).toBe(false);
+    b.m.store.setState("captain", (m) => m.id === replyId, { pending: false, error: undefined, reply: "준비할게" });
+    await wait(() => expect(told).toEqual([replyId]));
+    // the same reply changed again isn't told again
+    b.m.store.setState("captain", (m) => m.id === replyId, { reply: "준비할게!" });
+    await wait(() => expect(a.m.shared.chatIn(theirs, "@agent").find((m) => m.id === replyId)?.reply).toBe("준비할게!"));
+    expect(told).toEqual([replyId]);
+    off();
+  });
+
+  it("a question its chat on B asks is the agent's on A, and A's answer goes back", async () => {
+    b.m.store.setState("decisions", (l) => [...l, { id: "q-ag", taskId: "main:home~@agent", at: 1, question: "어디에 배포?", options: [{ id: "x", label: "dev" }, { id: "y", label: "prod" }], context: [], kind: "ask" }]);
+    await wait(() => expect(a.m.agentJobs.decisionById("q-ag")?.taskId).toBe(`main:${theirs}~@agent`));
+    await a.m.tasks.decide("q-ag", "x");
+    await wait(() => expect(b.m.store.state.decisions.some((d) => d.id === "q-ag")).toBe(false));
+  });
+
+  it("its small questions are asked on B", async () => {
+    // B has no engine here: its own refusal comes back, not this device's lack of an account
+    await expect(a.m.aside.oneShot(theirs, "~", "한 줄로")).rejects.toThrow("에이전트를 실행할 수 없어요");
+  });
+
+  it("its discord tool on B acts through A, which holds the bot, and sends none of B's files", async () => {
+    expect(await b.m.hands.discordHands("captain:home~@agent", { action: "nope" })).toMatchObject({ error: expect.stringContaining("unknown action nope") });
+    expect(await b.m.hands.discordHands("captain:home~@agent", { action: "send", channel, text: "x", files: ["/b/secret.png"] })).toMatchObject({ error: expect.stringContaining("files can't go up") });
+  });
+
+  it("once A lets the bot go, B takes no more words for it, and A keeps the talk itself", async () => {
+    a.m.store.setState("settings", "agent", "on", false);
+    await wait(() => expect(b.m.mirror.mirror.hosts[A].hub?.on).toBe(false));
+    await expect(a.m.hosts.askHost(B, "agentSay", [{ space: "home", project: "@agent", text: "몰래" }])).rejects.toThrow("bad request");
+    a.m.store.setState("settings", "agent", undefined!);
   });
 });
 

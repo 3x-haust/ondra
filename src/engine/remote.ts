@@ -52,6 +52,8 @@ import { agentStatus, onAgentStatus } from "./discord";
 import { readWays } from "./agentWays";
 import { forgetNote } from "./agentMemory";
 import * as hub from "./agentHub";
+import * as talk from "./agentTalk";
+import { discordHands } from "./discordHands";
 import { AGENT_JOB_KEYS } from "./agentJobs";
 
 interface RemoteDevice { id: string; name: string; addedAt: number; lastSeen: number }
@@ -135,6 +137,8 @@ type Asked = Pick<Conn, "device" | "watch" | "sessions" | "same" | "agent">;
 const reach = (c: Asked): Reach => ({ device: c.device, watch: c.watch, sessions: c.sessions, agent: showsAgent(c), hub: holdsAgent(c), spaces: spacesOf(c.device) });
 /** the device holding the Discord agent's connection (engine/agentHub.ts): the agent's work here goes to it */
 const holdsAgent = (c: Pick<Conn, "device">) => !!c.device && state.settings.agent?.hub === c.device;
+/** that device holds the Discord agent now (it says so), and this one doesn't: it may have this one talk for it */
+const talksFor = (c: Pick<Conn, "device">) => !!c.device && !hub.holding() && hub.hubElsewhere() === c.device;
 /** what that device keeps: the jobs of the projects it added, and the jobs it asked for (where it may) */
 const wanted = (c: Conn, t: Task) => mayReach(reach(c), t, taskById);
 
@@ -389,6 +393,21 @@ const SHARED_CALLS: Record<string, (c: Conn, args: unknown[]) => unknown> = {
     if (!showsAgent(c)) throw new Error("bad request");
     return setAgentShared(String(key), value);
   },
+  // the Discord agent's talk for a channel whose place is a workspace here, from the device that holds
+  // the bot (engine/agentTalk.ts): the user's words for the agent's chat here, and its small questions
+  agentSay: (c, [o]) => {
+    if (!showsAgent(c) || !talksFor(c)) throw new Error("bad request");
+    return talk.agentSay(o);
+  },
+  agentOneShot: (c, [o]) => {
+    if (!showsAgent(c) || !talksFor(c)) throw new Error("bad request");
+    return talk.agentOneShot(o);
+  },
+  // the other way, on the device that holds the bot: the discord tool of the agent's chat on that device
+  agentHands: (c, [o]) => {
+    if (!showsAgent(c) || !hub.holding() || !o || typeof o !== "object") throw new Error("bad request");
+    return discordHands("captain:far~@agent", o as Record<string, unknown>, true);
+  },
   // 잊기 in that device's 에이전트 tab: one of the agent's own notes here
   agentForget: (c, [id]) => {
     if (!showsAgent(c) || typeof id !== "string" || !state.agentNotes?.some((n) => n.id === id)) throw new Error("bad request");
@@ -432,6 +451,7 @@ function info(device: string): HostInfo {
         return { id: a.id, space: a.space, name: accountName(a, true), email: emails[a.id] || undefined, services: [...new Set(a.providers.map(service))], limits: usageOf(a.id), credits: creditsOf(a.id), models, model: a.model || undefined, effort: effortFor(a.id), levels, names };
       }),
     pick: Object.fromEntries(spaces.map((s) => [s.id, jobs.chooseAccount(s.id, "")])),
+    agentTalk: true,
   };
 }
 
