@@ -9320,3 +9320,17 @@ select.select.dev-space {
 .cb-count { color: var(--ink-3); font-size: var(--fs-xs); }
 .cb-add { display: flex; gap: var(--s-8); }
 .cb-add .input { flex: 1; min-width: 0; }
+
+.bbar .bhold {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-6);
+  flex: none;
+  height: var(--h-sm);
+  padding: 0 var(--s-8);
+  border-radius: var(--r-sm);
+  font-size: var(--fs-sm);
+  color: var(--ink-2);
+}
+.bbar .bhold:hover { background: var(--hover); color: var(--ink); }
+.bbar .bhold.on { background: var(--hover); color: var(--ink); }

@@ -453,6 +453,27 @@ def ok(row):
     return row[1] and isinstance(row[2], dict)
 
 
+def recipe_note(st, url):
+    root = os.environ.get("ONDRA_RECIPES_DIR")
+    m = re.match(r"https?://([^/:?#]+)", url or "")
+    if not root or not m:
+        return
+    host = m.group(1).lower()
+    if st.get("recipes_for") == host:
+        return
+    st["recipes_for"] = host
+    parts = host.split(".")
+    for name in [".".join(parts[i:]) for i in range(len(parts) - 1)]:
+        folder = os.path.join(root, name)
+        try:
+            files = sorted(f for f in os.listdir(folder) if not f.startswith("."))
+        except OSError:
+            continue
+        if files:
+            print(f"→ saved recipes for {name} (use one before exploring): " + ", ".join(os.path.join(folder, f) for f in files[:12]))
+            return
+
+
 def settled_look(st, pre, bail, full=False, read=None):
     show = ["eval", read_js(read)] if read else ["snapshot", "-c"]
     tail = [settle_cmd(st), show, ["get", "title"], ["get", "url"]]
@@ -468,6 +489,7 @@ def settled_look(st, pre, bail, full=False, read=None):
     if len(last) < 4 or not ok(last[1]):
         print(f"✗ {'read' if read else 'look'}: {last[1][2] if len(last) > 1 else 'no answer'}")
         return done, False
+    recipe_note(st, last[3][2].get("url", "") if ok(last[3]) else "")
     if read:
         print(last[1][2].get("result") or "(no readable text)")
         st.pop("last", None)

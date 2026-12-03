@@ -14,7 +14,7 @@ import { openLink } from "../ui/links";
 import { toast, paletteOpen, sheetsOpen, isMainPlace, panelWide, setPanelWide, activeTab, closePanelTab, newPanelTab, panelShared, setBrowserPage, setBrowserTarget, panelTab, previewPlace, ptabs, setActiveTab, setPanelLeave, setPanelShared, setPanelTab, setPtabs, setTabFits, type PanelTab } from "../state/ui";
 import { gitEnv, prOf, setPriority, setTaskAccount, setWeight } from "../engine/tasks";
 import { expand, tilde } from "../engine/rpc";
-import { browserTabAlive, browserTabHide, browserTabShow, chromeDim, chromeSnapshot, gitCommit, gitPr, gitPush, openExternal, openInTerminal, pageSrc, pdfSrc, revealLabel } from "../lib/native";
+import { browserHold, browserTabAlive, browserTabHide, browserTabShow, chromeDim, chromeSnapshot, gitCommit, gitPr, gitPush, openExternal, openInTerminal, pageSrc, pdfSrc, revealLabel } from "../lib/native";
 import { farError, farShell, farTerm, HostCtx, localCopy, onMac, pageSrcOf, pageTooBig, readText, revealOn, setFarShell, srcOf, tooBig } from "../engine/far";
 import { Xterm } from "../ui/Xterm";
 import { artifacts, kindOf, loadArtifacts } from "../state/artifacts";
@@ -347,6 +347,28 @@ function TerminalPane(props: { t: Task }) {
 
 function BrowserPane(props: { t: Task }) {
   const [native, setNative] = createSignal<boolean | null>(null);
+  const [held, setHeld] = createSignal(false);
+  let heldFor: [string, string | undefined] | null = null;
+  const hold = (want: boolean) => {
+    if (!want) return release();
+    const at: [string, string | undefined] = [props.t.id, props.t.space];
+    void browserHold(at[0], at[1], true)
+      .then((v) => {
+        heldFor = v ? at : null;
+        setHeld(v);
+      })
+      .catch(() => {});
+  };
+  const release = () => {
+    if (!heldFor) return;
+    const [id, space] = heldFor;
+    heldFor = null;
+    setHeld(false);
+    void browserHold(id, space, false).catch(() => {});
+  };
+  createEffect(on(() => props.t.id, release, { defer: true }));
+  createEffect(() => (props.t.status === "done" || props.t.status === "failed") && untrack(release));
+  onCleanup(release);
   const [still, setStill] = createSignal("");
   const { frame, url, click: clickAt, fit } = useBrowserStream(() => (native() === false && !chromeReady() ? props.t : undefined));
   let view!: HTMLDivElement;
@@ -473,6 +495,12 @@ function BrowserPane(props: { t: Task }) {
           <Icon name="globe" size={13} />
           <span>{shown().replace(/^https?:\/\//, "") || tr("열린 페이지 없음")}</span>
         </div>
+        <Show when={held() || ((!!native() || !!frame()) && props.t.status === "running")}>
+          <button class="bhold" classList={{ on: held() }} title={held() ? tr("AI가 이어서 하게 돌려줘요") : tr("내가 직접 조작해요 · AI는 기다려요")} onClick={() => hold(!held())}>
+            <Icon name={held() ? "play" : "hand"} size={13} />
+            {held() ? tr("AI에게 돌려주기") : tr("직접 하기")}
+          </button>
+        </Show>
         <button class="icon-btn sm" title={tr("주소 복사")} disabled={!shown()} onClick={() => void navigator.clipboard.writeText(shown())}>
           <Icon name="copy" size={14} />
         </button>

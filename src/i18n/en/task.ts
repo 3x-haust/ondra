@@ -166,6 +166,10 @@ export default {
   "주소 또는 검색어": "Address or search",
   "브라우저를 열 수 없어요": "Couldn't open the browser",
   "브라우저를 준비하고 있어요": "Getting the browser ready",
+  "직접 하기": "Take over",
+  "AI에게 돌려주기": "Hand back",
+  "내가 직접 조작해요 · AI는 기다려요": "Use this tab yourself · the AI waits",
+  "AI가 이어서 하게 돌려줘요": "Let the AI carry on",
 
   "결과물 없음": "No results",
   "{n}개": "{n}",

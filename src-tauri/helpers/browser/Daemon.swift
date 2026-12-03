@@ -630,7 +630,26 @@ final class Daemon {
         }
     }
 
+    private func heldPath() -> String? {
+        guard let dir = ProcessInfo.processInfo.environment["ONDRA_BROWSER_HOLD_DIR"], !dir.isEmpty else { return nil }
+        let path = "\(dir)/\(safeName(config.session))"
+        return FileManager.default.fileExists(atPath: path) ? path : nil
+    }
+
+    private func waitForHandBack(_ args: [String]) -> String? {
+        guard !["session", "stream", "close"].contains(args.first ?? ""), let path = heldPath() else { return nil }
+        let until = nowMs() + 45_000
+        while nowMs() < until {
+            if !FileManager.default.fileExists(atPath: path) {
+                return "⏸ the user used this tab and has just handed it back; nothing was done. Look again first (the page may have changed), then go on"
+            }
+            sleepMs(300)
+        }
+        return "⏸ the user is using this tab themselves right now; nothing was done. Run the same command again to keep waiting until they hand it back. Don't open another tab or browser to get around it"
+    }
+
     private func respond(_ req: Request) -> JSON {
+        if let wait = waitForHandBack(req.args) { return ["success": false, "error": wait] }
         if req.args.first == "batch" { return runBatch(req) }
         do {
             let o = try run(req.args, req)

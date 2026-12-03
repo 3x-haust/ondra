@@ -104,7 +104,10 @@ than looking for them.
    out, open it on its other host name (`127.0.0.1` for `localhost`, or the
    reverse): it has its own cookies and storage. A live site: ask the user.
 3. **The user watches already.** Your tab streams to the app on its own; don't
-   run any `stream` command. Keep the `now` line current.
+   run any `stream` command. Keep the `now` line current. The user can take
+   your tab over: a command then waits and answers `⏸ the user is using this
+   tab`; run it again until they hand it back, look again, and go on. Never open
+   another tab or browser to get around it.
 4. **Signing in.** Re-open the page first: you may already be signed in. A login
    form: open it and look; when the browser has a saved password for the site
    it fills the form by itself (the password field shows dots), so just press

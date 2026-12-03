@@ -56,7 +56,8 @@ about it:
 ## Recipes
 
 Recipes for a site live in `"$ONDRA_RECIPES_DIR/<domain>/"` (this space's own;
-the other space keeps its own). Before exploring a site, `ls` that folder; a
+the other space keeps its own). `browse open` and `browse read` name the ones
+saved for the site you land on; run one before exploring. A
 recipe is a `browse do` line, a `batch` JSON or an `eval` script with one comment
 line on what it does and its inputs. Run it; if it fails, explore as usual and
 fix the recipe. After a flow you'll likely repeat (a dashboard query, an upload,

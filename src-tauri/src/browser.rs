@@ -410,6 +410,36 @@ pub fn move_recipes(app: &AppHandle) {
     }
 }
 
+pub fn hold_dir(app: &AppHandle) -> PathBuf {
+    crate::engine::data_dir(app).join("held")
+}
+
+fn hold_file(app: &AppHandle, session: &str) -> PathBuf {
+    let name: String = session.chars().map(|c| if c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.') { c } else { '_' }).collect();
+    hold_dir(app).join(name)
+}
+
+pub fn clear_holds(app: &AppHandle) {
+    let _ = std::fs::remove_dir_all(hold_dir(app));
+}
+
+#[tauri::command]
+pub async fn browser_hold(app: AppHandle, worker_id: String, space: Option<String>, on: bool) -> Result<bool, String> {
+    let space = space.unwrap_or_default();
+    tauri::async_runtime::spawn_blocking(move || {
+        let file = hold_file(&app, &session_for(&worker_id, port(&app, &space)));
+        if on {
+            std::fs::create_dir_all(hold_dir(&app)).map_err(|e| e.to_string())?;
+            std::fs::write(&file, b"").map_err(|e| e.to_string())?;
+        } else {
+            let _ = std::fs::remove_file(&file);
+        }
+        Ok(on)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 pub fn session_for(worker_id: &str, port: Option<u16>) -> String {
     match port {
         Some(p) => format!("w-{worker_id}-{p}"),
@@ -445,6 +475,7 @@ pub async fn browser_release(app: AppHandle, worker_id: String, space: Option<St
     let _ = tauri::async_runtime::spawn_blocking(move || {
         let Some(port) = port(&app, &space) else { return };
         let session = session_for(&worker_id, Some(port));
+        let _ = std::fs::remove_file(hold_file(&app, &session));
         for args in [&["tab", "close"][..], &["close"][..]] {
             let Some(mut cmd) = crate::tools::browser_command(&app) else { return };
             for (k, v) in attach_env(port, &session) {
