@@ -153,32 +153,129 @@ func environment() -> [String: Any] {
 }
 
 // ───────────────────────── AX tree ─────────────────────────
-// A compact tree with per-session stable ids. Each element's structural key (parent
-// key + role + AXIdentifier + child index) is stable across observations of the same
-// window; the emitted id is a short hash of that key, so the same control keeps the
-// same few-character id and the caller can diff by id instead of by position, without
-// paying for long path ids in every node.
+// A compact tree with per-session stable ids. An element keeps its id for as long as it lives:
+// the same AXUIElement (CFEqual) seen again gets the id it had, so a row inserted above a list
+// shifts nothing (an id never moves to another element because the element's place changed).
+// A new element gets a short hash of its structural key (its parent's id + role + AXIdentifier +
+// child index); a key whose id another element still holds gets a suffixed id instead. Apps that
+// hand out a new object for the same element on each read are noticed, and for them an id passes
+// to the element in the same place that looks the same (role and name), never to another one.
 //
 // Attributes are read in one AXUIElementCopyMultipleAttributeValues call per element
 // (one IPC round trip instead of ~10), and children scrolled out of their scroll
 // area are left out (counted in "offscreen") so long lists cost only their visible rows.
 
 final class AXMap {
-    private var byId: [String: AXUIElement] = [:]
-    private var keyForId: [String: String] = [:]
-    func clear() { byId.removeAll(); keyForId.removeAll() }
-    /// Short, stable id for a structural key; a (rare) hash collision gets a suffix.
-    func id(for key: String) -> String {
+    /// this read's elements by id: what an action's ref may name
+    private var current: [String: AXUIElement] = [:]
+    /// every id handed out this session: its element and how it looked (role and name)
+    private var owners: [String: (el: AXUIElement, look: String)] = [:]
+    /// the same by element, so a live element keeps its id from read to read
+    private var byElement: [CFHashCode: [(el: AXUIElement, id: String)]] = [:]
+    /// the app answers each read with new objects: ids follow place and look instead
+    private(set) var placeMatched = false
+    /// this read: elements that kept their id, and new ones whose place a live look-alike holds
+    private var kept = 0, lookalikes = 0, made = 0
+    /// A new read: the last read's refs end, ids stay with their elements.
+    func begin() { current.removeAll(); kept = 0; lookalikes = 0; made = 0 }
+    /// A new target: everything is forgotten.
+    func clear() { begin(); owners.removeAll(); byElement.removeAll(); placeMatched = false }
+    /// After a read that matched nothing by identity although most new elements had a live
+    /// look-alike in their place: the app makes new objects each read. True when that was just learnt.
+    func learnPlaceMatching() -> Bool {
+        guard !placeMatched, kept == 0, made >= 8, lookalikes * 2 >= made else { return false }
+        placeMatched = true
+        return true
+    }
+    static func hashId(_ key: String) -> String {
         var h: UInt32 = 2166136261
         for b in key.utf8 { h = (h ^ UInt32(b)) &* 16777619 }
-        let base = "e" + String(h, radix: 36)
+        return "e" + String(h, radix: 36)
+    }
+    /// The id for `el` at structural `key`, looking like `look`.
+    func id(for el: AXUIElement, key: String, look: String) -> String {
+        if owners.count > 40_000 { clear() } // a very long session: start the numbering again
+        let h = CFHash(el)
+        if let hit = byElement[h]?.first(where: { CFEqual($0.el, el) }), current[hit.id] == nil {
+            owners[hit.id] = (el, look)
+            current[hit.id] = el
+            kept += 1
+            return hit.id
+        }
+        made += 1
+        let base = AXMap.hashId(key)
         var id = base, n = 1
-        while let other = keyForId[id], other != key { n += 1; id = "\(base)_\(n)" }
-        keyForId[id] = key
+        while let owner = owners[id] {
+            // an id passes on only from an element that is gone (or, in an app that makes new
+            // objects each read, not in this read), to one in its place that looks the same
+            if current[id] == nil, owner.look == look {
+                if placeMatched || !axAlive(owner.el) { break }
+                if n == 1 { lookalikes += 1 }
+            }
+            n += 1; id = "\(base)_\(n)"
+        }
+        if let old = owners[id] { byElement[CFHash(old.el)]?.removeAll { $0.id == id } }
+        owners[id] = (el, look)
+        byElement[h, default: []].append((el, id))
+        current[id] = el
         return id
     }
-    func store(_ id: String, _ el: AXUIElement) { byId[id] = el }
-    func element(_ id: String) -> AXUIElement? { byId[id] }
+    func element(_ id: String) -> AXUIElement? { current[id] }
+    /// An element seen in any read this session (a window the model saw before another came up).
+    func known(_ id: String) -> AXUIElement? { owners[id]?.el }
+}
+
+/// The element still exists (a destroyed one answers invalidUIElement; a busy one counts as there).
+func axAlive(_ el: AXUIElement) -> Bool {
+    var v: CFTypeRef?
+    return AXUIElementCopyAttributeValue(el, kAXRoleAttribute as CFString, &v) != .invalidUIElement
+}
+
+/// Text as the caller compares it: one space for any run of spaces, composed (NFC).
+func plain(_ s: String) -> String {
+    s.components(separatedBy: .whitespacesAndNewlines).filter { !$0.isEmpty }.joined(separator: " ").precomposedStringWithCanonicalMapping
+}
+
+/// How an element looks for keeping its id: its role and own name.
+func lookOf(_ a: Attrs) -> String {
+    let name = [a.title, a.desc, a.placeholder, a.role == kAXStaticTextRole ? a.value as? String : nil]
+        .compactMap { $0 }.first { !$0.isEmpty } ?? ""
+    return a.role + "|" + plain(String(redacted(name).prefix(200)))
+}
+
+/// The element's own name and the texts inside it (a row's cells), for checking that a ref
+/// still names what the caller saw.
+func liveTexts(_ el: AXUIElement, limit: Int = 24) -> [String] {
+    var out: [String] = []
+    func add(_ e: AXUIElement, depth: Int) {
+        guard out.count < limit else { return }
+        let v = axMany(e, [kAXRoleAttribute, kAXTitleAttribute, kAXDescriptionAttribute, kAXPlaceholderValueAttribute, kAXValueAttribute, kAXChildrenAttribute])
+        let role = v?[0].value as? String ?? axString(e, kAXRoleAttribute) ?? ""
+        for i in [1, 2, 3] { if let t = v?[i].value as? String, !t.isEmpty { out.append(plain(redacted(t))) } }
+        if role == kAXStaticTextRole, let t = v?[4].value as? String, !t.isEmpty { out.append(plain(redacted(t))) }
+        guard depth < 5 else { return }
+        for c in (v?[5].value as? [AXUIElement]) ?? [] { add(c, depth: depth + 1) }
+    }
+    add(el, depth: 0)
+    return out
+}
+
+/// A ref names the element the caller saw: same role, and the name it saw is its own or one of
+/// the texts inside it (a reused table row now showing another row's text fails this).
+func checkExpected(_ spec: [String: Any], map: AXMap) throws {
+    guard let ref = spec["ref"] as? String, let expect = spec["expect"] as? [String: Any], let el = map.element(ref) else { return }
+    let role = axString(el, kAXRoleAttribute) ?? ""
+    let want = plain(expect["name"] as? String ?? "")
+    if let r = expect["role"] as? String, !r.isEmpty, r != role {
+        throw ActError.message("REF_CHANGED", "that element is now a \(role.replacingOccurrences(of: "AX", with: "").lowercased()), not what you saw there; observe and use a ref from the screen now")
+    }
+    guard !want.isEmpty else { return }
+    let w = Array(want.unicodeScalars)
+    let texts = liveTexts(el)
+    guard texts.contains(where: { Array($0.unicodeScalars).starts(with: w) }) else {
+        let now = texts.first.map { "“\(String($0.prefix(60)))”" } ?? "no text"
+        throw ActError.message("REF_CHANGED", "that element now shows \(now), not “\(String(want.prefix(60)))” as when you saw it (the list moved); observe and use a ref from the screen now")
+    }
 }
 
 func axString(_ el: AXUIElement, _ attr: String) -> String? {
@@ -322,9 +419,7 @@ func elementNode(_ el: AXUIElement, key parentKey: String, map: AXMap, depth: In
     if count >= limit { return nil }
     count += 1
     let a = pre ?? readAttrs(el)
-    let key = "\(parentKey)/\(a.role)#\(a.ident ?? "")"
-    let id = map.id(for: key)
-    map.store(id, el)
+    let id = map.id(for: el, key: "\(parentKey)/\(a.role)#\(a.ident ?? "")", look: lookOf(a))
     var node: [String: Any] = ["id": id, "role": a.role]
     let secure = isSecure(role: a.role, subrole: a.subrole) || wasSecureField(el)
     if [a.title, a.desc, a.placeholder].compactMap({ $0 }).contains(where: { redacted($0) != $0 }) { capturesRestricted = true }
@@ -363,7 +458,8 @@ func elementNode(_ el: AXUIElement, key parentKey: String, map: AXMap, depth: In
             if count >= limit { node["truncated"] = true; break }
             let ca = readAttrs(child)
             if let f = ca.frame, f.width > 0, f.height > 0, !f.intersects(childClip) { offscreen += 1; continue }
-            if let c = elementNode(child, key: "\(key)[\(i)]", map: map, depth: depth + 1, maxDepth: maxDepth,
+            // a child's key starts from its parent's id, so it moves with its parent, not its index
+            if let c = elementNode(child, key: "\(id)[\(i)]", map: map, depth: depth + 1, maxDepth: maxDepth,
                                    clip: childClip, count: &count, limit: limit, pre: ca) {
                 kids.append(c)
             }
@@ -418,7 +514,7 @@ func observeTree(pid: pid_t, map: AXMap) -> [String: Any]? {
     askForWebAccessibility(pid)
     guard let window = keyWindowElement(forPid: pid) else { return nil }
     func build() -> [String: Any]? {
-        map.clear()
+        map.begin()
         var count = 0
         let a = readAttrs(window)
         let clip = a.frame ?? CGRect(x: -1e6, y: -1e6, width: 2e6, height: 2e6)
@@ -428,6 +524,8 @@ func observeTree(pid: pid_t, map: AXMap) -> [String: Any]? {
         return tree
     }
     var tree = build()
+    // the app answered with all-new objects that look like the last ones: read again matching by place
+    if map.learnPlaceMatching() { tree = build() }
     // A web view (WebKit, Electron) fills in its page only after the first request reaches its
     // content process: a large container with nothing in it is asked again, a few times at most.
     // (a pane that stays empty, like a canvas, costs this wait only for the first few reads)
@@ -998,6 +1096,9 @@ func performAction(pid: pid_t, action: [String: Any], map: AXMap, approved: Bool
     if window == nil && (selectedTarget != nil || kind != "menu" || !appWindows(pid).isEmpty) {
         throw ActError.message("NO_WINDOW", "target has no accessible window")
     }
+    // the ref still names what the caller saw there (a list that moved under it does not retarget it)
+    try checkExpected(action, map: map)
+    for end in ["from", "to"] { if let spec = action[end] as? [String: Any] { try checkExpected(spec, map: map) } }
     let sensitivity = window.map { windowSensitivity(pid: pid, window: $0) } ?? .ordinary
     guard sensitivity != .unknown else { throw ActError.message("SECURITY_UNVERIFIED", "the complete window could not be inspected; nothing was sent") }
     let secure = selectedTarget != nil || kind == "fill-secret" || securityProcess(pid) || sensitivity == .secure

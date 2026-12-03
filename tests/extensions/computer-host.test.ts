@@ -203,7 +203,7 @@ process.stdin.on("data", c => {
     expect(same.action.effect).toBe("no_change");
     expect(acts(log)).toEqual([
       { kind: "drag", from: { x: 40, y: 100 }, to: { x: 300, y: 220 } },
-      { kind: "drag", from: { ref: "e2" }, to: { ref: "e3" } },
+      { kind: "drag", from: { ref: "e2", expect: { role: "AXGroup", name: "pad" } }, to: { ref: "e3", expect: { role: "AXGroup", name: "bin" } } },
     ]);
     await session.stop();
   });
@@ -221,7 +221,7 @@ process.stdin.on("data", c => {
     await expect(session.act({ kind: "scroll", ref: 3, direction: "down" })).resolves.toBeDefined();
     expect(acts(log)).toEqual([
       { kind: "drag", from: { x: 1, y: 2 }, to: { x: 3, y: 4 } },
-      { kind: "scroll", ref: "e2", direction: "down", amount: 3 },
+      { kind: "scroll", ref: "e2", expect: { role: "AXGroup", name: "pad" }, direction: "down", amount: 3 },
     ]);
     await session.stop();
   });
@@ -497,6 +497,71 @@ process.stdin.on("data", c => { buf += c; let nl;
     expect(r.failed).toBeUndefined();
     expect(r.steps[0]).toMatchObject({ kind: "wait", wait: { paused: true } });
     expect(Date.now() - t0).toBeGreaterThanOrEqual(350);
+    await session.stop();
+  });
+});
+
+describe("a ref names the element the model saw", () => {
+  const list = (first: string): HostNode => ({ id: "w", role: "AXWindow", children: [
+    { id: "r1", role: "AXRow", children: [{ id: "r1t", role: "AXStaticText", value: first }] },
+    { id: "b", role: "AXButton", title: "Delete", actions: ["AXPress"] },
+  ] });
+
+  it("sends how the element looked, and refuses a ref whose element now shows something else", () => {
+    const obs = new HostObservation();
+    obs.accept(list("엄마"), true);
+    expect(obs.expect(2)).toEqual({ role: "AXRow", name: "엄마" });
+    expect(obs.expect(4)).toEqual({ role: "AXButton", name: "Delete" });
+    // a re-read the model has not seen: the reused row now shows another chat
+    obs.accept(list("회사 단톡"), { show: false });
+    expect(() => obs.expect(2)).toThrow(/^REF_CHANGED: \[2\] was row “엄마” when you saw it and is row “회사 단톡” now/);
+    expect(obs.expect(4)).toEqual({ role: "AXButton", name: "Delete" });
+    // found by name just now: what is there now is what was meant
+    expect(obs.expect(2, true)).toEqual({ role: "AXRow", name: "회사 단톡" });
+    // once shown, the new look is what the model saw
+    obs.accept(list("회사 단톡"), false);
+    expect(obs.expect(2)).toEqual({ role: "AXRow", name: "회사 단톡" });
+  });
+
+  it("a batch stops at a step whose ref moved under it, before it is sent", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "cuhost-moved-"));
+    const path = join(dir, "h.mjs"), log = join(dir, "acts.jsonl");
+    writeFileSync(path, `
+import { appendFileSync } from "node:fs";
+const env = { frontmostApp: "a", frontmostPid: 1, frontmostWindowId: 5, mouse: { x: 1, y: 2 } };
+let rows = ["엄마", "아빠"], buf = "";
+const tree = () => ({ id: "w", role: "AXWindow", children: [
+  ...rows.map((r, i) => ({ id: "r" + i, role: "AXRow", children: [{ id: "t" + i, role: "AXStaticText", value: r }] })),
+  { id: "new", role: "AXButton", title: "New chat", actions: ["AXPress"] } ] });
+process.stdin.setEncoding("utf8");
+process.stdin.on("data", c => { buf += c; let nl;
+  while ((nl = buf.indexOf("\\n")) >= 0) { const line = buf.slice(0, nl); buf = buf.slice(nl + 1); if (!line.trim()) continue;
+    const req = JSON.parse(line); let result = { env };
+    if (req.op === "launch") result = { pid: 42, env, backgroundPreserved: true };
+    if (req.op === "observe") result = { tree: tree(), env };
+    if (req.op === "act") {
+      appendFileSync(${JSON.stringify(log)}, JSON.stringify(req.action) + "\\n");
+      // a new chat goes on top, and the app's (structural) ids stay with the places
+      if (req.action.ref === "new") rows = ["새 대화", ...rows];
+      result = { tree: tree(), env, backgroundPreserved: true, via: "ax" };
+    }
+    process.stdout.write(JSON.stringify({ version: 1, id: req.id, ok: true, result }) + "\\n");
+  }
+});
+`);
+    const helper = new ComputerHostHelper(process.execPath, [path]);
+    helper.start();
+    const session = new ComputerHostSession(helper);
+    await session.start("Chat");
+    const r = await session.steps([{ kind: "click", ref: 6 }, { kind: "click", ref: 2 }, { kind: "click", ref: 4 }]) as Record<string, any>;
+    expect(r).toMatchObject({ failed: { step: 2 }, skipped: 1 });
+    expect(r.failed.error).toMatch(/^REF_CHANGED: \[2\] was row “엄마” when you saw it and is row “새 대화” now/);
+    const sent = readFileSync(log, "utf8").trim().split("\n").map((l) => JSON.parse(l));
+    expect(sent).toEqual([{ kind: "press-action", ref: "new", expect: { role: "AXButton", name: "New chat" }, action: "AXPress", fallbackClick: true, count: 1, button: "left" }]);
+    // by name it finds the one it means, wherever it moved
+    const again = await session.steps([{ kind: "click", find: "엄마" }]) as Record<string, any>;
+    expect(again.failed).toBeUndefined();
+    expect(JSON.parse(readFileSync(log, "utf8").trim().split("\n").at(-1)!)).toMatchObject({ ref: "r1", expect: { role: "AXRow", name: "엄마" } });
     await session.stop();
   });
 });

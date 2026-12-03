@@ -125,6 +125,9 @@ export class HostObservation {
   private byNumber = new Map<number, string>();
   private lines: ScreenLine[] = [];
   private shown?: { epoch: string; lines: ScreenLine[] };
+  /** how each element looks now (role and name), and how it looked when the model last saw it */
+  private looks = new Map<string, string>();
+  private seen = new Map<string, string>();
 
   private number(id: string): number {
     let n = this.numbers.get(id);
@@ -144,17 +147,25 @@ export class HostObservation {
     this.tree = tree;
     this.raw = raw;
     const ids = new Set<string>();
-    const walk = (n: HostNode) => { ids.add(n.id); for (const c of n.children ?? []) walk(c); };
+    const looks = new Map<string, string>();
+    const walk = (n: HostNode) => { ids.add(n.id); looks.set(n.id, lookOf(n)); for (const c of n.children ?? []) walk(c); };
     walk(tree);
     this.ids = ids;
+    this.looks = looks;
     this.lines = renderTree(tree, (id) => this.number(id));
     const epoch = `h${++this.revision}`;
     this.epoch = epoch;
     if (o.query !== undefined) {
       const found = screenQuery(this.lines, o.query);
+      // the lines it was shown are what it saw of those elements now
+      for (const m of found.text.matchAll(/\[(\d+)\]/g)) {
+        const id = this.byNumber.get(Number(m[1]));
+        if (id && looks.has(id)) this.seen.set(id, looks.get(id)!);
+      }
       return { epoch, kind: "query", text: cap(found.text), matches: found.matches, changed };
     }
     if (o.show === false) return { epoch, kind: "unchanged", base_epoch: this.shown?.epoch, text: "", changed };
+    this.seen = new Map(looks);
     const whole = screenText(this.lines);
     let out: HostSnapshot = { epoch, kind: "full", text: cap(whole) };
     if (!o.full && this.shown) {
@@ -177,6 +188,25 @@ export class HostObservation {
 
   currentEpoch(): string { return this.epoch; }
 
+  /**
+   * What the element a ref names must still look like when the action runs (its role and name),
+   * for the helper to check at that moment. A ref whose element looks different now from when
+   * the model saw it (a list moved, a reused row shows another row) is refused here: the model
+   * meant the one it saw. `located`: found by name just now, so the current look is the one meant.
+   */
+  expect(ref: unknown, located = false): { role: string; name: string } {
+    const id = this.resolve(ref);
+    const now = this.looks.get(id) ?? "";
+    const was = located ? undefined : this.seen.get(id);
+    if (was !== undefined && was !== now) {
+      const say = (look: string) => { const [role, ...name] = look.split("|"); const n = name.join("|"); return `${role.replace(/^AX/, "").toLowerCase()}${n ? ` “${n}”` : ""}`; };
+      throw new Error(`REF_CHANGED: [${this.number(id)}] was ${say(was)} when you saw it and is ${say(now)} now; observe and use the ref on screen now`);
+    }
+    const look = was ?? now;
+    const bar = look.indexOf("|");
+    return { role: look.slice(0, bar), name: look.slice(bar + 1) };
+  }
+
   private find(ref: string): HostNode | undefined {
     const id = /^\[?\d+\]?$/.test(ref) ? this.byNumber.get(Number(ref.replace(/[[\]]/g, ""))) : ref;
     const find = (n: HostNode): HostNode | undefined => n.id === id ? n : (n.children ?? []).reduce<HostNode | undefined>((hit, c) => hit ?? find(c), undefined);
@@ -186,18 +216,8 @@ export class HostObservation {
   /** What an element is called, for showing the step to the user: its own title or
    *  description, else the first text inside it ("보내기"). */
   label(ref: string): string | undefined {
-    const text = (n: HostNode) => [n.title, n.desc, n.placeholder].find((v): v is string => typeof v === "string" && !!v.trim());
-    const inner = (n: HostNode, depth: number): string | undefined => {
-      if (depth > 3) return undefined;
-      for (const c of n.children ?? []) {
-        const v = text(c) ?? (c.role === "AXStaticText" && typeof c.value === "string" && c.value.trim() ? c.value : undefined) ?? inner(c, depth + 1);
-        if (v) return v;
-      }
-      return undefined;
-    };
     const node = this.find(ref);
-    const name = node && (text(node) ?? inner(node, 0));
-    return name ? name.replace(/\s+/g, " ").trim().slice(0, 80) : undefined;
+    return node && nodeName(node);
   }
 
   /** Which screen this is, for the user's step line: the window's title, with the page's first
@@ -280,12 +300,31 @@ export class HostObservation {
   }
 
   /** Refs can't be trusted until the next observation, which is shown whole. */
-  invalidate(): void { this.ids = new Set(); this.shown = undefined; }
+  invalidate(): void { this.ids = new Set(); this.shown = undefined; this.seen = new Map(); }
   reset(): void {
     this.epoch = ""; this.tree = undefined; this.raw = ""; this.ids = new Set(); this.lines = []; this.shown = undefined;
-    this.numbers = new Map(); this.byNumber = new Map();
+    this.numbers = new Map(); this.byNumber = new Map(); this.looks = new Map(); this.seen = new Map();
   }
 }
+
+/** An element's name: its own title, description or placeholder, else the first text inside it. */
+function nodeName(node: HostNode): string | undefined {
+  const text = (n: HostNode) => [n.title, n.desc, n.placeholder].find((v): v is string => typeof v === "string" && !!v.trim());
+  const inner = (n: HostNode, depth: number): string | undefined => {
+    if (depth > 3) return undefined;
+    for (const c of n.children ?? []) {
+      const v = text(c) ?? (c.role === "AXStaticText" && typeof c.value === "string" && c.value.trim() ? c.value : undefined) ?? inner(c, depth + 1);
+      if (v) return v;
+    }
+    return undefined;
+  };
+  const name = text(node) ?? (node.role === "AXStaticText" && typeof node.value === "string" && node.value.trim() ? node.value : undefined) ?? inner(node, 0);
+  // whole characters only: the helper compares the name it is sent as a prefix of the live one
+  return name ? Array.from(name.replace(/\s+/g, " ").trim().normalize("NFC")).slice(0, 80).join("") : undefined;
+}
+
+/** How an element looks, to tell whether a ref still names the element the model saw. */
+const lookOf = (n: HostNode) => `${n.role}|${nodeName(n) ?? ""}`;
 
 const squash = (s: string) => s.replace(/\s+/g, " ").trim().toLowerCase().normalize("NFC");
 const TEXT_ROLES = new Set(["AXTextField", "AXTextArea", "AXComboBox", "AXSearchField"]);
@@ -571,7 +610,7 @@ export class ComputerHostSession {
     if (!got) throw new Error(`FIND_NOT_FOUND: nothing called “${phrase}” on screen after ${FIND_MS / 1000} s`);
     if (!got.id) throw new Error(`FIND_AMBIGUOUS: “${phrase}” fits ${got.tied.length}: ${got.tied.slice(0, 6).map((id) => this.obs.lineOf(id)).join("; ")}; use the ref of the one you mean`);
     const { find: _, ...rest } = action;
-    return { ...rest, ref: this.obs.refOf(got.id) };
+    return { ...rest, ref: this.obs.refOf(got.id), located: true };
   }
 
   /**
@@ -649,11 +688,13 @@ export class ComputerHostSession {
   }
 
   private translate(action: HostAction): Record<string, unknown> {
-    const ref = () => this.obs.resolve(action.ref);
+    const located = action.located === true;
+    // the element and what it must still look like when the action runs
+    const at = (r: unknown) => ({ ref: this.obs.resolve(r), expect: this.obs.expect(r, located) });
     switch (action.kind) {
       // AXPress first; a view that ignores it gets a pointer click addressed to its window
       case "click": return {
-        kind: "press-action", ref: ref(), action: "AXPress", fallbackClick: true,
+        kind: "press-action", ...at(action.ref), action: "AXPress", fallbackClick: true,
         count: action.count === 2 ? 2 : 1, button: action.button === "right" ? "right" : "left",
         ...(action.pointer === true ? { pointer: true } : {}),
       };
@@ -664,28 +705,28 @@ export class ComputerHostSession {
         const ax = name.startsWith("AX") ? name : `AX${name}`;
         // raising puts the target window over the user's: the app is driven where it is
         if (ax === "AXRaise") throw new Error("Raise would bring the window in front of the user's; act on it where it is (click, set-value, action)");
-        return { kind: "press-action", ref: ref(), action: ax };
+        return { kind: "press-action", ...at(action.ref), action: ax };
       }
       case "fill-secret": {
-        if (Object.keys(action).some(k => !["kind", "ref", "secret"].includes(k)) ||
+        if (Object.keys(action).some(k => !["kind", "ref", "secret", "located"].includes(k)) ||
             typeof action.secret !== "string" || !/^[A-Za-z_][A-Za-z0-9_]*$/.test(action.secret)) {
           throw new Error("fill-secret takes only ref and a saved secret name, never text or value");
         }
-        return { kind: "fill-secret", ref: ref(), secret: action.secret };
+        return { kind: "fill-secret", ...at(action.ref), secret: action.secret };
       }
-      case "set-value": return { kind: "set-value", ref: ref(), value: String(action.value ?? "") };
+      case "set-value": return { kind: "set-value", ...at(action.ref), value: String(action.value ?? "") };
       case "menu": {
         const path = Array.isArray(action.path) ? action.path.map((p) => String(p).trim()).filter(Boolean) : [];
         if (!path.length || path.length > 6) throw new Error("menu needs path: 1–6 titles from the menu bar down");
         return { kind: "menu", path };
       }
-      case "type": return action.ref !== undefined ? { kind: "type", ref: ref(), text: String(action.text ?? "") } : { kind: "type", text: String(action.text ?? "") };
+      case "type": return action.ref !== undefined ? { kind: "type", ...at(action.ref), text: String(action.text ?? "") } : { kind: "type", text: String(action.text ?? "") };
       case "press": return { kind: "press", key: String(action.key), modifiers: action.modifiers ?? [] };
       // Coordinates are pixels of the latest look of this window; the helper refuses
       // them if there was no look or the window moved since.
       case "click-at": return { kind: "click-at", x: pixel(action.x, "x"), y: pixel(action.y, "y"), button: action.button ?? "left", count: action.count ?? 1 };
       case "scroll": {
-        const where = action.ref !== undefined ? { ref: ref() } : { x: pixel(action.x, "x"), y: pixel(action.y, "y") };
+        const where = action.ref !== undefined ? at(action.ref) : { x: pixel(action.x, "x"), y: pixel(action.y, "y") };
         return { kind: "scroll", ...where, direction: String(action.direction ?? "down"), amount: Number(action.amount ?? 3) };
       }
       case "drag": {
@@ -693,7 +734,7 @@ export class ComputerHostSession {
           if (!isRecord(value)) throw new Error(`drag ${name} must be {ref} or {x, y}`);
           if (value.ref !== undefined) {
             if (value.x !== undefined || value.y !== undefined) throw new Error(`drag ${name} takes either ref or x/y`);
-            return { ref: this.obs.resolve(value.ref) };
+            return at(value.ref);
           }
           return { x: pixel(value.x, `${name}.x`), y: pixel(value.y, `${name}.y`) };
         };
