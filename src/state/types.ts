@@ -69,6 +69,8 @@ export interface Account {
   efforts?: Record<string, string>;
   /** Models that failed for this account (unsupported, no access). */
   badModels: string[];
+  /** when the provider said its sign-in is over (the refresh token expired or was revoked): signing in again clears it */
+  signedOut?: number;
   stats: TokenStats;
   lastUsedAt?: number;
   /** a direct connection (any compatible address and key) instead of a login */

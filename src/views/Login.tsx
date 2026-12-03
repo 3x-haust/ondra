@@ -81,7 +81,10 @@ export function localLogin(accountId: string): LoginDriver {
         loginId = "";
       }
       const list = await accountProviders(accountId);
-      updateAccount(accountId, (a) => (a.providers = list));
+      updateAccount(accountId, (a) => {
+        a.providers = list;
+        a.signedOut = undefined;
+      });
       void refreshModels(accountId, true);
     },
     reply: (id, value) => void agentSend(agent, { type: "extension_ui_response", id, value }),

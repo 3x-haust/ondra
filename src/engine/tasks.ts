@@ -40,7 +40,7 @@ import { effortFor, failedModelIn, modelFor, nextModel } from "./models";
 import { canUseTools, connModel, isDirect, toolsRefused } from "./connections";
 import { hostedToolEvents } from "./hostedSearch";
 import { handoffPrompt, playbookOf, relatedMemory, relatedQuery, taskPrompt, taskSystem } from "./prompts";
-import { clearStderr, engine, expand, explain, isAlive, isModelError, isSignIn, isUsageLimit, listen, markAlive, markDead, request as rpcRequest, stderrOf } from "./rpc";
+import { clearStderr, engine, expand, explain, isAlive, isModelError, isSignedOut, isSignIn, isUsageLimit, listen, markAlive, markDead, request as rpcRequest, stderrOf } from "./rpc";
 import { dayTime } from "./routineTime";
 
 const KIND_IDS: unknown[] = KINDS.map((k) => k.id);
@@ -211,7 +211,7 @@ export function chooseAccount(space: Task["space"], topic: string): string {
 /** the space's accounts that are logged in (all of them when none is yet) */
 const loggedIn = (space: Task["space"]) => {
   const all = accountsIn(space);
-  const on = all.filter((a) => a.providers.length);
+  const on = all.filter((a) => a.providers.length && !a.signedOut);
   return on.length ? on : all;
 };
 /** the accounts 자동 routes between: a direct connection (a local model, a gateway) only when it is all there is */
@@ -1605,7 +1605,12 @@ function fail(id: string, message: string) {
   // the engine can't get through on an account out of room (its sign-in refused, or not refreshed):
   // that is the limit, and signing in again wouldn't help
   const job = taskById(id);
-  const said = job && isSignIn(message) && accountFull(job.accountId) ? limitText(job.accountId) : explain(message);
+  const out = job && isSignedOut(message) ? accountById(job.accountId) : undefined;
+  // the account's sign-in is over: it says so in 설정 › 계정 and 자동 stops sending work to it
+  if (out) updateAccount(out.id, (a) => (a.signedOut = Date.now()));
+  const said = out
+    ? tr("«{name}» 계정 로그인이 만료됐어요 · 설정 › 계정에서 다시 로그인해 주세요", { name: out.label })
+    : job && isSignIn(message) && accountFull(job.accountId) ? limitText(job.accountId) : explain(message);
   updateTask(id, (t) => {
     closeOpen(t);
     t.status = "failed";
@@ -4133,13 +4138,34 @@ export function markRead(id: string) {
   if (hostOfTask(id)) return markFarRead(id);
   updateTask(id, (x) => (x.unread = false));
 }
+/** A job and every job down its line (its follow-ups, the tickets of its group, and theirs), archived or not. */
+export function lineDown(id: string): string[] {
+  const head = taskById(id);
+  if (!head) return [];
+  const out = [id];
+  const seen = new Set(out);
+  for (let i = 0; i < out.length; i++) {
+    const up = out[i];
+    for (const x of state.tasks)
+      if (!seen.has(x.id) && !x.parentId && (x.follows === up || x.group === up) && x.space === head.space && x.project === head.project) {
+        seen.add(x.id);
+        out.push(x.id);
+      }
+  }
+  return out;
+}
+/** Archives (or brings back) a job with its whole line: a routine's runs go away together, not one by one. */
 export function archiveTask(id: string, on = true, o: { quiet?: boolean } = {}) {
   { const r = far(id, "archiveTask", [id, on]); if (r) return r as never; }
-  updateTask(id, (t) => {
-    t.archived = on;
-    if (on) t.pinned = false;
+  const ids = lineDown(id);
+  batch(() => {
+    for (const x of ids)
+      updateTask(x, (t) => {
+        t.archived = on;
+        if (on) t.pinned = false;
+      });
   });
-  if (on && !o.quiet) toast(tr("보관했어요"), "info", { label: tr("되돌리기"), run: () => archiveTask(id, false) });
+  if (on && !o.quiet) toast(ids.length > 1 ? tr("작업 {n}개를 보관했어요", { n: ids.length }) : tr("보관했어요"), "info", { label: tr("되돌리기"), run: () => archiveTask(id, false) });
 }
 export function renameTask(id: string, title: string) {
   { const r = far(id, "renameTask", [id, title]); if (r) return r as never; }

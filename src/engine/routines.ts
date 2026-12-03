@@ -320,7 +320,13 @@ export const routineOf = (x: Pick<Task, "id" | "routine">) => (x.routine ? routi
 export function settleRun(x: Task) {
   const r = routineOf(x);
   if (!r || r.lastTask !== x.id) return;
-  if (x.status === "failed") return patchRoutine(r.id, { lastStatus: "failed", lastError: x.error ?? undefined });
+  // a failed run turns the routine off: the next one would fail the same way (signed out, a folder
+  // gone) and only pile up failed jobs. It stays off until the user turns it back on.
+  if (x.status === "failed") {
+    patchRoutine(r.id, { lastStatus: "failed", lastError: x.error ?? undefined, enabled: false, snoozeAt: undefined });
+    toast(t("루틴 «{name}» 실행이 실패해서 멈췄어요 · 고친 뒤 다시 켜 주세요", { name: r.title }), "bad");
+    return;
+  }
   if (x.status !== "done") return;
   const nothing = saidNothing(x);
   patchRoutine(r.id, { lastStatus: nothing ? "nothing" : "done" });
@@ -377,6 +383,7 @@ export function routineLine(r: Routine, now = Date.now()): string {
   if (r.draft) return t("아직 저장 안 함");
   if (r.alarm && r.snoozeAt && r.snoozeAt > now) return t("{time}에 다시 알려요", { time: dayTime(r.snoozeAt, now) });
   if (r.alarm && !r.enabled && r.when.kind === "once" && r.runs > 0) return t("울렸어요");
+  if (!r.enabled && r.lastStatus === "failed") return t("실패해서 멈췄어요: {why}", { why: (r.lastError ?? "").slice(0, 60) });
   if (!r.enabled) return t("꺼짐");
   if (r.lastStatus === "running") return t("실행 중");
   if ((r.when.kind === "event" || (r.nextAt !== undefined && r.nextAt <= now)) && waitsForLimit(r)) {

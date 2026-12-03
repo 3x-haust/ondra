@@ -8,7 +8,7 @@ import { CAPTAIN_SYSTEM } from "./prompts";
 import { eventText, newEvents, parseEvents } from "./routineEvents";
 import { addRoutine, ALARM_LATE, idleRun, NOTHING, pollRoutine, quietRun, ringAlarm, routineById, routineLine, runRoutine, runMessage, saidNothing, saveRoutine, settleRun, SNOOZE_MIN, snoozeAlarm, tickRoutines } from "./routines";
 import { dayTime, describeWhen, nextRun, parseWhen } from "./routineTime";
-import { agentOf, markLimited } from "./tasks";
+import { agentOf, archiveTask, lineDown, markLimited } from "./tasks";
 import { refreshLimits } from "../state/limits";
 import { markDead } from "./rpc";
 
@@ -141,6 +141,38 @@ describe("routine runs", () => {
     saveRoutine(off.id, { enabled: false, nextAt: 0 } as never);
     await tickRoutines(Date.now());
     expect(routineById(d.id)!.runs + routineById(off.id)!.runs).toBe(0);
+  });
+
+  it("a failed run turns the routine off, so failed runs don't pile up", async () => {
+    const r = make();
+    const first = runRoutine(r.id, { manual: true })!;
+    setState("tasks", (x) => x.id === first, { status: "failed", error: "로그인이 필요해요 · 설정 › 계정" });
+    settleRun(taskById(first)!);
+    expect(routineById(r.id)).toMatchObject({ enabled: false, lastStatus: "failed", lastError: "로그인이 필요해요 · 설정 › 계정" });
+    expect(routineLine(routineById(r.id)!)).toContain("실패해서 멈췄어요");
+    saveRoutine(r.id, { nextAt: 0 });
+    await tickRoutines(Date.now());
+    expect(routineById(r.id)!.runs).toBe(1);
+    // turned back on, it runs again
+    saveRoutine(r.id, { enabled: true });
+    saveRoutine(r.id, { nextAt: 0 });
+    await tickRoutines(Date.now());
+    expect(routineById(r.id)!.runs).toBe(2);
+  });
+
+  it("archiving a routine's line puts every run away, and one row stands for it in the archive", () => {
+    const r = make();
+    const ids: string[] = [];
+    for (let i = 0; i < 3; i++) {
+      const id = runRoutine(r.id, { manual: true })!;
+      setState("tasks", (x) => x.id === id, { status: "done" });
+      ids.push(id);
+    }
+    expect(lineDown(ids[0])).toEqual(ids);
+    archiveTask(ids[0], true, { quiet: true });
+    expect(ids.map((id) => taskById(id)!.archived)).toEqual([true, true, true]);
+    archiveTask(ids[0], false);
+    expect(ids.map((id) => taskById(id)!.archived)).toEqual([false, false, false]);
   });
 
   it("a run with nothing to report is put away quietly", () => {
