@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { explain, isRefusal, isUsageLimit, providerSays } from "./rpc";
+import { explain, isRefusal, isSignedOut, isUsageLimit, providerSays } from "./rpc";
 
 describe("provider errors", () => {
   it("reads the provider's own message out of the status and JSON", () => {
@@ -32,5 +32,14 @@ describe("a request the provider's policy check turned down", () => {
     expect(isRefusal(blocked)).toBe(true);
     expect(isRefusal("429 rate limit")).toBe(false);
     expect(explain(blocked)).toContain("정책 검사");
+  });
+});
+
+describe("an expired sign-in", () => {
+  it("is told apart from a refused request", () => {
+    const raw = 'OAuth refresh failed for anthropic: Anthropic token refresh request failed. status=400; body={"error": "invalid_grant", "error_description": "Refresh token expired"}';
+    expect(isSignedOut(raw)).toBe(true);
+    expect(isSignedOut("401 Unauthorized")).toBe(false);
+    expect(isSignedOut("fetch failed")).toBe(false);
   });
 });

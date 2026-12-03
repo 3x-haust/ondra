@@ -148,6 +148,9 @@ export const isUsageLimit = (e: string) => /rate.?limit|usage.?limit|exceed your
 /** The account's sign-in was refused (or the engine had none to send): a status code alone, not digits inside an id. */
 export const isSignIn = (e: string) => /unauthori[sz]ed|invalid.*token|\b(401|403)\b|\blog ?in\b|authentication failed/i.test(e);
 
+/** The sign-in itself is over (not a refusal of one request): its refresh token expired or was revoked. */
+export const isSignedOut = (e: string) => /invalid_grant|refresh token (has )?(expired|been revoked|revoked|is invalid)/i.test(e);
+
 /** the provider's policy check turned the request down (what was sent, not the account) */
 export const isRefusal = (message: string) => /blocked as it seems to violate|violat\w* (our|anthropic's|the) (usage polic|terms)/i.test(message);
 

@@ -44,7 +44,7 @@ const ownLabel = (a: Account) => {
   return a.label && !made.some((l) => a.label === l || a.label.startsWith(`${l} `)) ? a.label : "";
 };
 /** signed in = the account has a provider login (the same test the account chip uses) */
-const signedIn = (a: Account) => a.providers.length > 0 || !!a.connection;
+const signedIn = (a: Account) => (a.providers.length > 0 && !a.signedOut) || !!a.connection;
 /** what the per-account sign-in button says (signed in: another service for this account); its sheet carries the same title */
 const loginWord = (a: Account) => (signedIn(a) ? "서비스 추가" : "로그인");
 /** what kind of model source a row is: a plan login, an API key, or a model on that device */
@@ -114,7 +114,7 @@ export function accountView(a: Account, at = Date.now()): AccountView {
   const auto = autoName(a);
   const shown = own || auto;
   const plan = signedIn(a) && !a.connection;
-  const who = a.connection ? t("모델 {n}개", { n: a.connection.models.length }) : emails[a.id] && !shown.includes(emails[a.id]) ? emails[a.id] : !signedIn(a) ? t("로그인 필요") : "";
+  const who = a.connection ? t("모델 {n}개", { n: a.connection.models.length }) : a.signedOut ? t("로그인 만료 · 다시 로그인해 주세요") : emails[a.id] && !shown.includes(emails[a.id]) ? emails[a.id] : !signedIn(a) ? t("로그인 필요") : "";
   return {
     id: a.id,
     space: a.space,

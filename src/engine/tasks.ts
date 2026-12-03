@@ -40,7 +40,7 @@ import { effortFor, failedModelIn, modelFor, nextModel } from "./models";
 import { canUseTools, connModel, isDirect, toolsRefused } from "./connections";
 import { hostedToolEvents } from "./hostedSearch";
 import { handoffPrompt, playbookOf, relatedMemory, relatedQuery, taskPrompt, taskSystem } from "./prompts";
-import { clearStderr, engine, expand, explain, isAlive, isModelError, isSignIn, isUsageLimit, listen, markAlive, markDead, request as rpcRequest, stderrOf } from "./rpc";
+import { clearStderr, engine, expand, explain, isAlive, isModelError, isSignedOut, isSignIn, isUsageLimit, listen, markAlive, markDead, request as rpcRequest, stderrOf } from "./rpc";
 import { dayTime } from "./routineTime";
 
 const KIND_IDS: unknown[] = KINDS.map((k) => k.id);
@@ -211,7 +211,7 @@ export function chooseAccount(space: Task["space"], topic: string): string {
 /** the space's accounts that are logged in (all of them when none is yet) */
 const loggedIn = (space: Task["space"]) => {
   const all = accountsIn(space);
-  const on = all.filter((a) => a.providers.length);
+  const on = all.filter((a) => a.providers.length && !a.signedOut);
   return on.length ? on : all;
 };
 /** the accounts 자동 routes between: a direct connection (a local model, a gateway) only when it is all there is */
@@ -1605,7 +1605,12 @@ function fail(id: string, message: string) {
   // the engine can't get through on an account out of room (its sign-in refused, or not refreshed):
   // that is the limit, and signing in again wouldn't help
   const job = taskById(id);
-  const said = job && isSignIn(message) && accountFull(job.accountId) ? limitText(job.accountId) : explain(message);
+  const out = job && isSignedOut(message) ? accountById(job.accountId) : undefined;
+  // the account's sign-in is over: it says so in 설정 › 계정 and 자동 stops sending work to it
+  if (out) updateAccount(out.id, (a) => (a.signedOut = Date.now()));
+  const said = out
+    ? tr("«{name}» 계정 로그인이 만료됐어요 · 설정 › 계정에서 다시 로그인해 주세요", { name: out.label })
+    : job && isSignIn(message) && accountFull(job.accountId) ? limitText(job.accountId) : explain(message);
   updateTask(id, (t) => {
     closeOpen(t);
     t.status = "failed";
