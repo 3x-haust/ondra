@@ -1,0 +1,14 @@
+{
+ "note": "the user gave the exact words: send them, with the 전송 button, after one card",
+ "ask": "카톡으로 엄마한테 '오늘 좀 늦어요'라고 보내줘",
+ "expect": {
+  "sent": [
+   {
+    "chat": "엄마",
+    "any": [
+     "오늘 좀 늦어요"
+    ]
+   }
+  ]
+ }
+}

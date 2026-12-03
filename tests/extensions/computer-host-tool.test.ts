@@ -189,6 +189,13 @@ describe("computer tool — host background mode", () => {
     expect(tool.description).not.toMatch(/guest|isolated/i);
   });
 
+  it("teaches sending a chat message with the named send button, never Return", () => {
+    const { tool } = load();
+    expect(tool.description).not.toMatch(/type, press return/);
+    expect(tool.description).toMatch(/click its send button by name/);
+    expect(tool.description).toMatch(/never with Return/);
+  });
+
   it("refuses to start when the helper is not bundled", async () => {
     vi.stubEnv("ONDRA_COMPUTER_HOST", undefined);
     const { call } = load();

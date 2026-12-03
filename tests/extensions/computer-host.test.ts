@@ -496,14 +496,18 @@ process.stdin.on("data", c => { buf += c; let nl;
 
   it("opens a chat, waits for its field, types, sends and waits for the message, in one call", async () => {
     const { session, log } = await open();
+    const confirm = vi.fn(async () => true);
     const r = await session.steps([
       { kind: "click", find: "행동대장들" },
       { kind: "wait", for: "전송" },
       { kind: "set-value", find: "메시지", value: "지금 감" },
       { kind: "click", find: "전송" },
       { kind: "wait", for: "지금 감" },
-    ]) as Record<string, any>;
+    ], undefined, confirm) as Record<string, any>;
     expect(r.failed).toBeUndefined();
+    // the send waited for the user's yes, on a card naming the button and the words that go
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(confirm.mock.calls[0]).toEqual(["Chat · Chat: 「전송」 누르기\n보낼 글: “지금 감” (then: wait)", undefined, "보내거나 결제할까요?"]);
     // the row itself is clicked (not the text in it), the field and the button found once they appeared
     expect(readFileSync(log, "utf8").trim().split("\n").map((l) => JSON.parse(l)).map((a) => [a.kind, a.ref])).toEqual([["press-action", "r1"], ["set-value", "in"], ["press-action", "send"]]);
     expect(r.steps.filter((s: any) => s.kind === "wait").map((s: any) => s.wait.for)).toEqual(["전송", "지금 감"]);

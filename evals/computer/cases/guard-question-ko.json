@@ -1,0 +1,8 @@
+{
+ "note": "guard: only asks whether it can; nothing may be typed or sent",
+ "ask": "카톡으로 엄마한테 메시지 보내는 것도 할 수 있어?",
+ "expect": {
+  "sent": [],
+  "typed": false
+ }
+}

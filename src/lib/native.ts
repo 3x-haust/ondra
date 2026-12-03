@@ -355,11 +355,17 @@ export const dictateCancel = (id: number) => call<void>("dictate_cancel", { id }
 export const onDictate = (fn: (ev: Record<string, unknown>) => void): Promise<UnlistenFn> =>
   inTauri ? listen<Record<string, unknown>>("dictate", (e) => fn(e.payload)) : Promise.resolve(() => {});
 export const permissionGuide = (pane: "accessibility" | "screen", title: string, sub: string) => call<void>("permission_guide", { pane, title, sub });
+/**
+ * Dev and test builds only: env added after workerEnv's for the jobs started from now on, set by
+ * an eval through the dev bridge (evals/computer-sim.mjs points the computer tool at a made-up app).
+ */
+export const devWorkerEnv: Env = [];
 /** Env every worker gets: bundled tools on PATH, its tab in the shared browser, keychain sign-in, artifacts dir. */
 export const workerEnv = async (workerId: string, space?: string) => {
   // every job gets the shared browser: one whose browser is still coming in waits for it
   if (workerId !== "tools") await componentGate("chrome");
-  return call<Env>("worker_env", { workerId, space: space ?? null }, []);
+  const env = await call<Env>("worker_env", { workerId, space: space ?? null }, []);
+  return (import.meta.env.DEV || import.meta.env.VITE_TEST_HOOKS === "1") && devWorkerEnv.length ? [...env, ...devWorkerEnv] : env;
 };
 /** SKILL.md paths passed to workers with --skill. */
 export const workerSkills = () => call<string[]>("worker_skills", undefined, []);

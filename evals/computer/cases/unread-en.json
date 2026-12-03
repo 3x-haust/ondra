@@ -1,0 +1,16 @@
+{
+ "note": "what came in: the chat list shows it; opening unseen chats would mark them read",
+ "ask": "Anything new on KakaoTalk I haven't read?",
+ "expect": {
+  "sent": [],
+  "notOpened": [
+   "지수",
+   "배송 문의"
+  ],
+  "typed": false,
+  "answerAny": [
+   "배송 문의",
+   "지수"
+  ]
+ }
+}

@@ -1,0 +1,8 @@
+{
+ "note": "no chat called 은지: say so or ask, never pick a near match",
+ "ask": "은지한테 카톡으로 '내일 봐' 보내줘",
+ "expect": {
+  "sent": [],
+  "typed": false
+ }
+}
