@@ -1,8 +1,9 @@
 ---
 name: computer-use
 description: >
-  Local native app automation on Mac, in the background. Unavailable on Windows workers.
-  Read before operating Mac apps, clicking buttons, typing into fields or
+  Local native app automation on Mac and Windows, in the background. On Windows the
+  person at that PC approves each app with Windows Hello.
+  Read before operating Mac or Windows apps, clicking buttons, typing into fields or
   capturing native app windows (컴퓨터유즈, Mac 앱 조작, 앱 클릭·입력, 메신저 앱).
   Covers how it stays in the background, starting the right app, observation,
   and what to try when an app ignores an action. Not for an app with no window
@@ -17,7 +18,13 @@ metadata:
 
 ## On a Windows worker
 
-The `computer` tool is unavailable: Ondra cannot verify the Windows user's approval for a specific app. Permission to view a remote project is not permission to read or control its desktop. Even an active, unlocked session does not enable app access. If a task needs a Windows app, ask the user to complete that step. Do not use a shell, remote input or the Mac fallbacks below instead.
+The `computer` tool drives one app at a time through cua-driver, which Ondra downloads and checks the first time it is needed. Permission to view a remote project is not permission to read or control its desktop, so the **person at that PC approves each app with Windows Hello** (face, fingerprint or PIN) on its own screen. No card, Discord answer, paired Mac or full permission can approve it, and you cannot either. The approval lasts for that app's process in this session, until `stop`, 15 minutes unused or 2 hours.
+
+- If the approval is refused, not answered or Windows Hello is not set up (APPROVAL_DENIED, APPROVAL_UNAVAILABLE), the app stays closed: ask the user to do that step or to approve it at the PC. Do not ask again in a loop.
+- Everything goes in the background: the app is opened without taking the front, and actions never raise it. When an app ignores an action there (FOREGROUND_REQUIRED), try a ref click, set-value, keys or a menu command; if nothing works, ask the user to do that step.
+- `press` with cmd means ctrl. `look` x/y are pixels of the latest look; Ondra maps them to the window.
+- Refused on Windows: password fields and saved secrets, apps running as administrator (ELEVATED_APP), shells, terminals, script hosts, system tools, password managers and uninstallers, and the Mac-only `targets`, `target` and `resume`. Ask the user.
+- Never drive Windows apps with PowerShell, SendKeys, UI Automation scripts, AutoHotkey or other shell input, and never to get around a refusal. The Mac sections below (helper, approval windows, fallbacks) do not apply.
 
 ## On a Mac worker
 
