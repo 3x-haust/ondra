@@ -1,6 +1,7 @@
 // Every command a session runs.
 
 use crate::daemon::{Daemon, Outcome, Request, Route};
+use crate::page_js::LOCATE_JS;
 use crate::snapshot::SnapOptions;
 use crate::tab::Tab;
 use crate::util::*;
@@ -211,10 +212,9 @@ impl Daemon {
                 let Some(sel) = a.pos(0) else { return err(format!("usage: {cmd} <selector|@ref>")) };
                 let t = self.tab()?;
                 let el = self.element(&t, sel)?;
-                let r = self.act(&t, &el, cmd, &a);
+                let r = self.act(&t, &el, cmd, &a, sel);
                 self.release(&t, &el);
-                r?;
-                Ok(Outcome::done())
+                Ok(said(Outcome::done(), r?))
             }
             "fill" | "type" => {
                 if a.pos.is_empty() {
@@ -540,14 +540,89 @@ impl Daemon {
         Ok(())
     }
 
-    pub fn click(&self, tab: &Tab, el: &str, count: i64) -> Res<()> {
-        let (x, y) = self.point(tab, el)?;
-        self.mouse(tab, "mouseMoved", x, y, None, 0, 0)?;
-        for i in 1..=count {
-            self.mouse(tab, "mousePressed", x, y, Some("left"), i, 0)?;
-            self.mouse(tab, "mouseReleased", x, y, Some("left"), i, 0)?;
+    /// Where `LOCATE_JS` says a press on the element lands (page coordinates), or why it can't.
+    pub fn locate(&self, tab: &Tab, el: &str, target: &str, stay: bool) -> Res<Spot> {
+        let r = self.call_on(tab, el, LOCATE_JS, vec![json!({ "stay": stay })], true)?;
+        let r = r.obj("value").cloned().unwrap_or_default();
+        if r.bool("gone") == Some(true) {
+            return err(format!("{target} was replaced by the page before it could be pressed; take a fresh snapshot"));
         }
-        Ok(())
+        if r.bool("option") == Some(true) {
+            return Ok(Spot { option: true, ..Default::default() });
+        }
+        if let Some(c) = r.obj("catcher") {
+            return Ok(Spot { x: c.dbl("x").unwrap_or(0.0), y: c.dbl("y").unwrap_or(0.0), menu: Some(c.str("menu").unwrap_or_default().into()), ..Default::default() });
+        }
+        if r.bool("none") == Some(true) {
+            return err("Element is not visible (it has no size on screen)");
+        }
+        if let Some(c) = r.obj("cover") {
+            return Err(cover_message(c, target));
+        }
+        // in a frame of another site the page can't say where its frame sits: the old way
+        if r.bool("crossFrame") == Some(true) {
+            let (x, y) = self.point(tab, el)?;
+            return Ok(Spot { x, y, ..Default::default() });
+        }
+        Ok(Spot { x: r.dbl("x").unwrap_or(0.0), y: r.dbl("y").unwrap_or(0.0), checked: r.bool("checked"), ..Default::default() })
+    }
+
+    pub fn click(&self, tab: &Tab, el: &str, count: i64) -> Res<Said> {
+        self.click_as(tab, el, count, "the element", true)
+    }
+
+    /// Press the element where it shows: `count` clicks, or with 0 only the mouse over it.
+    /// A note for the reply when something else was pressed first, and a pause when the press
+    /// may not have done what it should (a hidden box that stayed as it was).
+    pub fn click_as(&self, tab: &Tab, el: &str, count: i64, target: &str, watch: bool) -> Res<Said> {
+        let mut spot = self.locate(tab, el, target, false)?;
+        let mut note = None;
+        if let Some(menu) = spot.menu.clone() {
+            // a native menu's catcher: pressing it only closes the menu, then the element is free
+            self.mouse(tab, "mouseMoved", spot.x, spot.y, None, 0, 0)?;
+            self.mouse(tab, "mousePressed", spot.x, spot.y, Some("left"), 1, 0)?;
+            self.mouse(tab, "mouseReleased", spot.x, spot.y, Some("left"), 1, 0)?;
+            note = Some(format!("closed the open menu \"{menu}\" first"));
+            sleep_ms(100.0);
+            spot = self.locate(tab, el, target, false)?;
+            if spot.menu.is_some() {
+                return err(format!("{target} is behind an open menu that did not close: press Escape first"));
+            }
+        }
+        if spot.option {
+            return err("Element is not visible (it has no size on screen)");
+        }
+        self.mouse(tab, "mouseMoved", spot.x, spot.y, None, 0, 0)?;
+        if count == 0 {
+            return Ok((note, None));
+        }
+        // some pages draw a layer on hover: look again before pressing
+        sleep_ms(80.0);
+        let again = self.locate(tab, el, target, true)?;
+        if again.menu.is_none() && !again.option && ((again.x - spot.x).abs() >= 1.0 || (again.y - spot.y).abs() >= 1.0) {
+            (spot.x, spot.y) = (again.x, again.y);
+            self.mouse(tab, "mouseMoved", spot.x, spot.y, None, 0, 0)?;
+        }
+        for i in 1..=count {
+            self.mouse(tab, "mousePressed", spot.x, spot.y, Some("left"), i, 0)?;
+            self.mouse(tab, "mouseReleased", spot.x, spot.y, Some("left"), i, 0)?;
+        }
+        let Some(was) = spot.checked.filter(|_| watch) else { return Ok((note, None)) };
+        // a hidden box pressed on its face: it should change (a second press could undo a slow one)
+        let until = now_ms() + 1000.0;
+        loop {
+            sleep_ms(100.0);
+            let now = self.on(tab, el, "function(){return this.isConnected ? this.checked : null}").ok();
+            match now.as_ref().and_then(|v| v.as_bool()) {
+                Some(b) if b != was => return Ok((note, None)),
+                Some(_) => {}
+                None => return Ok((note, Some(format!("pressed {target}; the page rebuilt it: take a fresh snapshot")))),
+            }
+            if now_ms() >= until {
+                break;
+            }
+        }
+        Ok((note, Some(format!("pressed {target}, but the box is still {} (slow, or its drawing is not wired to it): look before going on", if was { "on" } else { "off" }))))
     }
 
     pub fn focus(&self, tab: &Tab, el: &str) -> Res<()> {
@@ -555,14 +630,11 @@ impl Daemon {
         Ok(())
     }
 
-    pub fn act(&self, tab: &Tab, el: &str, cmd: &str, _a: &Args) -> Res<()> {
+    pub fn act(&self, tab: &Tab, el: &str, cmd: &str, _a: &Args, target: &str) -> Res<Said> {
         match cmd {
-            "click" => self.click(tab, el, 1)?,
-            "dblclick" => self.click(tab, el, 2)?,
-            "hover" => {
-                let (x, y) = self.point(tab, el)?;
-                self.mouse(tab, "mouseMoved", x, y, None, 0, 0)?;
-            }
+            "click" => return self.click_as(tab, el, 1, target, true),
+            "dblclick" => return self.click_as(tab, el, 2, target, true),
+            "hover" => return self.click_as(tab, el, 0, target, true),
             "focus" => self.focus(tab, el)?,
             "scrollintoview" | "scrollIntoView" => {
                 self.call_on(tab, el, "function(){ this.scrollIntoView({block:'center', inline:'nearest'}) }", vec![], true)?;
@@ -573,7 +645,7 @@ impl Daemon {
                 };
                 let want = cmd == "check";
                 if checked()? != want {
-                    self.click(tab, el, 1)?;
+                    self.click_as(tab, el, 1, target, false)?;
                     if checked()? != want {
                         self.call_on(tab, el, "function(){ (this.matches('input')?this:this.querySelector('input')||this).click() }", vec![], true)?;
                     }
@@ -581,7 +653,7 @@ impl Daemon {
             }
             _ => {}
         }
-        Ok(())
+        Ok((None, None))
     }
 
     /// No typing into a password field: sign-in goes through `auth login`.
@@ -867,7 +939,10 @@ impl Daemon {
         let Some(el) = el else { return err(format!("find {how} {value}: nothing matches")) };
         let r = (|| {
             match action.as_str() {
-                "click" | "dblclick" | "hover" | "focus" | "check" | "uncheck" | "scrollintoview" => self.act(&t, &el, &action, a)?,
+                "click" | "dblclick" | "hover" | "focus" | "check" | "uncheck" | "scrollintoview" => {
+                    let s = self.act(&t, &el, &action, a, &format!("find {how} {value}"))?;
+                    return Ok(said(Outcome::done(), s));
+                }
                 "fill" => {
                     self.guard_password(&t, &el)?;
                     self.fill(&t, &el, &text)?;
@@ -1353,6 +1428,49 @@ const SET_VALUE_JS: &str = r#"function(v) {
   this.dispatchEvent(new Event('input', { bubbles: true }));
   this.dispatchEvent(new Event('change', { bubbles: true }));
 }"#;
+
+/// A note for the reply, and a pause (a batch stops after it): what an act says besides done.
+pub type Said = (Option<String>, Option<String>);
+
+/// A command's outcome with what its act said.
+pub fn said(mut o: Outcome, (note, pause): Said) -> Outcome {
+    if let Some(n) = note {
+        o.text += &format!("\n→ {n}");
+        o.data["note"] = json!(n);
+    }
+    if let Some(p) = pause {
+        o.text = format!("⏸ {p}");
+        o.data["pause"] = json!(p);
+    }
+    o
+}
+
+/// Where a press lands (see `Daemon::locate`).
+#[derive(Default)]
+pub struct Spot {
+    pub x: f64,
+    pub y: f64,
+    /// a hidden checkbox or radio pressed on its face: whether it was checked before
+    pub checked: Option<bool>,
+    /// an open menu's catcher over the window: its name
+    pub menu: Option<String>,
+    pub option: bool,
+}
+
+pub fn cover_message(c: &Json, target: &str) -> String {
+    if c.bool("page") != Some(true) {
+        return format!("{target} is covered by {} where it shows: act on that first (close it, press Escape, or scroll it away), not {target} again", c.str("what").unwrap_or("another element"));
+    }
+    let mut what = c.str("what").unwrap_or("a layer").to_string();
+    if let Some(d) = c.obj("dialog") {
+        what = format!("dialog \"{}\"", d.str("name").unwrap_or_default());
+        let buttons: Vec<String> = d.arr("buttons").map(|b| b.iter().filter_map(|x| x.as_str()).map(|x| format!("\"{x}\"")).collect()).unwrap_or_default();
+        if !buttons.is_empty() {
+            what += &format!(" (buttons: {})", buttons.join(", "));
+        }
+    }
+    format!("{target} is behind a layer over the whole page: {what}. That is the next thing to act on (one of its buttons, Escape, or its close button); don't click {target} again until it is gone")
+}
 
 #[derive(Clone, Copy)]
 pub struct Rect {

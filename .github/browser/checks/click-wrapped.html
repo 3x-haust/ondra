@@ -1,0 +1,19 @@
+<!doctype html><html lang="en"><head><title>Wrapped</title>
+<style>p { font: 16px/24px monospace; width: 2000px; margin: 0 0 40px } div[role=combobox] { padding: 20px; width: 220px; border: 1px solid #999 }</style></head><body>
+<!-- an inline control that wraps onto two lines: its box centre is on the paragraph, and its
+     first line holds only a separate control of its own (a link, a child a script made clickable) -->
+<p id="p1">The page talks about some <span role="button" id="s1"><a href="#bad">terms</a> and more</span></p>
+<p id="p2">The page talks about some <span role="button" id="s2"><b id="b2">rules</b> and more</span></p>
+<div role="combobox" aria-label="City" aria-expanded="false"><input id="city" aria-label="City input"></div>
+<script>
+  window.hits = { s1: 0, s2: 0, bad: 0 };
+  // line one: up to the end of the first word of the control; the rest wraps
+  for (const [p, first] of [[p1, p1.querySelector('a')], [p2, b2]]) {
+    const r = document.createRange();
+    r.setStart(p.firstChild, 0); r.setEndAfter(first);
+    p.style.width = Math.ceil(r.getBoundingClientRect().width + 2) + 'px';
+  }
+  s1.addEventListener('click', (e) => { if (e.target.closest('a')) { hits.bad++; e.preventDefault(); } else hits.s1++; });
+  s2.addEventListener('click', (e) => { if (e.target !== b2) hits.s2++; });
+  b2.onclick = () => { hits.bad++; };
+</script></body></html>

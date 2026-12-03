@@ -1,0 +1,26 @@
+<!doctype html><html lang="en"><head><title>Hidden inputs</title>
+<style>
+  body { font: 16px sans-serif }
+  .gone { position: absolute; width: 0; height: 0; opacity: 0; margin: 0 }
+  .box { display: inline-block; width: 16px; height: 16px; border: 1px solid #333; vertical-align: middle }
+  .pills { position: relative; height: 40px; margin: 20px 0 }
+  .pills label { position: absolute; top: 0; width: 100px; height: 30px; border: 1px solid #333; z-index: 1; background: #fff }
+  #ra { position: absolute; left: 150px; top: 10px; width: 1px; height: 1px; opacity: 0 }
+  .toggle { position: relative; display: inline-block }
+  .toggle input { position: absolute; left: 0; top: 0; width: 1px; height: 1px; opacity: 0; margin: 0 }
+  .toggle .box { position: relative }
+</style></head><body>
+<!-- a styled checkbox: its input has no size, the label is its face -->
+<p><label><input type="checkbox" class="gone" id="m"><span class="box"></span> Size M</label></p>
+<!-- the label holds a link of its own, which must not be pressed -->
+<p><label><input type="checkbox" class="gone" id="agree"><span class="box"></span> I agree to the <a href="#terms">Terms</a></label></p>
+<!-- radio A's tiny input lies under B's label: pressing A's point would pick B -->
+<div class="pills">
+  <input type="radio" name="plan" id="ra" aria-label="Plan A">
+  <label for="ra" style="left: 0">Plan A</label>
+  <input type="radio" name="plan" id="rb" class="gone">
+  <label for="rb" style="left: 110px">Plan B</label>
+</div>
+<!-- a drawn toggle nothing is wired to -->
+<p><span class="toggle"><input type="checkbox" id="gift" aria-label="Gift wrap"><span class="box"></span></span> Gift wrap</p>
+</body></html>

@@ -1,0 +1,183 @@
+// Page-side checks around acting on an element, run with the element as `this`. The Rust
+// build (browser/) uses the same scripts: browser/build.rs copies each `let …JS = #"""` raw
+// string here into `crate::page_js`, so both tools judge a page the same way.
+
+import Foundation
+
+/// Where a press on the element lands, or what is in its way. Scrolls it into view (at once,
+/// then until it stops moving), then hit-tests its own root (a shadow root asks itself):
+///   - the box centre when the element or a descendant is there;
+///   - else a point on one of its own line boxes, the element itself first, then a
+///     descendant with no separate control (link, button, …) between it and the element;
+///   - a hidden input (tiny or transparent) is pressed on its face: a label of its own, or
+///     the label around it / the element right after it when that is what covers it;
+///   - a fixed or sticky box over part of the window: scroll the element clear of it;
+///   - an open <details> menu's full-window catcher: `catcher` (pressing it only closes it);
+///   - anything else in the way is a `cover`; one over (nearly) the whole window names the
+///     dialog behind it and its buttons.
+/// An <option> of a closed <select> answers `option` (a pick, not a press).
+let locateJS = #"""
+async function (o) {
+  o = o || {};
+  const el = this;
+  if (!el.isConnected) return { gone: true };
+  const doc = el.ownerDocument, win = doc.defaultView;
+  if (el.tagName === 'OPTION') {
+    const s = el.closest('select');
+    if (s && !s.multiple && !(s.size > 1)) return { option: true };
+  }
+  const vw = win.innerWidth, vh = win.innerHeight;
+  const root = el.getRootNode();
+  const at = (x, y) => (root.elementFromPoint ? root.elementFromPoint(x, y) : doc.elementFromPoint(x, y));
+  const up = (n) => n.parentElement || (n.parentNode && n.parentNode.host) || null;
+  const within = (n, top) => { for (; n; n = up(n)) if (n === top) return true; return false; };
+  const CONTROL = 'a[href],button,input,select,textarea,summary,[tabindex]:not([tabindex="-1"]),[role=button],[role=link],[role=checkbox],[role=radio],[role=switch],[role=tab],[role=menuitem],[role=menuitemcheckbox],[role=menuitemradio],[role=option],[role=combobox],[role=textbox],[role=slider],[contenteditable=""],[contenteditable=true]';
+  const control = (n) => n.nodeType === 1 && (n.matches(CONTROL) || typeof n.onclick === 'function');
+  // a control of its own between the hit `h` and `top` (neither `top` nor `except` counts)
+  const separate = (h, top, except) => { for (let n = h; n && n !== top; n = up(n)) if (n !== except && control(n)) return true; return false; };
+  const seen = (x, y) => x >= 0 && y >= 0 && x < vw && y < vh;
+  const pointsOf = (n) => {
+    const out = [];
+    for (const r of n.getClientRects()) {
+      if (r.width < 1 || r.height < 1) continue;
+      for (const fy of [0.5, 0.25, 0.75]) for (const fx of [0.5, 0.25, 0.75, 0.1, 0.9]) {
+        const x = r.left + r.width * fx, y = r.top + r.height * fy;
+        if (seen(x, y)) out.push([x, y]);
+      }
+    }
+    return out;
+  };
+  const inView = (r) => r.top >= 0 && r.left >= 0 && r.bottom <= vh && r.right <= vw;
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const box = () => el.getBoundingClientRect();
+  let b = box();
+  if (!o.stay && (b.width || b.height) && !inView(b)) {
+    el.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' });
+    b = box();
+    for (const ms of [50, 100, 200]) {
+      await wait(ms);
+      const n = box();
+      const still = Math.abs(n.left - b.left) < 1 && Math.abs(n.top - b.top) < 1;
+      b = n;
+      if (still) break;
+    }
+  }
+  const tiny = b.width < 4 || b.height < 4 || getComputedStyle(el).opacity === '0';
+  const hidden = tiny && el.tagName === 'INPUT' && (el.type === 'checkbox' || el.type === 'radio');
+  let ox = 0, oy = 0, crossFrame = false;
+  for (let w = win; w !== w.top; w = w.parent) {
+    const fe = w.frameElement;
+    if (!fe) { crossFrame = true; break; }
+    const q = fe.getBoundingClientRect(), s = getComputedStyle(fe);
+    ox += q.left + parseFloat(s.borderLeftWidth) + parseFloat(s.paddingLeft);
+    oy += q.top + parseFloat(s.borderTopWidth) + parseFloat(s.paddingTop);
+  }
+  const done = (p) => ({ x: p.x + ox, y: p.y + oy, how: p.how, crossFrame, checked: hidden && !(el.type === 'radio' && el.checked) ? el.checked : null });
+  const centre = () => {
+    const x = b.left + b.width / 2, y = b.top + b.height / 2;
+    return { x, y, hit: b.width && b.height && seen(x, y) ? at(x, y) : null };
+  };
+  const find = () => {
+    b = box();
+    const c = centre();
+    if (c.hit && within(c.hit, el)) return { x: c.x, y: c.y, how: 'centre' };
+    let inside = null;
+    for (const [x, y] of pointsOf(el)) {
+      const h = at(x, y);
+      if (h === el) return { x, y, how: 'self' };
+      if (!inside && h && within(h, el) && !separate(h, el)) inside = { x, y, how: 'inside' };
+    }
+    return inside;
+  };
+  // a hidden input's face: a label of its own, or what covers it when that is its own drawing
+  const face = () => {
+    for (const lab of el.labels || []) {
+      let q = lab.getBoundingClientRect();
+      if (!q.width || !q.height) continue;
+      if (!inView(q)) lab.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' });
+      for (const [x, y] of pointsOf(lab)) {
+        const h = at(x, y);
+        if (h === el || (h && within(h, lab) && !separate(h, lab, el))) return { x, y, how: 'label' };
+      }
+    }
+    b = box();
+    const c = centre();
+    const wrap = el.closest('label'), next = el.nextElementSibling;
+    if (c.hit && ((wrap && within(c.hit, wrap) && !separate(c.hit, wrap, el)) || (next && within(c.hit, next) && !separate(c.hit, next)))) return { x: c.x, y: c.y, how: 'face' };
+    if (!c.hit && next && !(b.width && b.height)) {
+      for (const [x, y] of pointsOf(next)) {
+        const h = at(x, y);
+        if (h && within(h, next) && !separate(h, next)) return { x, y, how: 'face' };
+      }
+    }
+    return null;
+  };
+  const layerOf = (n) => { for (; n && n.nodeType === 1; n = up(n)) { const p = getComputedStyle(n).position; if (p === 'fixed' || p === 'sticky') return n; } return null; };
+  const area = (q) => Math.max(0, Math.min(q.right, vw) - Math.max(q.left, 0)) * Math.max(0, Math.min(q.bottom, vh) - Math.max(q.top, 0));
+  const clip = (s, n) => (s.length > n ? s.slice(0, n - 1) + '…' : s);
+  const words = (s) => String(s || '').replace(/\s+/g, ' ').trim();
+  const said = (n) => words((n.getAttribute && n.getAttribute('aria-label')) || n.innerText || n.value || n.title || '');
+  const desc = (n) => {
+    let s = n.tagName.toLowerCase();
+    const role = n.getAttribute('role');
+    if (role) s += '[role=' + role + ']';
+    if (n.id) s += '#' + n.id;
+    else if (typeof n.className === 'string' && n.className.trim()) s += '.' + n.className.trim().split(/\s+/).slice(0, 2).join('.');
+    const t = clip(said(n), 60);
+    return t ? s + ' "' + t + '"' : s;
+  };
+  const dialogOver = (h) => {
+    const all = [...doc.querySelectorAll('dialog[open],[role=dialog],[role=alertdialog],[aria-modal="true"]')].filter((d) => {
+      const q = d.getBoundingClientRect();
+      return q.width > 0 && q.height > 0 && getComputedStyle(d).visibility !== 'hidden' && !within(el, d);
+    });
+    const d = all.find((x) => within(h, x)) || all[all.length - 1];
+    if (!d) return null;
+    let name = d.getAttribute('aria-label') || '';
+    const by = d.getAttribute('aria-labelledby');
+    if (!name && by) name = by.split(/\s+/).map((id) => (doc.getElementById(id) || {}).innerText || '').join(' ');
+    if (!words(name)) { const hd = d.querySelector('h1,h2,h3,h4,h5,h6,[role=heading]'); if (hd) name = hd.innerText; }
+    if (!words(name)) name = d.innerText;
+    const buttons = [];
+    for (const x of d.querySelectorAll('button,[role=button],a[href],input[type=button],input[type=submit]')) {
+      const q = x.getBoundingClientRect();
+      if (!q.width || !q.height) continue;
+      const t = clip(said(x), 40);
+      if (t && !buttons.includes(t)) buttons.push(t);
+      if (buttons.length >= 6) break;
+    }
+    return { name: clip(words(name), 60), buttons };
+  };
+
+  for (let scrolled = 0; ; scrolled++) {
+    const p = find() || (tiny ? face() : null);
+    if (p) return done(p);
+    const c = centre();
+    const h = c.hit;
+    if (!h) {
+      if (!(b.width && b.height) || !pointsOf(el).length) return { none: true };
+      return done({ x: c.x, y: c.y, how: 'centre' });
+    }
+    // an ancestor takes the press as it always did (an icon that lets clicks through)
+    if (within(el, h)) return done({ x: c.x, y: c.y, how: 'through' });
+    const q = h.getBoundingClientRect();
+    const outside = c.x < q.left || c.x > q.right || c.y < q.top || c.y > q.bottom;
+    if (outside && ['::before', '::after'].some((ps) => getComputedStyle(h, ps).position === 'fixed')) {
+      // an open menu's click-outside catcher: only a native <summary>'s is safe to press
+      if (h.tagName === 'SUMMARY' && h.parentElement && h.parentElement.open) return { catcher: { x: c.x + ox, y: c.y + oy, menu: clip(said(h), 40) } };
+    }
+    const layer = layerOf(h);
+    const page = layer && area(layer.getBoundingClientRect()) >= 0.85 * vw * vh;
+    if (layer && !page && !within(el, layer) && scrolled < 2) {
+      // a box pinned over part of the window: put the element in the larger free band
+      const l = layer.getBoundingClientRect();
+      const above = Math.max(0, l.top), below = Math.max(0, vh - l.bottom);
+      const mid = above >= below ? above / 2 : l.bottom + below / 2;
+      win.scrollBy({ top: b.top + b.height / 2 - mid, behavior: 'instant' });
+      await wait(50);
+      continue;
+    }
+    return { cover: { what: desc(h), page: !!page, dialog: page ? dialogOver(h) : null } };
+  }
+}
+"""#

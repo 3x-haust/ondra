@@ -128,8 +128,8 @@ extension Daemon {
             let t = try tab()
             let el = try element(t, sel)
             defer { release(t, el) }
-            try act(t, el, cmd, a)
-            return Outcome()
+            let (note, pause) = try act(t, el, cmd, a, target: sel)
+            return said(note: note, pause: pause)
         case "fill", "type":
             guard a.pos.count >= 1 else { throw BrowserError("usage: \(cmd) <selector|@ref> <text>") }
             let t = try tab()
@@ -380,39 +380,115 @@ extension Daemon {
         tab.with { tab.mouse = (x, y) }
     }
 
-    func click(_ tab: Tab, _ el: String, count: Int = 1) throws {
-        let (x, y) = try point(tab, el)
-        try mouse(tab, "mouseMoved", x, y)
-        for i in 1...count {
-            try mouse(tab, "mousePressed", x, y, button: "left", clicks: i)
-            try mouse(tab, "mouseReleased", x, y, button: "left", clicks: i)
+    /// Where `locateJS` says a press on the element lands (page coordinates), or why it can't.
+    struct Spot {
+        var x = 0.0, y = 0.0
+        /// a hidden checkbox or radio pressed on its face: whether it was checked before
+        var checked: Bool?
+        /// an open menu's catcher over the window: its name
+        var menu: String?
+        var option = false
+    }
+
+    func locate(_ tab: Tab, _ el: String, _ target: String, stay: Bool = false) throws -> Spot {
+        let r = try callOn(tab, el, locateJS, [["stay": stay]])["value"] as? JSON ?? [:]
+        if r.bool("gone") == true { throw BrowserError("\(target) was replaced by the page before it could be pressed; take a fresh snapshot") }
+        if r.bool("option") == true { var s = Spot(); s.option = true; return s }
+        if let c = r.obj("catcher") { return Spot(x: c.dbl("x") ?? 0, y: c.dbl("y") ?? 0, menu: c.str("menu") ?? "") }
+        if r.bool("none") == true { throw BrowserError("Element is not visible (it has no size on screen)") }
+        if let c = r.obj("cover") { throw BrowserError(coverMessage(c, target)) }
+        // in a frame of another site the page can't say where its frame sits: the old way
+        if r.bool("crossFrame") == true { let (x, y) = try point(tab, el); return Spot(x: x, y: y) }
+        return Spot(x: r.dbl("x") ?? 0, y: r.dbl("y") ?? 0, checked: r.bool("checked"))
+    }
+
+    func coverMessage(_ c: JSON, _ target: String) -> String {
+        guard c.bool("page") == true else {
+            return "\(target) is covered by \(c.str("what") ?? "another element") where it shows: act on that first (close it, press Escape, or scroll it away), not \(target) again"
         }
+        var what = c.str("what") ?? "a layer"
+        if let d = c.obj("dialog") {
+            what = "dialog \"\(d.str("name") ?? "")\""
+            let buttons = (d.arr("buttons") as? [String] ?? []).map { "\"\($0)\"" }
+            if !buttons.isEmpty { what += " (buttons: \(buttons.joined(separator: ", ")))" }
+        }
+        return "\(target) is behind a layer over the whole page: \(what). That is the next thing to act on (one of its buttons, Escape, or its close button); don't click \(target) again until it is gone"
+    }
+
+    /// Press the element where it shows: `count` clicks, or with 0 only the mouse over it.
+    /// A note for the reply when something else was pressed first, and a pause when the press
+    /// may not have done what it should (a hidden box that stayed as it was).
+    @discardableResult
+    func click(_ tab: Tab, _ el: String, count: Int = 1, target: String = "the element", watch: Bool = true) throws -> (note: String?, pause: String?) {
+        var spot = try locate(tab, el, target)
+        var note: String?
+        if let menu = spot.menu {
+            // a native menu's catcher: pressing it only closes the menu, then the element is free
+            try mouse(tab, "mouseMoved", spot.x, spot.y)
+            try mouse(tab, "mousePressed", spot.x, spot.y, button: "left", clicks: 1)
+            try mouse(tab, "mouseReleased", spot.x, spot.y, button: "left", clicks: 1)
+            note = "closed the open menu \"\(menu)\" first"
+            sleepMs(100)
+            spot = try locate(tab, el, target)
+            if spot.menu != nil { throw BrowserError("\(target) is behind an open menu that did not close: press Escape first") }
+        }
+        if spot.option { throw BrowserError("Element is not visible (it has no size on screen)") }
+        try mouse(tab, "mouseMoved", spot.x, spot.y)
+        if count == 0 { return (note, nil) }
+        // some pages draw a layer on hover: look again before pressing
+        sleepMs(80)
+        let again = try locate(tab, el, target, stay: true)
+        if again.menu == nil && !again.option && (abs(again.x - spot.x) >= 1 || abs(again.y - spot.y) >= 1) {
+            spot.x = again.x; spot.y = again.y
+            try mouse(tab, "mouseMoved", spot.x, spot.y)
+        }
+        for i in 1...count {
+            try mouse(tab, "mousePressed", spot.x, spot.y, button: "left", clicks: i)
+            try mouse(tab, "mouseReleased", spot.x, spot.y, button: "left", clicks: i)
+        }
+        guard watch, let was = spot.checked else { return (note, nil) }
+        // a hidden box pressed on its face: it should change (a second press could undo a slow one)
+        let until = nowMs() + 1000
+        repeat {
+            sleepMs(100)
+            let now = (try? callOn(tab, el, "function(){return this.isConnected ? this.checked : null}"))?["value"]
+            if let b = now as? Bool, b != was { return (note, nil) }
+            if !(now is Bool) { return (note, "pressed \(target); the page rebuilt it: take a fresh snapshot") }
+        } while nowMs() < until
+        return (note, "pressed \(target), but the box is still \(was ? "on" : "off") (slow, or its drawing is not wired to it): look before going on")
+    }
+
+    /// A command's outcome with a note or a pause (`batch` stops after a pause).
+    func said(_ data: JSON = [:], _ text: String = "✓ Done", note: String?, pause: String?) -> Outcome {
+        var d = data, t = text
+        if let note { d["note"] = note; t += "\n→ \(note)" }
+        if let pause { d["pause"] = pause; t = "⏸ \(pause)" }
+        return Outcome(d, t)
     }
 
     func focus(_ tab: Tab, _ el: String) throws {
         _ = try callOn(tab, el, "function(){ this.scrollIntoView({block:'center', inline:'nearest'}); this.focus(); }")
     }
 
-    func act(_ tab: Tab, _ el: String, _ cmd: String, _ a: Args) throws {
+    func act(_ tab: Tab, _ el: String, _ cmd: String, _ a: Args, target: String = "the element") throws -> (note: String?, pause: String?) {
         switch cmd {
-        case "click": try click(tab, el, count: 1)
-        case "dblclick": try click(tab, el, count: 2)
-        case "hover":
-            let (x, y) = try point(tab, el)
-            try mouse(tab, "mouseMoved", x, y)
+        case "click": return try click(tab, el, count: 1, target: target)
+        case "dblclick": return try click(tab, el, count: 2, target: target)
+        case "hover": return try click(tab, el, count: 0, target: target)
         case "focus": try focus(tab, el)
         case "scrollintoview", "scrollIntoView":
             _ = try callOn(tab, el, "function(){ this.scrollIntoView({block:'center', inline:'nearest'}) }")
         case "check", "uncheck":
             let checked = { (try self.callOn(tab, el, "function(){return !!(this.checked || this.getAttribute('aria-checked')==='true' || (this.querySelector&&this.querySelector('input:checked')))}"))["value"] as? Bool ?? false }
             if try checked() != (cmd == "check") {
-                try click(tab, el)
+                try click(tab, el, target: target, watch: false)
                 if try checked() != (cmd == "check") {
                     _ = try callOn(tab, el, "function(){ (this.matches('input')?this:this.querySelector('input')||this).click() }")
                 }
             }
         default: break
         }
+        return (nil, nil)
     }
 
     /// No typing into a password field: sign-in goes through `auth login`.
@@ -638,7 +714,8 @@ extension Daemon {
         defer { release(t, el) }
         switch action {
         case "click", "dblclick", "hover", "focus", "check", "uncheck", "scrollintoview":
-            try act(t, el, action, a)
+            let (note, pause) = try act(t, el, action, a, target: "find \(how) \(value)")
+            return said(note: note, pause: pause)
         case "fill": try guardPassword(t, el); try fill(t, el, text)
         case "type": try guardPassword(t, el); try focus(t, el); try typeKeys(t, text)
         case "text":

@@ -1,0 +1,291 @@
+#!/usr/bin/env python3
+"""Behaviour checks for one ondra-browser build on the local pages in checks/: each page is a
+way the tool once went wrong (a press that landed on something else, a value the field did not
+keep, a batch that went on after a step it should have stopped at). Both builds (the Swift one
+macOS ships, the Rust one for Windows and Linux) must pass the same checks.
+
+  checks.py <ondra-browser> <chrome> [name ...]     a name runs only the checks that contain it
+
+It serves checks/ on a local port, starts the given Chrome headless with a debugging port, and
+drives it as the app does (ONDRA_BROWSER_CDP, a tab of its own)."""
+
+import json
+import os
+import shutil
+import socket
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import traceback
+import urllib.request
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, urlparse
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+PAGES = os.path.join(HERE, "checks")
+
+
+class Pages(SimpleHTTPRequestHandler):
+    def __init__(self, *a, **k):
+        super().__init__(*a, directory=PAGES, **k)
+
+    def log_message(self, *a):
+        pass
+
+    def do_GET(self):
+        u = urlparse(self.path)
+        if u.path == "/slow":
+            # a request that takes a while (what a page waits for before it changes)
+            time.sleep(int(parse_qs(u.query).get("ms", ["300"])[0]) / 1000)
+            return self.reply(200, "text/plain", "ok")
+        super().do_GET()
+
+    def reply(self, code, kind, body, headers=()):
+        data = body.encode()
+        self.send_response(code)
+        self.send_header("Content-Type", kind)
+        self.send_header("Content-Length", str(len(data)))
+        for k, v in headers:
+            self.send_header(k, v)
+        self.end_headers()
+        self.wfile.write(data)
+
+
+def free_port():
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+class Run:
+    def __init__(self, tool, chrome):
+        self.tool = tool
+        self.tmp = tempfile.mkdtemp(prefix="ondra-checks-")
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Pages)
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        self.base = f"http://127.0.0.1:{self.server.server_address[1]}"
+        port = free_port()
+        args = [chrome, f"--user-data-dir={self.tmp}/profile", f"--remote-debugging-port={port}", "--remote-debugging-address=127.0.0.1",
+                "--no-first-run", "--no-default-browser-check", "--window-size=1280,800", "--use-mock-keychain", "--password-store=basic"]
+        if not os.path.basename(chrome).startswith("chrome-headless-shell"):
+            args.append("--headless=new")
+        self.chrome = subprocess.Popen(args + ["about:blank"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        for _ in range(100):
+            try:
+                urllib.request.urlopen(f"http://127.0.0.1:{port}/json/version", timeout=1)
+                break
+            except OSError:
+                time.sleep(0.1)
+        else:
+            sys.exit("Chrome did not start")
+        self.env = dict(os.environ, ONDRA_BROWSER_CDP=str(port), ONDRA_BROWSER_PIN_TAB="1", APP_SCRATCH_DIR=self.tmp,
+                        ONDRA_BROWSER_SESSION=f"checks-{os.getpid()}", ONDRA_BROWSER_IDLE_TIMEOUT_MS="600000")
+
+    def close(self):
+        subprocess.run([self.tool, "close"], env=self.env, capture_output=True, timeout=30)
+        self.chrome.terminate()
+        try:
+            self.chrome.wait(10)
+        except subprocess.TimeoutExpired:
+            self.chrome.kill()
+        self.server.shutdown()
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def ab(self, *args, timeout=90):
+        """One command: (ok, data or error text, text)."""
+        p = subprocess.run([self.tool, "--json", *args], env=self.env, capture_output=True, text=True, timeout=timeout)
+        try:
+            r = json.loads(p.stdout)
+        except ValueError:
+            return False, (p.stderr or p.stdout).strip(), ""
+        return bool(r.get("success")), r.get("data") if r.get("success") else r.get("error"), r.get("text") or ""
+
+    def batch(self, *cmds, timeout=120):
+        p = subprocess.run([self.tool, "batch", "--json"], input=json.dumps([list(c) for c in cmds]), env=self.env, capture_output=True, text=True, timeout=timeout)
+        return json.loads(p.stdout)
+
+    def open(self, page):
+        ok, data, _ = self.ab("open", f"{self.base}/{page}")
+        assert ok, f"open {page}: {data}"
+        return data
+
+    def ev(self, js):
+        ok, data, _ = self.ab("eval", js)
+        assert ok, f"eval {js}: {data}"
+        return data.get("result")
+
+    def ref(self, role, name):
+        ok, data, _ = self.ab("snapshot", "-i")
+        assert ok, data
+        for r, e in data["refs"].items():
+            if e["role"] == role and e["name"] == name:
+                return "@" + r
+        raise AssertionError(f"no {role} {name!r} in the snapshot: {data['snapshot']}")
+
+
+CHECKS = []
+
+
+def check(fn):
+    CHECKS.append(fn)
+    return fn
+
+
+def expect(cond, what):
+    if not cond:
+        raise AssertionError(what)
+
+
+# ───────────── A: where a click lands ─────────────
+
+
+@check
+def click_wrapped_control_not_its_link(b):
+    b.open("click-wrapped.html")
+    ok, out, _ = b.ab("click", b.ref("button", "terms and more"))
+    hits = b.ev("JSON.stringify([hits, location.hash])")
+    expect(ok and hits == '[{"s1":1,"s2":0,"bad":0},""]', f"{out} {hits}")
+
+
+@check
+def click_wrapped_control_not_its_clickable_child(b):
+    b.open("click-wrapped.html")
+    ok, out, _ = b.ab("click", b.ref("button", "rules and more"))
+    hits = b.ev("JSON.stringify(hits)")
+    expect(ok and hits == '{"s1":0,"s2":1,"bad":0}', f"{out} {hits}")
+
+
+@check
+def click_combobox_wrapper_reaches_its_input(b):
+    b.open("click-wrapped.html")
+    ok, out, _ = b.ab("click", b.ref("combobox", "City"))
+    expect(ok and b.ev("document.activeElement.id") == "city", out)
+
+
+@check
+def click_beside_a_partial_cover(b):
+    b.open("click-cover.html")
+    ok, out, _ = b.ab("click", b.ref("button", "Add to cart"))
+    hits = b.ev("JSON.stringify([hits.wide, hits.badge])")
+    expect(ok and hits == "[1,0]", f"{out} {hits}")
+
+
+@check
+def click_stretched_card_link_is_a_cover(b):
+    b.open("click-cover.html")
+    ok, out, _ = b.ab("click", b.ref("button", "Save"))
+    state = b.ev("JSON.stringify([hits.save, location.hash])")
+    expect(not ok and "covered" in out and "Blue shirt" in out and state == '[0,""]', f"{ok} {out} {state}")
+
+
+@check
+def click_scrolls_clear_of_a_pinned_box(b):
+    b.open("click-cover.html")
+    ok, out, _ = b.ab("click", b.ref("button", "Checkout"))
+    hits = b.ev("JSON.stringify([hits.far, hits.banner])")
+    expect(ok and hits == "[1,0]", f"{out} {hits}")
+
+
+@check
+def click_hidden_checkbox_through_its_label(b):
+    b.open("click-hidden.html")
+    ok, out, _ = b.ab("click", b.ref("checkbox", "Size M"))
+    expect(ok and b.ev("document.getElementById('m').checked") is True, out)
+
+
+@check
+def click_hidden_checkbox_not_the_link_in_its_label(b):
+    b.open("click-hidden.html")
+    ok, out, _ = b.ab("click", b.ref("checkbox", "I agree to the Terms"))
+    state = b.ev("JSON.stringify([document.getElementById('agree').checked, location.hash])")
+    expect(ok and state == '[true,""]', f"{out} {state}")
+
+
+@check
+def click_radio_not_its_neighbours_label(b):
+    b.open("click-hidden.html")
+    ok, out, _ = b.ab("click", b.ref("radio", "Plan A"))
+    state = b.ev("JSON.stringify([ra.checked, rb.checked])")
+    expect(ok and state == "[true,false]", f"{out} {state}")
+
+
+@check
+def click_drawn_toggle_that_stays_off_says_so(b):
+    b.open("click-hidden.html")
+    ok, out, text = b.ab("click", b.ref("checkbox", "Gift wrap"))
+    expect(ok and "still off" in str(out.get("pause") if isinstance(out, dict) else out), f"{out} {text}")
+
+
+@check
+def click_closes_an_open_menu_first(b):
+    b.open("click-menu.html")
+    ok, out, _ = b.ab("click", b.ref("button", "Sort"))
+    state = b.ev("JSON.stringify([hits.sort, document.querySelector('details').open])")
+    expect(ok and state == "[1,false]" and "menu" in str(out.get("note")), f"{out} {state}")
+
+
+@check
+def click_refused_under_a_page_dialog(b):
+    b.open("click-dialog.html")
+    ok, out, _ = b.ab("click", "#pricing")
+    hash_ = b.ev("location.hash")
+    expect(not ok and all(w in out for w in ("Cookie settings", "Accept all", "Reject")) and hash_ == "", f"{ok} {out} {hash_}")
+
+
+@check
+def click_inside_a_shadow_root(b):
+    b.open("click-hover.html")
+    ok, out, _ = b.ab("click", b.ref("button", "Shadow button"))
+    expect(ok and b.ev("hits.inner") == 1, out)
+
+
+@check
+def click_looks_again_after_hover(b):
+    b.open("click-hover.html")
+    ok, out, _ = b.ab("click", b.ref("button", "Add"))
+    hits = b.ev("JSON.stringify([hits.add, hits.quick])")
+    expect(ok and hits == "[1,0]", f"{out} {hits}")
+
+
+@check
+def click_far_down_a_smooth_scrolling_page(b):
+    b.open("click-hover.html")
+    ok, out, _ = b.ab("click", b.ref("button", "Far button"))
+    expect(ok and b.ev("hits.down") == 1, out)
+
+
+@check
+def click_inside_a_frame(b):
+    b.open("click-frame.html")
+    ok, out, _ = b.ab("click", b.ref("button", "Inner button"))
+    expect(ok and b.ev("hits.inner") == 1, out)
+
+
+def main():
+    if len(sys.argv) < 3:
+        sys.exit(__doc__)
+    tool, chrome, names = sys.argv[1], sys.argv[2], sys.argv[3:]
+    run = Run(tool, chrome)
+    failed = []
+    try:
+        for fn in CHECKS:
+            if names and not any(n in fn.__name__ for n in names):
+                continue
+            t = time.time()
+            try:
+                fn(run)
+                print(f"ok    {fn.__name__} ({time.time() - t:.1f}s)", flush=True)
+            except Exception as e:
+                failed.append(fn.__name__)
+                detail = str(e) if isinstance(e, AssertionError) else traceback.format_exc()
+                print(f"FAIL  {fn.__name__} ({time.time() - t:.1f}s): {detail[:600]}", flush=True)
+    finally:
+        run.close()
+    print(f"{len(failed)} failed" if failed else "all passed")
+    sys.exit(1 if failed else 0)
+
+
+if __name__ == "__main__":
+    main()
