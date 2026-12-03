@@ -29,7 +29,7 @@ process.stdin.on("data", c => { buf += c; let nl;
     if (r.op === "launch") res = { pid: 4242, ...(r.app === "Installed" ? { path: "/Applications/Installed.app" } : {}), ...(r.app === "Remote" ? { mode: "background:sandboxed" } : r.app === "Guarded" ? { mode: "background:native+guard" } : {}), env: ENV, backgroundPreserved: true };
     else if (r.op === "observe") res = { tree: tree("a"), env: ENV };
     else if (r.op === "act") res = { actionMs: 5, env: ENV, backgroundPreserved: true, tree: tree(r.action.kind === "set-value" ? r.action.value : r.action.kind === "type" && r.action.text !== "lost" ? r.action.text : "a"),
-      ...(r.action.kind === "type" ? (r.action.text.includes("\\n") ? { via: "keys", keys: ["return"] } : { via: "ax-insert", typed: r.action.text === "lost" ? "unchanged" : "complete" }) : {}),
+      ...(r.action.kind === "type" ? (r.action.paste ? { via: "paste", typed: "complete", clipboardRestored: false } : r.action.text.includes("\\n") ? { via: "keys", keys: ["return"] } : { via: "ax-insert", typed: r.action.text === "lost" ? "unchanged" : "complete" }) : {}),
       ...(r.action.kind === "set-value" && r.action.value === "7" ? { via: "ax", verified: false, valueNow: "17" } : {}),
       ...(r.action.kind === "press" && r.action.modifiers.includes("cmd") ? { via: "menu-shortcut", menuItem: "Save" } : {}),
       ...(r.action.kind === "press-action" && r.action.count === 2 ? { via: "ax", openedWindows: [{ kind: "dialog", title: "Delete?", buttons: ["Delete", "Cancel"] }] } : {}) };
@@ -81,6 +81,7 @@ describe("computer tool — host background mode", () => {
     expect(text(await call({ action: "act", input: { kind: "type", ref: 2, text: "안녕" } }))).toMatch(/^type \[2\]: done \(ax-insert\), screen changed; the field holds the text\n/);
     expect(text(await call({ action: "act", input: { kind: "type", ref: 2, text: "lost" } }))).toMatch(/^type \[2\]: done \(ax-insert\), screen changed; the field did not change, so the text went nowhere/);
     expect(text(await call({ action: "act", input: { kind: "type", ref: 2, text: "a\nb" } }))).toContain("its line breaks and tabs went as the return key");
+    expect(text(await call({ action: "act", input: { kind: "type", ref: 2, text: "붙여", paste: true } }))).toMatch(/^type \[2\]: done \(paste\), screen changed; the field holds the text; the user copied something meanwhile, so their clipboard was left as they set it/);
     expect(text(await call({ action: "act", input: { kind: "set-value", ref: 2, value: "7" } }))).toMatch(/^set-value \[2\]: done \(ax\), screen changed; but the field reads “17” now, not that value/);
     await call({ action: "stop" });
   });

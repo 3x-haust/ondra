@@ -1416,6 +1416,68 @@ func typeKeys(pid: pid_t, _ text: String, field: AXUIElement?) throws -> [String
     return out
 }
 
+// ───────────────────────── paste through the clipboard ─────────────────────────
+// For a field that takes neither the text inserted nor typed (a self-drawn input, an input method
+// in the way), the text can be pasted: the user's clipboard is saved whole first, the text written
+// only if they have not copied anything since, and their clipboard put back afterwards, unless they
+// copied something newer meanwhile (then theirs stays).
+
+/// Every item of the pasteboard with the data of each of its types (promised data is fetched now,
+/// while its owner is there). Nil if the pasteboard changed while it was read.
+func savePasteboard(_ pb: NSPasteboard) -> (items: [[(NSPasteboard.PasteboardType, Data)]], count: Int)? {
+    let count = pb.changeCount
+    let items = (pb.pasteboardItems ?? []).map { item in item.types.compactMap { t in item.data(forType: t).map { (t, $0) } } }
+    return pb.changeCount == count ? (items, count) : nil
+}
+
+/// Put saved items back, only if nothing was copied since `expected` (the count after our write).
+func restorePasteboard(_ pb: NSPasteboard, _ items: [[(NSPasteboard.PasteboardType, Data)]], expected: Int) -> Bool {
+    guard pb.changeCount == expected else { return false }
+    pb.clearContents()
+    let objects = items.map { types -> NSPasteboardItem in
+        let item = NSPasteboardItem()
+        for (t, d) in types { item.setData(d, forType: t) }
+        return item
+    }
+    return objects.isEmpty || pb.writeObjects(objects)
+}
+
+/// Write `text` to the pasteboard, run `paste` (which pastes it and says what the field did), then
+/// put the user's clipboard back. Refused when the clipboard changes under it before the paste.
+func throughClipboard(_ text: String, pasteboard pb: NSPasteboard, paste: () throws -> String) throws -> (typed: String, restored: Bool) {
+    guard let saved = savePasteboard(pb) else { throw ActError.message("CLIPBOARD_BUSY", "the clipboard changed while it was saved; nothing was pasted") }
+    guard pb.changeCount == saved.count else { throw ActError.message("CLIPBOARD_BUSY", "the user copied something just now; nothing was pasted") }
+    pb.clearContents()
+    let claimed = pb.changeCount
+    guard pb.setString(text, forType: .string), pb.changeCount == claimed else {
+        // something else wrote between: theirs stays, nothing is pasted
+        throw ActError.message("CLIPBOARD_BUSY", "the clipboard was taken while the text was written; nothing was pasted")
+    }
+    let written = pb.changeCount
+    var typed = "unchanged"
+    do { typed = try paste() } catch {
+        _ = restorePasteboard(pb, saved.items, expected: written)
+        throw error
+    }
+    return (typed, restorePasteboard(pb, saved.items, expected: written))
+}
+
+/// Paste `text` into `field` (which has the keyboard): through its app's Paste menu item when it has
+/// one (a background app may ignore a posted ⌘V), else ⌘V, then judged by what the field holds.
+func pasteText(pid: pid_t, _ text: String, into field: AXUIElement) throws -> [String: Any] {
+    let before = fieldState(field)
+    let (typed, restored) = try throughClipboard(text, pasteboard: .general) {
+        let pastedByMenu = menuShortcuts(pid).first(where: { $0.char == "v" && $0.mods & 15 == 0 })
+            .map { AXUIElementPerformAction($0.item, kAXPressAction as CFString) == .success } ?? false
+        if !pastedByMenu, let (code, _) = resolveKey("v") { postKey(pid: pid, keyCode: code, flags: .maskCommand) }
+        // the app reads the clipboard when it handles the paste: it is put back only after that shows
+        var (outcome, _) = awaitTyped(field, text, before: before, ms: 800)
+        if outcome == "unchanged", before.value == nil { usleep(300_000); outcome = "unverified" }
+        return outcome
+    }
+    return ["via": "paste", "typed": typed, "clipboardRestored": restored]
+}
+
 /// What a value write did, read back: the field may format it ("1000" → "1,000") or report late.
 func valueMatches(_ now: String?, _ want: String) -> Bool {
     guard let now = now else { return false }
@@ -1595,6 +1657,20 @@ func performAction(pid: pid_t, action: [String: Any], map: AXMap, approved: Bool
             return ["via": "cdp"]
         }
         let axText = !takesNoAXText(pid)
+        // pasted, when asked: into the field that has the keyboard only, never a password field
+        if action["paste"] as? Bool == true {
+            var field = focusedElement(pid: pid)
+            if action["ref"] != nil {
+                let el = try elementFor()
+                if elementIsSecure(el) { throw ActError.message("SECURE_FIELD", "password fields are left to the user") }
+                _ = AXUIElementSetAttributeValue(el, kAXFocusedAttribute as CFString, kCFBooleanTrue)
+                field = focusIsOn(el, pid: pid) || axBool(el, kAXFocusedAttribute) == true ? el : nil
+            }
+            guard let f = field else { throw ActError.message("FOCUS_UNVERIFIED", "paste needs the field to have the keyboard, and it does not; nothing was pasted") }
+            if elementIsSecure(f) || wasSecureField(f, pid: pid) { throw ActError.message("SECURE_FIELD", "nothing is pasted into password fields") }
+            if userActive(in: pid) { throw ActError.message("USER_ACTIVE", "the user is working in this app; nothing was sent") }
+            return try pasteText(pid: pid, text, into: f)
+        }
         if let _ = action["ref"] {
             let el = try elementFor()
             if elementIsSecure(el) { throw ActError.message("SECURE_FIELD", "password fields are left to the user") }

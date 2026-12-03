@@ -706,6 +706,7 @@ export class ComputerHostSession {
         ...(r.verified === false ? { verified: false, ...(typeof r.valueNow === "string" ? { valueNow: r.valueNow } : {}) } : {}),
         ...(opened.length ? { opened } : {}),
         ...(typeof r.menuItem === "string" ? { menuItem: r.menuItem } : {}),
+        ...(r.clipboardRestored === false ? { clipboardKept: true } : {}),
         ...(r.selfActivated ? { selfActivated: true, restored: r.restored === true } : {}),
         ...(r.dropInApp === false ? { dropOutside: true } : {}),
         ...(r.raisedOverUser === true ? { raisedOverUser: true, orderRestored: r.orderRestored === true } : {}),
@@ -749,7 +750,11 @@ export class ComputerHostSession {
         const window = this.obs.windowId();
         return { kind: "menu", path, ...(window ? { window } : {}) };
       }
-      case "type": return action.ref !== undefined ? { kind: "type", ...at(action.ref), text: String(action.text ?? "") } : { kind: "type", text: String(action.text ?? "") };
+      case "type": {
+        // paste: through the clipboard (saved and put back), for a field that takes text no other way
+        const paste = action.paste === true ? { paste: true } : {};
+        return action.ref !== undefined ? { kind: "type", ...at(action.ref), text: String(action.text ?? ""), ...paste } : { kind: "type", text: String(action.text ?? ""), ...paste };
+      }
       // a ⌘ chord may run as its menu item: on the window the model is looking at, or not at all
       case "press": {
         const window = this.obs.windowId();
