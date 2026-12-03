@@ -68,7 +68,7 @@ const step = {
     secret: { type: "string", description: "fill-secret: saved secret name from Settings, never the password itself; requires a fresh in-app confirmation" },
     value: { type: "string", description: "set-value: replacement text, or the item to choose" },
     text: { type: "string", description: "type: text to insert at ref, or into the focused field when ref is omitted" },
-    key: { type: "string", description: "press: a letter, digit or punctuation (- = [ ] ; ' , . / `), return, escape, tab, space, delete, forwarddelete, home, end, pageup, pagedown, an arrow or f1–f12" },
+    key: { type: "string", description: "press: a letter, digit or symbol as typed on the user's keyboard layout (? and + add shift where the layout needs it), return, escape, tab, space, delete, forwarddelete, home, end, pageup, pagedown, an arrow or f1–f12. A cmd chord runs as the app's menu item for it; system shortcuts (cmd+tab, cmd+space, screenshots) are refused" },
     modifiers: { type: "array", items: { type: "string", enum: ["cmd", "ctrl", "alt", "shift"] }, maxItems: 4, uniqueItems: true },
     name: { type: "string", description: "action: one of the element's actions=… (Increment, Decrement, Confirm, Pick, Cancel)" },
     direction: { type: "string", enum: ["up", "down", "left", "right"], description: "scroll direction" },
@@ -170,7 +170,7 @@ function stepLine(r: Record<string, unknown>): string {
   }
   const a = (r.action ?? {}) as Record<string, unknown>;
   const what = `${r.kind ?? "action"}${r.ref !== undefined ? ` [${r.ref}]` : ""}${typeof r.label === "string" ? ` “${r.label}”` : ""}`;
-  const via = typeof a.via === "string" ? ` (${a.via})` : "";
+  const via = typeof a.via === "string" ? ` (${a.via}${typeof a.menuItem === "string" ? `: its menu item “${a.menuItem}”` : ""})` : "";
   const effect = a.effect === "delivered" ? "password replacement accepted; its contents were not read back. Login or approval is not yet verified"
     : a.effect === "no_change" && a.dropOutside
     ? "sent, but nothing on screen changed: in this app a drag can start but cannot drop in the background. Don't drag again; use the app's other ways (menu items, buttons, keys, set-value)"

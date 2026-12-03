@@ -237,6 +237,10 @@ export class HostObservation {
     return parts.length ? parts.join(" · ").slice(0, 80) : undefined;
   }
 
+  /** The helper id of the window on screen (the root of the tree), for checking which window a
+   *  menu command or shortcut would act on. */
+  windowId(): string | undefined { return this.tree?.role === "AXWindow" ? this.tree.id : undefined; }
+
   /** The ref number the model sees for a helper id. */
   refOf(id: string): number { return this.number(id); }
 
@@ -701,6 +705,7 @@ export class ComputerHostSession {
         ...(Array.isArray(r.keys) && r.keys.length ? { keys: r.keys.filter((k): k is string => typeof k === "string") } : {}),
         ...(r.verified === false ? { verified: false, ...(typeof r.valueNow === "string" ? { valueNow: r.valueNow } : {}) } : {}),
         ...(opened.length ? { opened } : {}),
+        ...(typeof r.menuItem === "string" ? { menuItem: r.menuItem } : {}),
         ...(r.selfActivated ? { selfActivated: true, restored: r.restored === true } : {}),
         ...(r.dropInApp === false ? { dropOutside: true } : {}),
         ...(r.raisedOverUser === true ? { raisedOverUser: true, orderRestored: r.orderRestored === true } : {}),
@@ -741,10 +746,15 @@ export class ComputerHostSession {
       case "menu": {
         const path = Array.isArray(action.path) ? action.path.map((p) => String(p).trim()).filter(Boolean) : [];
         if (!path.length || path.length > 6) throw new Error("menu needs path: 1–6 titles from the menu bar down");
-        return { kind: "menu", path };
+        const window = this.obs.windowId();
+        return { kind: "menu", path, ...(window ? { window } : {}) };
       }
       case "type": return action.ref !== undefined ? { kind: "type", ...at(action.ref), text: String(action.text ?? "") } : { kind: "type", text: String(action.text ?? "") };
-      case "press": return { kind: "press", key: String(action.key), modifiers: action.modifiers ?? [] };
+      // a ⌘ chord may run as its menu item: on the window the model is looking at, or not at all
+      case "press": {
+        const window = this.obs.windowId();
+        return { kind: "press", key: String(action.key), modifiers: action.modifiers ?? [], ...(window ? { window } : {}) };
+      }
       // Coordinates are pixels of the latest look of this window; the helper refuses
       // them if there was no look or the window moved since.
       case "click-at": return { kind: "click-at", x: pixel(action.x, "x"), y: pixel(action.y, "y"), button: action.button ?? "left", count: action.count ?? 1 };

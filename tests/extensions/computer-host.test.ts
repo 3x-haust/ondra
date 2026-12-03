@@ -334,7 +334,9 @@ process.stdin.on("data", c => {
     expect(r.action).toMatchObject({ via: "menu", raisedOverUser: true, orderRestored: true });
     await expect(session.act({ kind: "menu", path: [] })).rejects.toThrow("menu needs path");
     await expect(session.act({ kind: "menu", path: ["a", "b", "c", "d", "e", "f", "g"] })).rejects.toThrow("menu needs path");
-    expect(acts(log)).toEqual([{ kind: "menu", path: ["Sheet", "Navigate", "To Next Sheet"] }]);
+    // a ⌘ chord, which the helper may run as its menu item, names the window too
+    await session.act({ kind: "press", key: "s", modifiers: ["cmd"] });
+    expect(acts(log)).toEqual([{ kind: "menu", path: ["Sheet", "Navigate", "To Next Sheet"], window: "w" }, { kind: "press", key: "s", modifiers: ["cmd"], window: "w" }]);
     await session.stop();
   });
 });

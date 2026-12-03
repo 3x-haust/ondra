@@ -48,6 +48,7 @@
 
 import AppKit
 import ApplicationServices
+import Carbon
 import CoreAudio
 import CoreGraphics
 import Foundation
@@ -687,6 +688,150 @@ func pressModifiersFlags(_ mods: [String]) -> CGEventFlags {
     return flags
 }
 
+/// A modifier's own name, whatever it was called (⌘, command, option, …).
+func modifierName(_ m: String) -> String? {
+    switch m.lowercased().trimmingCharacters(in: .whitespaces) {
+    case "cmd", "command", "meta", "super", "⌘": return "cmd"
+    case "ctrl", "control", "⌃": return "ctrl"
+    case "alt", "option", "opt", "⌥": return "alt"
+    case "shift", "⇧": return "shift"
+    default: return nil
+    }
+}
+
+/// Other names for keys (web and X11 spellings).
+let keyAliases: [String: String] = [
+    "pgup": "pageup", "pgdn": "pagedown", "page_up": "pageup", "page_down": "pagedown", "prior": "pageup", "next": "pagedown",
+    "del": "forwarddelete", "back_space": "backspace", "kp_enter": "enter", "spacebar": "space", " ": "space",
+    "arrow_left": "left", "arrow_right": "right", "arrow_up": "up", "arrow_down": "down", "return_key": "return",
+]
+
+/// Which key types `ch` on the user's current ASCII-capable layout, and whether it needs Shift or
+/// Option there (a "z" is not on the same key on a German layout, a "+" needs Shift on a US one).
+/// Built once per layout from the layout's own key table.
+var layoutKeys: (id: String, map: [String: (CGKeyCode, shift: Bool, option: Bool)])?
+func layoutKey(_ ch: String) -> (CGKeyCode, shift: Bool, option: Bool)? {
+    // the input source calls belong on the main thread
+    let build = { () -> (String, [String: (CGKeyCode, shift: Bool, option: Bool)])? in
+        guard let src = TISCopyCurrentASCIICapableKeyboardLayoutInputSource()?.takeRetainedValue(),
+              let raw = TISGetInputSourceProperty(src, kTISPropertyUnicodeKeyLayoutData) else { return nil }
+        let id = TISGetInputSourceProperty(src, kTISPropertyInputSourceID).map { Unmanaged<CFString>.fromOpaque($0).takeUnretainedValue() as String } ?? "?"
+        if let cached = layoutKeys, cached.id == id { return (id, cached.map) }
+        let data = Unmanaged<CFData>.fromOpaque(raw).takeUnretainedValue()
+        guard let bytes = CFDataGetBytePtr(data) else { return nil }
+        var map: [String: (CGKeyCode, shift: Bool, option: Bool)] = [:]
+        bytes.withMemoryRebound(to: UCKeyboardLayout.self, capacity: 1) { layout in
+            // plain first, then Shift, Option, both: the first key that types a character wins
+            for (state, shift, option) in [(UInt32(0), false, false), (UInt32(shiftKey >> 8), true, false),
+                                           (UInt32(optionKey >> 8), false, true), (UInt32((shiftKey | optionKey) >> 8), true, true)] {
+                for code in 0..<128 {
+                    var dead: UInt32 = 0, length = 0
+                    var chars = [UniChar](repeating: 0, count: 4)
+                    guard UCKeyTranslate(layout, UInt16(code), UInt16(kUCKeyActionDisplay), state, UInt32(LMGetKbdType()),
+                                         OptionBits(kUCKeyTranslateNoDeadKeysBit), &dead, 4, &length, &chars) == noErr, length > 0 else { continue }
+                    let s = String(utf16CodeUnits: chars, count: length)
+                    if map[s] == nil, s.unicodeScalars.allSatisfy({ $0.value >= 0x20 && $0.value != 0x7f }) {
+                        map[s] = (CGKeyCode(code), shift, option)
+                    }
+                }
+            }
+        }
+        return (id, map)
+    }
+    let got = Thread.isMainThread ? build() : DispatchQueue.main.sync(execute: build)
+    guard let (id, map) = got else { return nil }
+    layoutKeys = (id, map)
+    return map[ch]
+}
+
+/// A key by name or character: its key code and the modifiers the layout needs for it.
+func resolveKey(_ key: String) -> (CGKeyCode, extra: [String])? {
+    var name = key.trimmingCharacters(in: .whitespaces).isEmpty && !key.isEmpty ? " " : key.trimmingCharacters(in: .whitespaces)
+    name = keyAliases[name.lowercased()] ?? name
+    // named keys (return, tab, arrows, F-keys) sit at the same place on every layout
+    if name.count > 1, let code = keyCodes[name.lowercased()] { return (code, []) }
+    guard name.count == 1 else { return nil }
+    let ch = name.first!.isLetter ? name.lowercased() : name
+    if let (code, shift, option) = layoutKey(ch) { return (code, (shift ? ["shift"] : []) + (option ? ["alt"] : [])) }
+    return keyCodes[ch].map { ($0, []) }
+}
+
+/// System shortcuts: they switch apps, open Spotlight, take screenshots, log out. Never sent.
+func systemChord(_ key: String, _ mods: Set<String>) -> Bool {
+    let k = key.lowercased()
+    let cmd = mods.contains("cmd"), ctrl = mods.contains("ctrl"), alt = mods.contains("alt"), shift = mods.contains("shift")
+    if cmd && ["tab", "space", "`"].contains(k) { return true }                    // app switcher, Spotlight, window cycling
+    if ctrl && ["space", "left", "right", "up", "down"].contains(k) { return true } // input source, Spaces, Mission Control
+    if cmd && alt && ["d", "escape", "esc", "space"].contains(k) { return true }   // Dock, Force Quit, Finder search
+    if cmd && ctrl && ["q", "space", "f"].contains(k) { return true }              // lock screen, emoji, full screen of the system
+    if cmd && shift && ["q", "3", "4", "5", "6"].contains(k) { return true }       // log out, screenshots
+    if cmd && alt && k == "h" { return true }                                      // hides every other app: the user's
+    return false
+}
+
+/// Shortcuts the app's menus answer to, so a ⌘ chord runs as its menu item: a background app often
+/// ignores a posted ⌘S but presses its own Save item. Kept a short while per app.
+struct MenuShortcut { let char: String; let virtualKey: Int?; let mods: Int; let item: AXUIElement; let title: String }
+var shortcutIndex: (pid: pid_t, at: Double, items: [MenuShortcut])?
+func menuShortcuts(_ pid: pid_t) -> [MenuShortcut] {
+    if let c = shortcutIndex, c.pid == pid, nowMs() - c.at < 20_000 { return c.items }
+    var bar: CFTypeRef?
+    guard AXUIElementCopyAttributeValue(AXUIElementCreateApplication(pid), kAXMenuBarAttribute as CFString, &bar) == .success,
+          let b = bar, CFGetTypeID(b) == AXUIElementGetTypeID() else { return [] }
+    var out: [MenuShortcut] = []
+    func walk(_ menu: AXUIElement, depth: Int) {
+        for item in axChildren(menu) where out.count < 600 {
+            guard let v = axMany(item, [kAXTitleAttribute, kAXChildrenAttribute, kAXMenuItemCmdCharAttribute, kAXMenuItemCmdModifiersAttribute, kAXMenuItemCmdVirtualKeyAttribute]) else { continue }
+            let title = v[0].value as? String ?? ""
+            if let sub = (v[1].value as? [AXUIElement])?.first(where: { axString($0, kAXRoleAttribute) == kAXMenuRole }), depth < 3 {
+                walk(sub, depth: depth + 1)
+                continue
+            }
+            let char = (v[2].value as? String ?? "").lowercased()
+            let vkey = (v[4].value as? NSNumber)?.intValue
+            guard !char.isEmpty || vkey != nil, !title.isEmpty else { continue }
+            out.append(MenuShortcut(char: char, virtualKey: vkey, mods: (v[3].value as? NSNumber)?.intValue ?? 0, item: item, title: title))
+        }
+    }
+    // the Apple menu's shortcuts are the system's (Force Quit, Lock Screen): left out
+    for top in axChildren(b as! AXUIElement).dropFirst() {
+        if let menu = axChildren(top).first(where: { axString($0, kAXRoleAttribute) == kAXMenuRole }) { walk(menu, depth: 1) }
+    }
+    shortcutIndex = (pid, nowMs(), out)
+    return out
+}
+
+/// The menu item a ⌘ chord stands for. Not for the editing chords (cut, copy, paste, select all,
+/// undo, redo): those act on the focused text, and go as keys.
+func shortcutItem(_ pid: pid_t, key: String, code: CGKeyCode, mods: Set<String>) -> MenuShortcut? {
+    guard mods.contains("cmd") else { return nil }
+    let k = key.count == 1 ? key.lowercased() : ""
+    if ["x", "c", "v", "a", "z"].contains(k) && !mods.contains("alt") && !mods.contains("ctrl") { return nil }
+    // AXMenuItemCmdModifiers: 1 shift, 2 option, 4 control, 8 no command
+    let want = (mods.contains("shift") ? 1 : 0) | (mods.contains("alt") ? 2 : 0) | (mods.contains("ctrl") ? 4 : 0)
+    return menuShortcuts(pid).first { s in
+        s.mods & 8 == 0 && s.mods & 7 == want && (!k.isEmpty ? s.char == k : s.virtualKey == Int(code))
+    }
+}
+
+/// A menu command acts on the app's key window (else its main one). With the window the caller was
+/// looking at (its id), refuse when the command would land on another: ⌘W must close the window
+/// the caller means. No key or main window: the command is the app's own (New, Quit).
+func checkMenuAim(_ pid: pid_t, _ action: [String: Any], map: AXMap) throws {
+    guard let wid = action["window"] as? String, let aimed = map.known(wid), axAlive(aimed) else { return }
+    let app = AXUIElementCreateApplication(pid)
+    var target: AXUIElement?
+    for attr in [kAXFocusedWindowAttribute, kAXMainWindowAttribute] where target == nil {
+        var v: CFTypeRef?
+        if AXUIElementCopyAttributeValue(app, attr as CFString, &v) == .success, let w = v, CFGetTypeID(w) == AXUIElementGetTypeID() { target = (w as! AXUIElement) }
+    }
+    guard let t = target, !CFEqual(t, aimed) else { return }
+    // a sheet on the window the caller looks at is still that window's
+    if axChildren(t).contains(where: { CFEqual($0, aimed) }) || axParent(aimed).map({ CFEqual($0, t) }) == true { return }
+    let now = axString(t, kAXTitleAttribute).map { "“\(redacted($0))”" } ?? "another window"
+    throw ActError.message("MENU_AIM", "a menu command here acts on the app's front window, \(now), not the window you were looking at; observe (it shows that window) and decide there")
+}
+
 let keyCodes: [String: CGKeyCode] = [
     "return": 36, "tab": 48, "space": 49, "delete": 51, "escape": 53,
     "left": 123, "right": 124, "down": 125, "up": 126,
@@ -709,12 +854,28 @@ func postKey(pid: pid_t, keyCode: CGKeyCode, flags: CGEventFlags) {
     if keyCode == 36, flags.isEmpty, let app = bgApp(pid), app.kind == .chromium, cdpEnter(app) { return }
     ensureDrawn(pid)
     let src = CGEventSource(stateID: .privateState)
+    // the modifiers are pressed as keys around the key, as a hand does: apps that track modifier
+    // keys (rather than the flags on the key) see the chord
+    let modifierKeys: [(CGEventFlags, CGKeyCode)] = [(.maskCommand, 55), (.maskControl, 59), (.maskAlternate, 58), (.maskShift, 56)]
+    var held: CGEventFlags = []
+    for (flag, code) in modifierKeys where flags.contains(flag) {
+        held.insert(flag)
+        let e = CGEvent(keyboardEventSource: src, virtualKey: code, keyDown: true)
+        e?.type = .flagsChanged; e?.flags = held
+        e?.postToPid(pid)
+    }
     let down = CGEvent(keyboardEventSource: src, virtualKey: keyCode, keyDown: true)
     down?.flags = flags
     let up = CGEvent(keyboardEventSource: src, virtualKey: keyCode, keyDown: false)
     up?.flags = flags
     down?.postToPid(pid)
     up?.postToPid(pid)
+    for (flag, code) in modifierKeys.reversed() where flags.contains(flag) {
+        held.remove(flag)
+        let e = CGEvent(keyboardEventSource: src, virtualKey: code, keyDown: false)
+        e?.type = .flagsChanged; e?.flags = held
+        e?.postToPid(pid)
+    }
 }
 
 func typeText(pid: pid_t, text: String) {
@@ -1413,6 +1574,7 @@ func performAction(pid: pid_t, action: [String: Any], map: AXMap, approved: Bool
         _ = AXUIElementSetAttributeValue(el, kAXFocusedAttribute as CFString, kCFBooleanTrue)
     case "menu":
         guard let path = action["path"] as? [String], !path.isEmpty else { throw ActError.message("BAD_ACTION", "menu needs a path") }
+        try checkMenuAim(pid, action, map: map)
         return try pressMenuPath(pid: pid, path: path)
     case "type":
         guard let text = action["text"] as? String else { throw ActError.message("BAD_ACTION", "missing text") }
@@ -1487,11 +1649,26 @@ func performAction(pid: pid_t, action: [String: Any], map: AXMap, approved: Bool
             }
         }
     case "press":
-        guard let key = action["key"] as? String, let code = keyCodes[key.lowercased()] else {
-            throw ActError.message("BAD_KEY", "unknown key")
+        guard let key = action["key"] as? String, let (code, extra) = resolveKey(key) else {
+            throw ActError.message("BAD_KEY", "unknown key: a letter, digit or symbol, or return, tab, space, delete, forwarddelete, escape, home, end, pageup, pagedown, an arrow or f1–f12")
         }
-        let mods = (action["modifiers"] as? [String]) ?? []
-        postKey(pid: pid, keyCode: code, flags: pressModifiersFlags(mods))
+        let given = (action["modifiers"] as? [String]) ?? []
+        let named = given.compactMap(modifierName)
+        guard named.count == given.count else { throw ActError.message("BAD_KEY", "modifiers are cmd, ctrl, alt and shift") }
+        let mods = Set(named + extra)
+        if systemChord(keyAliases[key.lowercased()] ?? key, mods) {
+            throw ActError.message("SYSTEM_SHORTCUT", "that is a system shortcut (switching apps, Spotlight, Spaces, screenshots, log out): it is not sent")
+        }
+        // a ⌘ chord runs as the menu item it stands for, on the window the caller is looking at
+        if let shortcut = shortcutItem(pid, key: keyAliases[key.lowercased()] ?? key, code: code, mods: mods) {
+            try checkMenuAim(pid, action, map: map)
+            if AXUIElementPerformAction(shortcut.item, kAXPressAction as CFString) == .success {
+                return ["via": "menu-shortcut", "menuItem": redacted(shortcut.title)]
+            }
+            shortcutIndex = nil // the menus changed: read them again next time
+        }
+        postKey(pid: pid, keyCode: code, flags: pressModifiersFlags(Array(mods)))
+        if mods.isEmpty, code == 36 { return ["keys": ["return"]] }
     case "click-at":
         try refusePointerIfItRaises(pid)
         if (action["button"] as? String) == "right" { try refuseMenuInBackground(pid) }

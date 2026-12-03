@@ -21,11 +21,20 @@ export function decl(start: string): string {
   return CUHOST.slice(at, end + 3);
 }
 
+/** The source of a top-level constant whose value spans lines and ends with `]` at the line start. */
+export function constant(start: string): string {
+  const at = CUHOST.indexOf(start);
+  if (at < 0) throw new Error(`${start} is not in cuhost.swift`);
+  const end = CUHOST.indexOf("\n]\n", at);
+  return CUHOST.slice(at, end + 3);
+}
+
 /** Compile and run `code` (with Foundation, AppKit and ApplicationServices); its output lines. */
 export function runSwift(code: string): string[] {
   const dir = mkdtempSync(join(tmpdir(), "cuhost-swift-"));
   const file = join(dir, "main.swift");
   writeFileSync(file, `import AppKit\nimport ApplicationServices\nimport Carbon\nimport Foundation\n${code}\n`);
-  execFileSync("xcrun", ["swiftc", "-o", join(dir, "check"), file], { stdio: "ignore" });
+  try { execFileSync("xcrun", ["swiftc", "-o", join(dir, "check"), file], { stdio: "pipe" }); }
+  catch (e) { throw new Error(`swiftc failed:\n${String((e as { stderr?: unknown }).stderr ?? e).slice(0, 2000)}`); }
   return execFileSync(join(dir, "check"), { encoding: "utf8" }).trim().split("\n");
 }
