@@ -523,7 +523,13 @@ function jobList(all: () => readonly Task[], inList: (t: Task) => boolean) {
       .filter((t) => !carriedOn(t))
       .sort((a, b) => Number(pinned(b)) - Number(pinned(a)) || latest(b) - latest(a)),
   );
-  const inArchive = (t: Task) => !t.parentId && t.archived && inList({ ...t, archived: false });
+  // one row per archived line: a job that follows an archived one is under it (bringing it back brings the line)
+  const underArchived = (t: Task) =>
+    [t.follows, t.group].some((id) => {
+      const p = id && id !== t.id ? taskById(id) : undefined;
+      return !!p && p.archived && !p.parentId && p.space === t.space && p.project === t.project;
+    });
+  const inArchive = (t: Task) => !t.parentId && t.archived && inList({ ...t, archived: false }) && !underArchived(t);
   const archived = createMemo(() => all().filter(inArchive).sort((a, b) => (b.finishedAt ?? b.createdAt) - (a.finishedAt ?? a.createdAt)));
   // finished (and merged) jobs fold away under their group after a few minutes; opening one
   // doesn't move it back up: it shows where it is, in its group's done fold

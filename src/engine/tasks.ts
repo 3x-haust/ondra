@@ -4138,13 +4138,34 @@ export function markRead(id: string) {
   if (hostOfTask(id)) return markFarRead(id);
   updateTask(id, (x) => (x.unread = false));
 }
+/** A job and every job down its line (its follow-ups, the tickets of its group, and theirs), archived or not. */
+export function lineDown(id: string): string[] {
+  const head = taskById(id);
+  if (!head) return [];
+  const out = [id];
+  const seen = new Set(out);
+  for (let i = 0; i < out.length; i++) {
+    const up = out[i];
+    for (const x of state.tasks)
+      if (!seen.has(x.id) && !x.parentId && (x.follows === up || x.group === up) && x.space === head.space && x.project === head.project) {
+        seen.add(x.id);
+        out.push(x.id);
+      }
+  }
+  return out;
+}
+/** Archives (or brings back) a job with its whole line: a routine's runs go away together, not one by one. */
 export function archiveTask(id: string, on = true, o: { quiet?: boolean } = {}) {
   { const r = far(id, "archiveTask", [id, on]); if (r) return r as never; }
-  updateTask(id, (t) => {
-    t.archived = on;
-    if (on) t.pinned = false;
+  const ids = lineDown(id);
+  batch(() => {
+    for (const x of ids)
+      updateTask(x, (t) => {
+        t.archived = on;
+        if (on) t.pinned = false;
+      });
   });
-  if (on && !o.quiet) toast(tr("보관했어요"), "info", { label: tr("되돌리기"), run: () => archiveTask(id, false) });
+  if (on && !o.quiet) toast(ids.length > 1 ? tr("작업 {n}개를 보관했어요", { n: ids.length }) : tr("보관했어요"), "info", { label: tr("되돌리기"), run: () => archiveTask(id, false) });
 }
 export function renameTask(id: string, title: string) {
   { const r = far(id, "renameTask", [id, title]); if (r) return r as never; }

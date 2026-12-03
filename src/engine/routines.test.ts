@@ -8,7 +8,7 @@ import { CAPTAIN_SYSTEM } from "./prompts";
 import { eventText, newEvents, parseEvents } from "./routineEvents";
 import { addRoutine, ALARM_LATE, idleRun, NOTHING, pollRoutine, quietRun, ringAlarm, routineById, routineLine, runRoutine, runMessage, saidNothing, saveRoutine, settleRun, SNOOZE_MIN, snoozeAlarm, tickRoutines } from "./routines";
 import { dayTime, describeWhen, nextRun, parseWhen } from "./routineTime";
-import { agentOf, markLimited } from "./tasks";
+import { agentOf, archiveTask, lineDown, markLimited } from "./tasks";
 import { refreshLimits } from "../state/limits";
 import { markDead } from "./rpc";
 
@@ -158,6 +158,21 @@ describe("routine runs", () => {
     saveRoutine(r.id, { nextAt: 0 });
     await tickRoutines(Date.now());
     expect(routineById(r.id)!.runs).toBe(2);
+  });
+
+  it("archiving a routine's line puts every run away, and one row stands for it in the archive", () => {
+    const r = make();
+    const ids: string[] = [];
+    for (let i = 0; i < 3; i++) {
+      const id = runRoutine(r.id, { manual: true })!;
+      setState("tasks", (x) => x.id === id, { status: "done" });
+      ids.push(id);
+    }
+    expect(lineDown(ids[0])).toEqual(ids);
+    archiveTask(ids[0], true, { quiet: true });
+    expect(ids.map((id) => taskById(id)!.archived)).toEqual([true, true, true]);
+    archiveTask(ids[0], false);
+    expect(ids.map((id) => taskById(id)!.archived)).toEqual([false, false, false]);
   });
 
   it("a run with nothing to report is put away quietly", () => {
