@@ -653,3 +653,15 @@ process.stdin.on("data", c => { buf += c; let nl;
     await session.stop();
   });
 });
+
+describe("tooltips", () => {
+  it("are shown as the element's tip, and find an icon button by them", () => {
+    const obs = new HostObservation();
+    const out = obs.accept({ id: "w", role: "AXWindow", children: [
+      { id: "trash", role: "AXButton", desc: "trash", help: "Delete everything", actions: ["AXPress"] },
+      { id: "ins", role: "AXButton", title: "Insert Row", help: "Adds a row at the top", actions: ["AXPress"] },
+    ] }, true);
+    expect(out.text).toBe('[1] window\n  [2] button "trash" tip "Delete everything"\n  [3] button "Insert Row" tip "Adds a row at the top"');
+    expect(obs.locate("delete everything")).toEqual({ id: "trash", tied: [] });
+  });
+});

@@ -263,7 +263,9 @@ export class HostObservation {
     const hits: Hit[] = [];
     const walk = (n: HostNode, up: HostNode[]) => {
       if (n.role !== "AXWindow") {
-        const own = [n.title, n.desc, n.placeholder, n.role === "AXStaticText" || TEXT_ROLES.has(n.role) ? n.value : undefined]
+        const own = [n.title, n.desc, n.placeholder, n.role === "AXStaticText" || TEXT_ROLES.has(n.role) ? n.value : undefined,
+          // a tooltip names an icon button better than its symbol's description does
+          n.help]
           .filter((v): v is string => typeof v === "string").map(squash);
         const acts = ACTING.has(n.role) || Array.isArray(n.actions);
         let score = own.includes(p) ? 4 : own.some((v) => v.includes(p)) ? 2 : 0;

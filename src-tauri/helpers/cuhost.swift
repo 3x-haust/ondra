@@ -399,7 +399,7 @@ let kBatch: [String] = [
     kAXRoleAttribute, kAXSubroleAttribute, kAXTitleAttribute, kAXDescriptionAttribute,
     kAXPlaceholderValueAttribute, kAXValueAttribute, kAXEnabledAttribute, kAXFocusedAttribute,
     kAXIdentifierAttribute, kAXChildrenAttribute, kAXPositionAttribute, kAXSizeAttribute,
-    kAXSelectedTextAttribute,
+    kAXSelectedTextAttribute, kAXHelpAttribute,
 ]
 let kTextRoles: Set<String> = ["AXTextField", "AXTextArea", "AXComboBox", "AXSlider", "AXIncrementor"]
 let kClipRoles: Set<String> = ["AXScrollArea", "AXTable", "AXOutline", "AXList", "AXBrowser"]
@@ -408,6 +408,8 @@ struct Attrs {
     var role = "AXUnknown", subrole: String?, title: String?, desc: String?, placeholder: String?
     var value: CFTypeRef?, enabled: Bool?, focused: Bool?, ident: String?
     var children: [AXUIElement] = [], frame: CGRect?, selection: String?
+    /// the element's tooltip (AXHelp): what hovering it would show, read without a pointer
+    var help: String?
 }
 
 func readAttrs(_ el: AXUIElement) -> Attrs {
@@ -427,6 +429,7 @@ func readAttrs(_ el: AXUIElement) -> Attrs {
         if !secure, AXUIElementCopyAttributeValue(el, kAXValueAttribute as CFString, &v) == .success { out.value = v }
         out.enabled = axBool(el, kAXEnabledAttribute); out.focused = axBool(el, kAXFocusedAttribute)
         out.ident = axString(el, kAXIdentifierAttribute); out.children = axChildren(el); out.frame = axFrame(el)
+        out.help = axString(el, kAXHelpAttribute)
         return out
     }
     // A failed attribute comes back as an AXValue of type kAXValueAXErrorType.
@@ -443,6 +446,7 @@ func readAttrs(_ el: AXUIElement) -> Attrs {
     out.ident = get(8) as? String; out.children = (get(9) as? [AXUIElement]) ?? []
     out.frame = frameFrom(get(10), get(11))
     out.selection = secure ? nil : get(12) as? String
+    out.help = get(13) as? String
     return out
 }
 
@@ -475,6 +479,10 @@ func elementNode(_ el: AXUIElement, key parentKey: String, map: AXMap, depth: In
     if !secure, let raw = a.selection, !raw.isEmpty {
         let sel = redacted(raw)
         node["selection"] = sel.count > 200 ? String(sel.prefix(200)) + "…" : sel
+    }
+    // a tooltip that says more than the element's own name (an icon button's only words)
+    if let h = a.help.map({ plain(redacted($0)) }), !h.isEmpty, ![a.title, a.desc].contains(where: { $0.map(plain) == h }) {
+        node["help"] = h.count > 200 ? String(h.prefix(200)) + "…" : h
     }
     if a.enabled == false { node["enabled"] = false }
     if a.focused == true { node["focused"] = true }

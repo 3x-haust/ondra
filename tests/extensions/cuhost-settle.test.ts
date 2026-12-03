@@ -3,7 +3,7 @@
 // After Return or a menu command it waits longer (a form sends, a dialog comes up). Windows and
 // sheets the action brought up are named with their buttons.
 import { describe, expect, it } from "vitest";
-import { decl } from "./cuhost-swift";
+import { CUHOST, decl } from "./cuhost-swift";
 
 describe("the helper's settle", () => {
   it("waits on notifications and on what the user would see, longer after Return or a menu", () => {
@@ -26,5 +26,14 @@ describe("the helper's settle", () => {
     expect(act).toContain('info["openedWindows"] = opened');
     expect(act.indexOf("settle(pid: pid_t(pidN), long: long)")).toBeLessThan(act.indexOf("openedWindows(pid_t(pidN), before: windowsBefore)"));
     expect(decl("func buttonNames(")).toContain('"AXCloseButton", "AXMinimizeButton", "AXZoomButton"');
+  });
+});
+
+describe("tooltips in the helper's tree", () => {
+  it("reads AXHelp with the other attributes in one round trip, and keeps it only when it says more than the name", () => {
+    const batch = CUHOST.slice(CUHOST.indexOf("let kBatch: [String] = ["), CUHOST.indexOf("let kTextRoles"));
+    expect(batch).toContain("kAXSelectedTextAttribute, kAXHelpAttribute,");
+    expect(decl("func readAttrs(")).toContain("out.help = get(13) as? String");
+    expect(decl("func elementNode(")).toContain('node["help"] = h.count > 200');
   });
 });

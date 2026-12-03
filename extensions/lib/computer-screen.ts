@@ -68,6 +68,8 @@ function describe(n: HostNode): { text: string; quiet: boolean; name?: string } 
     else if (v !== name) parts.push(`= ${q(v, 6000)}`);
   }
   if (str(n.placeholder)) parts.push(`placeholder ${q(String(n.placeholder), 120)}`);
+  // its tooltip, read without hovering: often an icon button's only words
+  if (str(n.help)) parts.push(`tip ${q(String(n.help), 200)}`);
   if (str(n.selection)) parts.push(`selected ${q(String(n.selection), 200)}`);
   if (n.secure === true) parts.push("password");
   if (n.focused === true) parts.push("focused");
