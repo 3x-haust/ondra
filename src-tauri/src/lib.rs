@@ -268,6 +268,7 @@ pub fn run() {
                     let _ = w.set_position(tauri::LogicalPosition::new(-6000.0, -6000.0));
                 }
             }
+            browser::move_recipes(app.handle());
             #[cfg(target_os = "macos")]
             chrome::launch(app.handle());
             let bound = keys::load(app.handle());

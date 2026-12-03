@@ -385,7 +385,7 @@ pub fn migrate_old_browser(app: &AppHandle) {
         let name = e.file_name().to_string_lossy().to_string();
         let (profile, dir) = if name == "profile" { ("home".to_string(), path.join("Default")) } else { (crate::browser::space_key(&name), path.join("profile").join("Default")) };
         let moved = !dir.is_dir() || import_into(app, &profile, &dir, Some(mock), true, true, false).is_ok_and(|d| d.skipped.is_empty());
-        if moved {
+        if moved && !path.join("recipes").exists() {
             let _ = std::fs::remove_dir_all(&path);
         }
     }

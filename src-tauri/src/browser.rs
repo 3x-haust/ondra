@@ -380,6 +380,36 @@ pub fn stop(app: &AppHandle) {
     }
 }
 
+fn merge_into(from: &std::path::Path, to: &std::path::Path) -> bool {
+    if !to.exists() {
+        if let Some(parent) = to.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        return std::fs::rename(from, to).is_ok();
+    }
+    let Ok(list) = std::fs::read_dir(from) else { return false };
+    let mut all = true;
+    for e in list.flatten() {
+        let dest = to.join(e.file_name());
+        let moved = if e.path().is_dir() { merge_into(&e.path(), &dest) } else { dest.exists() || std::fs::rename(e.path(), &dest).is_ok() };
+        all &= moved;
+    }
+    if all {
+        let _ = std::fs::remove_dir_all(from);
+    }
+    all
+}
+
+pub fn move_recipes(app: &AppHandle) {
+    let data = crate::engine::data_dir(app);
+    for e in std::fs::read_dir(data.join("browser")).into_iter().flatten().flatten() {
+        let old = e.path().join("recipes");
+        if old.is_dir() {
+            merge_into(&old, &data.join("recipes").join(space_key(&e.file_name().to_string_lossy())));
+        }
+    }
+}
+
 pub fn session_for(worker_id: &str, port: Option<u16>) -> String {
     match port {
         Some(p) => format!("w-{worker_id}-{p}"),
@@ -424,4 +454,34 @@ pub async fn browser_release(app: AppHandle, worker_id: String, space: Option<St
         }
     })
     .await;
+}
+
+#[cfg(test)]
+mod recipe_tests {
+    use super::merge_into;
+
+    #[test]
+    fn merges_recipes_without_losing_any() {
+        let root = std::env::temp_dir().join(format!("ondra-recipes-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let from = root.join("browser/home/recipes");
+        let to = root.join("recipes/home");
+        std::fs::create_dir_all(from.join("a.com")).unwrap();
+        std::fs::create_dir_all(to.join("a.com")).unwrap();
+        std::fs::write(from.join("a.com/old.sh"), "old").unwrap();
+        std::fs::write(from.join("a.com/both.sh"), "from old").unwrap();
+        std::fs::write(to.join("a.com/both.sh"), "kept").unwrap();
+        std::fs::create_dir_all(from.join("b.com")).unwrap();
+        std::fs::write(from.join("b.com/x.json"), "x").unwrap();
+        assert!(merge_into(&from, &to));
+        assert_eq!(std::fs::read_to_string(to.join("a.com/old.sh")).unwrap(), "old");
+        assert_eq!(std::fs::read_to_string(to.join("a.com/both.sh")).unwrap(), "kept");
+        assert_eq!(std::fs::read_to_string(to.join("b.com/x.json")).unwrap(), "x");
+        let fresh = root.join("recipes/new");
+        std::fs::create_dir_all(root.join("browser/s2/recipes/c.com")).unwrap();
+        std::fs::write(root.join("browser/s2/recipes/c.com/y"), "y").unwrap();
+        assert!(merge_into(&root.join("browser/s2/recipes"), &fresh));
+        assert_eq!(std::fs::read_to_string(fresh.join("c.com/y")).unwrap(), "y");
+        let _ = std::fs::remove_dir_all(&root);
+    }
 }
