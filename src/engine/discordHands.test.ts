@@ -51,6 +51,7 @@ describe("the Discord agent's hands", () => {
   });
 
   it("delete one message or several, saying which failed", async () => {
+    vi.spyOn(native, "discordApi").mockRejectedValue("디스코드가 거절했어요 (403 Forbidden): Missing Permissions");
     const del = vi.spyOn(native, "discordDelete").mockImplementation(async (_c, id) => {
       if (id === "m3") throw "디스코드가 거절했어요 (404 Not Found): Unknown Message";
     });
