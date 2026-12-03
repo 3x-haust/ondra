@@ -271,6 +271,16 @@ def click_inside_a_frame(b):
     expect(ok and b.ev("hits.inner") == 1, out)
 
 
+@check
+def click_with_a_ref_from_before_a_navigation_is_stale(b):
+    b.open("stale.html")
+    ref = b.ref("button", "Next")
+    ok, out, _ = b.ab("wait", "--url", "**/stale-b.html")
+    expect(ok, out)
+    ok, out, _ = b.ab("click", ref)
+    expect(not ok and "stale" in out and b.ev("hits.next") == 0, f"{ok} {out}")
+
+
 # ───────────── C: native lists ─────────────
 
 

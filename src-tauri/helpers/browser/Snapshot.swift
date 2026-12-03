@@ -281,10 +281,13 @@ extension Daemon {
     }
 
     /// A ref's element now. A node the page replaced is found again by its role and name
-    /// when exactly one matches.
+    /// when exactly one matches, and only while the page is the one the ref was made on.
     func resolveRef(_ tab: Tab, _ ref: String) throws -> String {
-        guard let entry = tab.with({ tab.refs[ref] }) else {
-            throw BrowserError("Unknown ref: \(ref)")
+        let (found, resets, staleUpTo) = tab.with { (tab.refs[ref], tab.refResets, tab.staleUpTo) }
+        let stale = "\(ref) is stale: the page changed (navigated or reloaded) since the snapshot that made it; take a new snapshot and use its refs"
+        guard let entry = found else {
+            if let n = Int(ref.dropFirst()), n <= staleUpTo { throw BrowserError(stale) }
+            throw BrowserError("Unknown ref: \(ref) (take a snapshot: refs come from it)")
         }
         if let r = try? cdp.call("DOM.resolveNode", ["backendNodeId": entry.backendId], session: tab.sessionId),
            let oid = r.obj("object")?.str("objectId") {
@@ -292,6 +295,8 @@ extension Daemon {
             if connected { return oid }
         }
         let (nodes, _) = try axTree(tab)
+        // a new document came in meanwhile: its look-alike is not the element the ref named
+        if tab.with({ tab.refResets }) != resets { throw BrowserError(stale) }
         let same = nodes.values.filter {
             $0.bool("ignored") != true && $0.obj("role")?.str("value") == entry.role
                 && ($0.obj("name")?["value"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines) == entry.name
@@ -301,7 +306,8 @@ extension Daemon {
         guard same.count == 1, let b = same[0].int("backendDOMNodeId") else {
             throw BrowserError("\(ref) (\(entry.role) \"\(entry.name)\") now matches \(same.count) elements; take a new snapshot")
         }
-        tab.with {
+        try tab.with {
+            if tab.refResets != resets { throw BrowserError(stale) }
             tab.refOf[entry.backendId] = nil
             tab.refOf[b] = ref
             tab.refs[ref] = RefEntry(backendId: b, role: entry.role, name: entry.name)

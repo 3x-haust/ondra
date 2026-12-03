@@ -43,6 +43,10 @@ final class Tab {
     var refs: [String: RefEntry] = [:]
     var refOf: [Int: String] = [:]
     var nextRef = 1
+    /// how often the refs were reset (a new document): a ref resolved across a reset is stale
+    var refResets = 0
+    /// the highest ref handed out before the last reset: such a ref is stale, not unknown
+    var staleUpTo = 0
 
     // network
     var requests: [String: NetRequest] = [:]
@@ -75,6 +79,8 @@ final class Tab {
     }
 
     func resetRefs() {
+        staleUpTo = max(staleUpTo, nextRef - 1)
+        refResets += 1
         refs = [:]
         refOf = [:]
         nextRef = 1
