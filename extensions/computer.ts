@@ -183,11 +183,15 @@ function stepLine(r: Record<string, unknown>): string {
     : a.typed === "unchanged" ? "; the field did not change, so the text went nowhere: click the field first, or use set-value"
     : "";
   const keys = Array.isArray(a.keys) && a.keys.length ? `; its line breaks and tabs went as the ${[...new Set(a.keys as string[])].join(" and ")} key${a.keys.length > 1 ? "s" : ""}` : "";
+  const opened = Array.isArray(a.opened) && a.opened.length
+    ? `; it brought up ${(a.opened as { kind: string; title?: string; buttons: string[] }[]).map((w) =>
+      `a ${w.kind}${w.title ? ` “${w.title}”` : ""}${w.buttons.length ? ` with buttons ${w.buttons.map((b) => `“${b}”`).join(", ")}` : ""}`).join(" and ")}`
+    : "";
   const read = a.verified === false ? `; but the field reads ${typeof a.valueNow === "string" ? `“${a.valueNow}”` : "something else"} now, not that value` : "";
   const again = typeof a.pressAgain === "string"
     ? `. “${a.pressAgain}” is on screen again, as before the prompt it brought up: that earlier press was probably swallowed. Unless the screen shows its result, press “${a.pressAgain}” again`
     : "";
-  return `${what}: done${via}, ${effect}${typed}${keys}${read}${front}${again}`;
+  return `${what}: done${via}, ${effect}${typed}${keys}${read}${opened}${front}${again}`;
 }
 
 export default function (pi: any) {
@@ -350,11 +354,13 @@ export default function (pi: any) {
     const r = await hostSession!.steps(steps.map((x) => ({ ...x })), signal, confirmOf(ctx));
     const done = (r.steps as Record<string, unknown>[]) ?? [];
     const failed = r.failed as { step: number; error: string } | undefined;
+    const halted = r.halted as { step: number; why: string } | undefined;
     const lines = done.map((d, i) => `${i + 1}. ${stepLine(d)}`);
     if (failed) lines.push(`${failed.step}. ${steps[failed.step - 1].kind} failed: ${failed.error}${r.skipped ? ` — the ${r.skipped} after it were not run` : ""}`);
+    if (halted) lines.push(`Stopped after step ${halted.step}: ${halted.why}; the ${r.skipped} after it were not run. Answer what came up, then go on with refs from the screen now`);
     const out = result(`${lines.join("\n")}\n${screenBlock(r)}`);
     const label = done.find((d) => typeof d.label === "string")?.label;
-    return { ...out, ...(failed ? { isError: true } : {}), ...(typeof label === "string" && !out.isError ? { details: { label } } : {}) };
+    return { ...out, ...(failed || halted ? { isError: true } : {}), ...(typeof label === "string" && !out.isError ? { details: { label } } : {}) };
   }
 
   async function execute(input: ComputerInput, signal?: AbortSignal, ctx?: ComputerContext) {

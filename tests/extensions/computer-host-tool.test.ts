@@ -30,7 +30,8 @@ process.stdin.on("data", c => { buf += c; let nl;
     else if (r.op === "observe") res = { tree: tree("a"), env: ENV };
     else if (r.op === "act") res = { actionMs: 5, env: ENV, backgroundPreserved: true, tree: tree(r.action.kind === "set-value" ? r.action.value : r.action.kind === "type" && r.action.text !== "lost" ? r.action.text : "a"),
       ...(r.action.kind === "type" ? (r.action.text.includes("\\n") ? { via: "keys", keys: ["return"] } : { via: "ax-insert", typed: r.action.text === "lost" ? "unchanged" : "complete" }) : {}),
-      ...(r.action.kind === "set-value" && r.action.value === "7" ? { via: "ax", verified: false, valueNow: "17" } : {}) };
+      ...(r.action.kind === "set-value" && r.action.value === "7" ? { via: "ax", verified: false, valueNow: "17" } : {}),
+      ...(r.action.kind === "press-action" && r.action.count === 2 ? { via: "ax", openedWindows: [{ kind: "dialog", title: "Delete?", buttons: ["Delete", "Cancel"] }] } : {}) };
     else if (r.op === "look") res = { matchedTree: ${JSON.stringify(matchedTree)}, image: { mimeType: "image/png", data: ${JSON.stringify(png)}, width: 1, height: 1 }, env: ENV };
     else res = { env: ENV };
     process.stdout.write(JSON.stringify({ version: 1, id: r.id, ok: true, result: res }) + "\\n");
@@ -80,6 +81,13 @@ describe("computer tool — host background mode", () => {
     expect(text(await call({ action: "act", input: { kind: "type", ref: 2, text: "lost" } }))).toMatch(/^type \[2\]: done \(ax-insert\), screen changed; the field did not change, so the text went nowhere/);
     expect(text(await call({ action: "act", input: { kind: "type", ref: 2, text: "a\nb" } }))).toContain("its line breaks and tabs went as the return key");
     expect(text(await call({ action: "act", input: { kind: "set-value", ref: 2, value: "7" } }))).toMatch(/^set-value \[2\]: done \(ax\), screen changed; but the field reads “17” now, not that value/);
+    await call({ action: "stop" });
+  });
+
+  it("names a window the action brought up, with its buttons", async () => {
+    const { call } = load();
+    await call({ action: "start", app: "TextEdit" });
+    expect(text(await call({ action: "act", input: { kind: "click", ref: 3, count: 2 } }))).toMatch(/^click \[3\] “Go”: done \(ax\), [^\n]*; it brought up a dialog “Delete\?” with buttons “Delete”, “Cancel”\n/);
     await call({ action: "stop" });
   });
 

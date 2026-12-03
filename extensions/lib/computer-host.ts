@@ -540,6 +540,14 @@ export class ComputerHostSession {
           const { observation, observationError, ...step } = r;
           done.push(step);
           if (i === actions.length - 1) return { steps: done, ...(observation ? { observation } : { observationError }) };
+          // a window came up: later steps that name elements by ref were aimed at the screen
+          // before it (steps that find by name, or wait, still read the screen as it is)
+          const opened = isRecord(step.action) && Array.isArray(step.action.opened) ? step.action.opened as { title?: string; kind: string }[] : [];
+          if (opened.length && actions.slice(i + 1).some((a) => a.ref !== undefined || (isRecord(a.from) && a.from.ref !== undefined))) {
+            const what = opened.map((w) => `${w.kind}${w.title ? ` “${w.title}”` : ""}`).join(", ");
+            return { steps: done, halted: { step: i + 1, why: `a ${what} came up, and the steps after it named elements of the screen before it` },
+              skipped: actions.length - i - 1, observation: await this.showNow(signal) };
+          }
         } catch (e) {
           // what has happened so far stays done; show the screen as it is now
           const error = (e as Error).message;
@@ -672,6 +680,11 @@ export class ComputerHostSession {
       }
       if (button && seen.changed && !this.obs.hasButton(button)) this.pressedAway = button;
     }
+    // a dialog, sheet or window the action brought up, with its buttons: answerable at once
+    const opened = Array.isArray(r.openedWindows) ? r.openedWindows.filter(isRecord).slice(0, 4).map((w) => ({
+      kind: typeof w.kind === "string" ? w.kind : "window", ...(typeof w.title === "string" ? { title: w.title } : {}),
+      buttons: Array.isArray(w.buttons) ? w.buttons.filter((b): b is string => typeof b === "string").slice(0, 8) : [],
+    })) : [];
     // Delivery is not success: an unchanged tree after the action means it probably did nothing.
     const effect = action.kind === "fill-secret" ? "delivered" : seen ? (seen.changed ? "changed" : "no_change") : "unknown";
     const observation = seen && show ? (({ changed: _, ...snap }) => snap)(seen) : undefined;
@@ -682,6 +695,7 @@ export class ComputerHostSession {
         ...(typeof r.typed === "string" ? { typed: r.typed } : {}),
         ...(Array.isArray(r.keys) && r.keys.length ? { keys: r.keys.filter((k): k is string => typeof k === "string") } : {}),
         ...(r.verified === false ? { verified: false, ...(typeof r.valueNow === "string" ? { valueNow: r.valueNow } : {}) } : {}),
+        ...(opened.length ? { opened } : {}),
         ...(r.selfActivated ? { selfActivated: true, restored: r.restored === true } : {}),
         ...(r.dropInApp === false ? { dropOutside: true } : {}),
         ...(r.raisedOverUser === true ? { raisedOverUser: true, orderRestored: r.orderRestored === true } : {}),

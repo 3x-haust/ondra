@@ -565,3 +565,58 @@ process.stdin.on("data", c => { buf += c; let nl;
     await session.stop();
   });
 });
+
+describe("windows an action brought up", () => {
+  function sheetHelper(): { path: string; log: string } {
+    const dir = mkdtempSync(join(tmpdir(), "cuhost-sheet-"));
+    const path = join(dir, "h.mjs"), log = join(dir, "acts.jsonl");
+    writeFileSync(path, `
+import { appendFileSync } from "node:fs";
+const env = { frontmostApp: "a", frontmostPid: 1, frontmostWindowId: 5, mouse: { x: 1, y: 2 } };
+let sheet = false, buf = "";
+const tree = () => ({ id: "w", role: "AXWindow", title: "Doc", children: [
+  { id: "close", role: "AXButton", title: "Close", actions: ["AXPress"] },
+  { id: "title", role: "AXTextField", title: "Title", value: "", settable: true },
+  ...(sheet ? [{ id: "sh", role: "AXSheet", children: [
+    { id: "save", role: "AXButton", title: "Save", actions: ["AXPress"] }, { id: "dont", role: "AXButton", title: "Don't Save", actions: ["AXPress"] } ] }] : []) ] });
+process.stdin.setEncoding("utf8");
+process.stdin.on("data", c => { buf += c; let nl;
+  while ((nl = buf.indexOf("\\n")) >= 0) { const line = buf.slice(0, nl); buf = buf.slice(nl + 1); if (!line.trim()) continue;
+    const req = JSON.parse(line); let result = { env };
+    if (req.op === "launch") result = { pid: 42, env, backgroundPreserved: true };
+    if (req.op === "observe") result = { tree: tree(), env };
+    if (req.op === "act") {
+      appendFileSync(${JSON.stringify(log)}, JSON.stringify(req.action) + "\\n");
+      const opens = req.action.ref === "close" && !sheet;
+      if (opens) sheet = true;
+      if (req.action.ref === "dont") sheet = false;
+      result = { tree: tree(), env, backgroundPreserved: true, via: "ax",
+        ...(opens ? { openedWindows: [{ kind: "sheet", title: "Save changes?", buttons: ["Save", "Don't Save"] }] } : {}) };
+    }
+    process.stdout.write(JSON.stringify({ version: 1, id: req.id, ok: true, result }) + "\\n");
+  }
+});
+`);
+    return { path, log };
+  }
+
+  it("names it with its buttons, and stops the steps that named elements of the screen before it", async () => {
+    const { path, log } = sheetHelper();
+    const helper = new ComputerHostHelper(process.execPath, [path]);
+    helper.start();
+    const session = new ComputerHostSession(helper);
+    await session.start("Doc");
+    const r = await session.steps([{ kind: "click", ref: 2 }, { kind: "set-value", ref: 3, value: "x" }]) as Record<string, any>;
+    expect(r.steps[0].action.opened).toEqual([{ kind: "sheet", title: "Save changes?", buttons: ["Save", "Don't Save"] }]);
+    expect(r).toMatchObject({ halted: { step: 1 }, skipped: 1 });
+    expect(r.halted.why).toBe("a sheet “Save changes?” came up, and the steps after it named elements of the screen before it");
+    expect(r.observation.text).toContain('button "Don\'t Save"');
+    expect(readFileSync(log, "utf8").trim().split("\n").map((l) => JSON.parse(l).ref)).toEqual(["close"]);
+    // steps that find by name read the screen as it is: they go on
+    await session.steps([{ kind: "click", find: "Don't Save" }]);
+    const on = await session.steps([{ kind: "click", ref: 2 }, { kind: "click", find: "Don't Save" }]) as Record<string, any>;
+    expect(on.halted).toBeUndefined();
+    expect(on.failed).toBeUndefined();
+    await session.stop();
+  });
+});

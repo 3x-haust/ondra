@@ -1940,7 +1940,10 @@ func observer(for pid: pid_t) -> AXObserver? {
     for n in [kAXValueChangedNotification, kAXFocusedUIElementChangedNotification, kAXUIElementDestroyedNotification,
               kAXCreatedNotification, kAXSelectedTextChangedNotification, kAXTitleChangedNotification,
               kAXWindowCreatedNotification, kAXSelectedChildrenChangedNotification, kAXSelectedRowsChangedNotification,
-              kAXRowCountChangedNotification, kAXMenuOpenedNotification, kAXLayoutChangedNotification] {
+              kAXRowCountChangedNotification, kAXMenuOpenedNotification, kAXLayoutChangedNotification,
+              kAXFocusedWindowChangedNotification, kAXSheetCreatedNotification, kAXMenuClosedNotification,
+              // web content's own: a live region spoke, a section opened, a page finished loading
+              "AXLiveRegionChanged", "AXExpandedChanged", "AXLoadComplete", "AXElementBusyChanged"] {
         _ = AXObserverAddNotification(o, app, n as CFString, nil)
     }
     CFRunLoopAddSource(CFRunLoopGetCurrent(), AXObserverGetRunLoopSource(o), .defaultMode)
@@ -1948,20 +1951,86 @@ func observer(for pid: pid_t) -> AXObserver? {
     return o
 }
 
-/// Returns how long it waited. Quiet = no notification for 30 ms (after a 30 ms
-/// floor, since some changes post nothing); never longer than 600 ms.
-func settle(pid: pid_t) -> Double {
+/// What the user would see change after an action, in a few reads: the app's key window and
+/// focused element, how many windows it has, the key window's title and child count, and the
+/// focused element's value. Some changes post no notification; this still moves.
+func settleFingerprint(_ pid: pid_t) -> [String] {
+    let app = AXUIElementCreateApplication(pid)
+    guard let v = axMany(app, [kAXFocusedWindowAttribute, kAXFocusedUIElementAttribute, kAXWindowsAttribute]) else { return [] }
+    let win = v[0].value.flatMap { CFGetTypeID($0) == AXUIElementGetTypeID() ? ($0 as! AXUIElement) : nil }
+    let focus = v[1].value.flatMap { CFGetTypeID($0) == AXUIElementGetTypeID() ? ($0 as! AXUIElement) : nil }
+    var out = [win.map { String(CFHash($0)) } ?? "-", focus.map { String(CFHash($0)) } ?? "-", String((v[2].value as? [AnyObject])?.count ?? -1)]
+    if let w = win, let wv = axMany(w, [kAXTitleAttribute, kAXChildrenAttribute]) {
+        out.append(wv[0].value as? String ?? ""); out.append(String((wv[1].value as? [AnyObject])?.count ?? -1))
+    }
+    if let f = focus, !elementIsSecure(f) { out.append(String((axString(f, kAXValueAttribute) ?? "").prefix(200))) }
+    return out
+}
+
+/// Returns how long it waited. Settled = no notification for 30 ms and nothing the user would see
+/// (settleFingerprint) changed for 60 ms; never longer than 800 ms. `long`: after Return or a menu
+/// command (a form sends, a dialog comes up): up to 2 s, and at least 300 ms if the app said nothing.
+func settle(pid: pid_t, long: Bool = false) -> Double {
     let t0 = nowMs()
-    guard observer(for: pid) != nil else { usleep(60_000); return nowMs() - t0 }
-    var seen = axNotifications, last = t0
-    while true {
+    guard observer(for: pid) != nil else { usleep(long ? 300_000 : 60_000); return nowMs() - t0 }
+    let start = axNotifications
+    var seen = start, last = t0
+    var looks = settleFingerprint(pid), looksAt = t0, readAt = t0
+    while !callerGone() {
         CFRunLoopRunInMode(.defaultMode, 0.005, true)
-        let now = nowMs()
+        var now = nowMs()
         if axNotifications != seen { seen = axNotifications; last = now }
-        if now - t0 >= 30 && now - last >= 30 { break }
-        if now - t0 >= 600 { break }
+        if now - readAt >= 30 {
+            let p = settleFingerprint(pid)
+            now = nowMs(); readAt = now
+            if p != looks { looks = p; looksAt = now }
+        }
+        let floor = long && axNotifications == start ? 300.0 : 30.0
+        if now - t0 >= floor && now - last >= 30 && now - looksAt >= 60 { break }
+        if now - t0 >= (long ? 2000 : 800) { break }
     }
     return nowMs() - t0
+}
+
+// ───────────────────────── windows an action opened ─────────────────────────
+// A dialog, sheet or panel that came up in answer to an action is named with its buttons, so the
+// caller can answer it at once instead of reading the screen again to find out.
+
+/// The app's windows and the sheets on them.
+func windowsAndSheets(_ pid: pid_t) -> [AXUIElement] {
+    appWindows(pid).flatMap { w in [w] + axChildren(w).filter { axString($0, kAXRoleAttribute) == "AXSheet" } }
+}
+
+/// Up to `limit` names of the plain buttons in a window (not its close/minimise/zoom buttons).
+func buttonNames(_ root: AXUIElement, limit: Int = 8) -> [String] {
+    var out: [String] = []
+    var stack = [(root, 0)], seen = 0
+    while let (el, depth) = stack.popLast(), out.count < limit, seen < 400 {
+        seen += 1
+        guard let v = axMany(el, [kAXRoleAttribute, kAXSubroleAttribute, kAXTitleAttribute, kAXDescriptionAttribute, kAXChildrenAttribute]) else { continue }
+        let role = v[0].value as? String ?? ""
+        if role == kAXButtonRole, !["AXCloseButton", "AXMinimizeButton", "AXZoomButton", "AXFullScreenButton"].contains(v[1].value as? String ?? ""),
+           let name = [v[2].value as? String, v[3].value as? String].compactMap({ $0 }).first(where: { !$0.isEmpty }) {
+            out.append(redacted(name))
+        }
+        if depth < 8 { stack.append(contentsOf: ((v[4].value as? [AXUIElement]) ?? []).reversed().map { ($0, depth + 1) }) }
+    }
+    return out
+}
+
+/// The windows and sheets in `now` that were not in `before`, each with its title, kind and buttons.
+func openedWindows(_ pid: pid_t, before: [AXUIElement]) -> [[String: Any]] {
+    windowsAndSheets(pid).filter { w in !before.contains { CFEqual($0, w) } }.prefix(4).compactMap { w in
+        let role = axString(w, kAXRoleAttribute) ?? ""
+        let sub = axString(w, kAXSubroleAttribute) ?? ""
+        let title = redacted(axString(w, kAXTitleAttribute) ?? "")
+        let buttons = buttonNames(w)
+        guard !title.isEmpty || !buttons.isEmpty else { return nil }
+        let kind = role == "AXSheet" ? "sheet" : ["AXDialog", "AXSystemDialog"].contains(sub) ? "dialog" : sub == "AXFloatingWindow" ? "panel" : "window"
+        var out: [String: Any] = ["kind": kind, "buttons": buttons]
+        if !title.isEmpty { out["title"] = title }
+        return out
+    }
 }
 
 /// Waits for the app to change (any of its AX notifications), then for it to go quiet; at most
@@ -3365,12 +3434,20 @@ func handle(_ req: [String: Any]) -> [String: Any] {
         axNotifications = 0
         var info: [String: Any] = [:]
         let aboveBefore = pidsAboveFront()
+        let windowsBefore = windowsAndSheets(pid_t(pidN))
         do { info = try performAction(pid: pid_t(pidN), action: action, map: map, approved: approved) }
         catch ActError.message(let code, let msg) { _ = keepUserWindowOnTop(pid_t(pidN), aboveBefore); return fail(id, code, msg) }
         catch { return fail(id, "ACT_FAILED", "\(error)") }
         var raised = keepUserWindowOnTop(pid_t(pidN), aboveBefore)
-        // settle on the app's own notifications, then re-observe in the same round trip
-        let settleMs = settle(pid: pid_t(pidN))
+        // settle on the app's own notifications, then re-observe in the same round trip; a Return
+        // or a menu command may send a form or bring a dialog up, which takes longer
+        let kind = action["kind"] as? String ?? ""
+        let key = (action["key"] as? String ?? "").lowercased()
+        let long = kind == "menu" || (kind == "press" && ["return", "enter"].contains(key)) ||
+            (info["keys"] as? [String] ?? []).contains("return") || info["menuItem"] != nil
+        let settleMs = settle(pid: pid_t(pidN), long: long)
+        let opened = openedWindows(pid_t(pidN), before: windowsBefore)
+        if !opened.isEmpty { info["openedWindows"] = opened }
         if let late = keepUserWindowOnTop(pid_t(pidN), aboveBefore) { raised = (raised ?? true) && late }
         if let r = raised {
             info["raisedOverUser"] = true; info["orderRestored"] = r
