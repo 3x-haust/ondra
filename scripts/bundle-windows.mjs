@@ -18,5 +18,5 @@ export async function bundleWindows(root) {
   bundleCrate(root, "dictate", "ondra-dictate", triple);
   // the browser tool and the Chrome it drives (Chrome for Testing has no ARM build here)
   await bundleBrowser({ root, triple, platform: { "x64": "win64" }[arch] ?? null, bins: ["ondra-browser", "browse"], exe: ".exe", log: (m) => console.log(`bundle: ${m}`) });
-  writeAppNotices(undefined, { dictate: true });
+  writeAppNotices(undefined, { dictate: true, windows: true });
 }

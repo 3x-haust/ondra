@@ -150,8 +150,9 @@ export function skillSources(dir = join(root, "notices", "skills")) {
 }
 
 /** The app's notices: web view, the app's crates, ondra-remote's crates; on Windows and Linux
- *  also ondra-dictate's crates and the speech model it fetches. */
-export function writeAppNotices(outDir = join(root, "src-tauri", "resources", "notices"), { dictate = false } = {}) {
+ *  also ondra-dictate's crates and the speech model it fetches; on Windows the computer-use
+ *  driver it fetches (extensions/lib/cua-driver-install.ts pins the same version). */
+export function writeAppNotices(outDir = join(root, "src-tauri", "resources", "notices"), { dictate = false, windows = false } = {}) {
   const text = noticesText("Ondra — third-party notices", [
     { heading: "Ondra app: web view (npm)", pkgs: appNpm() },
     { heading: "Ondra app: native (Rust crates)", pkgs: cargoCrates(join(root, "src-tauri", "Cargo.toml")) },
@@ -165,6 +166,12 @@ export function writeAppNotices(outDir = join(root, "src-tauri", "resources", "n
             pkgs: [{ name: "SenseVoiceSmall (FunAudioLLM, Alibaba Group), sherpa-onnx int8 export", version: "2024-07-17", license: "FunASR Model Open Source License 1.1", source: "https://huggingface.co/FunAudioLLM/SenseVoiceSmall" }],
           },
         ]
+      : []),
+    ...(windows
+      ? [{
+          heading: "Windows computer use: cua-driver, downloaded on first use (its separately licensed perception extension is never fetched)",
+          pkgs: [{ name: "cua-driver (Cua AI, Inc.)", version: "0.73.0", license: "MIT", source: "https://github.com/trycua/cua/tree/main/libs/cua-driver", dir: join(root, "notices", "cua-driver") }],
+        }]
       : []),
   ]);
   mkdirSync(outDir, { recursive: true });
