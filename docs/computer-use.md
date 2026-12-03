@@ -134,6 +134,25 @@ when the focused control belongs to the confirmed dialog. Custom UI without
 accessible secure-field or native dialog semantics is not a supported approval
 surface. The running host app cannot be targeted to answer its own cards.
 
+### Sending and paying
+
+A step that sends something to other people or spends money waits for the user's
+yes on a card titled "보내거나 결제할까요?", unless the job has full access (the
+user granted it for the job). The tool checks this itself (`extensions/lib/computer-final.ts`),
+so the model can't skip it:
+
+- a press on a control whose own name is a send or pay command (Send, Pay, Buy,
+  Place Order, 전송, 보내기, 결제하기, 송금…), by ref, `find`, its accessibility
+  action, a key on the focused control or a menu command. Only short labels that
+  are the command count: "Send Backward", "Send File…" (more input follows),
+  "Purchase History" or a chat row named "결제" do not;
+- in a chat app (KakaoTalk, Messages, Slack, Discord…): Return in the message box
+  when it holds text (typed by the job, or the user's own unsent draft), a line
+  break typed into the box, or a click by position while the box holds unsent text.
+
+The card names the app, the window (in a chat app, the chat) and the words that
+would go. A no, or no card to show, sends nothing.
+
 To reach an approval owned by another app without closing the requesting app:
 
 1. `targets {app}` lists windows/sheets of one exactly named running app (bundle

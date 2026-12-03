@@ -16,6 +16,7 @@
 // ComputerHostHelper spawns the process and matches responses to requests by id.
 
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
+import { finalKind, messengerApp, searchLike, sendKey } from "./computer-final";
 import { renderTree, screenDelta, screenQuery, screenText, type ScreenLine } from "./computer-screen";
 
 export type HostNode = {
@@ -279,6 +280,37 @@ export class HostObservation {
     return !!this.tree && walk(this.tree);
   }
 
+  /** The element a ref or helper id names on the current screen. */
+  node(ref: string): HostNode | undefined { return this.find(ref); }
+
+  /** The element that has keyboard focus, as the app reports it (the deepest one). */
+  focused(): HostNode | undefined {
+    let hit: HostNode | undefined;
+    const walk = (n: HostNode) => { if (n.focused === true) hit = n; for (const c of n.children ?? []) walk(c); };
+    if (this.tree) walk(this.tree);
+    return hit;
+  }
+
+  /**
+   * The name of the control a press on this element works, when it is one that does
+   * something by itself (a button, a link, a menu item, anything listing AXPress): the text
+   * or icon inside a button counts as the button. Rows and cells are not: a chat or an order
+   * named "결제" is opened, not paid.
+   */
+  pressName(ref: string): string | undefined {
+    if (!this.tree) return undefined;
+    const target = this.find(ref);
+    if (!target) return undefined;
+    const pressable = (n: HostNode) => !ROWISH.has(n.role) && (PRESSABLE.has(n.role) || (Array.isArray(n.actions) && n.actions.includes("AXPress")));
+    if (pressable(target)) return this.label(target.id);
+    if (target.role !== "AXStaticText" && target.role !== "AXImage") return undefined;
+    const up: HostNode[] = [];
+    const path = (n: HostNode): boolean => n === target || (n.children ?? []).some((c) => path(c) && (up.push(n), true));
+    path(this.tree);
+    const owner = up.slice(0, 2).find(pressable);
+    return owner ? this.label(owner.id) : undefined;
+  }
+
   /** Refs can't be trusted until the next observation, which is shown whole. */
   invalidate(): void { this.ids = new Set(); this.shown = undefined; }
   reset(): void {
@@ -289,6 +321,11 @@ export class HostObservation {
 
 const squash = (s: string) => s.replace(/\s+/g, " ").trim().toLowerCase().normalize("NFC");
 const TEXT_ROLES = new Set(["AXTextField", "AXTextArea", "AXComboBox", "AXSearchField"]);
+// what a press makes happen by itself, and what a press only opens or selects
+const PRESSABLE = new Set(["AXButton", "AXLink", "AXMenuItem", "AXMenuButton"]);
+const ROWISH = new Set(["AXRow", "AXCell", "AXOutline", "AXTable", "AXList"]);
+/** a field a message is written in: a text input that does not search */
+const messageField = (n: HostNode | undefined) => !!n && TEXT_ROLES.has(n.role) && n.role !== "AXComboBox" && !searchLike(n);
 const ACTING = new Set(["AXButton", "AXLink", "AXMenuItem", "AXMenuBarItem", "AXCheckBox", "AXRadioButton", "AXPopUpButton",
   "AXMenuButton", "AXComboBox", "AXTextField", "AXTextArea", "AXSearchField", "AXCell", "AXRow", "AXTab", "AXDisclosureTriangle", "AXSlider", "AXIncrementor"]);
 
@@ -378,7 +415,11 @@ export const RELEASE_WAIT_MS = 8000;
 
 /** One app in one background host session. */
 export type HostAction = { kind: string; ref?: unknown; epoch?: string } & Record<string, unknown>;
-export type HostConfirm = (summary: string, signal?: AbortSignal) => Promise<boolean>;
+/** Ask the user on a card. title: what kind of yes it is (a secure step when left out). */
+export type HostConfirm = (summary: string, signal?: AbortSignal, title?: string) => Promise<boolean>;
+/** the card's title for a step that sends or pays */
+export const FINAL_TITLE = "보내거나 결제할까요?";
+const clip = (s: string, n = 300) => { const t = s.replace(/\s+/g, " ").trim(); return t.length > n ? `${t.slice(0, n)}…` : t; };
 
 export class ComputerHostSession {
   private target?: { kind: "app"; pid: number } | { kind: "approval"; pid: number; home: number };
@@ -389,6 +430,10 @@ export class ComputerHostSession {
   // A button whose press took the screen away (a prompt, a dialog, a new page); if the same
   // button comes back once something else was pressed, the prompt may have swallowed the press.
   private pressedAway?: string;
+  /** the names the app goes by: as start was given it, and the bundle it opened */
+  private apps: string[] = [];
+  /** text this job typed into a message box and has not sent: where, and what */
+  private box?: { id?: string; text: string };
 
   constructor(private readonly helper: ComputerHostHelper) {}
 
@@ -406,6 +451,7 @@ export class ComputerHostSession {
     const pid = launched.pid;
     if (typeof pid !== "number") throw new Error("Host launch returned no pid");
     this.target = { kind: "app", pid };
+    this.apps = [app, ...(typeof launched.path === "string" ? [launched.path] : [])];
     const observed = await this.observe(true, signal).catch(e => ({ observationError: (e as Error).message }));
     const menus = Array.isArray(launched.menus) ? launched.menus.filter((m): m is string => typeof m === "string").slice(0, 14) : [];
     return { pid, ...(typeof launched.path === "string" ? { path: launched.path } : {}), ...(typeof launched.mode === "string" ? { mode: launched.mode } : {}), ...(menus.length ? { menus } : {}),
@@ -425,6 +471,7 @@ export class ComputerHostSession {
       if (typeof r.pid !== "number") throw new Error("Host target returned no pid");
       this.target = { kind: "approval", pid: r.pid, home };
       this.pressedAway = undefined;
+      this.box = undefined;
       this.obs.reset();
       const { changed: _, ...observation } = this.obs.accept(r.tree, true);
       return { observation };
@@ -437,6 +484,7 @@ export class ComputerHostSession {
       await this.helper.request("resume", {}, signal);
       this.target = { kind: "app", pid: home };
       this.pressedAway = undefined;
+      this.box = undefined;
       this.obs.reset();
       const r = await this.helper.request("observe", { pid: home, full: true }, signal);
       const { changed: _, ...observation } = this.obs.accept(r.tree, true);
@@ -484,10 +532,10 @@ export class ComputerHostSession {
       // one yes covers the call: the card says what comes after, and each held action still runs only as held
       let granted = false;
       for (let i = 0; i < actions.length; i++) {
-        const ask: HostConfirm | undefined = confirm && (async (summary, sig) => {
+        const ask: HostConfirm | undefined = confirm && (async (summary, sig, title) => {
           if (granted) return true;
           const later = actions.slice(i + 1).map((a) => this.describe(a));
-          granted = await confirm(later.length ? `${summary} (then: ${later.join(", ")})` : summary, sig);
+          granted = await confirm(later.length ? `${summary} (then: ${later.join(", ")})` : summary, sig, title);
           return granted;
         });
         try {
@@ -600,6 +648,14 @@ export class ComputerHostSession {
     const ref = action.ref ?? (isRecord(action.from) ? action.from.ref : undefined);
     const label = ref !== undefined ? this.obs.label(String(ref)) : undefined;
     const button = action.kind === "click" && ref !== undefined && this.obs.isButton(String(ref)) ? label : undefined;
+    // a step that sends or pays waits for the user's yes, whatever way it was asked for
+    const final = this.finalStep(action);
+    if (final) {
+      if (!confirm) throw new Error("APPROVAL_UNAVAILABLE: this step sends or pays, and only the user's yes on a card lets it; no card can be shown here, so nothing was sent. Ask the user to do this step");
+      if (await confirm(final, signal, FINAL_TITLE) !== true) throw new Error("APPROVAL_DENIED: the user did not allow this send or payment; nothing was sent. Don't send it another way: tell the user, or ask what to change");
+      if (signal?.aborted || this.stopped) throw new Error("Computer operation cancelled");
+    }
+    const typedInto = this.typedInto(action);
     if (action.kind === "fill-secret") await this.helper.takeSecret(String(action.secret), signal);
     const prepared = await this.helper.request("prepare", { pid: this.requirePid(), action: translated }, signal);
     let r: HostResult;
@@ -624,6 +680,12 @@ export class ComputerHostSession {
         ? "The app brought itself to the front and the user's app could not be put back in front; observe, and tell the user if they need to switch back"
         : "Action changed the foreground or cursor; this cannot be done in the background");
     }
+    // what it typed into a chat's message box waits there to be sent; a send takes it away
+    if (final) this.box = undefined;
+    else if (typedInto) {
+      const text = String(action.kind === "type" ? action.text ?? "" : action.value ?? "");
+      this.box = !text ? undefined : action.kind === "type" && this.box && this.box.id === typedInto.id ? { ...this.box, text: this.box.text + text } : { id: typedInto.id, text };
+    }
     const seen = r.tree !== undefined ? this.obs.accept(r.tree, { show }) : undefined;
     let pressAgain: string | undefined;
     if (seen) {
@@ -646,6 +708,69 @@ export class ComputerHostSession {
       ...(typeof r.dragMs === "number" ? { dragMs: r.dragMs } : {}), ...(label ? { label } : {}),
       ...(observation ? { observation } : seen ? {} : { observationError: "NO_WINDOW" }),
     };
+  }
+
+  /** A type or set-value into a message box (a text field that doesn't search): that box, by
+   *  its helper id when known. In a chat app, typing with no field named counts too. */
+  private typedInto(action: HostAction): { id?: string } | undefined {
+    if (action.kind !== "type" && action.kind !== "set-value") return undefined;
+    const node = action.ref !== undefined ? this.obs.node(String(action.ref)) : this.obs.focused();
+    // typing with no field named, into a chat app that doesn't say where focus is: it may be the box
+    if (!node) return action.ref === undefined && messengerApp(...this.apps) ? {} : undefined;
+    return messageField(node) ? { id: node.id } : undefined;
+  }
+
+  /**
+   * What the card says when this step would send or pay; undefined for any other step.
+   * A press on a control named like Send or Pay (전송, 보내기, 결제…), by ref, find, its
+   * accessibility action, a key aimed at it or a menu command; and, in a chat app, what
+   * sends the message box: Return there, a line break typed into it, or a click by
+   * position while it holds unsent text.
+   */
+  private finalStep(action: HostAction): string | undefined {
+    if (this.target?.kind !== "app") return undefined;
+    const where = [this.apps[0], this.obs.screen()].filter(Boolean).join(" · ");
+    const chat = messengerApp(...this.apps);
+    const focused = this.obs.focused();
+    // what would go: the box it typed into as the app shows it now, else what it typed, else a
+    // focused box with words in it (the user's own unsent draft counts: it would go too)
+    const shown = (n: HostNode | undefined) => (messageField(n) && typeof n!.value === "string" && n!.value.trim() ? n!.value : undefined);
+    const text = (this.box?.id ? shown(this.obs.node(this.box.id)) : undefined) ?? this.box?.text ?? (chat ? shown(focused) : undefined);
+    const words = text ? `\n보낼 글: “${clip(text)}”` : "";
+    const ref = action.ref !== undefined ? String(action.ref) : undefined;
+    const press = (name: string | undefined) => {
+      const kind = finalKind(name);
+      return kind ? `${where}: 「${clip(name!, 60)}」 누르기${kind === "send" ? words : ""}` : undefined;
+    };
+    switch (action.kind) {
+      case "click":
+        return action.button === "right" || ref === undefined ? undefined : press(this.obs.pressName(ref));
+      case "action": {
+        const name = String(action.name ?? "").replace(/^AX/, "");
+        return ref !== undefined && ["Press", "Confirm", "Pick", "Open"].includes(name) ? press(this.obs.pressName(ref)) : undefined;
+      }
+      case "menu": {
+        const path = Array.isArray(action.path) ? action.path.map((p) => String(p).trim()).filter(Boolean) : [];
+        const kind = finalKind(path[path.length - 1]);
+        return kind ? `${where}: 메뉴 ${path.join(" › ")}${kind === "send" ? words : ""}` : undefined;
+      }
+      case "press": {
+        const key = String(action.key ?? "").toLowerCase();
+        const onIt = (sendKey(key, action.modifiers) || key === "space") && focused ? press(this.obs.pressName(focused.id)) : undefined;
+        if (onIt || !chat || !sendKey(key, action.modifiers)) return onIt;
+        // Return goes where focus is: in the message box (or, unreported, wherever it typed last)
+        const inBox = focused ? messageField(focused) && (!!shown(focused) || (!!this.box && (!this.box.id || this.box.id === focused.id))) : !!this.box;
+        return inBox ? `${where}: 메시지 칸에서 ${key === "enter" ? "Enter" : "Return"} — 칸의 글이 보내져요${words}` : undefined;
+      }
+      case "type": {
+        if (!chat || !/[\r\n]/.test(String(action.text ?? "")) || !this.typedInto(action)) return undefined;
+        return `${where}: 메시지 칸에 줄바꿈이 든 글 입력 — 줄바꿈에서 보내질 수 있어요\n글: “${clip((this.box?.text ?? "") + String(action.text))}”`;
+      }
+      case "click-at":
+        return chat && this.box ? `${where}: 화면의 한 점 (${action.x}, ${action.y}) 누르기 — 보내기 버튼이면 입력한 글이 보내져요${words}` : undefined;
+      default:
+        return undefined;
+    }
   }
 
   private translate(action: HostAction): Record<string, unknown> {

@@ -327,13 +327,14 @@ export default function (pi: any) {
   }
 
   // full access: the user gave the job everything, so a confirmation card would only stop it.
-  // The helper still runs only the action it held for approval, and still hides the pixels.
-  // The user may be away from the Mac and answer from Discord or another device: the card waits
-  // long enough for that, and a card nobody answered is not a refusal.
+  // That covers a send or payment too (a press on 전송, Return in a chat): the user granted
+  // it for this job. The helper still runs only the action it held for approval, and still
+  // hides the pixels. The user may be away from the Mac and answer from Discord or another
+  // device: the card waits long enough for that, and a card nobody answered is not a refusal.
   const confirmOf = (ctx?: ComputerContext) => process.env.ONDRA_PERMISSION === "full" ? async () => true
-    : ctx?.hasUI === true && ctx.ui ? async (summary: string, signal?: AbortSignal) => {
+    : ctx?.hasUI === true && ctx.ui ? async (summary: string, signal?: AbortSignal, title?: string) => {
       const t0 = Date.now();
-      const ok = await ctx.ui!.confirm("보안 동작을 허용할까요?", summary, { signal, timeout: CONFIRM_MS });
+      const ok = await ctx.ui!.confirm(title ?? "보안 동작을 허용할까요?", summary, { signal, timeout: CONFIRM_MS });
       if (!ok && !signal?.aborted && Date.now() - t0 >= CONFIRM_MS) throw new Error(`APPROVAL_TIMEOUT: nobody answered in ${CONFIRM_MS / 60_000} minutes; nothing was sent. Ask the user with an ask block, and try again after their answer`);
       return ok;
     } : undefined;
