@@ -65,7 +65,14 @@ a form) worked, save it there. No passwords, tokens or personal data in a recipe
 ## Signing in (rule 4)
 
 First reload or re-open the page: you may already be signed in. If a login form
-is in front of you, let the keychain fill it:
+is in front of you, look at it first: on macOS the shared browser fills a
+password it has saved for the site by itself (the user saves them in the panel,
+or imports them from Chrome or another browser). If the username and password
+fields are already filled (the password shows as dots in `look`), press the
+sign-in button and carry on. With several saved accounts for the site the
+browser fills none; then `auth login` below with `--item "<account>"` takes the
+right one from the browser's saved passwords first, then the keychain. If
+nothing is filled, let it fill the form:
 
 ```bash
 ondra-browser auth login <site> --credential-provider keychain --no-navigate --url "<login page URL>"

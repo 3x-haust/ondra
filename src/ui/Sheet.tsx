@@ -3,6 +3,7 @@ import { Portal } from "solid-js/web";
 import { Icon } from "./Icon";
 import { ignoredKey, noModifiers } from "../lib/shortcuts";
 import { t } from "../i18n";
+import { setSheetsOpen } from "../state/ui";
 
 export function Sheet(props: { title: string; onClose: () => void; children: any; foot?: any; class?: string }) {
   const key = (e: KeyboardEvent) => {
@@ -12,8 +13,8 @@ export function Sheet(props: { title: string; onClose: () => void; children: any
       props.onClose();
     }
   };
-  onMount(() => window.addEventListener("keydown", key, true));
-  onCleanup(() => window.removeEventListener("keydown", key, true));
+  onMount(() => (window.addEventListener("keydown", key, true), setSheetsOpen((n) => n + 1)));
+  onCleanup(() => (window.removeEventListener("keydown", key, true), setSheetsOpen((n) => Math.max(0, n - 1))));
   return (
     <Portal>
       <div class="backdrop cx-backdrop" onClick={props.onClose}>

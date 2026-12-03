@@ -230,6 +230,14 @@ fn resolve(host: &str, account: Option<&str>, _keychain: Option<&str>) -> Option
 
 #[cfg(target_os = "macos")]
 fn resolve(host: &str, account: Option<&str>, keychain: Option<&str>) -> Option<(String, String)> {
+    if let Some(found) = std::env::var_os("ONDRA_CHROME_PROFILE").and_then(|dir| crate::chrome_data::saved_login(std::path::Path::new(&dir), host, account)) {
+        return Some(found);
+    }
+    keychain_resolve(host, account, keychain)
+}
+
+#[cfg(target_os = "macos")]
+fn keychain_resolve(host: &str, account: Option<&str>, keychain: Option<&str>) -> Option<(String, String)> {
     for h in candidates(host) {
         for kind in ["find-internet-password", "find-generic-password"] {
             let Some(acct) = find_account(kind, &h, account, keychain) else { continue };

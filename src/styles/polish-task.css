@@ -1194,7 +1194,7 @@
 }
 .panel-body .bpane .bview,
 .panel-body .bpane .bscreen {
-  position: static;
+  position: relative;
 }
 .panel-body .bpane .bempty {
   position: absolute;

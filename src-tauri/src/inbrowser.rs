@@ -169,6 +169,10 @@ fn share_cookies(app: AppHandle, space: String, wv: Webview, url: Url) {
 
 #[tauri::command]
 pub async fn inbrowser_share(app: AppHandle, url: Option<String>, space: Option<String>) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    if crate::chrome::ready() {
+        return Ok(());
+    }
     let space = space.unwrap_or_default();
     let Some(wv) = webview(&app, &space) else { return Ok(()) };
     tauri::async_runtime::spawn_blocking(move || {
@@ -186,6 +190,10 @@ pub async fn inbrowser_share(app: AppHandle, url: Option<String>, space: Option<
 
 #[tauri::command]
 pub async fn inbrowser_show(app: AppHandle, x: f64, y: f64, w: f64, h: f64, url: Option<String>, space: Option<String>) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    if crate::chrome::ready() {
+        return tauri::async_runtime::spawn_blocking(move || crate::chrome::show(&app, space.unwrap_or_default(), x, y, w, h, url)).await.map_err(|e| e.to_string())?;
+    }
     let space = space.unwrap_or_default();
     let target = url.as_deref().and_then(parse);
     for other in all(&app) {
@@ -240,6 +248,11 @@ pub async fn inbrowser_show(app: AppHandle, x: f64, y: f64, w: f64, h: f64, url:
 
 #[tauri::command]
 pub fn inbrowser_hide(app: AppHandle) {
+    #[cfg(target_os = "macos")]
+    if crate::chrome::ready() {
+        let a = app.clone();
+        std::thread::spawn(move || crate::chrome::hide(&a));
+    }
     for wv in all(&app) {
         let _ = wv.hide();
     }
@@ -247,6 +260,14 @@ pub fn inbrowser_hide(app: AppHandle) {
 
 #[tauri::command]
 pub fn inbrowser_go(app: AppHandle, action: String, url: Option<String>, space: Option<String>) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    if crate::chrome::ready() {
+        let url = match action.as_str() {
+            "open" => Some(url.as_deref().and_then(parse).ok_or("주소가 올바르지 않아요")?.to_string()),
+            _ => None,
+        };
+        return crate::chrome::go(&app, space.unwrap_or_default(), action, url);
+    }
     let wv = webview(&app, &space.unwrap_or_default()).ok_or("브라우저가 아직 없어요")?;
     match action.as_str() {
         "open" => wv.navigate(url.as_deref().and_then(parse).ok_or("주소가 올바르지 않아요")?),

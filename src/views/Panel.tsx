@@ -7,13 +7,13 @@ import { kept, ofJob, scrollKept } from "../state/viewState";
 import { hostAccount } from "../ui/ComputerPicker";
 import { mirror } from "../state/mirror";
 import type { Priority, Shell, Task } from "../state/types";
-import { BrowserView } from "./Browser";
+import { animating, BrowserView, matchCorners } from "./Browser";
 import { useBrowserStream } from "../ui/browserStream";
 import { openLink } from "../ui/links";
-import { toast, isMainPlace, panelWide, setPanelWide, activeTab, closePanelTab, newPanelTab, panelShared, setBrowserPage, panelTab, previewPlace, ptabs, setActiveTab, setPanelLeave, setPanelShared, setPanelTab, setPtabs, setTabFits, type PanelTab } from "../state/ui";
+import { toast, paletteOpen, sheetsOpen, isMainPlace, panelWide, setPanelWide, activeTab, closePanelTab, newPanelTab, panelShared, setBrowserPage, panelTab, previewPlace, ptabs, setActiveTab, setPanelLeave, setPanelShared, setPanelTab, setPtabs, setTabFits, type PanelTab } from "../state/ui";
 import { gitEnv, prOf, setPriority, setTaskAccount, setWeight } from "../engine/tasks";
 import { expand, tilde } from "../engine/rpc";
-import { gitCommit, gitPr, gitPush, openExternal, openInTerminal, pageSrc, pdfSrc, revealLabel } from "../lib/native";
+import { browserTabHide, browserTabShow, chromeDim, chromeSnapshot, gitCommit, gitPr, gitPush, openExternal, openInTerminal, pageSrc, pdfSrc, revealLabel } from "../lib/native";
 import { farError, farShell, farTerm, HostCtx, localCopy, onMac, pageSrcOf, pageTooBig, readText, revealOn, setFarShell, srcOf, tooBig } from "../engine/far";
 import { Xterm } from "../ui/Xterm";
 import { artifacts, kindOf, loadArtifacts } from "../state/artifacts";
@@ -22,7 +22,7 @@ import { ago, compact, now, priorityLabel, short } from "../ui/bits";
 import { discarded, ended, legTimes, planCount, workedMs } from "../state/progress";
 import { Icon } from "../ui/Icon";
 import { PlanList } from "../ui/PlanList";
-import { prettyModel, usePop } from "../ui/ModelPicker";
+import { anyPop, prettyModel, usePop } from "../ui/ModelPicker";
 import { SideChat } from "../ui/Aside";
 import { Flow } from "./Flow";
 import { ReversePane } from "./Reverse";
@@ -345,18 +345,114 @@ function TerminalPane(props: { t: Task }) {
 }
 
 function BrowserPane(props: { t: Task }) {
-  const { frame, url, click: clickAt, fit } = useBrowserStream(() => props.t);
+  const [native, setNative] = createSignal<boolean | null>(null);
+  const [still, setStill] = createSignal("");
+  const { frame, url, click: clickAt, fit } = useBrowserStream(() => (native() === false ? props.t : undefined));
   let view!: HTMLDivElement;
   let settle: ReturnType<typeof setTimeout> | undefined;
+  let placed = "";
+  let alive = true;
+  let rect = "";
+  let since = 0;
+  let shot = 0;
+  let cached: { src: string; at: number } | undefined;
+  const place = () => {
+    if (!alive || !view) return;
+    if (props.t.host) return void (native() !== false && setNative(false));
+    const r = view.getBoundingClientRect();
+    const now = performance.now();
+    const at = `${Math.round(r.left)},${Math.round(r.top)},${Math.round(r.width)},${Math.round(r.height)}`;
+    if (at !== rect) (rect = at), (since = now);
+    const covered = paletteOpen() || anyPop() || sheetsOpen() > 0;
+    const outside = r.left < -1 || r.top < -1 || r.right > innerWidth + 1 || r.bottom > innerHeight + 1;
+    const moving = now - since < 100 || (animating(view) && now - since < 1000);
+    if (moving) wake();
+    const hidden = covered || moving || outside || r.width < 20 || r.height < 20 || !view.isConnected;
+    const key = hidden ? "hidden" : `${props.t.id}:${at}`;
+    if (key === placed && native() !== null) return;
+    const was = placed;
+    placed = key;
+    const seq = ++shot;
+    if (hidden) {
+      const soft = view.isConnected && r.width >= 20 && r.height >= 20;
+      const off = () => void (soft ? chromeDim(true).catch(() => browserTabHide()) : browserTabHide());
+      if (!native()) return void browserTabHide();
+      if (!was || was === "hidden") return off();
+      const swap = (src: string) => {
+        const im = new Image();
+        im.src = src;
+        return im
+          .decode()
+          .catch(() => {})
+          .then(() => {
+            if (seq === shot) setStill(src);
+            return new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done())));
+          });
+      };
+      if (cached && now - cached.at < 1500 && !covered) return void swap(cached.src).then(() => seq === shot && off());
+      let gone = false;
+      const done = () => !gone && seq === shot && ((gone = true), off());
+      setTimeout(done, covered ? 600 : 120);
+      void chromeSnapshot(true)
+        .then((img) => (img ? swap(img) : undefined))
+        .catch(() => {})
+        .finally(done);
+      return;
+    }
+    matchCorners(view);
+    void browserTabShow(props.t.id, props.t.space, { x: r.left, y: r.top, w: r.width, h: r.height }).then((ok) => {
+      if (!alive) return;
+      if (!ok) placed = "";
+      setNative(ok);
+      if (seq === shot) setTimeout(() => seq === shot && setStill(""), 80);
+    });
+  };
+  let raf = 0;
+  let until = 0;
+  const tick = () => {
+    place();
+    raf = performance.now() < until ? requestAnimationFrame(tick) : 0;
+  };
+  const wake = () => {
+    until = performance.now() + 700;
+    if (!raf) raf = requestAnimationFrame(tick);
+  };
+  createEffect(() => (paletteOpen(), anyPop(), sheetsOpen(), props.t.id, wake()));
   onMount(() => {
     let first = true;
     const ro = new ResizeObserver(([e]) => {
+      wake();
+      if (native()) return;
       clearTimeout(settle);
       if (first && e.contentRect.width >= 50) return void ((first = false), fit(e.contentRect.width, e.contentRect.height));
       settle = setTimeout(() => fit(e.contentRect.width, e.contentRect.height), 250);
     });
     ro.observe(view);
-    onCleanup(() => (ro.disconnect(), clearTimeout(settle)));
+    ro.observe(document.body);
+    const moving = ["resize", "transitionrun", "transitionend", "animationend"] as const;
+    for (const e of moving) window.addEventListener(e, wake, true);
+    const slow = setInterval(place, 1000);
+    let last = 0;
+    const outsidePage = () => {
+      const now = performance.now();
+      if (!native() || placed === "hidden" || !placed || now - last < 1000) return;
+      last = now;
+      const seq = shot;
+      void chromeSnapshot(true)
+        .then((img) => img && seq === shot && placed !== "hidden" && (cached = { src: img, at: performance.now() }))
+        .catch(() => {});
+    };
+    document.addEventListener("mousemove", outsidePage, true);
+    onCleanup(() => {
+      document.removeEventListener("mousemove", outsidePage, true);
+      alive = false;
+      ro.disconnect();
+      clearTimeout(settle);
+      clearInterval(slow);
+      cancelAnimationFrame(raf);
+      for (const e of moving) window.removeEventListener(e, wake, true);
+      void browserTabHide();
+    });
   });
   const browsing = () => props.t.entries.flatMap((e) => (e.kind === "tool" && e.tool.kind === "browser" ? [{ ...e.tool, at: e.at }] : []));
   const page = () => lastPage(browsing().map((b) => b.target));
@@ -371,7 +467,7 @@ function BrowserPane(props: { t: Task }) {
   return (
     <div class="bpane">
       <div class="bbar">
-        <span class="bdot" classList={{ live: !!frame() || (!!props.t.browser && props.t.status === "running") }} title={!!frame() || (!!props.t.browser && props.t.status === "running") ? tr("실시간") : tr("멈춤")} />
+        <span class="bdot" classList={{ live: !!native() || !!frame() || (!!props.t.browser && props.t.status === "running") }} title={!!native() || !!frame() || (!!props.t.browser && props.t.status === "running") ? tr("실시간") : tr("멈춤")} />
         <div class="burl" title={shown()}>
           <Icon name="globe" size={13} />
           <span>{shown().replace(/^https?:\/\//, "") || tr("열린 페이지 없음")}</span>
@@ -387,8 +483,9 @@ function BrowserPane(props: { t: Task }) {
         </button>
       </div>
       <div class="bview" ref={view}>
+        <Show when={still()}>{(src) => <img class="bstill" src={src()} alt="" />}</Show>
         <Show
-          when={frame()}
+          when={!native() && frame()}
           fallback={
             <Show when={props.t.shot} fallback={<div class="bempty">{!props.t.browser ? tr("브라우저 없음") : props.t.status === "running" ? tr("연결 중") : tr("브라우저 닫힘")}</div>}>
               {(p) => <img src={srcOf(p(), props.t.host)} alt={tr("마지막 스크린샷")} onLoad={(e) => (e.currentTarget.style.visibility = "")} onError={(e) => (e.currentTarget.style.visibility = "hidden")} />}

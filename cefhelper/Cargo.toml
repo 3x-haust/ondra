@@ -1,0 +1,18 @@
+[package]
+name = "ondra-cef-helper"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[[bin]]
+name = "ondra-cef-helper"
+path = "src/main.rs"
+
+[dependencies]
+cef = { version = "=158.0.0", default-features = false }
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = true

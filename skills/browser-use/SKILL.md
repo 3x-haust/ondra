@@ -75,12 +75,15 @@ a form); `browse visuals off` when done.
 
 ## Your tab in the shared browser
 
-The app keeps **one shared browser per space** for every job in it. You get
-**your own tab** in it; cookies and storage are shared with every other job in
-this space and with the user's browser panel, and they stay across restarts: if
-the user or another job in this space already signed in to a site, you are
-signed in too. The other space's logins are not here; sign in again rather than
-looking for them.
+The app keeps **one shared browser per space** for every job in it: on macOS it
+is the same Chrome the user browses in the app's browser panel. You get **your
+own tab** in it; cookies, storage, saved passwords and extensions are shared with
+every other job in this space and with the user, and they stay across restarts:
+if the user or another job already signed in to a site, you are signed in too.
+The user can keep several browser accounts per space (for example one per
+Google account); you work in the one picked in the panel when your tab opened.
+Another account's or another space's logins are not here; sign in again rather
+than looking for them.
 
 ## Rules here
 
@@ -103,10 +106,13 @@ looking for them.
 3. **The user watches already.** Your tab streams to the app on its own; don't
    run any `stream` command. Keep the `now` line current.
 4. **Signing in.** Re-open the page first: you may already be signed in. A login
-   form: `ondra-browser auth login <site> --credential-provider keychain
-   --no-navigate --url "<login page URL>"`; the keychain fills it, you never see
-   the password. Never type, read or print a password yourself. Details and what
-   to do when it fails: `reference.md`.
+   form: open it and look; when the browser has a saved password for the site
+   it fills the form by itself (the password field shows dots), so just press
+   the sign-in button. Not filled: `ondra-browser auth login <site>
+   --credential-provider keychain --no-navigate --url "<login page URL>"`; the
+   keychain fills it. Either way you never see the password. Never type, read or
+   print a password yourself. Details and what to do when it fails:
+   `reference.md`.
 5. **Proof is a picture.** For anything you claim works, save evidence under
    `$APP_ARTIFACTS_DIR` (`browse shot`, a recording): `reference.md`. Never
    screenshot a page while a password is visible in it.
