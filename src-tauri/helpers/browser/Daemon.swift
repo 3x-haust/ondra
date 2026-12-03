@@ -472,7 +472,43 @@ final class Daemon {
         if let loader = r.str("loaderId") {
             try waitLifecycle(tab, loader: loader, until: waitUntil, timeoutMs: timeoutMs, navigatedFrom: before)
         }
-        return try pageInfo(tab)
+        let note = waitOutCheck(tab)
+        var info = try pageInfo(tab)
+        if let note { info["note"] = note }
+        return info
+    }
+
+    /// A bot check's page ("Just a moment…") that passes by itself and loads the site a few
+    /// seconds later: wait it out, about 15 s at most. It is over once its marker (a global its
+    /// script defines, the same in every language) is gone on two probes in a row. One that
+    /// passed but never moves on is loaded again once, unless someone is ticking its box (focus
+    /// in its frame) or it went somewhere. A note when it never cleared.
+    func waitOutCheck(_ tab: Tab) -> String? {
+        let start = nowMs(), until = start + 15000
+        // every probe races the time left: a stalled frame can hold an evaluate
+        let probe = { (js: String) -> Any? in
+            let left = (until - nowMs()) / 1000
+            return left > 0 ? try? self.evalValue(tab, js, timeout: min(2, left)) : nil
+        }
+        let up = "typeof window._cf_chl_opt !== 'undefined'"
+        guard probe(up) as? Bool == true else { return nil }
+        let first = tab.with { tab.url }
+        var clear = 0, reloaded = false
+        while nowMs() < until {
+            sleepMs(500)
+            if probe(up) as? Bool == false { clear += 1 } else { clear = 0 }
+            if clear >= 2 {
+                try? waitLifecycle(tab, loader: nil, until: "domcontentloaded", timeoutMs: max(1000, until - nowMs()))
+                return nil
+            }
+            if !reloaded && nowMs() - start > 5000 && tab.with({ tab.url }) == first,
+               probe("document.readyState === 'complete' && !(document.activeElement && document.activeElement.tagName === 'IFRAME')") as? Bool == true {
+                reloaded = true
+                _ = try? cdp.call("Page.reload", session: tab.sessionId)
+                sleepMs(300)
+            }
+        }
+        return "the site's own bot check has not passed by itself (15 s): the page is still its check page"
     }
 
     /// Wait for a lifecycle event of the page's load. A redirect or a script that navigates

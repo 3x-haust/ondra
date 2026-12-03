@@ -94,7 +94,10 @@ pub fn err<T>(s: impl Into<String>) -> Res<T> {
 }
 
 fn nav_outcome(info: Json) -> Outcome {
-    let text = format!("✓ {}\n  {}", info.str("title").unwrap_or_default(), info.str("url").unwrap_or_default());
+    let mut text = format!("✓ {}\n  {}", info.str("title").unwrap_or_default(), info.str("url").unwrap_or_default());
+    if let Some(n) = info.str("note") {
+        text += &format!("\n→ {n}");
+    }
     Outcome::new(Value::Object(info), text)
 }
 

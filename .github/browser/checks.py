@@ -29,6 +29,10 @@ HERE = os.path.dirname(os.path.realpath(__file__))
 PAGES = os.path.join(HERE, "checks")
 
 
+REAL = "<!doctype html><title>Real page</title><h1>Welcome</h1>"
+CHECK = "<!doctype html><title>Just a moment...</title><p>Checking your browser</p><script>window._cf_chl_opt = {};</script>"
+
+
 class Pages(SimpleHTTPRequestHandler):
     def __init__(self, *a, **k):
         super().__init__(*a, directory=PAGES, **k)
@@ -38,6 +42,11 @@ class Pages(SimpleHTTPRequestHandler):
 
     def do_GET(self):
         u = urlparse(self.path)
+        if u.path == "/chl-cookie":
+            # a bot check that passes (it sets its cookie) but never loads the site by itself
+            if "passed=1" in (self.headers.get("Cookie") or ""):
+                return self.reply(200, "text/html", REAL)
+            return self.reply(200, "text/html", CHECK, [("Set-Cookie", "passed=1; Path=/")])
         if u.path == "/slow":
             # a request that takes a while (what a page waits for before it changes)
             time.sleep(int(parse_qs(u.query).get("ms", ["300"])[0]) / 1000)
@@ -279,6 +288,27 @@ def click_with_a_ref_from_before_a_navigation_is_stale(b):
     expect(ok, out)
     ok, out, _ = b.ab("click", ref)
     expect(not ok and "stale" in out and b.ev("hits.next") == 0, f"{ok} {out}")
+
+
+# ───────────── D: loading ─────────────
+
+
+@check
+def open_waits_out_a_bot_check_that_moves_on(b):
+    data = b.open("chl-replace.html")
+    expect(data.get("title") == "Real page" and "note" not in data, data)
+
+
+@check
+def open_loads_again_a_bot_check_that_passed_but_stays(b):
+    data = b.open("chl-cookie")
+    expect(data.get("title") == "Real page", data)
+
+
+@check
+def open_says_when_a_bot_check_never_clears(b):
+    data = b.open("chl-stuck.html")
+    expect("has not passed" in str(data.get("note")), data)
 
 
 # ───────────── C: native lists ─────────────

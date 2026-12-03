@@ -629,7 +629,54 @@ impl Daemon {
         if let Some(loader) = r.str("loaderId") {
             self.wait_lifecycle(tab, Some(loader), wait_until, timeout_ms, Some(before))?;
         }
-        self.page_info(tab)
+        let note = self.wait_out_check(tab);
+        let mut info = self.page_info(tab)?;
+        if let Some(n) = note {
+            info.insert("note".into(), json!(n));
+        }
+        Ok(info)
+    }
+
+    /// A bot check's page ("Just a moment…") that passes by itself and loads the site a few
+    /// seconds later: wait it out, about 15 s at most. It is over once its marker (a global its
+    /// script defines, the same in every language) is gone on two probes in a row. One that
+    /// passed but never moves on is loaded again once, unless someone is ticking its box (focus
+    /// in its frame) or it went somewhere. A note when it never cleared.
+    pub fn wait_out_check(&self, tab: &Tab) -> Option<String> {
+        let start = now_ms();
+        let until = start + 15000.0;
+        // every probe races the time left: a stalled frame can hold an evaluate
+        let probe = |js: &str| -> Option<bool> {
+            let left = (until - now_ms()) / 1000.0;
+            if left <= 0.0 {
+                return None;
+            }
+            self.eval_value_t(tab, js, left.min(2.0)).ok().and_then(|v| v.as_bool())
+        };
+        let up = "typeof window._cf_chl_opt !== 'undefined'";
+        if probe(up) != Some(true) {
+            return None;
+        }
+        let first = tab.url();
+        let (mut clear, mut reloaded) = (0, false);
+        while now_ms() < until {
+            sleep_ms(500.0);
+            if probe(up) == Some(false) {
+                clear += 1;
+            } else {
+                clear = 0;
+            }
+            if clear >= 2 {
+                let _ = self.wait_lifecycle(tab, None, "domcontentloaded", (until - now_ms()).max(1000.0), None);
+                return None;
+            }
+            if !reloaded && now_ms() - start > 5000.0 && tab.url() == first && probe("document.readyState === 'complete' && !(document.activeElement && document.activeElement.tagName === 'IFRAME')") == Some(true) {
+                reloaded = true;
+                let _ = self.cdp.call("Page.reload", Json::new(), Some(&tab.session_id), 30.0);
+                sleep_ms(300.0);
+            }
+        }
+        Some("the site's own bot check has not passed by itself (15 s): the page is still its check page".into())
     }
 
     /// Wait for a lifecycle event of the page's load. A redirect or a script that navigates

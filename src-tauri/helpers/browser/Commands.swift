@@ -59,7 +59,7 @@ extension Daemon {
             guard let url = a.pos.first else { throw BrowserError("usage: open <url>") }
             let t = try tab()
             let info = try navigate(t, url, waitUntil: a["wait-until"] ?? "load", timeoutMs: a.ms("timeout", 25000))
-            return Outcome(info, "✓ \(info.str("title") ?? "")\n  \(info.str("url") ?? "")")
+            return said(info, "✓ \(info.str("title") ?? "")\n  \(info.str("url") ?? "")", note: info.str("note"), pause: nil)
         case "back", "forward":
             let t = try tab()
             let h = try cdp.call("Page.getNavigationHistory", session: t.sessionId)
