@@ -1,8 +1,5 @@
-// The image tool's request to GPT and its answer, apart from the engine (extensions/image.ts) so they can be tested.
-
 const JWT_CLAIM = "https://api.openai.com/auth";
 
-/** the ChatGPT account id inside the login's token (sent with every request, as the engine does) */
 export function accountOf(token: string): string | undefined {
   try {
     const part = token.split(".")[1];
@@ -13,7 +10,6 @@ export function accountOf(token: string): string | undefined {
   }
 }
 
-/** the request: the words, the reference pictures, and image_generation as the one tool to use */
 export function imageRequest(model: string, prompt: string, refs: { mime: string; b64: string }[], o: { size?: string; background?: string }) {
   return {
     model,
@@ -34,7 +30,6 @@ export function imageRequest(model: string, prompt: string, refs: { mime: string
   };
 }
 
-/** the picture out of the response's events (server-sent events), or why there is none */
 export function imageOf(sse: string): { b64?: string; error?: string; said?: string } {
   let b64: string | undefined;
   let error: string | undefined;

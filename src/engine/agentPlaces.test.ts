@@ -32,7 +32,6 @@ describe("where the agent's work goes", () => {
     expect(placeFor(a, "c-none")).toEqual({ kind: "none" });
     expect(placeFor(a, "c-side")).toEqual({ kind: "here", space: "side", account: "x" });
     expect(placeFor(agent({ space: "side" }), "c-else")).toEqual({ kind: "here", space: "side" });
-    // a device removed since: none
     expect(placeFor(agent({ space: `h:${"c".repeat(64)}:x` }))).toEqual({ kind: "none" });
   });
 
@@ -70,7 +69,6 @@ describe("where the agent's work goes", () => {
 
 describe("a device that talks for a channel placed there", () => {
   const a = () => agent({ places: [{ channel: "c-work", space: `h:${MB}:work` }, { channel: "c-side", space: "side" }] });
-  /** MacBook connected, sharing its chats, and new enough to talk for the agent */
   const talks = (o: { ok?: boolean; can?: boolean; same?: boolean } = {}) => {
     setMirror("hosts", MB, { status: o.ok === false ? "off" : "ok", projects: [], tasks: [], info: { spaces: [], accounts: [], pick: {}, ...(o.can === false ? {} : { agentTalk: true }) } } as never);
     setState("settings", "hosts", [{ id: MB, name: "MacBook", ...(o.same === false ? {} : { same: true }) }]);
@@ -81,9 +79,7 @@ describe("a device that talks for a channel placed there", () => {
     expect(talkHost(a(), "c-work")).toBe(MB);
     expect(agentHome(a(), "c-work")).toBe(`h:${MB}:work`);
     expect(placeNote(a(), "c-work", name)).toBe("");
-    // this device's own, asked for (what it says there should that device not take the words)
     expect(agentHome(a(), "c-work", false)).toBe("home");
-    // a channel placed here, or none, stays here
     expect(talkHost(a(), "c-side")).toBeUndefined();
     expect(agentHome(a(), "c-side")).toBe("side");
     expect(talkHost(a(), "c-else")).toBeUndefined();

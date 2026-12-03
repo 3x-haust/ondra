@@ -1,8 +1,3 @@
-// 리버싱: what a job's reverse engineering has actually read, drawn from the trace
-// ondra-binary keeps. The binary's code as a map that fills in as functions are
-// listed, found, disassembled and decompiled; the trail of operations; and the
-// function in focus as assembly (with its jumps) beside its pseudocode, linked
-// line to instruction. Nothing moves unless the analysis does.
 import { createEffect, createMemo, createSignal, For, on, onCleanup, Show } from "solid-js";
 import { arrows, calls, cellDepths, depth, emptyTrace, fnAt, hex, readTrace, shortName, span, type RBinary, type ROp, type RStep, type RTrace } from "../engine/reverse";
 import { traceOf } from "../engine/far";
@@ -17,7 +12,6 @@ const ROWS = 16;
 const CELLS = COLS * ROWS;
 const ROW_H = 20;
 
-/** the file's kind in plain words (radare2 says MACH064, ELF64, PE32+) */
 const kind = (info: Record<string, unknown>) => {
   const c = String(info.class ?? "").toUpperCase();
   const bin = String(info.bintype ?? "").toLowerCase();
@@ -26,7 +20,6 @@ const kind = (info: Record<string, unknown>) => {
   if (c.startsWith("PE") || bin === "pe") return t("윈도우 실행 파일");
   return c || undefined;
 };
-/** the source language radare2 guessed ("c with blocks" is C with Apple's blocks) */
 const lang = (v: unknown) => {
   const l = String(v ?? "").toLowerCase();
   if (!l) return undefined;
@@ -38,7 +31,6 @@ const lang = (v: unknown) => {
   if (l === "go") return "Go";
   return l;
 };
-/** shown with t() */
 const OP: Record<RStep["op"], string> = { inspect: "구조", functions: "함수 목록", disassemble: "어셈블리", decompile: "의사코드" };
 const DOING: Record<RStep["op"], string> = { inspect: "구조 읽는 중", functions: "함수 찾는 중", disassemble: "디스어셈블 중", decompile: "디컴파일 중" };
 
@@ -46,7 +38,6 @@ const bytes = (n?: number) => (n === undefined ? "" : n >= 1 << 20 ? `${(n / (1 
 const secs = (ms?: number) => (ms === undefined ? "" : ms < 1000 ? `${ms}ms` : t("{n}초", { n: (ms / 1000).toFixed(ms < 10_000 ? 1 : 0) }));
 const n = (x: number) => x.toLocaleString(uiLang() === "en" ? "en-US" : "ko-KR");
 
-/** Read the trace of a job and its subagents, only what is new each time. */
 function useTrace(t: () => Task) {
   const [trace, setTrace] = createSignal<RTrace>(emptyTrace());
   const offsets = new Map<string, number>();
@@ -58,7 +49,6 @@ function useTrace(t: () => Task) {
     try {
       let text = "";
       for (const id of ids()) {
-        // a job of another device: its trace is there
         const r = await traceOf(t().host, id, offsets.get(id) ?? 0).catch(() => ({ text: "", end: offsets.get(id) ?? 0 }));
         if (r.end < (offsets.get(id) ?? 0)) setTrace(emptyTrace()), offsets.clear();
         offsets.set(id, r.end);
@@ -84,14 +74,12 @@ export function ReversePane(props: { t: Task }) {
     return bins.find((b) => b.file === pick()) ?? [...bins].sort((x, y) => y.last - x.last)[0];
   });
   const steps = createMemo(() => trace().steps.filter((s) => !bin() || s.file === bin()!.file));
-  // a step can be left "live" by a killed process: only a running job's recent one counts
   const running = () => {
     const s = trace().steps.filter((x) => x.state === "live");
     const last = s[s.length - 1];
     return live() && last && now() - last.at < 5 * 60_000 ? last : undefined;
   };
 
-  // the function in focus: the one picked, else the latest one read
   const [chosen, setChosen] = createSignal<number>();
   const latest = createMemo(() => {
     const b = bin();
@@ -99,7 +87,6 @@ export function ReversePane(props: { t: Task }) {
     const read = [...b.asm.values(), ...[...b.code.entries()].map(([addr, c]) => ({ addr, at: c.at }))];
     return read.sort((x, y) => y.at - x.at)[0]?.addr;
   });
-  // a new function read moves the focus to it
   createEffect(on(latest, () => setChosen(undefined), { defer: true }));
   const focus = () => chosen() ?? latest();
   const choose = (addr: number) => {
@@ -158,7 +145,6 @@ function Head(props: { b: RBinary; running?: RStep; bins: RBinary[]; pick: (file
   );
 }
 
-/** The executable code as a grid of cells by address; each cell shows how far its functions were read. */
 function BinaryMap(props: { b: RBinary; focus?: number; live?: number; onPick: (addr: number) => void }) {
   const range = createMemo(() => span(props.b));
   const cells = createMemo(() => cellDepths(props.b, CELLS));
@@ -184,7 +170,6 @@ function BinaryMap(props: { b: RBinary; focus?: number; live?: number; onPick: (
     return { all: props.b.fns.length, found, asm, code };
   });
   const [hover, setHover] = createSignal<number>();
-  /** the functions in a cell, deepest read first */
   const inCell = (c: number) => {
     const lo = range().lo + c * per();
     const hi = lo + per();
@@ -198,7 +183,6 @@ function BinaryMap(props: { b: RBinary; focus?: number; live?: number; onPick: (
     return x >= 0 && x < COLS && y >= 0 && y < ROWS ? y * COLS + x : undefined;
   };
   const sectionName = (s: string) => s.replace(/^\d+\./, "").replace(/^[A-Z_]+\./, "");
-  /** the sections as bands over the map; slivers under 3% run together as one */
   const bands = createMemo(() => {
     const { lo, hi, sections } = range();
     const out: { w: number; names: string[] }[] = [];
@@ -279,7 +263,6 @@ function BinaryMap(props: { b: RBinary; focus?: number; live?: number; onPick: (
 
 function Trail(props: { steps: RStep[]; focus?: number; onPick: (addr: number) => void }) {
   let box!: HTMLDivElement;
-  // a new step comes into view at the end
   createEffect(on(() => props.steps.length, () => queueMicrotask(() => box && (box.scrollLeft = box.scrollWidth))));
   const t0 = () => props.steps[0]?.at ?? 0;
   const detail = (s: RStep) =>
@@ -308,7 +291,6 @@ function Trail(props: { steps: RStep[]; focus?: number; onPick: (addr: number) =
   );
 }
 
-/** One instruction's text in parts: mnemonic, registers, numbers, symbols. */
 function asmParts(d: string): { k: string; s: string }[] {
   const m = /^(\S+)(\s*)(.*)$/.exec(d);
   if (!m) return [{ k: "", s: d }];
@@ -332,7 +314,6 @@ function FnView(props: { b: RBinary; addr: number; onPick: (addr: number) => voi
   const linked = createMemo(() => calls(props.b, props.addr));
   const known = (a: number) => props.b.asm.has(a) || props.b.code.has(a);
 
-  // hover links instructions and pseudocode lines both ways
   const [hoverOp, setHoverOp] = createSignal<number>();
   const [hoverLine, setHoverLine] = createSignal<number>();
   const lineAddrs = createMemo(() => new Set(hoverLine() === undefined ? [] : code()?.lines[hoverLine()!] ?? []));

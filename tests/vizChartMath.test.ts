@@ -94,7 +94,6 @@ describe("part to whole", () => {
     expect(f).toHaveLength(6);
     expect(f[5]).toMatchObject({ label: "기타", other: true, value: 5 + 4 + 3 + 2 });
     expect(foldParts(ps.slice(0, 4), 6)).toHaveLength(4);
-    // a given 기타 is merged, not counted twice
     const g = foldParts([...ps.slice(0, 3), { label: "기타", value: 1 }], 6);
     expect(g.filter((p) => p.label === "기타")).toHaveLength(1);
   });
@@ -128,7 +127,7 @@ describe("waterfall and pareto", () => {
 describe("time layouts", () => {
   it("places days in Monday-first week columns", () => {
     const c = calendarCells([{ date: "2026-11-02", value: 1 }, { date: "2026-11-08", value: 2 }, { date: "2026-11-09", value: 3 }]);
-    expect(c.cells[0]).toMatchObject({ dow: 0, week: 0 }); // 2026-11-02 is a Monday
+    expect(c.cells[0]).toMatchObject({ dow: 0, week: 0 });
     expect(c.cells.find((d) => d.date === "2026-11-08")).toMatchObject({ dow: 6, week: 0 });
     expect(c.cells.find((d) => d.date === "2026-11-09")).toMatchObject({ dow: 0, week: 1 });
     expect(c.weeks).toBe(2);

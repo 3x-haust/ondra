@@ -1,6 +1,3 @@
-/* the changes editor (views/Changes.tsx, ui/DiffEditor.tsx), laid out as VS Code's: the Source Control
-   view, the editor group (tabs, breadcrumbs, the diff), a status bar. VS Code's density: 22px rows,
-   13px text, 35px tabs. */
 .cg-view {
   position: relative;
   overflow: clip;
@@ -43,7 +40,6 @@
   border-top: 1px solid var(--line-soft);
 }
 
-/* a small icon button, as VS Code's actions: 22px, the icon alone */
 .cg-act {
   flex: none;
   display: inline-flex;
@@ -72,7 +68,6 @@
   outline-offset: -1px;
 }
 
-/* a file's icon: Seti's glyph in a 16px box */
 .cg-fi {
   flex: none;
   display: inline-flex;
@@ -87,7 +82,6 @@
   line-height: 1;
 }
 
-/* ───────────── the Source Control view */
 .scm {
   flex: none;
   display: flex;
@@ -115,7 +109,6 @@
   text-transform: uppercase;
   color: var(--ink-3);
 }
-/* the view's actions show while the pointer or the keys are in it */
 .scm-title-acts {
   display: flex;
   gap: 2px;
@@ -158,7 +151,6 @@
   outline: 1px solid var(--accent);
   outline-offset: -1px;
 }
-/* an indent guide per level, under the folder's twistie (the group's own level has none) */
 .scm-guide {
   flex: none;
   align-self: stretch;
@@ -241,7 +233,6 @@
   font-size: var(--fs-sm);
 }
 
-/* VS Code's git decoration colours: the name and the letter */
 .scm-row.st-M .scm-name,
 .scm-row.st-M .scm-st,
 .eg-tab.st-M .eg-tab-label {
@@ -268,7 +259,6 @@
   text-decoration: line-through;
 }
 
-/* the edge between the view and the editor: drag it */
 .cg-vsash {
   position: relative;
   z-index: 2;
@@ -282,7 +272,6 @@
   background: var(--accent);
 }
 
-/* ───────────── the editor group */
 .eg {
   flex: 1;
   min-width: 0;
@@ -326,7 +315,6 @@
   background: var(--code-surface);
   color: var(--ink);
 }
-/* the active tab's top line, while the group has the focus */
 .eg:focus-within .eg-tab.active::before {
   content: "";
   position: absolute;
@@ -447,7 +435,6 @@ button.eg-crumb:hover {
   font-size: var(--fs-xs);
 }
 
-/* the diff: CodeMirror, the sash between the sides, the overview ruler at the right edge */
 .cg-de {
   position: absolute;
   inset: 0;
@@ -472,7 +459,6 @@ button.eg-crumb:hover {
 .cg-cm .cm-content {
   padding: 0 0 24px;
 }
-/* the line between the sides goes all the way down, however short the file */
 .cg-cm .cm-mergeViewEditors {
   min-height: 100%;
 }
@@ -538,7 +524,6 @@ button.eg-crumb:hover {
   background: color-mix(in oklab, var(--ink) 16%, transparent);
 }
 
-/* ───────────── the status bar */
 .cg-status {
   flex: none;
   display: flex;

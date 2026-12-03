@@ -1,18 +1,4 @@
 #!/usr/bin/env node
-// Main's decisions, simulated: each case is a made-up situation (jobs, projects,
-// memory, chat) and the messages the user sends in it. Main decides with the real
-// prompt and model, nothing is started, and each decision is checked.
-// Needs the dev app running (`pnpm tauri dev`).
-//
-//   node evals/main-sim.mjs                 all cases in evals/main/
-//   node evals/main-sim.mjs split-extra     some cases by name
-//   node evals/main-sim.mjs --repeat 3      each case several times (decisions vary)
-//   node evals/main-sim.mjs --note "..."    what this run should show (kept with the result)
-//
-// Writes evals/results/main-<time>/report.md (failures with main's routes and the
-// context it saw), report.json and meta.json (commit, note, model, case hashes), and
-// appends a line per run to evals/results/main-history.jsonl. Compare two runs with
-// evals/compare.mjs. See evals/README.md.
 import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -34,7 +20,6 @@ const cases = loadCases(names);
 async function runCase(c, i) {
   const t0 = Date.now();
   const steps = await app(`return await __ui.captain.simulateMain(${JSON.stringify(mainInput(c))})`);
-  // a step per message, or the run didn't happen (an empty list would pass every check)
   if (!Array.isArray(steps) || steps.length !== c.messages.length) throw new Error(`${Array.isArray(steps) ? steps.length : "no"} steps for ${c.messages.length} messages`);
   const problems = steps.map((s, k) => [...check(s, (c.expect ?? [])[k] ?? {}), ...lint(s, c)]);
   const ok = problems.every((p) => !p.length);
@@ -49,7 +34,6 @@ await Promise.all(
   Array.from({ length: Math.min(parallel, jobs.length) }, async () => {
     while (next < jobs.length) {
       const j = jobs[next++];
-      // a harness error (no answer from the app, a call that threw): counted apart from failures
       const r = await j.run().catch((e) => ({ name: j.name, run: j.i, ok: false, error: String(e), problems: [[`error: ${e}`]], steps: [] }));
       results.push(r);
       console.log(`${r.ok ? "PASS" : "FAIL"} ${r.name}${repeat > 1 ? ` #${r.run + 1}` : ""} (${r.secs ?? "?"}s)${r.ok ? "" : `: ${r.problems.flat().join("; ")}`}`);

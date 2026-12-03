@@ -1,5 +1,3 @@
-// browse read: the page's main content as markdown, without menus, ads, footers or
-// icons. Run in the page by `browse read`; __OPTS__ is replaced with its options.
 (() => {
   const o = __OPTS__;
   const SKIP_TAG = /^(SCRIPT|STYLE|LINK|NOSCRIPT|TEMPLATE|SVG|IMG|PICTURE|VIDEO|AUDIO|IFRAME|CANVAS|OBJECT|EMBED|BUTTON|INPUT|SELECT|TEXTAREA|DIALOG|NAV|ASIDE|MENU)$/;
@@ -13,7 +11,6 @@
     const cands = [...document.querySelectorAll("article, main, [role=main], [itemprop=articleBody], #content, #main, .post-content, .entry-content, .article-body, .markdown-body")];
     if (!cands.length) return document.body;
     const best = Math.max(...cands.map(textLen));
-    // the innermost candidate that still holds most of the text
     const ok = cands.filter((c) => textLen(c) >= best * 0.6);
     return ok.find((c) => !ok.some((d) => d !== c && c.contains(d))) || ok[0];
   };
@@ -31,7 +28,6 @@
     const role = el.getAttribute("role");
     if (role && SKIP_ROLE.test(role)) return true;
     const tag = el.tagName;
-    // page-level header/footer; an article's own header (its title) stays
     if ((tag === "HEADER" && !el.querySelector("h1,h2")) || tag === "FOOTER") return true;
     const id = `${el.id} ${typeof el.className === "string" ? el.className : ""}`;
     if (id.trim() && NOISE.test(id) && textLen(el) < 600) return true;
@@ -68,7 +64,6 @@
     if (n.nodeType === 11) { for (const c of n.childNodes) walk(c); return; }
     if (n.nodeType !== 1 || skip(n)) return;
     const tag = n.tagName.toUpperCase();
-    // web components: their shadow tree, with the page's own content where its slots are
     if (tag === "SLOT") { for (const c of n.assignedNodes({ flatten: true })) walk(c); return; }
     if (n.shadowRoot && !/^(PRE|TABLE)$/.test(tag)) { walk(n.shadowRoot); return; }
     const h = tag.match(/^H([1-6])$/);

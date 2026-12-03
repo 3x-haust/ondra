@@ -66,7 +66,6 @@ describe("packing a component", () => {
     } finally {
       if (saved !== undefined) process.env.APPLE_SIGNING_IDENTITY = saved;
     }
-    // the content changes, so does the version
     writeFileSync(join(src, "bin/radare2"), "r3");
     expect(`6.2.6-${treeHash(src)}`).not.toBe(version);
   });

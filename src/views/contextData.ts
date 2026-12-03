@@ -1,6 +1,3 @@
-// What an agent's model receives, asked from the engine (`get_context`).
-// A live agent answers itself; a stopped job or chat is rebuilt in a short-lived
-// engine started with the same arguments (no session, so no conversation).
 import { skillPaths } from "../engine/skillPick";
 import { mainModel, mainToolArgs, restartIfStale } from "../engine/captain";
 import { agentKill, agentSpawn, type Env, inTauri, workerEnv, workerExtensions } from "../lib/native";
@@ -51,7 +48,6 @@ export interface EngineContext {
   contextUsage?: { tokens: number | null; contextWindow: number; percent: number | null };
 }
 
-/** chars/4 with multi-byte text weighted, the way the engine estimates. */
 export function estimate(text: string): number {
   let w = text.length;
   for (let i = 0; i < text.length; i++) {
@@ -62,7 +58,6 @@ export function estimate(text: string): number {
 }
 
 let probeSeq = 0;
-/** Start an engine with these arguments, ask for its context, stop it. */
 async function probe(cwd: string, args: string[], env: Env): Promise<EngineContext> {
   if (!inTauri) return sample(args);
   const agent = `probe:${Date.now()}:${++probeSeq}`;
@@ -74,47 +69,36 @@ async function probe(cwd: string, args: string[], env: Env): Promise<EngineConte
   }
 }
 
-/** The engine's own context if it runs (and knows `get_context`), else a probe. */
 async function liveOr(agent: string, rebuild: () => Promise<EngineContext>): Promise<{ ctx: EngineContext; live: boolean }> {
   if (!inTauri) return { ctx: await rebuild(), live: true };
   if (isAlive(agent)) {
     try {
       return { ctx: (await request(agent, { type: "get_context" }, 10_000)) as EngineContext, live: true };
     } catch {
-      /* an engine from before get_context: rebuild below */
     }
   }
   return { ctx: await rebuild(), live: false };
 }
 
-/** A labelled `--append-system-prompt` part Ondra passes. */
 export interface Part {
   title: string;
   text: string;
 }
 export interface Loaded {
   ctx: EngineContext;
-  /** the engine is running now (messages are its real conversation) */
   live: boolean;
-  /** what Ondra appends to the system prompt, labelled */
   parts: Part[];
-  /** always-on memory (inside the system prompt) */
   pinned: Memory[];
-  /** memory recalled into the first message (job) or the last message (chat) */
   recalled: Memory[];
   recalledWhere: string;
-  /** the skills agents can load, as Settings lists them (filled by the sheet) */
   skills?: { name: string; description: string; path: string; own?: boolean }[];
 }
 
 const firstLine = (t: string) => t.split("\n").find((l) => l.trim())?.replace(/^#+\s*/, "").trim() ?? "";
 
-/** Name each appended part by matching it to what Ondra would send now. */
 function label(texts: string[], known: Part[]): Part[] {
   return texts.map((text) => known.find((k) => k.text === text) ?? { title: firstLine(text).slice(0, 60) || tr("추가 지시"), text });
 }
-
-// ───────────── a job
 
 async function jobArgs(id: string): Promise<{ cwd: string; args: string[]; env: Env }> {
   const t = taskById(id)!;
@@ -163,8 +147,6 @@ export async function loadJob(id: string): Promise<Loaded> {
   };
 }
 
-// ───────────── a chat (main of a space or a project)
-
 const spOf = (key: string) => key.split("~")[0] as SpaceId;
 const pjOf = (key: string) => key.split("~")[1] as string | undefined;
 const projectOf = (key: string) => (pjOf(key) ? (state.projects ?? []).find((p) => p.id === pjOf(key) && p.space === spOf(key)) : undefined);
@@ -183,8 +165,6 @@ function chatParts(key: string): Part[] {
 export async function loadChat(key: string, accountId: string): Promise<Loaded> {
   const space = spaceById(spOf(key));
   const proj = projectOf(key);
-  // an instruction file changed since the chat's engine started: restart it now
-  // (next message would anyway), so what's shown is what the model gets
   await restartIfStale(key).catch(() => false);
   const { ctx, live } = await liveOr(`captain:${key}`, async () => {
     const model = mainModel(accountId);
@@ -198,8 +178,6 @@ export async function loadChat(key: string, accountId: string): Promise<Loaded> 
     ];
     return probe(expand(proj?.folder || space.folder || "~"), args, [...(await accountEnv(accountId)), ["ONDRA_MAIN", "1"], ["ONDRA_SKILL_PATHS", JSON.stringify(await skillPaths(space.id))]]);
   });
-  // the chat sends its memory inside each message: the always-on pieces once,
-  // and pieces recalled for that message alone
   const folder = proj?.folder;
   const here = applying(space.id, folder ? expand(folder) : "", expand);
   const others = state.memory.filter((m) => isLive(m) && inSpace(m, space.id) && (m.scope !== "project" || !folder || here.includes(m)));
@@ -214,22 +192,16 @@ export async function loadChat(key: string, accountId: string): Promise<Loaded> 
   };
 }
 
-// ───────────── what agents can use (Settings › Tools)
-
 let toolsCache: EngineContext | null = null;
-/** A fresh engine with what every job gets: extensions, skills, the first account. */
 export async function loadWorkerTools(force = false): Promise<EngineContext> {
   if (toolsCache && !force) return toolsCache;
   const paths = await skillPaths(state.spaces[0]?.id ?? state.space);
   const args = ["--no-skills", ...(await workerExtensions()).flatMap((e) => ["--extension", e]), ...workerTools()];
   const acc = state.accounts[0];
-  // the app's door too, so the memory tools register as they do in a job
   const env: Env = [...(await workerEnv("tools", state.spaces[0]?.id)), ...(acc ? await accountEnv(acc.id) : []), ["ONDRA_SKILL_PATHS", JSON.stringify(paths)]];
   toolsCache = await probe(expand(state.spaces[0]?.folder || "~"), args, env);
   return toolsCache;
 }
-
-// ───────────── outside the app (fixture): a believable sample
 
 function sample(args: string[]): EngineContext {
   const appended = args.flatMap((a, i) => (args[i - 1] === "--append-system-prompt" ? [a] : []));
@@ -275,7 +247,6 @@ function sample(args: string[]): EngineContext {
       tool("grep", "Search file contents for a pattern.", "builtin:grep", 252, false),
       tool("find", "Search for files by glob pattern.", "builtin:find", 147, false),
       tool("ls", "List directory contents.", "builtin:ls", 111, false),
-      // the line Settings › Tools shows for it, in the app's language
       tool("device", tr("시뮬레이터와 에뮬레이터를 켜고, 화면을 찍고, 눌러요"), "/ondra/extensions/device.ts", 410),
       tool("memory", "Save or replace a memory piece the user's agents will see later.", "/ondra/extensions/memory.ts", 230),
       tool("mcp__docs__search", "Search the product documentation.", "builtin:mcp", 190, true, "mcp__docs"),
@@ -285,11 +256,6 @@ function sample(args: string[]): EngineContext {
   };
 }
 
-/**
- * The skills read into a conversation, by name, with what their text takes: a tool result or a
- * message that opens with a skill (the skill tool and /skill: write "Skill: <name> Location: …",
- * a read of a SKILL.md starts with its frontmatter "--- name: <name>").
- */
 export function skillsRead(messages: CtxMessage[]): Map<string, number> {
   const out = new Map<string, number>();
   for (const m of messages) {

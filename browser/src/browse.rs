@@ -1,8 +1,3 @@
-// browse: drive this job's browser tab in few, small, fast steps (ondra-browser underneath).
-//
-// The same tool as skills/browser-use/browse (Python), for Windows, where Python may be
-// missing: the same commands, output and state file. Keep the two in step.
-
 use serde_json::{json, Map, Value};
 use std::collections::{HashMap, HashSet};
 use std::io::Write;
@@ -35,14 +30,11 @@ touched). Uses ONDRA_BROWSER_* from the environment, like plain ondra-browser."#
 const READ_JS: &str = include_str!("../../skills/browser-use/read.js");
 const NET_JS: &str = include_str!("../../skills/browser-use/net.js");
 
-// Blocked in light mode. Ads and trackers only: nothing a page needs to work.
 const TRACKERS: &[&str] = &[
     "doubleclick.net", "googlesyndication.com", "googleadservices.com", "google-analytics.com", "googletagmanager.com", "amazon-adsystem.com", "adnxs.com", "criteo.com", "criteo.net", "taboola.com", "outbrain.com",
     "scorecardresearch.com", "chartbeat.com", "hotjar.com", "clarity.ms", "quantserve.com", "moatads.com", "adsrvr.org", "rubiconproject.com", "pubmatic.com", "permutive.app", "segment.io",
 ];
 
-// Waits until the page stops changing: no DOM change for 300 ms, no fetch/XHR still
-// open (net.js counts them), at most 4 s. In light mode also makes CSS motion instant.
 const SETTLE: &str = r#"(async (light) => {
   const t0 = performance.now(); let last = t0;
   const mo = new MutationObserver(() => { last = performance.now(); });
@@ -62,7 +54,6 @@ const SETTLE: &str = r#"(async (light) => {
 })(%s)"#;
 
 type Cmd = Vec<String>;
-/// (command, ok, result | error)
 type Row = (Cmd, bool, Value);
 
 fn cmd(words: &[&str]) -> Cmd {
@@ -111,7 +102,6 @@ fn routes() -> Vec<Cmd> {
     r
 }
 
-/// Run commands in one ondra-browser call.
 fn batch(cmds: &[Cmd], bail: bool) -> Vec<Row> {
     let mut args = vec!["batch", "--json"];
     if bail {
@@ -172,12 +162,9 @@ fn truthy(v: &Value) -> bool {
     }
 }
 
-/// What this tab's session needs once per session daemon: light mode's routes and reduced
-/// motion. Returns (commands to run first, the open command for `url`).
 fn setup(st: &mut State, url: Option<&str>) -> (Vec<Cmd>, Option<Cmd>) {
     let pid = daemon_pid();
     if !truthy(&pid) && std::env::var_os("ONDRA_BROWSER_INIT_SCRIPTS").is_none() {
-        // the app sets this for every job; without it, a daemon this call starts gets net.js
         let p = state_dir().join("net.js");
         let _ = std::fs::create_dir_all(state_dir());
         if std::fs::write(&p, NET_JS).is_ok() {
@@ -200,8 +187,6 @@ fn setup_done(st: &mut State) {
         st.insert("light_pid".into(), daemon_pid());
     }
 }
-
-// ───────────── look: the snapshot without the decoration ─────────────
 
 const INTERACTIVE: &[&str] = &["link", "button", "textbox", "searchbox", "combobox", "checkbox", "radio", "switch", "slider", "spinbutton", "tab", "menuitem", "menuitemcheckbox", "menuitemradio", "option", "treeitem", "DisclosureTriangle"];
 const PROSE: &[&str] = &["paragraph", "cell", "definition", "term", "blockquote", "emphasis", "strong", "code", "Abbr", "superscript", "subscript", "mark", "time", "LabelText", "caption", "Figcaption"];
@@ -238,7 +223,6 @@ struct Node {
 
 impl Node {
     fn attr(&self, k: &str) -> Option<&Attr> {
-        // the last one wins, as in a dict
         self.attrs.iter().rev().find(|(n, _)| n == k).map(|(_, v)| v)
     }
     fn has(&self, k: &str) -> bool {
@@ -264,7 +248,6 @@ struct Tree {
     n: Vec<Node>,
 }
 
-/// One snapshot line: `- role "name" [attrs]rest` (the Python tool's regex, by hand).
 fn parse_line(raw: &str) -> Option<(usize, String, String, String, String)> {
     let ind = raw.chars().take_while(|c| c.is_whitespace()).count();
     let s: String = raw.chars().skip(ind).collect();
@@ -276,7 +259,6 @@ fn parse_line(raw: &str) -> Option<(usize, String, String, String, String)> {
     let mut rest = &s[role.len()..];
     let mut name = String::new();
     if let Some(r) = rest.strip_prefix(" \"") {
-        // up to the first unescaped quote
         let mut end = None;
         let mut esc = false;
         for (i, c) in r.char_indices() {
@@ -397,7 +379,6 @@ enum Kind {
 struct Item {
     reg: String,
     kind: Kind,
-    /// heading/text: the text; control: (role, name)
     text: String,
     role: String,
     reff: Option<String>,
@@ -415,7 +396,6 @@ fn starts_with_any(s: &str, p: &[&str]) -> bool {
     p.iter().any(|x| s.starts_with(x))
 }
 
-/// Fold the snapshot into the lines a model needs to act on the page.
 fn lean(text: &str, all: bool, urls: bool) -> Vec<String> {
     let t = parse(text);
     let mut items: Vec<Item> = Vec::new();
@@ -471,7 +451,6 @@ fn lean(text: &str, all: bool, urls: bool) -> Vec<String> {
                 let hn = &t.n[h];
                 let hname = if hn.name.is_empty() { t.text_of(h, 80) } else { hn.name.clone() };
                 if !CHROME.contains(&reg.as_str()) && clip(&hname, 120) == clip(&name, 120) {
-                    // a link around a heading (a result's title): the heading, with the link's ref
                     items.push(Item { reg: reg.clone(), kind: Kind::Heading, text: clip(&name, 120), role: String::new(), reff: n.reff(), extra: "#".repeat(hn.level()), prose: false });
                     let next = with(&name);
                     for &k in &n.kids {
@@ -483,7 +462,6 @@ fn lean(text: &str, all: bool, urls: bool) -> Vec<String> {
                 }
             }
             if inter.contains(&name) && ["button", "link", "clickable", "DisclosureTriangle"].contains(&role.as_str()) {
-                // a button inside a link of the same name: one control
                 for &k in &n.kids {
                     walk(t, k, &reg, inter, items, urls);
                 }
@@ -526,7 +504,6 @@ fn lean(text: &str, all: bool, urls: bool) -> Vec<String> {
                     extra += &format!(" -> {u}");
                 }
             }
-            // a link in running text (a paragraph, a table cell) rather than a menu or a list of links
             let prose = role == "link"
                 && n.parent.is_some_and(|p| {
                     let p = &t.n[p];
@@ -548,7 +525,6 @@ fn lean(text: &str, all: bool, urls: bool) -> Vec<String> {
 
     walk(&t, 0, "", &HashSet::new(), &mut items, urls);
     if !all {
-        // the same control again and again (a "Copy" button per code block): the first two, then a count
         let mut seen: HashMap<(String, String, String), usize> = HashMap::new();
         let mut kept = Vec::new();
         for it in items {
@@ -571,7 +547,6 @@ fn lean(text: &str, all: bool, urls: bool) -> Vec<String> {
                 it
             })
             .collect();
-        // keep the "(+N alike)" note on the first of the repeated controls only
         let mut noted = HashSet::new();
         for it in items.iter_mut() {
             if it.kind == Kind::Control && it.extra.starts_with(" (+") && it.extra.ends_with(" alike)") {
@@ -631,7 +606,6 @@ fn lean(text: &str, all: bool, urls: bool) -> Vec<String> {
             continue;
         }
         let mut j = i;
-        // a run of links/buttons with the same state on one line
         if ["link", "button", "tab", "menuitem", "option", "clickable", "DisclosureTriangle"].contains(&role.as_str()) && (it.extra.is_empty() || it.extra.starts_with(" [")) && !it.extra.replace("=false", "").contains('=') {
             while j + 1 < items.len() && items[j + 1].reg == it.reg && items[j + 1].kind == Kind::Control && items[j + 1].role == role && items[j + 1].extra == it.extra && !items[j + 1].prose {
                 j += 1;
@@ -669,7 +643,6 @@ fn is_marker(line: &str) -> bool {
     line.starts_with('[') && line.ends_with(']') && !line.contains(' ')
 }
 
-/// [(region marker, [lines])] in order.
 fn blocks(lines: &[String]) -> Vec<(String, Vec<String>)> {
     let mut out: Vec<(String, Vec<String>)> = Vec::new();
     for line in lines {
@@ -713,7 +686,6 @@ fn host(url: &str) -> String {
     url[p + 3..].split('/').next().unwrap_or_default().to_string()
 }
 
-// difflib.SequenceMatcher (no junk, no autojunk): the opcodes Python's look diff uses.
 fn matching_blocks(a: &[String], b: &[String]) -> Vec<(usize, usize, usize)> {
     let mut b2j: HashMap<&str, Vec<usize>> = HashMap::new();
     for (j, x) in b.iter().enumerate() {
@@ -775,7 +747,6 @@ fn matching_blocks(a: &[String], b: &[String]) -> Vec<(usize, usize, usize)> {
     out
 }
 
-/// (tag, i1, i2, j1, j2) for the parts that differ: "replace", "delete" or "insert".
 fn opcodes(a: &[String], b: &[String]) -> Vec<(&'static str, usize, usize, usize, usize)> {
     let (mut i, mut j) = (0, 0);
     let mut out = Vec::new();
@@ -797,8 +768,6 @@ fn opcodes(a: &[String], b: &[String]) -> Vec<(&'static str, usize, usize, usize
     out
 }
 
-/// Print the look. On the page the last look was on: only what changed. On another page of
-/// the same site: header/nav/footer blocks that didn't change are one line.
 fn show_look(st: &mut State, url: &str, title: &str, lines: Vec<String>, full: bool, fold: bool) {
     let prev = st.get("last").and_then(|v| v.as_object()).cloned().unwrap_or_default();
     let old: Vec<String> = prev.get("lines").and_then(|l| l.as_array()).map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default();
@@ -853,8 +822,6 @@ fn show_look(st: &mut State, url: &str, title: &str, lines: Vec<String>, full: b
     st.insert("last".into(), json!({ "url": url, "lines": lines }));
 }
 
-// ───────────── Python's text for values (what the Python tool prints) ─────────────
-
 fn py_float(f: f64) -> String {
     if f.is_finite() && f == f.trunc() && f.abs() < 1e16 {
         format!("{f:.1}")
@@ -871,7 +838,6 @@ fn py_num(n: &serde_json::Number) -> String {
     }
 }
 
-/// `json.dumps(v, ensure_ascii=False)`
 fn py_dumps(v: &Value) -> String {
     match v {
         Value::Null => "null".into(),
@@ -912,7 +878,6 @@ fn py_repr(v: &Value) -> String {
     }
 }
 
-/// `str(v)`
 fn py_str(v: &Value) -> String {
     match v {
         Value::Null => "None".into(),
@@ -928,8 +893,6 @@ fn take(s: &str, n: usize) -> String {
     s.chars().take(n).collect()
 }
 
-/// Print failures, pauses and notes (and the output of commands that print something); true if
-/// one failed. `total`: the steps asked for, to say when the batch stopped early.
 fn fail(rows: &[Row], quiet_ok: bool, total: Option<usize>) -> bool {
     let mut bad = false;
     for (c, ok, res) in rows {
@@ -1014,8 +977,6 @@ fn read_js(o: &ReadOpts) -> String {
     READ_JS.replace("__OPTS__", &py_dumps(&opts))
 }
 
-/// Run `pre`, let the page settle, then look (or read), all in one batch; again if the page
-/// moved on meanwhile. Returns (rows of pre, whether something was shown).
 fn settled_look(st: &mut State, pre: &[Cmd], bail: bool, full: bool, read: Option<&ReadOpts>) -> (Vec<Row>, bool) {
     let show = match read {
         Some(r) => vec!["eval".into(), read_js(r)],
@@ -1025,7 +986,6 @@ fn settled_look(st: &mut State, pre: &[Cmd], bail: bool, full: bool, read: Optio
     let all: Vec<Cmd> = pre.iter().cloned().chain(tail.iter().cloned()).collect();
     let mut rows = batch(&all, bail);
     if pre.last().is_some_and(|c| c.first().map(String::as_str) == Some("open")) && rows.iter().any(|r| !r.1 && py_str(&r.2).contains("tab_gone")) {
-        // this job's tab was closed under it: open a new one and load the page there
         if batch(&[cmd(&["tab", "new"])], true).first().is_some_and(ok) {
             rows = batch(&all, bail);
         }
@@ -1132,7 +1092,6 @@ fn cmd_do(argv: &[String]) {
             cmds.push(shlex(a));
         }
     }
-    // a page change (open/navigate) inside the batch keeps light mode
     let nav = cmds.iter().position(|c| c.len() > 1 && ["open", "navigate", "goto"].contains(&c[0].as_str()));
     let mut pre = cmds.clone();
     if let Some(n) = nav {
@@ -1160,7 +1119,6 @@ fn cmd_do(argv: &[String]) {
     }
 }
 
-/// `shlex.split`: POSIX shell words.
 fn shlex(s: &str) -> Vec<String> {
     let mut out = Vec::new();
     let mut cur = String::new();
@@ -1242,7 +1200,6 @@ fn cmd_visuals(argv: &[String]) {
         let rows = batch(&[cmd(&["network", "unroute"]), cmd(&["set", "media", "no-preference"]), cmd(&["get", "url"])], false);
         let url = rows.last().filter(|r| ok(r)).map(|r| field_str(r, "url")).unwrap_or_default();
         if ["http:", "https:", "file:"].iter().any(|p| url.starts_with(p)) {
-            // load the page again with everything (a reload loses what was typed into it)
             let r = batch(&[cmd(&["open", &url, "--wait-until", "domcontentloaded"]), settle_cmd(&st)], false);
             fail(&r[..1.min(r.len())], true, None);
         }
@@ -1273,15 +1230,11 @@ fn cmd_shot(argv: &[String]) {
     println!("saved {file}");
 }
 
-/// Windows hands a child every inheritable handle (rust-lang/rust#38227): ondra-browser would
-/// pass our stdout on to the session daemon it starts, and whoever reads our output would wait
-/// for that daemon to exit.
 #[cfg(windows)]
 fn keep_std_handles_to_ourselves() {
     use windows_sys::Win32::Foundation::{SetHandleInformation, HANDLE_FLAG_INHERIT};
     use windows_sys::Win32::System::Console::{GetStdHandle, STD_ERROR_HANDLE, STD_INPUT_HANDLE, STD_OUTPUT_HANDLE};
     for h in [STD_INPUT_HANDLE, STD_OUTPUT_HANDLE, STD_ERROR_HANDLE] {
-        // SAFETY: our own standard handles; only their inherit flag changes.
         unsafe {
             let handle = GetStdHandle(h);
             if !handle.is_null() {
@@ -1321,7 +1274,6 @@ mod tests {
 
     #[test]
     fn diff_like_difflib() {
-        // difflib.SequenceMatcher(a=..., b=..., autojunk=False).get_opcodes(), non-equal ones
         let a = s(&["x", "a", "b", "c", "d"]);
         let b = s(&["a", "b", "z", "d", "e"]);
         assert_eq!(opcodes(&a, &b), vec![("delete", 0, 1, 0, 0), ("replace", 3, 4, 2, 3), ("insert", 5, 5, 4, 5)]);

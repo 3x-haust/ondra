@@ -1,23 +1,3 @@
-// Letting other Macs work on this one (Settings › 연결): a Mac the user allowed
-// adds this Mac's projects to its sidebar and runs jobs in them here. Its Ondra keeps a
-// live copy of those jobs (engine/hosts.ts); this side sends what changed and does what it
-// asks, as if the user had done it here.
-//
-//   them → here  {t:"projects"} {t:"watch",projects,sessions?,same?} {t:"call",seq,fn,args}
-//   here → them  {t:"projects",list} {t:"info",info} {t:"patch",tasks,gone?,all?} {t:"decisions",list}
-//                {t:"chat",msgs,gone?,asks?,all?} {t:"ui",set,all?} {t:"settings",settings} {t:"agent",agent} {t:"ret",seq,value|error}
-// A device that asks for `same` (and may use every workspace here) also gets this device's main and
-// project chats, its screen state in its workspaces and its app settings, and may act on them
-// (state/shared.ts): a workspace is then the same on both. One that asks for `agent` as well sees this
-// device's Discord agent in its 에이전트 tab: its chat (not written to from there), its work and
-// questions, its memory, ways and routines, and its Settings › 에이전트 (seen, not changed from there).
-// Files, folders and terminals of those jobs ("far.*" calls, {t:"pty…"}) are engine/farHost.ts.
-//
-// A job goes as its fields and its entries; after the first time only what changed: the
-// fields when they did, and the entries from the first one that differs.
-//
-// A Mac allowed in sees and acts on only what it may reach (remoteRules.ts): the jobs of the
-// projects it keeps and the ones it asked for, in the workspaces it may use here.
 import type { FormValues } from "./form";
 import { createEffect, createMemo, createRoot, createSignal, on } from "solid-js";
 import { produce, unwrap } from "solid-js/store";
@@ -59,39 +39,24 @@ import { AGENT_JOB_KEYS } from "./agentJobs";
 interface RemoteDevice { id: string; name: string; addedAt: number; lastSeen: number }
 interface PairAsk { conn: number; device: { id: string; name: string } }
 
-/** what the window shows about this Mac's side */
 export const [remote, setRemote] = createSignal<{
-  /** this Mac's id on the network, once it is reachable */
   id?: string;
   devices: RemoteDevice[];
-  /** Macs connected now (by connection) */
   live: Record<number, { id: string; name: string }>;
-  /** a Mac asking to be let in */
   asks: PairAsk[];
-  /** the code in the link copied last, and when it stops working */
   pair?: { code: string; until: number };
 }>({ devices: [], live: {}, asks: [] });
 
 interface Conn {
-  /** the Mac's id */
   device: string;
-  /** the projects (ids here) whose jobs it keeps */
   watch: Set<string>;
-  /** it keeps the work done in its workspaces too (newer devices ask for it) */
   sessions?: boolean;
-  /** each job as last sent: its fields' JSON and each entry's */
   sent: Map<string, { head: string; ents: string[] }>;
-  /** send everything again (just asked) */
   all: boolean;
-  /** the workspaces and accounts as last sent */
   info?: string;
-  /** the questions of its jobs as last sent */
   decisions?: string;
-  /** it wants the chats, screen state and settings too (state/shared.ts) */
   same?: boolean;
-  /** it shows this device's Discord agent too */
   agent?: boolean;
-  /** each chat message as last sent; main's questions; each screen value; the settings */
   chatSent?: Map<string, string>;
   asksSent?: string;
   uiSent?: Map<string, string>;
@@ -102,12 +67,9 @@ interface Conn {
 const conns = new Map<number, Conn>();
 const send = (conn: number, data: Record<string, unknown>) => remoteCmd({ cmd: "send", conn, data }).catch(() => {});
 
-// ───────── what changed
-
 const dirty = new Set<string>();
 let dirtyAll = false;
 let projectsDirty = false;
-/** the chats, screen state or settings changed */
 let sharedDirty = false;
 viewState.onPut((k) => k.startsWith("sp:") && ((sharedDirty = true), soon()));
 onDraft(() => ((sharedDirty = true), soon()));
@@ -128,18 +90,14 @@ onWrite((args) => {
 let timer: ReturnType<typeof setTimeout> | undefined;
 const soon = () => (timer ??= setTimeout(flush, 300));
 
-/** the workspaces a Mac may use here (undefined: all) */
 function spacesOf(device: string): Set<string> | undefined {
   const l = state.settings.deviceSpaces?.[device];
   return l ? new Set(l) : undefined;
 }
 type Asked = Pick<Conn, "device" | "watch" | "sessions" | "same" | "agent">;
 const reach = (c: Asked): Reach => ({ device: c.device, watch: c.watch, sessions: c.sessions, agent: showsAgent(c), hub: holdsAgent(c), spaces: spacesOf(c.device) });
-/** the device holding the Discord agent's connection (engine/agentHub.ts): the agent's work here goes to it */
 const holdsAgent = (c: Pick<Conn, "device">) => !!c.device && state.settings.agent?.hub === c.device;
-/** that device holds the Discord agent now (it says so), and this one doesn't: it may have this one talk for it */
 const talksFor = (c: Pick<Conn, "device">) => !!c.device && !hub.holding() && hub.hubElsewhere() === c.device;
-/** what that device keeps: the jobs of the projects it added, and the jobs it asked for (where it may) */
 const wanted = (c: Conn, t: Task) => mayReach(reach(c), t, taskById);
 
 function flush() {
@@ -182,7 +140,6 @@ function flush() {
     c.all = false;
     sendDecisions(conn, c);
   }
-  // main still answering: its words come in without a store write
   const answering = sharedDirty || state.captain.some((m) => m.pending);
   for (const [conn, c] of conns) if (answering || !c.chatSent) sendShared(conn, c);
   sharedDirty = false;
@@ -191,25 +148,20 @@ function flush() {
   projectsDirty = false;
 }
 
-/** a device that sees this one's chats, screen state and settings: it asked, and it may use every workspace */
 function sharesWith(c: Pick<Conn, "device" | "same">) {
   return !!c.same && !spacesOf(c.device);
 }
-/** such a device that shows this one's Discord agent too (it asked) */
 function showsAgent(c: Pick<Conn, "device" | "same" | "agent">) {
   return !!c.agent && sharesWith(c);
 }
 const ownChat = (space: string) => ownSpaces().some((s) => s.id === space);
-/** a chat such a device may act on: in this device's own workspaces, never the Discord agent's */
 const sharedChat = (space: string, project?: string) => ownChat(space) && !isAgentChat(captain.chatKey(space as SpaceId, project));
-/** a chat it sees: those, and the agent's when it shows the agent */
 const seenChat = (c: Conn, space: string, project?: string) => sharedChat(space, project) || (showsAgent(c) && ownChat(space));
 const chatOf = (key: string) => {
   const [space, project] = key.split("~");
   return { space: space as SpaceId, project: project || undefined };
 };
 
-/** what changed of this device's chats, screen state and settings since that device last heard */
 function sendShared(conn: number, c: Conn) {
   if (!sharesWith(c)) return;
   const paths = mirrorReplacer(engine.info.home);
@@ -234,7 +186,6 @@ function sendShared(conn: number, c: Conn) {
   const asksJson = JSON.stringify(asks);
   const asksNew = asksJson !== c.asksSent;
   c.asksSent = asksJson;
-  // in parts a message can carry (the first says it's all of them)
   let part: unknown[] = [];
   let size = 0;
   let first = true;
@@ -274,7 +225,6 @@ function sendShared(conn: number, c: Conn) {
   if (agentJson !== c.agentSent) (c.agentSent = agentJson), void send(conn, { t: "agent", agent });
 }
 
-/** the agent's ways (agent/AGENT.md) and whether a bot token is kept, as last read: read now and then */
 let ways = "";
 let token = false;
 async function readAgentWays() {
@@ -282,13 +232,11 @@ async function readAgentWays() {
   if (now !== ways || has !== token) (ways = now), (token = has), (sharedDirty = true), soon();
 }
 
-/** whether this device holds the Discord agent's connection, to every device let in (engine/agentHub.ts) */
 function sendHub(conn: number, c: Conn) {
   const now = JSON.stringify({ on: hub.holding(), at: state.settings.agent?.claimAt ?? 0 });
   if (now !== c.hubSent) (c.hubSent = now), void send(conn, { t: "hub", ...JSON.parse(now) });
 }
 
-/** this device's Discord agent as another device's 에이전트 tab shows it */
 function agentNow(): FarAgent {
   const a = state.settings.agent;
   const s = agentStatus();
@@ -303,11 +251,9 @@ function agentNow(): FarAgent {
   };
 }
 
-/** its Settings › 에이전트 as that device's settings page shows it: whether a token is kept, never the token */
 function agentSettingsNow(): FarAgentSettings {
   const a = state.settings.agent;
   const places = a?.places ?? [];
-  // a place may be a workspace of a third device: named here, as this device knows it
   const spaces: Record<string, { label: string; device?: string }> = {};
   for (const id of [a?.space, ...places.map((p) => p.space)]) {
     const sp = id ? state.spaces.find((x) => x.id === id) : undefined;
@@ -333,7 +279,6 @@ function agentSettingsNow(): FarAgentSettings {
   };
 }
 
-/** a chat of this device's, as that device names it: one it may see */
 function sharedChatOf(c: Conn, o: unknown): { space: SpaceId; project?: string } {
   const a = (o ?? {}) as { space?: unknown; project?: unknown };
   const space = String(a.space ?? "") as SpaceId;
@@ -343,7 +288,6 @@ function sharedChatOf(c: Conn, o: unknown): { space: SpaceId; project?: string }
   return { space, project };
 }
 
-/** what a device that shares this one's chats and settings may do in them (as the user would here) */
 const SHARED_CALLS: Record<string, (c: Conn, args: unknown[]) => unknown> = {
   say: (c, [o]) => {
     const a = (o ?? {}) as { text?: unknown; me?: unknown; reply?: unknown };
@@ -369,7 +313,6 @@ const SHARED_CALLS: Record<string, (c: Conn, args: unknown[]) => unknown> = {
   ui: (c, [key, value]) => {
     if (!sharesWith(c) || typeof key !== "string" || !uiSpace(key)) throw new Error("bad request");
     applyUi(key, value);
-    // that device has it already: not sent back over what is typed or dragged there now
     c.uiSent?.set(key, JSON.stringify(sharedUi()[key] ?? null));
     if (!(key in sharedUi())) c.uiSent?.delete(key);
   },
@@ -377,18 +320,14 @@ const SHARED_CALLS: Record<string, (c: Conn, args: unknown[]) => unknown> = {
     if (!sharesWith(c)) throw new Error("bad request");
     return setShared(String(key), value);
   },
-  // a tab of this device's settings for that device's Settings (views/farPages.ts), in its language;
-  // loaded when asked, as it reads the settings pages' helpers
   settingsPage: async (c, [tab, l]) => {
     if (!sharesWith(c) || typeof tab !== "string") throw new Error("bad request");
     return (await import("../views/farPages")).farPage(tab, l === "en" ? "en" : "ko");
   },
-  // a change made in that device's Settings to a tab of this device's (views/farPages.ts): the tab as it is now
   settingsChange: async (c, [tab, change, l]) => {
     if (!sharesWith(c) || typeof tab !== "string") throw new Error("bad request");
     return (await import("../views/farPages")).farChange(tab, change as never, l === "en" ? "en" : "ko");
   },
-  // a page of this device's settings, read and written whole for that device's Settings (engine/farSettingsHost.ts)
   settingsRead: async (c, [page, l]) => {
     if (!sharesWith(c) || typeof page !== "string") throw new Error("bad request");
     return (await import("./farSettingsHost")).settingsRead(page, l === "en" ? "en" : "ko");
@@ -397,7 +336,6 @@ const SHARED_CALLS: Record<string, (c: Conn, args: unknown[]) => unknown> = {
     if (!sharesWith(c) || typeof page !== "string") throw new Error("bad request");
     return (await import("./farSettingsHost")).settingsWrite(page, value);
   },
-  // that device's Settings › 루틴 drawn as this device's own (engine/routinesPage.ts), and a change made there
   routinesPage: async (c, [l]) => {
     if (!sharesWith(c)) throw new Error("bad request");
     return (await import("./routinesPage")).routinesPage(l === "en" ? "en" : "ko");
@@ -406,24 +344,18 @@ const SHARED_CALLS: Record<string, (c: Conn, args: unknown[]) => unknown> = {
     if (!sharesWith(c)) throw new Error("bad request");
     return (await import("./routinesPage")).routineChange(change as never, l === "en" ? "en" : "ko") ?? null;
   },
-  // that device's 에이전트 tab: one of the Discord agent's settings here (a token typed there comes in once,
-  // into this keychain, and never goes back)
   setAgentSetting: (c, [key, value]) => {
     if (!showsAgent(c)) throw new Error("bad request");
     return setAgentShared(String(key), value);
   },
-  // that device's 에이전트 tab drawn as this device's own (engine/agentPage.ts), in its language
   agentPage: async (c, [l]) => {
     if (!showsAgent(c)) throw new Error("bad request");
     return (await import("./agentPage")).agentPage(l === "en" ? "en" : "ko");
   },
-  // the channels this device's bot is in, for that page's pickers
   agentRooms: async (c) => {
     if (!showsAgent(c)) throw new Error("bad request");
     return state.settings.agent?.on ? (await import("../views/AgentPlaces")).findRooms() : [];
   },
-  // the Discord agent's talk for a channel whose place is a workspace here, from the device that holds
-  // the bot (engine/agentTalk.ts): the user's words for the agent's chat here, and its small questions
   agentSay: (c, [o]) => {
     if (!showsAgent(c) || !talksFor(c)) throw new Error("bad request");
     return talk.agentSay(o);
@@ -432,20 +364,16 @@ const SHARED_CALLS: Record<string, (c: Conn, args: unknown[]) => unknown> = {
     if (!showsAgent(c) || !talksFor(c)) throw new Error("bad request");
     return talk.agentOneShot(o);
   },
-  // the other way, on the device that holds the bot: the discord tool of the agent's chat on that device
   agentHands: (c, [o]) => {
     if (!showsAgent(c) || !hub.holding() || !o || typeof o !== "object") throw new Error("bad request");
     return discordHands("captain:far~@agent", o as Record<string, unknown>, true);
   },
-  // 잊기 in that device's 에이전트 tab: one of the agent's own notes here
   agentForget: (c, [id]) => {
     if (!showsAgent(c) || typeof id !== "string" || !state.agentNotes?.some((n) => n.id === id)) throw new Error("bad request");
     forgetNote(id);
   },
 };
 
-/** the questions the jobs that device keeps wait on (its cards, "내 차례"), sent when they change.
- *  A Mac too old to know {t:"decisions"} passes it by. */
 export function decisionsFor(c: Asked): Decision[] {
   return state.decisions.filter((d) => {
     const t = d.taskId.startsWith("main:") ? undefined : taskById(d.taskId);
@@ -460,7 +388,6 @@ function sendDecisions(conn: number, c: Conn) {
   void send(conn, { t: "decisions", list });
 }
 
-/** this Mac's workspaces, accounts and how much of each plan is used: what the other Mac shows */
 let version: string | undefined;
 void import("@tauri-apps/api/app").then((m) => m.getVersion()).then((v) => (version = v)).catch(() => {});
 
@@ -494,19 +421,12 @@ function sendInfo(conn: number, c: Conn) {
 
 async function sendProjects(conn: number) {
   const may = spacesOf(conns.get(conn)?.device ?? "");
-  // each with its workspace (its id, and its name for a device too old to know the id), so the other
-  // device shows it in that workspace's tab
   const list = (state.projects ?? []).filter((p) => !p.host && spaceAllowed(may, p.space)).map((p) => ({ id: p.id, name: p.name, folder: mirrorPath(p.folder, engine.info.home), space: state.spaces.find((s) => s.id === p.space)?.label, spaceId: p.space }));
   await send(conn, { t: "projects", list });
 }
 
-// ───────── what it asks
-
-/** a new job here, from another device (it chose the id): in one of this Mac's projects (its workspace),
- *  or in the workspace that device picked; on the account it picked there, else that workspace's choice */
 export function create(c: Asked, f: FarAsk) {
   if (!f || typeof f !== "object" || typeof f.ask !== "string") throw new Error("bad request");
-  // this Mac's own project only (never one shown here from a third Mac)
   const p = f.project && !f.project.startsWith("r:") ? projectById(f.project) : undefined;
   if (f.project && !p) throw new Error("그 프로젝트가 이 기기에 없어요");
   const own = ownSpaces();
@@ -516,7 +436,6 @@ export function create(c: Asked, f: FarAsk) {
   if (!spaceAllowed(access.spaces, space)) throw new Error("그 워크스페이스는 쓸 수 없어요");
   const from = { device: c.device, space: f.space ?? "" };
   const account = f.account && state.accounts.some((a) => a.id === f.account && a.space === space) ? f.account : jobs.chooseAccount(space, p?.name ?? "");
-  // ids it builds on must be jobs of this Mac in that workspace (the ones that device was shown)
   const mine = (id: unknown) => {
     const t = typeof id === "string" ? taskById(id) : undefined;
     return t && t.space === space && mayReach(access, t, taskById) ? t.id : undefined;
@@ -537,27 +456,22 @@ export function create(c: Asked, f: FarAsk) {
     ...(typeof f.by === "string" && f.by ? { by: f.by } : {}),
     ...(agentAsk(f.agent) ? { agent: agentAsk(f.agent) } : {}),
   });
-  // asked with a permission of its own (that device's default, or the one picked there)
-  // an older Mac still says "edits" for auto
   const perm = permissionOf(f.permission);
   if (perm) updateTask(id, (x) => (x.permission = perm));
   return id;
 }
 
-/** this device's id on the network as it is now (connected: always known) */
 function ownIdNow(): string {
   const id = remote().id;
   if (!id) throw new Error("not ready");
   return id;
 }
 
-/** a device that may take the Discord agent from here (its memory goes with it): one let in to every workspace */
 function mayHold(c: Conn): string {
   if (!c.device || spacesOf(c.device)) throw new Error(t("이 기기의 워크스페이스를 모두 쓸 수 있는 기기만 맡을 수 있어요"));
   return c.device;
 }
 
-/** the device holding the agent shows one of its jobs here on Discord: where (its thread, its head line…) */
 function agentJob(c: Conn, id: unknown, patch: unknown) {
   const tk = typeof id === "string" ? taskById(id) : undefined;
   if (!tk?.agent || !holdsAgent(c) || !mayReach(reach(c), tk, taskById) || !patch || typeof patch !== "object") throw new Error("그 작업은 쓸 수 없어요");
@@ -570,7 +484,6 @@ function agentJob(c: Conn, id: unknown, patch: unknown) {
   updateTask(tk.id, (x) => (x.agent = { ...x.agent, ...ok }));
 }
 
-/** the Discord agent's work asked from another device: where it was asked, nothing else */
 function agentAsk(a: unknown): FarAsk["agent"] {
   if (!a || typeof a !== "object") return undefined;
   const o = a as Record<string, unknown>;
@@ -579,8 +492,6 @@ function agentAsk(a: unknown): FarAsk["agent"] {
   return { channel: id(o.channel), ...(id(o.room) ? { room: id(o.room) } : {}), ...(o.quiet === true ? { quiet: true } : {}), ...(o.shots === false ? { shots: false } : {}) };
 }
 
-/** One of this Mac's projects' secrets, for Settings › 시크릿 on the Mac that added it: its saved names
- *  (and how many came in from its .env), never a value. A value comes this way only to be saved. */
 export interface FarSecrets { items: string[]; added?: number; notIgnored?: boolean }
 const projectFolder = (id: unknown) => {
   const p = typeof id === "string" ? projectById(id) : undefined;
@@ -590,7 +501,6 @@ const projectFolder = (id: unknown) => {
 const namesOf = (s: SavedSecrets, project: string): string[] => s.projects[project] ?? [];
 export const secretCalls = {
   secretList: async (project: string): Promise<FarSecrets> => ({ items: namesOf(await secretList(), projectFolder(project).id) }),
-  // what its .env files hold comes in first, as when the page opens here
   secretSync: async (project: string): Promise<FarSecrets> => {
     const p = projectFolder(project);
     const r = await secretSync([[p.id, p.folder]]);
@@ -605,7 +515,6 @@ export const secretCalls = {
       noteSecrets(s, state.projects ?? []);
       return { items: namesOf(s, p.id) };
     } catch (e) {
-      // .env isn't ignored by git there: that device's user is asked first, as here
       if (String(e instanceof Error ? e.message : e).startsWith("ENV_NOT_IGNORED")) return { items: namesOf(await secretList(), p.id), notIgnored: true };
       throw e;
     }
@@ -618,7 +527,6 @@ export const secretCalls = {
   },
 };
 
-/** Legacy folder lookup: only a project already registered here can be shared. */
 function addProjectFor(c: Conn, folder: unknown, label?: unknown) {
   if (typeof folder !== "string" || !folder.trim()) throw new Error("bad request");
   const may = spacesOf(c.device);
@@ -632,7 +540,6 @@ function addProjectFor(c: Conn, folder: unknown, label?: unknown) {
   return pr.id;
 }
 
-/** what another device may do with a job here: the same the user does (checked by checkCall first) */
 const JOBS: Record<JobCall, (...a: never[]) => unknown> = {
   tell: jobs.tell,
   stopTask: jobs.stopTask,
@@ -660,13 +567,8 @@ const JOBS: Record<JobCall, (...a: never[]) => unknown> = {
   setTaskAccount: jobs.setTaskAccount,
 };
 
-/** calls about one of this Mac's projects (its id first, or in the first argument's `project`):
- *  only a project that device keeps, in a workspace it may use */
 const PROJECT_CALLS: Record<string, (...a: never[]) => unknown> = {
-  // a project's secrets (Settings › 시크릿): names come back, never a value
   ...secretCalls,
-  // 루틴 on another device: a routine there that watches one of this Mac's projects looks at its GitHub
-  // repo here, as this Mac's GitHub login (only a project this Mac has, never a path)
   ghWatch: async (project: string, event: string, search: string) => {
     const p = projectById(project)!;
     return ghWatch(p.folder, event, typeof search === "string" ? search : "", await spaceEnv(spaceById(p.space)));
@@ -678,10 +580,6 @@ function mayUseProject(c: Conn, id: string | undefined) {
   if (!p || p.host || !c.watch?.has(p.id) || !spaceAllowed(spacesOf(c.device), p.space)) throw new Error("그 프로젝트는 쓸 수 없어요");
 }
 
-// ───────── files, folders and terminals of the jobs it sees (engine/farHost.ts checks each path and job)
-
-/** the Mac on that connection, as farHost.ts asks about it: only the projects it keeps in the
- *  workspaces it may use, and the jobs it may reach */
 const peerOf = (conn: number, c: Conn): FarPeer => {
   const may = spacesOf(c.device);
   const watch = new Set([...c.watch].filter((id) => { const p = projectById(id); return !!p && !p.host && spaceAllowed(may, p.space); }));
@@ -697,7 +595,6 @@ async function handle(conn: number, msg: Record<string, unknown>) {
       await sendProjects(conn);
       c.info = undefined;
       sendInfo(conn, c);
-      // the model lists, asked once (they're kept): the next info carries them
       void Promise.all(state.accounts.filter((a) => a.providers.length).flatMap((a) => [refreshModels(a.id).catch(() => {}), loadEmail(a.id).catch(() => {})])).then(() => sendInfo(conn, c));
       break;
     case "watch":
@@ -717,34 +614,27 @@ async function handle(conn: number, msg: Record<string, unknown>) {
       try {
         let value: unknown;
         if (fn === "create") value = create(c, args[0] as Parameters<typeof create>[1]);
-        // the Discord agent moving to that device (여기서 맡기 there): a device that may use every workspace here
         else if (fn === "agentRelease") value = await hub.release(mayHold(c), ownIdNow());
         else if (fn === "agentReleased") value = hub.released(mayHold(c));
         else if (fn === "agentJob") value = agentJob(c, args[0], args[1]);
         else if (fn === "addProject") value = addProjectFor(c, args[0], args[1]);
-        // a workspace moving here from that device (engine/spaceMove.ts)
         else if (fn === "space.put") value = await movePut(c.device, args[0], args[1], args[2], args[3]);
         else if (fn === "space.cancel") value = moveCancel(c.device, args[0]);
         else if (fn === "space.import") {
           const r = await moveImport(c.device, args[0], deviceName(c.device));
-          // a device kept to some workspaces may use the one it brought; it sees it at once
           const may = state.settings.deviceSpaces?.[c.device];
           setDeviceSpaces(c.device, may ? [...may, r.space] : undefined);
           value = r;
         }
         else if (fn === "decide") {
-          // a question of a job that device may reach
           const d = state.decisions.find((x: Decision) => x.id === args[0]);
-          // or one main asks in a chat it shares
           const ask = d?.taskId.startsWith("main:") && sharesWith(c) && seenChat(c, chatOf(d.taskId.slice(5)).space, chatOf(d.taskId.slice(5)).project);
           if (!d || (!ask && !mayReach(reach(c), taskById(d.taskId), taskById))) throw new Error("그 작업은 쓸 수 없어요");
           value = await jobs.decide(String(args[0]), String(args[1]), args[2] && typeof args[2] === "object" ? (args[2] as FormValues) : undefined);
         } else if (fn === "handOn") {
-          // both ends of the hand-over must be jobs it may reach
           if (![args[0], args[1]].every((id) => typeof id === "string" && mayReach(reach(c), taskById(id), taskById))) throw new Error("그 작업은 쓸 수 없어요");
           value = jobs.handOn(String(args[0]), String(args[1]));
         } else if (fn.startsWith("far.")) {
-          // a job's files, folders and terminal: farHost.ts checks each path and job
           const f = farCall(peerOf(conn, c), fn);
           if (!f) throw new Error(`unknown: ${fn}`);
           value = await f(...args);
@@ -754,10 +644,8 @@ async function handle(conn: number, msg: Record<string, unknown>) {
           mayUseProject(c, projectOfArgs(args));
           value = await (PROJECT_CALLS[fn] as (...a: unknown[]) => unknown)(...args);
         } else {
-          // only a job that device may reach, and only the calls a job has
           const ok = checkCall(reach(c), fn, args, taskById);
           value = await (JOBS[fn as JobCall] as (...a: unknown[]) => unknown)(...ok);
-          // the copy is that device's too: it sees it like the one it copied
           const was = taskById(String(ok[0]));
           if (fn === "duplicateTask" && typeof value === "string") updateTask(value, (x) => (x.from = { device: c.device, space: was?.from?.space ?? "" }));
         }
@@ -771,22 +659,16 @@ async function handle(conn: number, msg: Record<string, unknown>) {
   }
 }
 
-// ───────── letting Macs in
-
-/** the helper is needed: a device this one uses, one let in here, or one still to be told it was removed */
 const needsHelper = () => wantsHelper() || remote().devices.length > 0;
 
-/** this Mac's id on the network, starting the helper for it when it isn't running (undefined: not reachable yet) */
 async function ownId(): Promise<string | undefined> {
   await startHosts();
   for (const end = Date.now() + 25_000; !remote().id && Date.now() < end; ) await new Promise((r) => setTimeout(r, 250));
   return remote().id;
 }
 
-/** start getting this Mac reachable (기기 추가 opened), so its link is ready when asked for */
 export const getReady = () => void startHosts().catch(() => {});
 
-/** a link another device can connect with (both ways, once allowed here), good for ten minutes and one device */
 export async function connectLink(): Promise<string | undefined> {
   const id = await ownId();
   if (!id) return undefined;
@@ -804,12 +686,10 @@ export function answerPair(conn: number, ok: boolean) {
 
 const deviceName = (id: string) => remote().devices.find((d) => d.id === id)?.name ?? Object.values(remote().live).find((d) => d.id === id)?.name ?? "Mac";
 
-/** 연결 끊기 (this side): that device's connection ends now; it stays allowed and may come back */
 export function dropDevice(id: string) {
   remoteCmd({ cmd: "drop", id }).catch((e) => toast(t("연결을 끊지 못했어요: {error}", { error: String(e) }), "bad"));
 }
 
-/** that device may no longer come in. Works with the helper running or not. */
 async function forgetDevice(id: string): Promise<boolean> {
   try {
     const list = await remoteForget(id);
@@ -821,22 +701,16 @@ async function forgetDevice(id: string): Promise<boolean> {
   }
 }
 
-/** 제거: the connection goes both ways. This one stops using that device (and it is told to forget this
- *  one), and it may no longer come in. */
 export async function removeDevice(id: string): Promise<boolean> {
   const name = state.settings.hosts?.find((h) => h.id === id)?.name ?? deviceName(id);
-  // not let in first: if that fails, nothing else changes
   if (!(await forgetDevice(id))) return false;
-  // told to forget this one too, even one that only came in here
   removeHost(id, name);
   forgotten(id, name, t("{name}을(를) 제거했어요", { name }));
   return true;
 }
 
-/** removed just now: the same removal heard twice (cut off, then its goodbye) is said once */
 const justGone = new Set<string>();
 
-/** a Mac is gone from the list (removed here, or it removed this one): its grants go, its jobs are named */
 function forgotten(id: string, name: string, said?: string) {
   if (justGone.has(id)) return;
   justGone.add(id);
@@ -844,11 +718,9 @@ function forgotten(id: string, name: string, said?: string) {
   if (state.settings.deviceSpaces?.[id]) setDeviceSpaces(id, undefined);
   const left = jobsFrom(state.tasks, id);
   if (!left.length) return void (said && toast(said));
-  // they keep running: the user decides
   toast(t("{name}에서 시킨 작업 {n}개는 계속 돌아요", { name, n: left.length }), "info", { label: t("정리|jobs"), run: () => askStopJobs(id, name) }, { stay: true });
 }
 
-/** stop and archive the jobs that device asked for here; how many */
 export function stopJobsFrom(id: string): number {
   const left = jobsFrom(state.tasks, id);
   for (const x of left) {
@@ -858,7 +730,6 @@ export function stopJobsFrom(id: string): number {
   return left.length;
 }
 
-/** stop and archive the jobs that device asked for here, after asking (named, so it's plain which) */
 export function askStopJobs(id: string, name: string) {
   const left = jobsFrom(state.tasks, id);
   if (!left.length) return;
@@ -874,12 +745,10 @@ export function askStopJobs(id: string, name: string) {
   );
 }
 
-/** the workspaces a Mac allowed in may use here (undefined: all); what it sees changes at once */
 export function setDeviceSpaces(id: string, spaces: string[] | undefined) {
   const next = { ...(state.settings.deviceSpaces ?? {}) };
   delete next[id];
   if (spaces) next[id] = spaces;
-  // replaced whole: a store merges objects
   setState("settings", "deviceSpaces", undefined);
   setState("settings", "deviceSpaces", next);
   for (const [conn, c] of conns) {
@@ -892,16 +761,13 @@ export function setDeviceSpaces(id: string, spaces: string[] | undefined) {
   soon();
 }
 
-/** connected to another device: one this one uses, or one let in here */
 const connected = () => !!state.settings.hosts?.length || remote().devices.length > 0;
 
-/** keep this Mac awake while it is connected to other devices (and only then) */
 export function keepAwake() {
   void remoteAwake(!!state.settings.remoteAwake && connected()).catch(() => {});
 }
 
 let started = false;
-/** Hear the helper (both sides), and connect to the Macs added before. */
 export function initRemote() {
   if (!inTauri || started) return;
   started = true;
@@ -922,7 +788,6 @@ export function initRemote() {
         const d = ev.device as { id: string; name: string; both?: boolean };
         conns.set(conn, { device: d.id, watch: new Set(), sent: new Map(), all: true });
         setRemote((r) => ({ ...r, live: { ...r.live, [conn]: { id: d.id, name: d.name } } }));
-        // it lets this Mac in too (an older Ondra doesn't): this one uses it as well
         if (d.both) dialBack(d.id, d.name || "Mac");
         break;
       }
@@ -941,7 +806,6 @@ export function initRemote() {
         if (ev.data && typeof ev.data === "object") void handle(Number(ev.conn), ev.data as Record<string, unknown>);
         break;
       case "bye": {
-        // that device removed this one on its side: it's gone from the list here too (the helper did it)
         const d = ev.device as { id?: string; name?: string } | undefined;
         if (!d?.id) break;
         forgotBy(d.id);
@@ -956,42 +820,30 @@ export function initRemote() {
         helperGone();
         for (const conn of conns.keys()) farClosed(conn);
         conns.clear();
-        // a link it made is gone with it
         const linking = !!remote().pair;
         setRemote((r) => ({ ...r, id: undefined, live: {}, asks: [], pair: undefined }));
-        // it went away on its own while still wanted: bring it back
         if (needsHelper() || linking) setTimeout(() => void startHosts().then(connectHosts), 2000);
         break;
     }
   });
-  // running jobs change without a store write now and then (a streamed line): look again each second
   setInterval(() => conns.size && soon(), 1000);
-  // plan use moves on its own (refreshed every couple of minutes): the other Macs hear it when it does
   setInterval(() => {
     for (const [conn, c] of conns) sendInfo(conn, c);
-    // the agent's ways change when it is told on Discord: read again for the devices that show it
     if ([...conns.values()].some(showsAgent)) void readAgentWays();
   }, 20_000);
-  // the agent's state (connected, stopped…) goes to the devices that show it
   onAgentStatus(() => ((sharedDirty = true), soon()));
   fromInSide({
     cameIn: (id) => Object.values(remote().live).some((d) => d.id === id),
-    // that device removed this one and said so by cutting it off (its goodbye may not come): not let in either
     removedThere: (id, name) => void forgetDevice(id).then((ok) => ok && forgotten(id, name)),
   });
-  // awake while connected, and no longer once the last device goes
   createRoot(() => createEffect(on(createMemo(() => !!state.settings.remoteAwake && connected()), keepAwake)));
   void startUp();
 }
 
-/** the Macs allowed in show (and can be removed) even while the helper isn't running; what an older
- *  version left is settled before any of them may come in, then the helper runs */
 async function startUp() {
   const list = await remoteDevices().catch(() => [] as RemoteDevice[]);
   setRemote((r) => (r.devices.length ? r : { ...r, devices: list }));
-  // removed in an older version and not told yet: not let in either
   const gone = new Set((state.settings.leaving ?? []).map((l) => l.id));
-  // let in, but not while 다른 기기에서 이 기기 쓰기 was off: those that only came in stay out
   const legacy = state.settings as { remote?: boolean };
   if (legacy.remote === false) for (const d of list) if (!state.settings.hosts?.some((h) => h.id === d.id)) gone.add(d.id);
   for (const id of gone) if (list.some((d) => d.id === id)) await forgetDevice(id);

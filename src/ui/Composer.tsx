@@ -1,10 +1,3 @@
-// The one input (a new request, or a follow-up to one task).
-// Card with the text area; a bar below it: [+] and left chips, right chips,
-// the mic (dictation, VoiceButton.tsx), send ↔ stop. Strips (paused, plan,
-// background…) dock on top, an optional row sits under the card. Files can be
-// attached with + or dropped on the window.
-// Enter sends (never mid-IME), Shift+Enter is a new line; while a task works, Enter puts the
-// words in now and Cmd+Enter queues them for after.
 import { createEffect, createMemo, createSignal, For, type JSX, on, onCleanup, onMount, Show, untrack } from "solid-js";
 import { logInfo } from "../lib/log";
 import { COMMANDS, pick, track } from "../lib/telemetry";
@@ -27,17 +20,14 @@ import { cancelDictation, DictateLive, dictating, VoiceButton } from "./VoiceBut
 import { insertWords } from "./dictation";
 import { commandMarks } from "./commandMarks";
 
-/** what the copy behind the input takes from it, so its words fall on the same places */
 const MIRRORED = ["font-family", "font-size", "font-weight", "font-style", "font-stretch", "line-height", "font-feature-settings", "font-variation-settings", "letter-spacing", "word-spacing", "text-indent", "text-transform", "tab-size", "padding-top", "padding-right", "padding-bottom", "padding-left"];
 
-/** A /command that ran, for the log a feedback report carries: its name, not what followed (a skill's own name stays out). */
 const ran = (name: string) => {
   const known = name.startsWith("skill:") ? "skill" : name;
   logInfo("command", `/${known}`);
   track("command_used", { name: pick(COMMANDS, known, "other") });
 };
 
-/** The composers on screen that take dropped files: the focused pane's gets them (the last one shown outside panes). */
 const drops: { pane?: string; add: (paths: string[]) => void }[] = [];
 const dropTarget = () => [...drops].reverse().find((d) => !d.pane || d.pane === focusId()) ?? drops[drops.length - 1];
 const [dragging, setDragging] = createSignal(false);
@@ -58,33 +48,26 @@ async function listenDrops() {
 }
 
 const base = (p: string) => p.split("/").filter(Boolean).pop() ?? p;
-/** A message with its attachments listed the way jobs and main read them. */
 export const withFiles = (text: string, files: string[], nums?: (path: string) => number | undefined) => {
   const t = text.trim();
   if (!files.length) return t;
-  // a picture's number goes with it ("- [Image #2] /path"): the token in the words names it
   const list = `첨부한 파일:\n${files.map((p) => listLine(p, nums?.(p))).join("\n")}`;
   return t ? `${t}\n\n${list}` : list;
 };
 
-/** The composers on screen, so a quote from a reply goes into the one beside it. */
 export const composers = new Set<{ root: HTMLElement; quote: (text: string) => void }>();
 
-/** pasted text kept as a file: its words, so the card can show the first line and put it back */
 const pastedText = new Map<string, string>();
-/** the pictures named by the "[Image #n]" in the words last cut or copied from an input (number → picture), any chat */
 let held: Map<number, string> | undefined;
 const firstLine = (s: string) => s.split("\n").map((l) => l.trim()).find(Boolean) ?? "";
 
 export const isImage = (p: string) => /\.(png|jpe?g|gif|webp|heic|bmp|svg)$/i.test(p);
 
-/** An entry of the + menu. */
 export interface PlusItem {
   section?: string;
   icon: string;
   label: string;
   desc?: string;
-  /** its shortcut, shown as a key chip */
   keys?: string;
   run: (api: { insert: (text: string) => void }) => void;
 }
@@ -93,21 +76,15 @@ export interface Command {
   name: string;
   desc: string;
   icon?: string;
-  /** its shortcut, shown as a key chip */
   keys?: string;
-  /** keep the text after the command as an argument; `also`: more skills named in the same message; `files`: what was attached */
   run: (arg: string, also?: string[], files?: string[]) => void;
-  /** takes the attached files and pictures along */
   files?: boolean;
-  /** a skill: picking it writes "/skill:name" into the text (anywhere in it), sending runs it */
   skill?: boolean;
 }
 
 type Pick = { kind: "cmd"; items: Command[]; q: string; at: number } | { kind: "file"; items: string[]; q: string; at: number };
 
-/** something unsent is kept for this input */
 export { hasDraft };
-/** words put into a chat's input from elsewhere (Settings › 펫 → "/skill:pet-maker …"), part of them picked to type over */
 const [filled, setFilled] = createSignal<{ key: string; text: string; pick: [number, number] } | null>(null);
 export function fillDraft(key: string, text: string, pick: [number, number] = [text.length, text.length]) {
   setDraft(key, { text, files: [] });
@@ -117,52 +94,34 @@ export function fillDraft(key: string, text: string, pick: [number, number] = [t
 export function Composer(props: {
   placeholder: string;
   onSend: (text: string, picked?: string[]) => void;
-  /** Cmd+Enter: hold the words until the work in progress is done, instead of now */
   onQueue?: (text: string, picked?: string[]) => void;
   id?: string;
-  /** chips after the + button */
   left?: JSX.Element;
-  /** chips before the send button */
   right?: JSX.Element;
-  /** a row under the card (where the work happens) */
   under?: JSX.Element;
   autofocus?: boolean;
   disabled?: boolean;
-  /** the user started typing (warm the cache before they send) */
   onTyping?: () => void;
   big?: boolean;
-  /** while the agent works and nothing is typed, the send button stops it */
   running?: boolean;
   onStop?: () => void;
-  /** what that button does, said on it: a task's input pauses the task (it can be resumed), Main's stops its reply */
   stopKind?: "pause" | "stop";
-  /** strips docked on top of the input (plan progress, background commands…) */
   top?: JSX.Element;
-  /** "/" menu: things you can do from the input */
   commands?: Command[];
-  /** "@" menu: files you can point at (relative paths) */
   files?: () => Promise<string[]>;
-  /** the message goes to another device: the attached files are sent there first (their paths there go in the message) */
   upload?: (files: string[]) => Promise<string[]>;
-  /** quiet info inside the bar: account, plan windows, context */
   status?: JSX.Element;
-  /** more entries for the + menu (after "파일 및 폴더") */
   plus?: PlusItem[];
-  /** the chat this input belongs to: each keeps its own unsent text */
   draftKey?: string;
-  /** its menus open below it when there is room (an input near the top of the screen) */
   popDown?: boolean;
 }) {
   const [text, setText] = createSignal("");
-  // the /commands sending will run, coloured as they are typed: a textarea draws all its words in
-  // one colour, so while there is one its words go clear and a copy laid over it draws them
   const marks = createMemo(() => commandMarks(text(), props.commands ?? []));
   const pieces = () => {
     const v = text();
     const out: { s: string; kind?: "cmd" | "skill" }[] = [];
     let at = 0;
     for (const [a, b, kind] of marks()) out.push({ s: v.slice(at, a) }, { s: v.slice(a, b), kind }), (at = b);
-    // a last empty line takes room only with something on it
     out.push({ s: `${v.slice(at)} ` });
     return out;
   };
@@ -193,18 +152,13 @@ export function Composer(props: {
     ...(props.plus ?? []),
   ];
   const [files, setFiles] = createSignal<string[]>([]);
-  /** each attached picture's number, as its "[Image #n]" in the words names it */
   const [nums, setNums] = createSignal(new Map<string, number>());
   let el!: HTMLTextAreaElement;
-  /** this input, as the owner of a dictation */
   const voice = {};
-  // each chat keeps its own unsent text: saved as it is typed, brought back when the
-  // chat (or a new input for it) shows up
   createEffect(
     on(
       () => props.draftKey,
       (key) => {
-        // words still being heard were meant for the chat that was here
         cancelDictation(voice);
         const d = (key !== undefined && draftOf(key)) || { text: "", files: [] };
         setText(d.text);
@@ -233,7 +187,6 @@ export function Composer(props: {
     if (key === undefined) return;
     setDraft(key, { text: t, files: f, nums: [...nums()] });
   });
-  // the same chat typed in on another device: its words show here while this input isn't being typed in
   createEffect(
     on(
       () => (props.draftKey === undefined ? undefined : draftFromAfar(props.draftKey)),
@@ -247,7 +200,6 @@ export function Composer(props: {
     ),
   );
 
-  /** a pasted-text card back into the box, as the text it was, where the cursor is */
   const unpaste = async (path: string) => {
     const words = pastedText.get(path) ?? (await fsRead(path).then((r) => r.text).catch(() => ""));
     if (!words) return;
@@ -263,7 +215,6 @@ export function Composer(props: {
   const add = (paths: string[]) => {
     const fresh = paths.filter((p, i) => !files().includes(p) && paths.indexOf(p) === i);
     setFiles((f) => [...f, ...fresh]);
-    // a new picture gets the next number, and its "[Image #n]" goes in where the caret is
     const pics = fresh.filter(isImage);
     if (pics.length && el) {
       const m = new Map(nums());
@@ -285,13 +236,11 @@ export function Composer(props: {
     }
     el?.focus();
   };
-  /** words cut or copied with an "[Image #n]" in them: which picture each names, for where they're pasted */
   const hold = () => {
     const words = el.value.slice(el.selectionStart, el.selectionEnd);
     const pics = new Map([...nums()].filter(([, n]) => tokensIn(words).has(n)).map(([p, n]) => [n, p] as [number, string]));
     held = pics.size ? pics : undefined;
   };
-  /** an attachment taken off, and its "[Image #n]" out of the words */
   const remove = (path: string) => {
     setFiles((l) => l.filter((x) => x !== path));
     const n = nums().get(path);
@@ -316,15 +265,12 @@ export function Composer(props: {
     void listenDrops();
   });
 
-  // empty, it keeps its resting size: measured while the box was narrow (a pane opening, the
-  // hero laying out), the placeholder wrapped letter by letter and the box stayed that tall
   const grow = () => {
     if (!el) return;
     if (!el.value) return void (el.style.height = "");
     el.style.height = "auto";
     el.style.height = `${Math.min(el.scrollHeight, 260)}px`;
   };
-  // and when its width changes, its text re-wraps: measure again
   onMount(() => {
     let w = 0;
     const ro = new ResizeObserver(([e]) => {
@@ -335,22 +281,18 @@ export function Composer(props: {
     queueMicrotask(() => el && ro.observe(el));
     onCleanup(() => ro.disconnect());
   });
-  // ── "/" commands and "@" files
   const [pick, setPick] = createSignal<Pick | null>(null);
   const [sel, setSel] = createSignal(0);
-  // the chosen row stays in view while the arrows walk a long list
   createEffect(on(sel, () => queueMicrotask(() => el?.closest("form")?.querySelector(".cpick-row.on")?.scrollIntoView({ block: "nearest" }))));
   let fileList: string[] | null = null;
   const refresh = async () => {
     const v = el.value;
     const caret = el.selectionStart ?? v.length;
-    // "/" at the start: every command; after a space in the middle: skills only
     const cmd = /(^|\s)\/(\S*)$/.exec(v.slice(0, caret));
     if (cmd && props.commands?.length) {
       const q = cmd[2].toLowerCase();
       const at = caret - cmd[2].length - 1;
       const bare = (c: Command) => c.name.toLowerCase().replace(/^skill:/, "");
-      // the name's start, then a word in it ("/review" → code-review), then the description (3+ letters)
       const rank = (c: Command) =>
         c.name.toLowerCase().startsWith(q) || bare(c).startsWith(q) ? 0 : bare(c).split(/[-_:.]/).some((w) => w.startsWith(q)) ? 1 : q.length >= 3 && c.desc.toLowerCase().includes(q) ? 2 : 9;
       const items = props.commands
@@ -380,8 +322,6 @@ export function Composer(props: {
     }
     setPick(null);
   };
-  // the commands came in after "/" was typed (the skills are read from disk the first time they are
-  // asked for): the menu being typed is looked up again, so "/skill:" isn't left with nothing
   createEffect(
     on(
       () => props.commands?.length ?? 0,
@@ -420,7 +360,6 @@ export function Composer(props: {
     grow();
   };
 
-  /** Tab: fill in the command, run nothing */
   const complete = (i: number) => {
     const p = pick();
     if (!p || p.kind !== "cmd") return;
@@ -436,7 +375,6 @@ export function Composer(props: {
     setPick(null);
     grow();
   };
-  /** quoted from a reply: a quiet line above what is typed (sent first, as a Markdown quote), the cursor stays in the text */
   const [quotes, setQuotes] = createSignal<string[]>([]);
   const quote = (t: string) => {
     const q = t.trim();
@@ -446,8 +384,6 @@ export function Composer(props: {
     el.focus();
     el.setSelectionRange(el.value.length, el.value.length);
   };
-  // every menu that opens from this input (+, project, permission, model, account) goes where
-  // there is room for it, never over the control that opened it
   onMount(() => {
     const mo = new MutationObserver((list) => {
       for (const m of list)
@@ -465,7 +401,6 @@ export function Composer(props: {
     composers.add(me);
     onCleanup(() => composers.delete(me));
   });
-  /** dictated words, where the cursor is (over a selection) */
   const dictated = (words: string) => {
     const at = insertWords(el.value, el.selectionStart ?? el.value.length, el.selectionEnd ?? el.value.length, words);
     setText(at.value);
@@ -485,10 +420,8 @@ export function Composer(props: {
     grow();
   };
 
-  // ↑ / ↓ go through what was sent before in this space (any input, /btw and other commands too)
   const sent = () => state.sent?.[state.space] ?? [];
   const [back, setBack] = createSignal<number | null>(null);
-  // a space switch starts browsing from the newest again
   createEffect(on(() => state.space, () => setBack(null), { defer: true }));
   const keep = (t: string) => {
     const v = t.trim();
@@ -504,12 +437,10 @@ export function Composer(props: {
     grow();
   };
 
-  // a picture or file alone is enough to send
   const [sending, setSending] = createSignal(false);
   const ready = () => (!!text().trim() || files().length > 0 || quotes().length > 0) && !props.disabled && !sending();
   const send = (queue = false) => {
     if (!ready()) return;
-    // skills named anywhere ("이거 /skill:deep-research 로 조사해줘"): the first runs, with the rest of the text
     const skills = props.commands?.filter((c) => c.skill) ?? [];
     const named = [...text().matchAll(/(^|\s)\/(skill:\S+)/g)].map((x) => skills.find((c) => c.name === x[2])).filter((c): c is Command => !!c);
     if (named.length && !files().length) {
@@ -522,7 +453,6 @@ export function Composer(props: {
       named[0].run(rest, [...new Set(named.slice(1).map((c) => c.name.replace(/^skill:/, "")))]);
       return;
     }
-    // "/name what" typed out in full runs the command
     const m = /^\/(\S+)(?:\s+([\s\S]*))?$/.exec(text().trim());
     const cmd = m && props.commands?.find((c) => c.name === m[1]);
     if (cmd) {
@@ -543,19 +473,15 @@ export function Composer(props: {
     keep(text());
     setQuotes([]);
     setEngaged(false);
-    // emptied before it is handed on: sending can close this input (a new task opens the task),
-    // and a draft saved after that would come back the next time
     setText("");
     setFiles([]);
     setNums(new Map());
     el.value = "";
     const key = props.draftKey;
     if (key !== undefined) setDraft(key, "");
-    // the copies on another device keep the numbers of the files they were made from
     const hand = (paths: string[]) => (queue && props.onQueue ? props.onQueue : props.onSend)(withFiles(v, paths, (p) => n0.get(f[paths.indexOf(p)])), props.upload ? undefined : f);
     queueMicrotask(grow);
     if (!f.length || !props.upload) return hand(f);
-    // to another device: its copies of the files go in the message; when they can't be sent, nothing is, and it all comes back
     const typed = text0;
     setSending(true);
     const slow = setTimeout(() => toast(t("첨부한 파일을 그 기기에 보내는 중…")), 800);
@@ -574,26 +500,17 @@ export function Composer(props: {
       .finally(() => (clearTimeout(slow), setSending(false)));
   };
 
-  // Thin until used: one row with +, model and send. Pressing or
-  // typing in it opens it; a press anywhere else, sending or Esc closes it.
-  // Closing waits until that press has finished as a click: shrinking under the
-  // pointer moved the page (and the size transition covered it), so the first
-  // click elsewhere used to do nothing. A new chat (big) starts open.
   const [engaged, setEngaged] = createSignal(false);
   let pressing = false;
   let closeAfterPress = false;
   let pressTimer: number | undefined;
   const close = () => (pressing ? (closeAfterPress = true) : setEngaged(false));
-  // A press ends on whichever comes first: pointerup, mouseup, click or a short
-  // timeout. WebKit can drop the pointerup (a press that starts a text selection),
-  // which left the input open until the next click.
   const up = () => {
     if (!pressing) return;
     pressing = false;
     clearTimeout(pressTimer);
     if (!closeAfterPress) return;
     closeAfterPress = false;
-    // after the click this press makes has been handled
     setTimeout(() => setEngaged(false), 0);
   };
   const down = (e: PointerEvent) => {
@@ -603,8 +520,6 @@ export function Composer(props: {
     const t = e.target as Element | null;
     if (!wrap.contains(t) && !t?.closest?.('[role="dialog"]')) close();
   };
-  // never the input's own blur: that fires on the press itself, and closing then
-  // moved the page under the pointer so the click missed what it was on
   const ends = ["pointerup", "pointercancel", "mouseup", "click", "dragstart"] as const;
   const left = (e: Event) => e.target === window && up();
   document.addEventListener("pointerdown", down, true);
@@ -617,17 +532,13 @@ export function Composer(props: {
     window.removeEventListener("blur", left);
   });
   const want = () => !!props.big || engaged() || dictating(voice) || !!text() || files().length > 0 || quotes().length > 0 || plusOpen() || !!pick();
-  // the to-do list and other strips above the input work on their own: touching them never opens the input
   const inStrips = (n: EventTarget | null) => n instanceof Element && !!n.closest(".strips");
   const [open, setOpenState] = createSignal(want());
   createEffect(
     on(want, (v) => {
       if (v === open()) return;
-      // one box that grows or shrinks in place: no cross-fade of two pictures
       const box = wrap.querySelector<HTMLElement>(".composer");
       if (!box || matchMedia("(prefers-reduced-motion: reduce)").matches) return setOpenState(v);
-      // a pill's radius is huge on paper: use what shows (half the height), so the
-      // corners ease from round to square instead of snapping at the end
       const shape = () => {
         const h = box.offsetHeight;
         const r = Math.min(parseFloat(getComputedStyle(box).borderTopLeftRadius) || 0, h / 2);
@@ -635,7 +546,6 @@ export function Composer(props: {
       };
       const from = shape();
       for (const x of [box, ...box.children]) (x as HTMLElement).getAnimations().forEach((a) => a.cancel());
-      // the signal lands after this effect: switch the class now to measure the end
       wrap.classList.toggle("slim", !v);
       setOpenState(v);
       const to = shape();
@@ -646,7 +556,6 @@ export function Composer(props: {
       const done = () => (box.style.overflow = "");
       a.onfinish = done;
       a.oncancel = done;
-      // what the bigger box adds comes in as it opens, not all at once
       if (v)
         for (const c of box.children)
           (c as HTMLElement).animate([{ opacity: 0, transform: "translateY(4px)" }, { opacity: 1, transform: "none" }], { duration: 260, delay: 60, easing: ease, fill: "backwards" });
@@ -664,7 +573,6 @@ export function Composer(props: {
       onMouseDown={(e) => !inStrips(e.target) && setEngaged(true)}
       onFocusIn={(e) => !inStrips(e.target) && setEngaged(true)}
       onFocusOut={(e) => {
-        // leaving by keyboard (Tab); a press elsewhere is handled by `down`
         const to = e.relatedTarget as Node | null;
         if (!pressing && to && !wrap.contains(to)) close();
       }}
@@ -720,7 +628,6 @@ export function Composer(props: {
         </Show>
         <Show when={files().length || quotes().length}>
           <div class="attach-row">
-            {/* a quoted bit sits with the attachments, as a small card of its own */}
             <For each={quotes()}>
               {(q) => (
                 <span class="cquote" title={q}>
@@ -749,7 +656,6 @@ export function Composer(props: {
                         </span>
                       }
                     >
-                      {/* pasted text as a card: its first line, and a way back into the box */}
                       <span class="paste-card">
                         <span class="paste-card-icon"><Icon name="file" size={18} /></span>
                         <span class="paste-card-body">
@@ -791,7 +697,6 @@ export function Composer(props: {
           onScroll={() => mirror && (mirror.scrollTop = el.scrollTop)}
           ref={(r) => {
             el = r;
-            // a pane beside the focused one doesn't take the cursor when it opens
             if (props.autofocus) setTimeout(() => (!pane || pane.focused()) && r.focus(), 30);
           }}
           rows={1}
@@ -804,8 +709,6 @@ export function Composer(props: {
           onCopy={hold}
           onInput={(e) => {
             setText(e.currentTarget.value);
-            // a picture whose "[Image #n]" was taken out of the words (cut, a selection typed over) goes too;
-            // dragged words are taken out before they land, so a drag keeps it (the drop names it again)
             const named = tokensIn(e.currentTarget.value);
             if ((e as InputEvent).inputType !== "deleteByDrag") for (const [path, n] of nums()) if (!named.has(n)) remove(path);
             grow();
@@ -814,16 +717,13 @@ export function Composer(props: {
           }}
           onBlur={() => setTimeout(() => setPick(null), 120)}
           onClick={() => {
-            // a click inside an "[Image #n]": that picture, big
             if (el.selectionStart !== el.selectionEnd) return;
             const n = tokenAt(el.value, el.selectionStart);
             const pic = n === null ? undefined : [...nums()].find(([, x]) => x === n)?.[0];
             if (pic) openImage(pic, files().filter(isImage));
           }}
           onPaste={async (e) => {
-            // files copied as files (Finder, a screenshot tool): the web view only gets their names
             const plain = e.clipboardData?.getData("text/plain") ?? "";
-            // words cut or copied here with an "[Image #n]" in them: the picture comes along to where they land
             if (held && !e.clipboardData?.types.includes("Files") && tokensIn(plain).size) {
               const { text: words, back } = carryTokens(plain, held, nums());
               if (back.length || words !== plain) {
@@ -855,7 +755,6 @@ export function Composer(props: {
                 if (path) add([path]);
               }
               if (blobs.length || !plain) return;
-              // not files after all: paste the text as usual
               const next = `${el.value.slice(0, at)}${plain}${el.value.slice(end)}`;
               el.value = next;
               setText(next);
@@ -864,7 +763,6 @@ export function Composer(props: {
               return;
             }
             const imgs = [...(e.clipboardData?.files ?? [])].filter((f) => f.type.startsWith("image/"));
-            // a long text: a file of its own, shown as a card (the job reads it like any attachment)
             if (!imgs.length && longPaste(plain) && inTauri) {
               e.preventDefault();
               const path = await savePaste([...new TextEncoder().encode(plain)], "txt");
@@ -872,7 +770,6 @@ export function Composer(props: {
                 pastedText.set(path, plain);
                 return add([path]);
               }
-              // couldn't save it: paste the text as usual
               const at = el.selectionStart ?? el.value.length;
               const next = `${el.value.slice(0, at)}${plain}${el.value.slice(el.selectionEnd ?? at)}`;
               el.value = next;
@@ -894,7 +791,6 @@ export function Composer(props: {
               return;
             }
             if (ignoredKey(e) || e.metaKey || e.ctrlKey || e.altKey) return;
-            // an "[Image #n]" and its picture are one piece: backspace (or delete) takes both
             if ((e.key === "Backspace" || e.key === "Delete") && !e.isComposing) {
               const cut = eraseToken(el.value, el.selectionStart, el.selectionEnd, e.key === "Backspace");
               const pic = cut && [...nums()].find(([, x]) => x === cut.n)?.[0];
@@ -943,7 +839,6 @@ export function Composer(props: {
             }
             if ((e.key === "ArrowUp" || e.key === "ArrowDown") && !e.isComposing && !e.shiftKey && !e.altKey && !e.metaKey) {
               const i = back();
-              // only while the input is empty or still shows an earlier message untouched
               const browsing = i !== null && text() === sent()[i];
               if (e.key === "ArrowUp" && sent().length && (!text() || browsing)) {
                 e.preventDefault();

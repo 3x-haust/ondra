@@ -1,13 +1,9 @@
-// Plans and projects: roadmap (lanes × periods), Gantt (dependencies,
-// milestones, today), milestone timeline, kanban, OKR tree and RACI.
 import { For, Index, Show } from "solid-js";
 import { Frame, series, status as STATUS, useTip } from "../kit";
 import { t } from "../../../i18n";
 import { defineViz } from "../registry";
 import { Card, StatusMark, Tag, initials, measure } from "./common";
 import { arr, clip, day, dayTicks, fmtDay, item, packRows, periodIx, raci, str, texts, toNum, type Checked, type State, type Status } from "./util";
-
-/* ───────────── roadmap ───────────── */
 
 interface RItem { label: string; note?: string; a: number; b: number; state?: State; em?: boolean; row: number }
 interface RLane { label: string; items: RItem[]; rows: number }
@@ -86,8 +82,6 @@ defineViz<RoadB>({
   ],
 });
 
-/* ───────────── Gantt ───────────── */
-
 interface GTask { id: string; label: string; a: number; b: number; done?: number; dep: string[]; group?: string; em?: boolean; ms?: boolean }
 interface GanttB { label?: string; unit?: string; today?: unknown; tasks?: unknown[]; milestones?: unknown[] }
 function checkGantt(b: GanttB): Checked<GanttB & { _t: GTask[]; _num: boolean; _today?: number }> {
@@ -130,7 +124,6 @@ defineViz<GanttB>({
   render: (raw) => {
     const b = raw as ReturnType<typeof checkGantt>["block"];
     const tasks = b._t;
-    // rows: a group header before the first task of each group
     const rows: ({ kind: "group"; label: string; a: number; b: number } | { kind: "task"; t: GTask })[] = [];
     let g: string | undefined;
     for (const x of tasks) {
@@ -169,13 +162,11 @@ defineViz<GanttB>({
                   }}
                 </For>
               </g>
-              {/* dependencies: finish → start */}
               <For each={tasks.flatMap((k) => k.dep.map((d) => ({ from: tasks.find((x) => x.id === d)!, to: k })))}>
                 {(e) => {
                   const i0 = rowOf.get(e.from.id)!, i1 = rowOf.get(e.to.id)!;
                   const xa = X(e.from.b) + (e.from.ms ? 7 : 0), xb = X(e.to.a) - (e.to.ms ? 7 : 0), ya = Y(i0), yb = Y(i1);
                   const down = i1 > i0 ? 1 : -1;
-                  // room to come in from the left: elbow into the start; otherwise drop onto the bar
                   if (xb >= xa + 12)
                     return <g><path class="sl-dep" d={`M${xa} ${ya}H${xa + 6}V${yb}H${xb - 1}`} /><path class="sl-arrowhead" d={`M${xb - 5} ${yb - 4}l4 4l-4 4`} /></g>;
                   const mx = Math.max(xa + 6, xb + 6), ye = yb - down * 8;
@@ -239,8 +230,6 @@ defineViz<GanttB>({
   ],
 });
 
-/* ───────────── milestone timeline ───────────── */
-
 interface MS { at: number; label: string; note?: string; state?: State; em?: boolean }
 interface MsB { label?: string; dir?: "h" | "v"; today?: unknown; items?: unknown[] }
 function checkMs(b: MsB): Checked<MsB & { _m: MS[]; _today?: number }> {
@@ -270,7 +259,6 @@ defineViz<MsB>({
     const lo = Math.min(m[0].at, b._today ?? Infinity), hi = Math.max(m[m.length - 1].at, b._today ?? -Infinity);
     const span = Math.max(1, hi - lo);
     const LW = 132;
-    // horizontal: labels packed into levels above and below the line
     const levels = (w: number) => {
       const iw = w - 8 - LW;
       const X = (d: number) => LW / 2 + ((d - lo) / span) * iw;
@@ -360,8 +348,6 @@ defineViz<MsB>({
   ],
 });
 
-/* ───────────── kanban ───────────── */
-
 interface KanbanB { label?: string; columns?: unknown[] }
 defineViz<KanbanB>({
   type: "kanban",
@@ -421,8 +407,6 @@ defineViz<KanbanB>({
     },
   ],
 });
-
-/* ───────────── OKR ───────────── */
 
 interface OkrB { label?: string; unit?: string; items?: unknown[] }
 const okrStatus = (r: number): Status => (r >= 0.7 ? "good" : r >= 0.4 ? "warn" : "bad");
@@ -492,8 +476,6 @@ defineViz<OkrB>({
     },
   ],
 });
-
-/* ───────────── RACI ───────────── */
 
 interface RaciB { label?: string; roles?: unknown[]; rows?: unknown[] }
 const RACI_WORD: Record<string, string> = { R: "실행|raci", A: "책임|raci", C: "협의|raci", I: "통보|raci" };

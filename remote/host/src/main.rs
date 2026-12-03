@@ -1,29 +1,3 @@
-//! ondra-remote: Ondra's own private network, so one Mac's Ondra can work on another.
-//!
-//! Each Mac holds a key: its address on the network. Macs find each other by key through
-//! a relay and talk end-to-end encrypted (iroh: QUIC over hole-punched UDP, or relayed when
-//! that can't be done). The same helper does both sides:
-//!   - host: other Macs connect in. Only Macs the user allowed get in; one is allowed with a
-//!     one-time code from the link Ondra copies, and 허용 pressed on this Mac.
-//!   - client: it dials a host ("dial") and carries the window's lines to it.
-//! A connection goes both ways: a dial the user made here ("trust") lets the host in here too once it
-//! lets this Mac in, and says so in its hello ("both"), so the host dials back.
-//!
-//! The app drives it over stdin/stdout, one JSON object per line:
-//!   in:  {"cmd":"pair","code","ttl"} {"cmd":"unpair"} {"cmd":"approve","conn","ok"}
-//!        {"cmd":"send","conn","data"} {"cmd":"revoke","id"} {"cmd":"drop","id"} {"cmd":"devices"}
-//!        {"cmd":"dial","peer","name","them"?,"trust"?,"pair"?,"bye"?} {"cmd":"peer-send","peer","data"} {"cmd":"hangup","peer"}
-//!   out: {"ev":"ready","id"} {"ev":"devices","list"} {"ev":"pair","conn","device"}
-//!        {"ev":"open","conn","device":{id,name,both}} {"ev":"msg","conn","data"} {"ev":"close","conn"} {"ev":"bye","device"}
-//!        {"ev":"peer","peer","state":"connecting|waiting|ok|denied|closed|bye","reason"?,"bye"?}
-//!        {"ev":"peer-msg","peer","data"}
-//! It exits when stdin closes (the app quit).
-//!
-//! Between Macs, the first lines: the one dialing says {"t":"hello","name","pair"?,"bye"?,"both"?}; the host
-//! answers {"t":"waiting"} {"t":"ok"} {"t":"denied","reason":"off|unknown|refused"} or, to a bye,
-//! {"t":"bye"} (it forgot that Mac). A host ends a live connection with a reason the other side
-//! reads: "revoked" (removed there) or "dropped" (cut for now); older hosts also say "off".
-//! A field or answer a peer doesn't know is ignored, so an older Mac keeps working.
 use std::{
     collections::HashMap,
     path::{Path, PathBuf},
@@ -48,11 +22,9 @@ use tokio::{
 };
 
 const ALPN: &[u8] = b"ondra/remote/1";
-/// why a host ended a connection (the QUIC close reason the other side reads)
 const REVOKED: &[u8] = b"revoked";
 const DROPPED: &[u8] = b"dropped";
 const OFF: &[u8] = b"off";
-/// one line, at most (a long job's record fits; a flood doesn't)
 const MAX_LINE: usize = 64 << 20;
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -73,9 +45,7 @@ struct Shared {
     conns: Mutex<HashMap<u64, (String, mpsc::UnboundedSender<String>, Connection)>>,
     next: AtomicU64,
     out: mpsc::UnboundedSender<Value>,
-    /// hosts this Mac dialed: what to send them
     peers: Mutex<HashMap<String, (mpsc::UnboundedSender<String>, Connection)>>,
-    /// the dial still wanted for each Mac (a hangup or a newer dial makes an older one give up)
     dialing: Mutex<HashMap<String, u64>>,
 }
 
@@ -96,7 +66,6 @@ impl Shared {
         }
         self.emit(json!({ "ev": "devices", "list": list }));
     }
-    /// let in a Mac that let this one in (kept as it is when it already may)
     async fn trust(&self, id: &str, name: &str) {
         let added = {
             let mut list = self.devices.lock().await;
@@ -113,14 +82,13 @@ impl Shared {
 }
 
 #[cfg(windows)]
-#[allow(dead_code)] // The app also uses this vault for other items.
+#[allow(dead_code)]
 #[path = "../../../src-tauri/src/winvault.rs"]
 mod winvault;
 
 #[cfg(windows)]
 fn load_key(dir: &Path) -> Result<SecretKey> {
     const PURPOSE: &[u8] = b"ondra/remote/identity/v1";
-    // Two helpers starting for the first time must not announce different identities.
     let lock = std::fs::File::options().create(true).truncate(false).read(true).write(true).open(dir.join("key.lock"))?;
     lock.lock()?;
     let path = dir.join("key.dpapi");
@@ -142,7 +110,6 @@ fn migrate_identity(dir: &Path, saved: Option<Vec<u8>>, protect: impl FnOnce(&[u
     let key = match saved {
         Some(bytes) => {
             let key = parse(&bytes)?;
-            // A crash after persisting the ciphertext can leave both copies.
             anyhow::ensure!(legacy.as_ref().is_none_or(|old| old.public() == key.public()), "conflicting device identities");
             key
         }
@@ -158,7 +125,6 @@ fn migrate_identity(dir: &Path, saved: Option<Vec<u8>>, protect: impl FnOnce(&[u
     Ok(key)
 }
 
-/// The Mac's key: made once, kept in Ondra's data folder (readable by the user only).
 #[cfg(not(windows))]
 fn load_key(dir: &Path) -> Result<SecretKey> {
     let path = dir.join("key");
@@ -196,14 +162,11 @@ impl ProtocolHandler for Remote {
     }
 }
 
-/// What a Mac says first when it dials in.
 #[derive(Debug, PartialEq)]
 struct Hello {
     name: String,
     pair: String,
-    /// it removed this Mac on its side: forget it here too
     bye: bool,
-    /// it lets this Mac in once let in there: this one dials back (older Macs don't)
     both: bool,
 }
 
@@ -216,7 +179,6 @@ fn parse_hello(v: &Value) -> Hello {
     }
 }
 
-/// The word the app hears for a host's close reason (anything else is a plain "closed").
 fn close_word(reason: &[u8]) -> Option<&'static str> {
     match reason {
         REVOKED => Some("revoked"),
@@ -226,7 +188,6 @@ fn close_word(reason: &[u8]) -> Option<&'static str> {
     }
 }
 
-/// The device list without that Mac; None when it wasn't in it.
 fn without(list: &[Device], id: &str) -> Option<Vec<Device>> {
     list.iter().any(|d| d.id == id).then(|| list.iter().filter(|d| d.id != id).cloned().collect())
 }
@@ -236,12 +197,10 @@ async fn serve(s: Arc<Shared>, conn: Connection) -> Result<()> {
     let (mut send, recv) = conn.accept_bi().await?;
     let mut lines = BufReader::new(recv);
     let mut buf = Vec::new();
-    // the first line says who it is: {"t":"hello","name":"iPhone","pair":"<code>"}
     let hello = match read_line(&mut lines, &mut buf).await? {
         Some(v) => parse_hello(&v),
         None => return Ok(()),
     };
-    // a Mac saying goodbye is forgotten even while hosting is off: leaving is always allowed
     if hello.bye {
         let gone = {
             let mut list = s.devices.lock().await;
@@ -283,7 +242,6 @@ async fn serve(s: Arc<Shared>, conn: Connection) -> Result<()> {
             conn.closed().await;
             return Ok(());
         }
-        // the user says yes on the Mac (or it times out)
         let (tx, rx) = oneshot::channel();
         s.approvals.lock().await.insert(id, tx);
         s.emit(json!({ "ev": "pair", "conn": id, "device": { "id": peer, "name": name } }));
@@ -296,7 +254,7 @@ async fn serve(s: Arc<Shared>, conn: Connection) -> Result<()> {
             conn.closed().await;
             return Ok(());
         }
-        *s.pairing.lock().await = None; // one code, one device
+        *s.pairing.lock().await = None;
         s.devices.lock().await.push(Device { id: peer.clone(), name: name.clone(), added_at: now(), last_seen: now() });
         s.save_devices().await;
     } else {
@@ -333,8 +291,6 @@ async fn serve(s: Arc<Shared>, conn: Connection) -> Result<()> {
     Ok(())
 }
 
-/// A "peer" event; one from a dial that only says goodbye says so (`"bye": true`), so the app
-/// can't take it for an older dial's.
 fn peer_ev(peer: &str, state: &str, reason: Option<Value>, bye: bool) -> Value {
     let mut v = json!({ "ev": "peer", "peer": peer, "state": state });
     if let Some(r) = reason {
@@ -346,10 +302,6 @@ fn peer_ev(peer: &str, state: &str, reason: Option<Value>, bye: bool) -> Value {
     v
 }
 
-/// Connect to a host Mac and carry lines both ways until either side ends. A goodbye dial
-/// (`"bye": true` in the hello) ends after the host's answer.
-/// A host that lets this Mac in is let in here (`trust`) before the app hears it (`them`: its name
-/// here), unless the dial was given up meanwhile (`gen` no longer the one wanted).
 async fn dial(s: Arc<Shared>, ep: Endpoint, peer: String, hello: Value, them: String, trust: bool, gen: u64) -> Result<()> {
     let id: iroh::EndpointId = peer.parse().map_err(|e| anyhow!("{e}"))?;
     let bye = hello.get("bye").and_then(Value::as_bool).unwrap_or(false);
@@ -362,18 +314,15 @@ async fn dial(s: Arc<Shared>, ep: Endpoint, peer: String, hello: Value, them: St
     send.write_all(format!("{hello}\n").as_bytes()).await?;
     let mut lines = BufReader::new(recv);
     let mut buf = Vec::new();
-    // the host says waiting (asking its user), ok, or denied
     loop {
         let Some(v) = read_line(&mut lines, &mut buf).await? else { return Err(anyhow!("closed")) };
         match v.get("t").and_then(Value::as_str) {
             Some("waiting") => s.emit(peer_ev(&peer, "waiting", None, bye)),
-            // an older host let a goodbye in as a visit: say so and leave
             Some("ok") if bye => {
                 s.emit(peer_ev(&peer, "ok", None, bye));
                 conn.close(0u32.into(), b"bye");
                 return Ok(());
             }
-            // before anything else: that host dials back as soon as it has said ok
             Some("ok") => {
                 if s.dialing.lock().await.get(&peer) != Some(&gen) {
                     conn.close(0u32.into(), b"bye");
@@ -384,7 +333,6 @@ async fn dial(s: Arc<Shared>, ep: Endpoint, peer: String, hello: Value, them: St
                 }
                 break;
             }
-            // it forgot this Mac, as asked
             Some("bye") => {
                 s.emit(peer_ev(&peer, "bye", None, bye));
                 conn.close(0u32.into(), b"bye");
@@ -420,7 +368,6 @@ async fn dial(s: Arc<Shared>, ep: Endpoint, peer: String, hello: Value, them: St
     let mine = s.peers.lock().await.get(&peer).map(|(_, c)| c.stable_id() == conn.stable_id()).unwrap_or(false);
     if mine {
         s.peers.lock().await.remove(&peer);
-        // the host said why it ended it: removed there or turned off is a "no"; cut for now is a close
         let why = match conn.close_reason() {
             Some(ConnectionError::ApplicationClosed(c)) => close_word(&c.reason),
             _ => None,
@@ -434,7 +381,6 @@ async fn dial(s: Arc<Shared>, ep: Endpoint, peer: String, hello: Value, them: St
     Ok(())
 }
 
-/// What this Mac says first when it dials: a goodbye, or a connection both ways.
 fn hello_for(name: Value, pair: Value, bye: bool, trust: bool) -> Value {
     if bye {
         json!({ "t": "hello", "name": name, "pair": pair, "bye": true })
@@ -498,7 +444,6 @@ async fn main() -> Result<()> {
         let s = s.clone();
         let ep = router.endpoint().clone();
         tokio::spawn(async move {
-            // reachable through the relay: say so (until then the QR would lead nowhere)
             let _ = tokio::time::timeout(Duration::from_secs(20), ep.online()).await;
             s.emit(json!({ "ev": "ready", "id": me }));
         });
@@ -537,7 +482,6 @@ async fn main() -> Result<()> {
                     }
                 }
             }
-            // cut that Mac off for now: it stays allowed and may come back
             "drop" => {
                 let id = cmd.get("id").and_then(Value::as_str).unwrap_or("");
                 for (_, (peer, _, c)) in s.conns.lock().await.iter() {
@@ -609,7 +553,6 @@ mod tests {
         let result = migrate_identity(dir.path(), None, |_| Err(std::io::ErrorKind::PermissionDenied.into()));
         assert!(result.is_err());
         assert!(legacy.exists());
-        // An interrupted migration can finish cleanup without generating or writing another key.
         let restored = migrate_identity(dir.path(), Some(old.to_bytes().to_vec()), |_| unreachable!()).unwrap();
         assert_eq!(restored.public(), old.public());
         assert!(!legacy.exists());
@@ -636,12 +579,9 @@ mod tests {
     fn hello_reads_bye_and_defaults() {
         let h = parse_hello(&json!({ "t": "hello", "name": "Air", "pair": null, "bye": true }));
         assert_eq!(h, Hello { name: "Air".into(), pair: "".into(), bye: true, both: false });
-        // an older Mac's hello: no bye, one way only
         let h = parse_hello(&json!({ "t": "hello", "pair": "abc" }));
         assert_eq!(h, Hello { name: "Mac".into(), pair: "abc".into(), bye: false, both: false });
-        // this Mac's own hello reads back as it means
         assert!(parse_hello(&hello_for(json!("Air"), json!("abc"), false, true)).both);
-        // a dial the user didn't make here (an agent's) lets nobody in: one way
         assert!(!parse_hello(&hello_for(json!("Air"), json!("abc"), false, false)).both);
         let h = parse_hello(&hello_for(json!("Air"), Value::Null, true, true));
         assert!(h.bye && !h.both);
@@ -683,7 +623,6 @@ mod tests {
         s.trust("b", "Renamed").await;
         let list = s.devices.lock().await.clone();
         assert_eq!(list.iter().map(|d| (d.id.as_str(), d.name.as_str())).collect::<Vec<_>>(), [("b", "b"), ("a", "Studio")]);
-        // saved and told once, only when it changed
         let saved: Vec<Device> = serde_json::from_slice(&std::fs::read(dir.path().join("devices.json")).unwrap()).unwrap();
         assert_eq!(saved.len(), 2);
         assert!(rx.try_recv().is_ok());

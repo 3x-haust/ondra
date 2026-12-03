@@ -25,7 +25,6 @@ describe("a report's cause and its footing", () => {
     expect(checkedClaims(said)).toEqual(["식만 돌려 확인했어요 (확인함)"]);
     expect(unbackedChecked(job([read("/repo/app.js")]), said)).toBe("식만 돌려 확인했어요 (확인함)");
     expect(unbackedChecked(job([read("/repo/app.js"), bash("node -e '…'")]), said)).toBeNull();
-    // a command that failed did not look
     expect(unbackedChecked(job([bash("node -e '…'", false)]), said)).not.toBeNull();
   });
 });
@@ -55,7 +54,6 @@ describe("a bug's reproduction", () => {
     expect(reproGap(job([edit("/repo/app.js"), bash(repro)]), repro)).toBe("before");
     expect(reproGap(job([bash(repro, false), edit("/repo/app.js"), bash(repro, false)]), repro)).toBe("after");
     expect(reproGap(job([bash(repro, false), edit("/repo/app.js"), edit("/repo/b.js"), bash(repro)]), repro)).toBeNull();
-    // passing before the last edit doesn't cover it
     expect(reproGap(job([bash(repro, false), edit("/repo/app.js"), bash(repro), edit("/repo/b.js")]), repro)).toBe("after");
   });
 });
@@ -121,7 +119,6 @@ describe("what a diff shouldn't carry out", () => {
       "+console.log(rows);",
     ].join("\n");
     expect(leftovers(quiet)).toEqual([]);
-    // still named: a debugger line in a script, a call commented out, a "for now" that promises to come back
     expect(leftovers(["+++ b/scripts/x.mjs", "@@ -1,0 +1,3 @@", "+debugger;", "+// save(state);", "+// for now, skip the cache"].join("\n"))).toEqual([
       "scripts/x.mjs:1 디버그 출력",
       "scripts/x.mjs:2 주석으로 남긴 코드",

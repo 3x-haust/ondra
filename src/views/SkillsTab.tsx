@@ -1,7 +1,3 @@
-// Settings › 스킬: every skill jobs get. Click one to read its SKILL.md and change it.
-// Bundled skills are never written over: a change becomes the user's copy, which
-// workers get instead (원래대로 removes it). Skills made here live in the app's data
-// folder and in state.skills (which passes them to jobs), like imported ones.
 import { createMemo, createResource, createSignal, For, onMount, Show } from "solid-js";
 import { fsRead, skillList, skillRemove, skillSave, type SkillFile } from "../lib/native";
 import { engine, tilde } from "../engine/rpc";
@@ -18,7 +14,6 @@ import { SkillProposals, type ProposalSource } from "./SkillProposals";
 import { farData, farFail, FarLoaded } from "./farData";
 import type { SkillProposal } from "../state/types";
 
-// the slash list and others read the same line
 export { skillLine };
 
 type Kind = "bundled" | "changed" | "mine" | "imported";
@@ -26,22 +21,17 @@ export interface Entry {
   key: string;
   name: string;
   description: string;
-  /** the SKILL.md */
   path: string;
   kind: Kind;
-  /** for skills in state.skills: their entry's path (a folder or a SKILL.md) */
   statePath?: string;
-  /** for imported skills: the tool it came from */
   from?: string;
 }
 export const KIND_LABEL: Record<Kind, string> = { bundled: "기본", changed: "수정됨", mine: "내 스킬", imported: "가져옴" };
 export const FROM: Record<string, string> = { claude: "Claude Code", codex: "Codex", pi: "pi", "3xhaust": "3xhaustPi", omo: "OmO", cursor: "Cursor", opencode: "opencode" };
-/** a skill's line in the list: ours for a bundled one, else the first sentence of its own */
 export const lineOf = (e: { name: string; description: string; kind: Kind }) => skillLine(e, e.kind !== "bundled" && e.kind !== "changed");
 const mdOf = (p: string) => (/\.md$/i.test(p) ? p : `${p.replace(/\/$/, "")}/SKILL.md`);
 const madeHere = (p: string) => !!engine.info.dataDir && p.startsWith(`${engine.info.dataDir}/skills/`);
 
-/** name / description from a SKILL.md's front matter, and the body after it. */
 export function parseSkill(text: string): { name?: string; description?: string; body: string } {
   const m = text.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n?/);
   if (!m) return { body: text };
@@ -50,7 +40,6 @@ export function parseSkill(text: string): { name?: string; description?: string;
     const i = lines.findIndex((l) => l.startsWith(`${k}:`));
     if (i < 0) return undefined;
     let v = lines[i].slice(k.length + 1).trim();
-    // folded / literal block: the indented lines under it
     if (v === ">" || v === "|" || v === ">-" || v === "|-") {
       const rest: string[] = [];
       for (const l of lines.slice(i + 1)) {
@@ -75,9 +64,7 @@ const slug = (s: string) =>
 const compose = (name: string, description: string, body: string) =>
   `---\nname: ${name}\ndescription: ${description.replace(/\s+/g, " ").trim()}\n---\n\n${body.trim()}\n`;
 
-/** a skill as the list shows it: one of Ondra's (bundled, or changed into this device's copy) */
 export const ondraEntry = (f: SkillFile, description: string): Entry => ({ key: `o:${f.name}`, name: f.name, description, path: f.path, kind: f.overridden ? "changed" : "bundled" });
-/** the skills in state.skills: made here, or imported from another tool */
 export const mineEntries = (): Entry[] =>
   state.skills.map((s) => ({
     key: `i:${s.path}`,
@@ -89,7 +76,6 @@ export const mineEntries = (): Entry[] =>
     from: madeHere(s.path) ? undefined : s.source,
   }));
 
-/** a skill's SKILL.md saved: a bundled one becomes this device's copy, an imported one a skill of its own */
 export async function writeSkill(e: Entry, text: string): Promise<"own" | "copy" | "saved"> {
   if (e.kind === "imported") {
     const name = slug(parseSkill(text).name || e.name) || "skill";
@@ -104,13 +90,11 @@ export async function writeSkill(e: Entry, text: string): Promise<"own" | "copy"
   }
   return e.kind === "bundled" ? "copy" : "saved";
 }
-/** an imported skill out of the list, a changed one back to the original, one made here deleted */
 export async function dropSkill(e: Entry) {
   if (e.kind === "changed") return skillRemove(e.name, true);
   if (e.kind === "mine") await skillRemove(e.path.split("/").slice(-2, -1)[0] ?? e.name, false);
   setState("skills", (l) => l.filter((s) => s.path !== e.statePath));
 }
-/** a new skill of this device's own; throws why not */
 export async function newSkill(name: string, description: string, body: string, taken: string[]) {
   const id = slug(name);
   if (!id) throw new Error(t("이름은 영문, 숫자, -만 돼요"));
@@ -120,7 +104,6 @@ export async function newSkill(name: string, description: string, body: string, 
   setState("skills", (l) => [...l, { name: id, path: dir, description: description.trim(), source: "ondra" as const, enabled: true, menu: true }]);
 }
 
-/** what the page reads and changes: this device's skills, or a connected device's (FarSkills) */
 export interface SkillSource {
   ondra: () => Promise<{ f: SkillFile; description: string; hidden: boolean }[]>;
   mine: () => Entry[];
@@ -128,7 +111,6 @@ export interface SkillSource {
   write: (e: Entry, text: string) => Promise<"own" | "copy" | "saved">;
   drop: (e: Entry) => Promise<void>;
   create: (name: string, description: string, body: string, taken: string[]) => Promise<void>;
-  /** where its SKILL.md is, as that device writes it */
   where: (e: Entry) => string;
   proposals?: ProposalSource;
 }
@@ -136,7 +118,6 @@ export interface SkillSource {
 const localSkills: SkillSource = {
   ondra: async () => {
     const list = await skillList();
-    // descriptions come from each SKILL.md
     return Promise.all(
       list.map(async (f: SkillFile) => {
         const r = await fsRead(f.path).catch(() => ({ text: "" }));
@@ -278,14 +259,12 @@ function NewSkill(props: { src: SkillSource; onClose: () => void; onChanged: () 
 }
 
 export function SkillsTab() {
-  // every skill is always given to jobs and offered in the menu
   onMount(() => {
     if (state.skills.some((s) => !s.enabled || !s.menu)) setState("skills", () => true, (s) => ({ ...s, enabled: true, menu: true }));
   });
   return <SkillsPage src={localSkills} />;
 }
 
-/** Settings › 스킬 of a connected device: its skills on this same page, read and changed there */
 export function FarSkills(props: { host: string }) {
   const far = farData<{ mine: Entry[]; proposals: SkillProposal[]; where: Record<string, string> }>(props.host, "skills");
   const ask = async <T,>(op: Record<string, unknown>): Promise<T> => {
@@ -317,12 +296,10 @@ function SkillsPage(props: { src: SkillSource }) {
   const [files, { refetch }] = createResource(() => src.ondra());
   const [open, setOpen] = createSignal<Entry | null>(null);
   const [adding, setAdding] = createSignal(false);
-  // every skill is always given to jobs and offered in the menu
   onMount(() => {
     if (state.skills.some((s) => !s.enabled || !s.menu)) setState("skills", () => true, (s) => ({ ...s, enabled: true, menu: true }));
   });
   const ondra = createMemo<(Entry & { hidden: boolean })[]>(() => (files() ?? []).map(({ f, description, hidden }) => ({ ...ondraEntry(f, description), hidden })));
-  // the ones the user calls with "/skill:…", and the ones the work picks up by itself (not in the menu)
   const callable = createMemo(() => ondra().filter((e) => !e.hidden));
   const auto = createMemo(() => ondra().filter((e) => e.hidden));
   const mine = createMemo<Entry[]>(() => src.mine());

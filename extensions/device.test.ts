@@ -1,6 +1,5 @@
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
-// the engine provides typebox at run time; the schemas don't matter here
 vi.mock("typebox", () => ({ Type: new Proxy({}, { get: () => () => ({}) }) }));
 import { agentDevice, alreadyBaked, androidSdk, avdNames, bakeable, baseAvdName, freePort, internal, portsIn, missingBakes, needsRunner, pickPhone, readOnlyBoot, runSteps, spareName, spareOf, spareScript, staleLock, stepArgs, templateName } from "./device";
 
@@ -69,7 +68,7 @@ describe("host apps baked into the device", () => {
   it("only host shells are baked (Expo Go): a job's own build never goes into a shared template", () => {
     expect(bakeable("ios", "host.exp.Exponent")).toBe(true);
     expect(bakeable("android", "host.exp.exponent")).toBe(true);
-    expect(bakeable("ios", "com.leviosa.yomates")).toBe(false);
+    expect(bakeable("ios", "com.example.app")).toBe(false);
   });
 
   it("an install of a baked app on a device made from that template is skipped", () => {
@@ -99,7 +98,6 @@ describe("a spare device waiting for the next job", () => {
     expect(sh).toContain('simctl clone "TPL-UDID" "ondra-spare-x-1"');
     expect(sh).toContain("prepare ios-runner");
     expect(sh).toMatch(/snapshot .*--session/);
-    // taken by a job (renamed): left alone
     expect(sh).toContain('grep -q "ondra-spare-x-1 ("');
     expect(sh).toContain("simctl delete");
     expect(sh.startsWith("sleep")).toBe(false);

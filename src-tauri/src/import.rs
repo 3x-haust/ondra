@@ -1,8 +1,3 @@
-//! Reads (never writes) what other agent tools on this Mac already know:
-//! global rules, skills, memory notes and recent sessions from Claude Code,
-//! Codex, pi, 3xhaustPi, OmO, Cursor and opencode, so Ondra starts set up and
-//! old sessions can be picked up again. Tokens are never copied.
-
 use crate::engine::{home, user_var};
 use serde::Serialize;
 use serde_json::Value;
@@ -81,8 +76,6 @@ impl ImportSource {
     }
 }
 
-// ───────────── small file helpers ─────────────
-
 fn read_capped(path: &Path) -> Option<String> {
     let mut f = File::open(path).ok()?;
     let mut buf = Vec::new();
@@ -106,7 +99,6 @@ fn mtime_ms(path: &Path) -> u64 {
         .unwrap_or(0)
 }
 
-/// Reads `name`/`description` from a SKILL.md front matter.
 fn skill_meta(md: &Path) -> (Option<String>, String) {
     let Some(text) = read_capped(md) else { return (None, String::new()) };
     let mut name = None;
@@ -123,7 +115,6 @@ fn skill_meta(md: &Path) -> (Option<String>, String) {
     (name, desc.chars().take(300).collect())
 }
 
-/// Skills: folders (or symlinks to folders) holding a SKILL.md.
 fn add_skills(src: &mut ImportSource, dir: &Path) {
     let Ok(entries) = std::fs::read_dir(dir) else { return };
     let mut found: Vec<Skill> = vec![];
@@ -158,7 +149,6 @@ fn add_memories(src: &mut ImportSource, dir: &Path, project: &str) {
     }
 }
 
-/// All files under `dir` (to `depth` levels) matching `keep`, newest first, at most `limit`.
 fn newest_files(dir: &Path, depth: usize, keep: &dyn Fn(&Path) -> bool, limit: usize) -> Vec<(PathBuf, SystemTime)> {
     fn walk(dir: &Path, depth: usize, keep: &dyn Fn(&Path) -> bool, out: &mut Vec<(PathBuf, SystemTime)>) {
         let Ok(entries) = std::fs::read_dir(dir) else { return };
@@ -187,7 +177,6 @@ fn is_jsonl(p: &Path) -> bool {
     p.extension().is_some_and(|x| x == "jsonl")
 }
 
-/// Complete lines from the first HEAD_BYTES of a file, plus the size.
 fn head_lines(path: &Path) -> (Vec<String>, u64) {
     let Ok(f) = File::open(path) else { return (vec![], 0) };
     let size = f.metadata().map(|m| m.len()).unwrap_or(0);
@@ -201,7 +190,6 @@ fn head_lines(path: &Path) -> (Vec<String>, u64) {
     (lines, size)
 }
 
-/// Complete lines from the last TAIL_BYTES of a file.
 fn tail_lines(path: &Path) -> Vec<String> {
     let Ok(mut f) = File::open(path) else { return vec![] };
     let size = f.metadata().map(|m| m.len()).unwrap_or(0);
@@ -215,7 +203,6 @@ fn tail_lines(path: &Path) -> Vec<String> {
     text.lines().skip(1).map(str::to_string).collect()
 }
 
-/// Message count from the head, scaled up by file size when only the head was read.
 fn scale(count: u64, size: u64) -> u64 {
     if size > HEAD_BYTES && count > 0 { count * size / HEAD_BYTES } else { count }
 }
@@ -225,7 +212,6 @@ fn one_line(s: &str) -> String {
     if flat.chars().count() > 120 { format!("{}…", flat.chars().take(119).collect::<String>()) } else { flat }
 }
 
-/// Injected wrappers (system reminders, environment blocks) are not what the user typed.
 fn is_noise(text: &str) -> bool {
     let t = text.trim_start();
     t.is_empty()
@@ -237,7 +223,6 @@ fn is_noise(text: &str) -> bool {
         || t.starts_with("This session is being continued")
 }
 
-/// Text of a content field that is either a string or a list of blocks.
 fn content_text(c: &Value, kinds: &[&str]) -> String {
     match c {
         Value::String(s) => s.clone(),
@@ -250,8 +235,6 @@ fn content_text(c: &Value, kinds: &[&str]) -> String {
         _ => String::new(),
     }
 }
-
-// ───────────── Claude Code ─────────────
 
 
 fn claude_session(path: &Path) -> ImportSession {
@@ -306,7 +289,6 @@ fn claude_session(path: &Path) -> ImportSession {
         }
     }
     let title = [custom, ai, first_user].into_iter().find(|t| !t.trim().is_empty()).unwrap_or_default();
-    // a run a program started (claude -p, the SDK) is not a conversation to pick up: no title, so it's not listed
     let title = if headless { String::new() } else { title };
     ImportSession {
         source: "claude",
@@ -348,7 +330,6 @@ fn scan_claude() -> ImportSource {
                 if !mem.is_dir() {
                     continue;
                 }
-                // The folder name encodes the project path lossily; a session's cwd is exact.
                 let project = newest_files(&e.path(), 0, &is_jsonl, 1)
                     .first()
                     .map(|(p, _)| claude_session(p).cwd)
@@ -369,9 +350,6 @@ fn scan_claude() -> ImportSource {
     src
 }
 
-// ───────────── Codex ─────────────
-
-/// The default folder plus whatever the user's shell points the tool at.
 fn roots(default: PathBuf, var: &str) -> Vec<PathBuf> {
     let mut list = vec![default];
     if let Some(dir) = user_var(var) {
@@ -387,7 +365,6 @@ fn roots(default: PathBuf, var: &str) -> Vec<PathBuf> {
     list
 }
 
-/// Sessions run by test suites in temp folders are noise.
 fn is_temp(cwd: &str) -> bool {
     ["/var/folders/", "/private/var/folders/", "/tmp/", "/private/tmp/"].iter().any(|p| cwd.starts_with(p))
 }
@@ -413,9 +390,6 @@ fn codex_titles(root: &Path) -> HashMap<String, String> {
 }
 
 fn codex_session(path: &Path, titles: &HashMap<String, String>) -> ImportSession {
-    // Codex lines can be megabytes (images inlined), so stream instead of reading a
-    // fixed head, skip parsing huge lines unless they are the user's message, and
-    // stop once the title is known.
     let size = std::fs::metadata(path).map(|m| m.len()).unwrap_or(0);
     let (mut cwd, mut first_user) = (String::new(), String::new());
     let (mut count, mut read) = (0u64, 0u64);
@@ -444,7 +418,6 @@ fn codex_session(path: &Path, titles: &HashMap<String, String>) -> ImportSession
             match (v.get("type").and_then(Value::as_str), p.get("type").and_then(Value::as_str)) {
                 (Some("session_meta"), _) if cwd.is_empty() => {
                     cwd = p.get("cwd").and_then(Value::as_str).unwrap_or_default().to_string();
-                    // `codex exec`: a run a script or another agent started, not the user's conversation
                     headless = is_codex_exec(&p);
                 }
                 (Some("event_msg"), Some("user_message")) if first_user.is_empty() => {
@@ -458,8 +431,6 @@ fn codex_session(path: &Path, titles: &HashMap<String, String>) -> ImportSession
                     if role == "user" || role == "assistant" {
                         count += 1;
                     }
-                    // Newer Codex has no user_message event: take the typed parts of the first
-                    // user item, skipping injected blocks such as <image …> or <environment_context>.
                     if role == "user" && first_user.is_empty() {
                         if let Some(items) = p.get("content").and_then(Value::as_array) {
                             let typed: Vec<&str> = items
@@ -514,7 +485,6 @@ fn scan_codex() -> ImportSource {
             }
         }
         titles.extend(codex_titles(root));
-        // Older rollouts are zstd-compressed (.jsonl.zst) and skipped.
         files.extend(newest_files(&root.join("sessions"), 4, &keep, SESSIONS_PER_SOURCE * 2));
         src.logged_in |= root.join("auth.json").is_file();
     }
@@ -523,8 +493,6 @@ fn scan_codex() -> ImportSource {
     src.sessions = files.iter().map(|(p, _)| codex_session(p, &titles)).filter(keep_session).take(SESSIONS_PER_SOURCE).collect();
     src
 }
-
-// ───────────── pi family (pi, OmO) ─────────────
 
 fn pi_session(source: &'static str, path: &Path) -> ImportSession {
     let (lines, size) = head_lines(path);
@@ -594,7 +562,6 @@ fn scan_3xhaust() -> ImportSource {
     add_rule(&mut src, root.join("system-prompt.md"));
     add_rule(&mut src, root.join("AGENTS.md"));
     add_skills(&mut src, &root.join("skills"));
-    // 3xhaustPi's native sessions live in pi's session store (listed under pi).
     src.logged_in = root.join("auth.json").is_file();
     src
 }
@@ -619,8 +586,6 @@ fn scan_omo() -> ImportSource {
     src.logged_in = root.join("auth.json").is_file() || root.join("agent/auth.json").is_file();
     src
 }
-
-// ───────────── Cursor ─────────────
 
 fn scan_cursor() -> ImportSource {
     let root = home().join(".cursor");
@@ -649,13 +614,10 @@ fn scan_cursor() -> ImportSource {
     src
 }
 
-// ───────────── opencode ─────────────
-
 fn opencode_db() -> PathBuf {
     home().join(".local/share/opencode/opencode.db")
 }
 
-/// Runs a read-only query with the system sqlite3 and returns its JSON rows.
 fn sqlite_json(db: &Path, sql: &str) -> Vec<Value> {
     let uri = format!("file:{}?immutable=1", db.display());
     let Ok(out) = crate::engine::background_command(if cfg!(windows) { "sqlite3.exe" } else { "/usr/bin/sqlite3" })
@@ -723,8 +685,6 @@ pub async fn scan_agents() -> Vec<ImportSource> {
     tauri::async_runtime::spawn_blocking(scan).await.unwrap_or_default()
 }
 
-// ───────────── transcripts ─────────────
-
 #[derive(Serialize, Clone)]
 pub struct Turn {
     role: &'static str,
@@ -777,7 +737,6 @@ impl Collector {
     }
 }
 
-/// One short line for a tool call.
 fn tool_line(name: &str, input: &Value) -> String {
     let pick = |keys: &[&str]| keys.iter().find_map(|k| input.get(*k).and_then(Value::as_str)).map(str::to_string);
     let detail = pick(&["command", "cmd", "file_path", "path", "filePath", "pattern", "url", "query", "description"])
@@ -793,7 +752,6 @@ fn tool_line(name: &str, input: &Value) -> String {
     if detail.is_empty() { name.to_string() } else { format!("{name}: {detail}") }
 }
 
-/// Lines of a jsonl file, reading only the last MAX_READ bytes of huge ones.
 fn jsonl_values(path: &Path) -> impl Iterator<Item = Value> {
     let file = File::open(path).ok();
     let reader = file.map(|mut f| {
@@ -1012,7 +970,6 @@ mod tests {
         assert!(keep_session(&claude_session(&cli)));
     }
 
-    /// Runs against this machine's real tool folders: `cargo test -- --ignored --nocapture`.
     #[test]
     #[ignore]
     fn scan_this_machine() {

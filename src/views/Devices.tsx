@@ -1,7 +1,3 @@
-// Device hub: iOS simulators and Android emulators/phones in one place.
-// Running ones show their screen (a fresh screenshot every few seconds); the open one
-// is live — iOS frames as the screen changes, Android screenshots in a loop — and you
-// drive it straight from here: touch and drag, type, home, rotate, screenshot, record.
 import { Camera, Keyboard, RotateCw } from "lucide-solid";
 import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show, type Component, type JSX } from "solid-js";
 import {
@@ -22,7 +18,6 @@ import { PaneControls } from "./PaneControls";
 import { usePaneFocused, useView } from "../state/panes";
 
 type Filter = "all" | "ios" | "android";
-/** "iOS 26.3", "Android 에뮬레이터", "iOS 26.3 · 실제 기기" — the OS is already in the runtime */
 const platformLabel = (d: Device) => t(d.runtime) + (d.kind === "phone" ? ` · ${t("실제 기기")}` : "");
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -36,14 +31,12 @@ async function act(label: string, f: () => Promise<unknown>) {
   setTimeout(() => void refreshDevices(), 800);
 }
 
-/** Icons the shared set doesn't have, drawn the same way. */
 const extra: Record<string, Component<any>> = { keyboard: Keyboard, rotate: RotateCw, camera: Camera };
 const Glyph = (p: { name: string; size?: number }) => {
   const C = extra[p.name];
   return C ? <C size={p.size ?? 16} stroke-width={1.75} class="icon" aria-hidden="true" /> : <Icon name={p.name} size={p.size} />;
 };
 
-/** 켜짐 / 사용 중 / 꺼짐, with its dot. */
 function Status(props: { d: Device }) {
   const st = () => (!props.d.booted ? "off" : usedBy(props.d)?.status === "running" ? "busy" : "on");
   return (
@@ -54,7 +47,6 @@ function Status(props: { d: Device }) {
   );
 }
 
-/** Which workspace's tasks may use the device (any, when not set); a job's own device goes with its job. */
 function SpacePick(props: { d: Device }) {
   const own = () => /^ondra-/.test(props.d.name) || /^ondra-/.test(props.d.id);
   return (
@@ -116,11 +108,6 @@ function UsedBy(props: { d: Device }) {
   );
 }
 
-/**
- * A small picture of a running device, refreshed every few seconds while it can be
- * seen. A new screenshot replaces the old one only once it has loaded, so it never blinks.
- */
-/** A device whose screen can't be reached: says so, and the one thing to try (no endless loading line). */
 function NoScreen() {
   return (
     <span class="dev-wait dev-lost">
@@ -132,15 +119,12 @@ function NoScreen() {
 
 function Thumb(props: { d: Device; hidden: boolean; onOpen: () => void }) {
   const [src, setSrc] = createSignal("");
-  /** asked and got no picture (and none before it): not connected */
   const [lost, setLost] = createSignal(false);
   let alive = true;
   let pending = false;
-  // each picture costs the device a full-screen capture: only for cards on screen
   let seen = true;
   let el!: HTMLButtonElement;
   const grab = async () => {
-    // hidden (another device is open), scrolled away or the window is in the back: skip
     if (pending || document.hidden || props.hidden || !seen) return;
     pending = true;
     const p = await deviceShot(props.d).catch(() => "");
@@ -164,7 +148,6 @@ function Thumb(props: { d: Device; hidden: boolean; onOpen: () => void }) {
     io.observe(el);
     onCleanup(() => ((alive = false), clearInterval(id), io.disconnect()));
   });
-  // shown again (the open device closed): fresh at once
   createEffect(on(() => props.hidden, (h) => !h && void grab(), { defer: true }));
   return (
     <button ref={el} class="dev-screen" classList={{ android: props.d.platform === "android" }} onClick={() => props.onOpen()} title={t("열기")}>
@@ -175,19 +158,10 @@ function Thumb(props: { d: Device; hidden: boolean; onOpen: () => void }) {
   );
 }
 
-// Turned to landscape from here, per device, for as long as the app runs. An iOS
-// simulator's framebuffer stays portrait when turned, so its picture is turned here.
 const [turned, setTurned] = createSignal<Record<string, boolean>>({});
 const [recording, setRecording] = createSignal<string[]>([]);
-/** per device: speed its live screen up again (an Android one slows down while still) */
 const pokes = new Map<string, () => void>();
 
-/**
- * The open device's screen, live. iOS: frames as the screen changes, up to 30 a
- * second, and touches go to the device as they happen (press, drag, let go). Android:
- * screenshots in a loop, a click is a tap and a drag a swipe. With the screen focused,
- * typing goes to the device.
- */
 function LiveScreen(props: { d: Device; children?: JSX.Element }) {
   const ios = props.d.platform === "ios";
   const [size, setSize] = createSignal<{ w: number; h: number } | null>(null);
@@ -195,19 +169,15 @@ function LiveScreen(props: { d: Device; children?: JSX.Element }) {
   const [mark, setMark] = createSignal<{ x: number; y: number } | null>(null);
   const [busy, setBusy] = createSignal(false);
   const [, setPolling] = createSignal(false);
-  /** neither the stream nor a screenshot came: not connected (said plainly, not "loading" forever) */
   const [lost, setLost] = createSignal(false);
   let misses = 0;
   const turn = () => ios && !!turned()[props.d.id];
-  /** size changes snap; only a rotation turns smoothly */
   const [turning, setTurning] = createSignal(false);
   createEffect(on(turn, () => { setTurning(true); setTimeout(() => setTurning(false), 400); }, { defer: true }));
   let stage!: HTMLDivElement;
   let canvas!: HTMLCanvasElement;
   let alive = true;
 
-  // ── frames → canvas. Decoding runs off the main thread; when frames arrive faster
-  // than they decode, only the newest is kept.
   let latest: ArrayBuffer | null = null;
   let decoding = false;
   const paint = (img: CanvasImageSource, w: number, h: number) => {
@@ -229,13 +199,11 @@ function LiveScreen(props: { d: Device; children?: JSX.Element }) {
         if (alive) paint(bmp, bmp.width, bmp.height);
         bmp.close();
       } catch {
-        /* a bad frame: wait for the next */
       }
     }
     decoding = false;
   };
 
-  // ── the stream, with a fallback to screenshots when it can't run
   let token: number | null = null;
   let tries = 0;
   let pollTimer: ReturnType<typeof setInterval> | undefined;
@@ -257,17 +225,14 @@ function LiveScreen(props: { d: Device; children?: JSX.Element }) {
     void grab();
     pollTimer = setInterval(() => void grab(), 1200);
   };
-  // the window in the back: no frames (they cost the device and the Mac); back in front, again
   let paused = false;
   const start = async () => {
-    // frames as big as the stage shows them, not bigger
     const tall = stage?.clientHeight || window.innerHeight;
     const max = Math.min(2400, Math.round(Math.max(tall, 480) * (window.devicePixelRatio || 1)));
     let got = false;
     const t = await deviceStream(props.d, { max, fps: ios ? 30 : 6 }, (buf) => {
       if (!alive || paused) return;
       if (buf.byteLength === 0) {
-        // ended: try again a couple of times, then settle for screenshots
         token = null;
         if (got) tries = 0;
         if (++tries <= 2) setTimeout(() => alive && void start(), 1500);
@@ -293,7 +258,6 @@ function LiveScreen(props: { d: Device; children?: JSX.Element }) {
       void start();
     }
   };
-  /** an Android stream slows down on a still screen; a touch brings it back at once */
   const poke = () => !ios && token != null && void deviceStreamPoke(token);
   pokes.set(props.d.id, poke);
   onCleanup(() => pokes.get(props.d.id) === poke && pokes.delete(props.d.id));
@@ -314,18 +278,14 @@ function LiveScreen(props: { d: Device; children?: JSX.Element }) {
     });
   });
 
-  // ── fit the picture in the stage, turned or not
   const fit = createMemo(() => {
-    // before the first frame: the shape of the device, so the screen doesn't change size when it arrives
     const s = size() ?? (ios ? { w: 9, h: 19.5 } : { w: 9, h: 20 });
-    // room on both sides for the buttons beside the screen, so the screen stays in the middle
     const b = { w: Math.max(0, box().w - 2 * SIDE), h: box().h };
     const [w, h] = turn() ? [s.h, s.w] : [s.w, s.h];
     const k = Math.min(b.w / w, b.h / h) || 0;
     return { w: Math.floor(w * k), h: Math.floor(h * k) };
   });
 
-  // ── input. Steps go one after another; moves in between collapse into the newest.
   let chain: Promise<unknown> = Promise.resolve();
   let failed = false;
   const fail = (e: unknown) => {
@@ -354,12 +314,10 @@ function LiveScreen(props: { d: Device; children?: JSX.Element }) {
     setBusy(false);
   };
 
-  /** pointer → where on the device's own (portrait) screen, 0..1; and where on the picture, for the mark */
   const at = (e: PointerEvent) => {
     const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
     const u = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width));
     const v = Math.min(1, Math.max(0, (e.clientY - r.top) / r.height));
-    // the picture is turned a quarter clockwise: undo it
     return { dev: turn() ? { x: v, y: 1 - u } : { x: u, y: v }, view: { x: u, y: v } };
   };
   let start0: { x: number; y: number; t: number } | null = null;
@@ -370,7 +328,6 @@ function LiveScreen(props: { d: Device; children?: JSX.Element }) {
     try {
       (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
     } catch {
-      /* not a live pointer */
     }
     const p = at(e);
     setMark(p.view);
@@ -397,7 +354,6 @@ function LiveScreen(props: { d: Device; children?: JSX.Element }) {
   const keys = new Set(["Enter", "Backspace", "Tab", "Escape", "Delete", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"]);
   const key = (e: KeyboardEvent) => {
     if (e.metaKey || e.ctrlKey || e.altKey) return;
-    // iOS takes the physical key (its own input source picks the letter); Android the character
     const physical = ios && /^(Key[A-Z]|Digit\d|Space|Minus|Equal|Bracket|Backslash|Semicolon|Quote|Backquote|Comma|Period|Slash)/.test(e.code);
     if (!physical && (e.isComposing || (e.key.length !== 1 && !keys.has(e.key)))) return;
     e.preventDefault();
@@ -450,10 +406,8 @@ function LiveScreen(props: { d: Device; children?: JSX.Element }) {
     </div>
   );
 }
-/** the width of the buttons beside an open device's screen, and the gap to it */
 const SIDE = 52;
 
-/** The grouped buttons beside the open device. */
 function Tools(props: { d: Device }) {
   const ios = props.d.platform === "ios";
   const [kb, setKb] = createSignal(false);
@@ -509,7 +463,6 @@ function Tools(props: { d: Device }) {
   );
 }
 
-/** Longer text (any language) goes through the device's clipboard; empty, it presses return. */
 function TypeBox(props: { d: Device }) {
   const [text, setText] = createSignal("");
   const id = `dev-type-${props.d.id}`;
@@ -541,7 +494,6 @@ function TypeBox(props: { d: Device }) {
   );
 }
 
-/** A running device: its screen (click to drive it) and what's using it. */
 function LiveCard(props: { d: Device; hidden: boolean; onOpen: () => void }) {
   return (
     <div class="dev-card">
@@ -559,7 +511,6 @@ function LiveCard(props: { d: Device; hidden: boolean; onOpen: () => void }) {
   );
 }
 
-/** One device, large, driven from here. */
 function Control(props: { d: Device; onClose: () => void }) {
   const focused = usePaneFocused();
   onMount(() => {
@@ -586,7 +537,6 @@ function Control(props: { d: Device; onClose: () => void }) {
         <span class="spacer" />
         <Actions d={props.d} />
       </div>
-      {/* the screen in the middle of the pane, its buttons beside it, typing under it */}
       <div class="dev-live">
         <LiveScreen d={props.d}>
           <Tools d={props.d} />
@@ -597,7 +547,6 @@ function Control(props: { d: Device; onClose: () => void }) {
   );
 }
 
-/** "iOS 26.3" before "iOS 18.6" before Android; numbers compared as numbers. */
 const byRuntime = (a: string, b: string) => {
   const os = (s: string) => (s.startsWith("iOS") ? 0 : s.startsWith("Android") ? 2 : 1);
   return os(a) - os(b) || b.localeCompare(a, undefined, { numeric: true });
@@ -608,8 +557,6 @@ const ACCEL_HOW = {
   kvm: "이 컴퓨터는 KVM을 쓸 수 없어요. BIOS에서 가상화(VT-x/AMD-V)를 켜고, KVM을 설치한 뒤 sudo usermod -aG kvm $USER를 실행하고 다시 로그인해 주세요.",
 } as const;
 
-/** Android on a computer without its SDK: adb comes by itself, the emulator and its image once
- *  the user agrees to the license and the size. Hidden when the SDK in use has what it needs. */
 function AndroidSetup() {
   const [s, setS] = createSignal<AndroidSdk>();
   const [license, setLicense] = createSignal(false);
@@ -623,7 +570,6 @@ function AndroidSetup() {
     const off = onAndroidSdk((v) => {
       const was = s();
       setS({ ...v, size: was?.size ?? v.size, license: was?.license ?? v.license, accel: was?.accel ?? v.accel });
-      // something came in: the list and what is still missing change
       if (was?.busy && !v.busy) {
         void load();
         void refreshDevices();
@@ -674,9 +620,7 @@ function AndroidSetup() {
 }
 
 export function Devices() {
-  // each workspace's list stays filtered and scrolled as it was left
   const [filter, setFilter] = kept<Filter>(() => inSpace(state.space, "devices.filter"), "all");
-  // the open device lives in the view, so the sidebar can open one and light only that row
   const here = useView();
   const focus = () => { const v = here(); return v.name === "devices" ? v.device : undefined; };
   const setFocus = (device?: string) => setView({ name: "devices", device });
@@ -685,7 +629,6 @@ export function Devices() {
   const shown = () => devices().filter((d) => filter() === "all" || d.platform === filter());
   const on = () => shown().filter((d) => d.booted);
   const off = () => shown().filter((d) => !d.booted).sort((a, b) => (b.lastUsed ?? 0) - (a.lastUsed ?? 0));
-  /** switched-off devices by OS version */
   const groups = createMemo(() => {
     const m = new Map<string, Device[]>();
     for (const d of off()) m.set(d.runtime, [...(m.get(d.runtime) ?? []), d]);
@@ -698,7 +641,6 @@ export function Devices() {
         <h1>{t("디바이스")}</h1>
         <span class="muted dev-count">{t("켜짐 {on} · 전체 {all}", { on: devices().filter((d) => d.booted).length, all: devices().length })}</span>
         <span class="spacer" />
-        {/* the filter is for the list: hidden while one device is open */}
         <div class="seg" classList={{ "dev-seg-off": !!focused() }}>
           <For each={[["all", "전체"], ["ios", "iOS"], ["android", "Android"]] as [Filter, string][]}>
             {([id, label]) => (

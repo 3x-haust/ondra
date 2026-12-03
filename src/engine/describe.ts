@@ -1,18 +1,10 @@
 import { lang, t } from "../i18n";
 import { runsProgram } from "./commandKind";
 
-/**
- * A shell command in plain words, for the canvas and the "now" line: what it does
- * ("GitHub 빌드 확인") and on what, never the command itself. No model involved.
- */
 export interface Said {
-  /** short, for a list of steps: "PR 올리기" */
   label: string;
-  /** going on now: "PR 올리는 중" */
   now: string;
-  /** the same in Korean, as a task stores it (shown through nowText()) */
   nowKo: string;
-  /** the file, site or thing it works on */
   target?: string;
 }
 
@@ -22,26 +14,17 @@ const file = (s: string) => {
   const f = m[m.length - 1];
   return f ? f.split("/").filter(Boolean).pop() : undefined;
 };
-/** label and now are Korean keys, shown in the current language; {x} is filled from vars */
 const fill = (s: string, vars?: Record<string, string>) => (vars ? s.replace(/\{(\w+)\}/g, (m, k) => vars[k] ?? m) : s);
 const S = (label: string, now: string, target?: string, vars?: Record<string, string>): Said => ({ label: t(label, vars), now: t(now, vars), nowKo: fill(now, vars), target });
 
-/** The shapes a stored "now" line takes when a name is filled in (the rest are plain t() keys). */
 const NOW_FORMS = ["{f} 읽는 중", "{f}에 적는 중", "{f} 수정 중", "{f} 작성 중", "서브에이전트 {n}개 기다리는 중", "백그라운드 명령 {n}개 기다리는 중", "{h} 요청 중", "{p} 실행 중"];
 const escape = (s: string) => s.replace(/[.*+?^$()[\]\\|]/g, "\\$&");
 const FORM_RES = NOW_FORMS.map((f) => ({ f, keys: [...f.matchAll(/\{(\w+)\}/g)].map((m) => m[1]), re: new RegExp(`^${escape(f).replace(/\{\w+\}/g, "(.+?)")}$`) }));
 
-/**
- * A task's "now" line in the app's language. Tasks store it in Korean ("테스트 실행 중",
- * "router.ts 읽는 중"); fixed lines are t() keys, lines with a file or command name in them
- * are matched to their form. What the model wrote itself stays as written.
- */
 export function nowText(now: string | undefined): string {
   if (!now || lang() === "ko") return now ?? "";
-  // a bar would read as t()'s context mark: model text keeps it
   const plain = now.includes("|") ? now : t(now);
   if (plain !== now) return plain;
-  // a browser step as describeBrowser() stores it: "클릭 중 ‘프로 시작하기’"
   for (const [, ing] of [...Object.values(BROWSER_VERBS), ...Object.values(COMPUTER_VERBS)]) if (now.startsWith(`${ing} `)) return `${t(ing)} ${now.slice(ing.length + 1)}`;
   for (const { f, keys, re } of FORM_RES) {
     const m = now.match(re);
@@ -53,11 +36,6 @@ export function nowText(now: string | undefined): string {
   return now;
 }
 
-/**
- * The quiet lines Ondra writes into a task's thread (kind "note"), as `t()` keys with
- * their names in {x}. Tasks store them in Korean with the names filled in; `noteText()`
- * matches them back. `was` lists older wordings still found in saved tasks.
- */
 const NOTE_FORMS: { key: string; was?: string[] }[] = [
   { key: "메모리에 저장 · {text}", was: ["메모리 저장 · {text}", "기억함 · {text}"] },
   { key: "이전 작업의 리뷰가 그대로 유효해요", was: ["앞의 일에서 받은 리뷰가 그대로 유효해요"] },
@@ -81,7 +59,6 @@ const NOTE_FORMS: { key: string; was?: string[] }[] = [
   { key: "기다림 멈춤 · 새 메시지를 바로 전해요" },
   { key: "명령 멈춤 · 새 메시지를 바로 전해요" },
   { key: "남은 요청 · {what}" },
-  // main looking jobs up (its reply's steps)
   { key: "작업 찾음 · {q}" },
   { key: "작업 찾는 중 · {q}" },
   { key: "작업 살펴봄 · {name}" },
@@ -97,7 +74,6 @@ const NOTE_FORMS: { key: string; was?: string[] }[] = [
   { key: "명령 실행 중 · {cmd}" },
   { key: "명령 실행함 · {cmd}" },
 ];
-/** what "확인 필요 · …" lists (stored Korean → its key) */
 const PROOF_PARTS: Record<string, string> = {
   "리뷰": "리뷰|proof",
   "리뷰 지적": "리뷰 지적|proof",
@@ -106,10 +82,8 @@ const PROOF_PARTS: Record<string, string> = {
   "남은 작업 있음": "남은 작업 있음|proof",
   "아직 할 일이 남음": "남은 작업 있음|proof",
 };
-/** effort ids as their words (t() keys), as the model picker shows them */
 const EFFORT_WORDS: Record<string, string> = { low: "낮음", medium: "보통", high: "높음", xhigh: "매우 높음", max: "최대" };
 
-/** "openai-codex/gpt-5.6-terra" → "GPT-5.6 Terra", the name the model picker shows */
 function modelName(m: string): string {
   const id = m.split("/").pop() || m;
   return id
@@ -120,7 +94,6 @@ function modelName(m: string): string {
     .replace(/^Claude (\w+) (\d+) (\d+)/, "Claude $1 $2.$3");
 }
 
-/** a model note's "{m}" as stored ("gpt-5.6-terra · high") → "GPT-5.6 Terra · 높음" */
 const modelPart = (m: string) => {
   const [id, effort] = m.split(" · ");
   return [modelName(id.trim()), ...(effort ? [EFFORT_WORDS[effort.trim()] ? t(EFFORT_WORDS[effort.trim()]) : effort] : [])].join(" · ");
@@ -129,11 +102,6 @@ const modelPart = (m: string) => {
 const formRe = (f: string) => ({ keys: [...f.matchAll(/\{(\w+)\}/g)].map((m) => m[1]), re: new RegExp(`^${escape(f).replace(/\{\w+\}/g, "([\\s\\S]+?)")}$`) });
 const NOTE_RES = NOTE_FORMS.flatMap(({ key, was = [] }) => [key, ...was].map((f) => ({ key, ...formRe(f) })));
 
-/**
- * A note in a task's thread in the app's language. Notes are stored in Korean
- * ("변경 버림", "main에 병합 · 워크트리 정리"); older wordings read as today's in
- * Korean too. A line that isn't one of Ondra's stays as written.
- */
 export function noteText(text: string): string {
   for (const { key, keys, re } of NOTE_RES) {
     const m = text.match(re);
@@ -144,14 +112,9 @@ export function noteText(text: string): string {
     if (vars.what) vars.what = vars.what.split(" · ").map((p) => (PROOF_PARTS[p] ? t(PROOF_PARTS[p]) : p)).join(" · ");
     return t(key, vars);
   }
-  // a bar would read as t()'s context mark
   return text.includes("|") ? text : t(text);
 }
 
-/**
- * One of main's steps ("파일 읽음 · SKILL.md", as stored) as a row: what kind it is (its icon),
- * the verb, and the name it touched, the way a job's tool rows say it ("읽음 SKILL.md").
- */
 export type StepKind = "jobs" | "web" | "read" | "search" | "shell";
 const STEP_FORMS: { re: RegExp; kind: StepKind; verb: [string, string] }[] = [
   { re: /^작업 (찾는 중|찾음) · ([\s\S]+)$/, kind: "jobs", verb: ["찾는 중", "찾음"] },
@@ -173,10 +136,6 @@ export function stepParts(text: string): { kind: StepKind | undefined; verb: str
   return { kind: undefined, verb: noteText(text), name: "", busy: false };
 }
 
-/**
- * A title that fits in `max` characters (80: views truncate it with CSS), cut where a
- * word ends with "…" (never mid-word unless one word is longer than half of it).
- */
 export function cutTitle(s: string, max = 80): string {
   const x = s.replace(/\s+/g, " ").trim();
   const chars = [...x];
@@ -187,12 +146,6 @@ export function cutTitle(s: string, max = 80): string {
   return `${cut.replace(/[\s,.;:·…\-–—(/]+$/, "")}…`;
 }
 
-/**
- * One command without what wraps it: leading `VAR=…` assignments (and `export`/`local`
- * of a `$(…)`), `$(`, backticks, `(`, `{`, `sudo`, `env`, `time`, `timeout N`, `nohup`,
- * and the closing `)`/backtick they leave. `list=$(find . -name '*.html')` → `find . -name '*.html'`;
- * a bare assignment (`FOO=1`) comes back empty.
- */
 export function unwrapCommand(part: string): string {
   let s = part.trim();
   for (let before = ""; before !== s; ) {
@@ -207,7 +160,6 @@ export function unwrapCommand(part: string): string {
       .replace(/^cd\s+(?:'[^']*'|"[^"]*"|\S+)\s*(?:&&|;)\s*/, "")
       .trim();
   }
-  // closers the stripped openers left: only when they don't pair with something inside
   const count = (c: string) => s.split(c).length - 1;
   for (let before = ""; before !== s; ) {
     before = s;
@@ -217,28 +169,19 @@ export function unwrapCommand(part: string): string {
   return s.trim();
 }
 
-/** The part of a command that matters: no `cd …`, env settings, `date`, echo. */
 function core(cmd: string): string {
   const parts = cmd.split(/\s*(?:&&|;|\n)\s*/).map(unwrapCommand).filter(Boolean);
   const skip = /^(cd|export|set|source|\.|echo|printf|date|true|:|mkdir|unset|local|R=|[A-Z_][A-Z0-9_]*=\S*$)/;
   return parts.find((p) => !skip.test(p)) ?? parts[0] ?? cmd;
 }
 
-/**
- * The command that does the work in a chain, for a row's name: setup, cleanup and
- * wait loops (cd, pkill, sleep, for … do … done, pgrep) are skipped, so
- * `pkill -f x; … (nohup npm run dev &); until … sleep` reads "npm run dev".
- */
 export function mainCommand(cmd: string): string {
   const parts = cmd
     .split(/\s*(?:&&|\|\||;|\n|\|)\s*/)
     .map((p) => unwrapCommand(p.trim().replace(/\s*&\s*$/, "")).replace(/\s*&$/, ""))
     .filter(Boolean);
   const skip = /^(cd|export|set|source|\.|echo|printf|date|true|false|:|mkdir|unset|local|pkill|killall|kill|sleep|wait|for|while|until|if|fi|done|break|continue|pgrep|lsof|test|\[|[A-Z_][A-Z0-9_]*=\S*$)(\s|$)/;
-  // only a look around before a wait loop (`git log …; for … gh pr checks …; sleep 10; done`):
-  // the loop is the work, so the row names what it waits on, not the look
   const looks = /^(git\s+(?:-C\s+\S+\s+)?(?:log|status|diff|show|branch|rev-parse)|cat|head|tail|ls|rg|grep|wc|jq|sed\s+-n|awk)\b/;
-  // (what is quoted can't split it: `--format='%h | %s'`)
   const bare = cmd
     .replace(/'[^']*'|"[^"]*"/g, "''")
     .split(/\s*(?:&&|\|\||;|\n|\|)\s*/)
@@ -246,7 +189,6 @@ export function mainCommand(cmd: string): string {
     .filter(Boolean);
   const loop = bare.findIndex((p) => /^(for|while|until)\b/.test(p));
   if (loop >= 0 && /\bsleep\b/.test(cmd) && bare.slice(0, loop).every((p) => skip.test(p) || looks.test(p))) {
-    // inside the loop only (up to its done)
     const end = bare.findIndex((p, i) => i > loop && /^done\b/.test(p));
     const polled = bare
       .slice(loop, end < 0 ? undefined : end)
@@ -257,11 +199,6 @@ export function mainCommand(cmd: string): string {
   return parts.find((p) => !skip.test(p)) ?? parts[0] ?? cmd;
 }
 
-/**
- * A command without the package runner in front of it, so the tool it runs picks the verb:
- * `npx vitest run`, `bunx …`, `pnpm exec|dlx …`, `yarn dlx …`, `npm exec -- …` → `vitest run`.
- * `pnpm vitest` (a bin run straight from pnpm/yarn/bun) loses the runner too.
- */
 function unrun(k: string): string {
   const s = k
     .replace(/^(?:npx|bunx|pnpx|(?:pnpm|bun|npm)\s+(?:exec|dlx|x)|yarn\s+(?:dlx|exec))\s+(?:--?[\w-]+(?:=\S+)?\s+)*(?:--\s+)?/, "")
@@ -274,7 +211,6 @@ export function describeCommand(cmd: string): Said {
   const waits = /\b(until|while)\b[\s\S]*\bsleep\b|\bfor\b[\s\S]*\bseq\b[\s\S]*\bsleep\b/.test(c);
   if (/\bpr-media\.sh\b/.test(c)) return S("PR에 사진 넣음", "PR에 사진 넣는 중");
   if (runsProgram(c, /\bgh\b/)) {
-    // a PR's checks polled in a loop, or watched: waiting for the build, not looking at the PR
     const watches = /\bgh\s+(?:run|pr\s+checks)\b[^;&|\n]*--watch\b|\bgh\s+run\s+watch\b/.test(c);
     if (/\bactions\b|\bgh\s+run\b|\bgh\s+pr\s+checks\b/.test(c) && (waits || watches)) return S("GitHub 빌드 기다림", "GitHub 빌드 기다리는 중");
     if (/\bactions\b|\bgh\s+run\b/.test(c)) return S("GitHub 빌드 확인함", "GitHub 빌드 확인 중");
@@ -316,8 +252,6 @@ export function describeCommand(cmd: string): Said {
     const [l, n] = G[git] ?? ["git 실행함", "git 실행 중"];
     return S(l, n);
   }
-  // reading, printing and searching are that, whatever they read or look for:
-  // `rg "next build"` is no build, `cat package.json | grep tsc` no check
   if (/^(find|fd|locate|mdfind)\b/.test(k)) return S("파일 찾음", "파일 찾는 중");
   if (/^(grep|egrep|rg|ag|ack|git\s+grep)\b/.test(k)) return S("검색함", "검색 중", file(k));
   if (/^(cat|sed|head|tail|less|wc|nl|awk|jq|ls|tree|stat|file|du|diff)\b/.test(k)) return S("살펴봄", "살펴보는 중", file(k));
@@ -343,16 +277,10 @@ export function describeCommand(cmd: string): Said {
   if (/^(cp|mv|rm|ln|rsync|tar|zip|unzip|ditto)\b/.test(k)) return S("파일 정리함", "파일 정리 중", file(k));
   if (/^open\b/.test(k)) return S("열었음", "여는 중", host(k) ?? file(k));
   if (/^(sleep|wait)\b/.test(k)) return S("기다림", "기다리는 중");
-  // a program's name, never shell syntax ("list=$(find")
   const prog = k.match(/^['"]?([^\s'"]+)/)?.[1]?.split("/").pop();
   return prog && /^[\w.@+-]+$/.test(prog) ? S("{p} 실행함", "{p} 실행 중", undefined, { p: prog }) : S("명령 실행함", "명령 실행 중");
 }
 
-/**
- * Browser steps by action: [done, going on now] as t() keys. The verb leads and the
- * target follows ("열었음 acme.dev/pricing", "클릭 중 ‘프로 시작하기’"), so a row reads
- * the same in both languages. "브라우저 씀" is only for an action this doesn't know.
- */
 const BROWSER_VERBS = {
   open: ["열었음", "여는 중"],
   read: ["페이지 읽음", "페이지 읽는 중"],
@@ -394,22 +322,17 @@ const BROWSER_ALIAS: Record<string, BrowserAction> = {
   scrollintoview: "scroll", screenshot: "screenshot", pdf: "pdf", eval: "eval", wait: "wait", is: "verify",
   back: "back", forward: "forward", reload: "reload", tab: "tab", close: "close", set: "set",
   connect: "connect", mouse: "mouse",
-  // browse (the browser-use skill's lean loop over ondra-browser)
   look: "read", shot: "screenshot", visuals: "set",
 };
 const alias = (w: string): BrowserAction | undefined => (Object.prototype.hasOwnProperty.call(BROWSER_ALIAS, w.toLowerCase()) ? BROWSER_ALIAS[w.toLowerCase()] : undefined);
-/** stored descriptions ("acme.dev/pricing 열기", "‘프로 시작하기’ 클릭"): the verb comes last */
 const BROWSER_KO: Record<string, BrowserAction> = { 열기: "open", 클릭: "click", 입력: "type", 선택: "select", 스크롤: "scroll", 캡처: "screenshot" };
 
-/** words of a command, quotes taken off ('a b', "a b", ‘a b’ stay one word) */
 const words = (s: string) => [...s.matchAll(/'([^']*)'|"([^"]*)"|‘([^’]*)’|“([^”]*)”|(\S+)/g)].map((m) => m[1] ?? m[2] ?? m[3] ?? m[4] ?? m[5]);
-/** an address without its scheme, www or trailing slash */
 const address = (s: string) => s.replace(/^https?:\/\/(?:www\.)?/, "").replace(/\/$/, "");
 const quoted = (s: string) => {
   const x = s.replace(/\s+/g, " ").trim();
   return x ? `‘${[...x].length > 40 ? `${[...x].slice(0, 39).join("")}…` : x}’` : undefined;
 };
-/** what a selector points at, in words: text=Start Pro, [name="Start Pro"], a bare label; refs (@e3) say nothing */
 function element(sel: string | undefined): string | undefined {
   if (!sel || /^@?e\d+$/.test(sel)) return undefined;
   const named = sel.match(/(?:name|aria-label|title|placeholder)\s*[=:]\s*["']?([^"'\]]+)/)?.[1] ?? sel.match(/^(?:text|label)\s*[=:]\s*["']?(.+?)["']?$/)?.[1];
@@ -417,20 +340,15 @@ function element(sel: string | undefined): string | undefined {
   return /^[#.[]|[>~:=[\]]/.test(sel) ? sel : quoted(sel);
 }
 
-/** flags that take the next word as their value */
 const FLAG_VALUE = /^--(session|profile|timeout|port|cdp|headers|executable-path|proxy|user-agent|state|name|account|load|url|text|fn)$/;
 
-/** what only looks or waits, next to the step that does something */
 const PASSIVE: BrowserAction[] = ["read", "screenshot", "wait", "load", "verify", "other"];
-/** the program in front of a browser command: ondra-browser, or the skill's `browse` */
 const BROWSER_PROGRAM = /^.*?(?:\bondra-browser|(?:^|\/)browse)\s+/;
 
-/** one ondra-browser command (its words after `ondra-browser` and its --flags) */
 function browserStep(w: string[]): { action: BrowserAction; target?: string } {
   const args = w.filter((x, i) => !x.startsWith("--") && !FLAG_VALUE.test(w[i - 1] ?? ""));
   const [cmd = "", ...rest] = args;
   const name = w.find((_, i) => w[i - 1] === "--name");
-  // browse do "fill @e3 x" "click @e5": the step among its commands that does something
   if (cmd === "do") {
     const steps = rest.map((x) => browserStep(words(x)));
     return steps.find((s) => !PASSIVE.includes(s.action)) ?? steps.find((s) => s.action !== "other") ?? { action: "other" };
@@ -442,7 +360,6 @@ function browserStep(w: string[]): { action: BrowserAction; target?: string } {
     case "read":
       return { action, target: cmd === "read" && rest[0] && /[./]/.test(rest[0]) ? address(rest[0]) : undefined };
     case "type":
-      // type/fill <sel> <text>, keyboard type <text>
       return { action, target: quoted(rest.slice(1).join(" ")) ?? (cmd === "keyboard" ? undefined : element(rest[0])) };
     case "press":
       return { action, target: rest[0] };
@@ -456,7 +373,6 @@ function browserStep(w: string[]): { action: BrowserAction; target?: string } {
     case "scroll":
       return { action, target: cmd === "scrollintoview" ? element(rest[0]) : undefined };
     case "wait": {
-      // wait --load <state>: the page loading, not a quoted "networkidle"; --url / --text: what it waits for
       const flag = (f: string) => w[w.indexOf(f) + 1];
       if (w.includes("--load")) return { action: "load" };
       if (w.includes("--url")) return { action, target: flag("--url") ? address(flag("--url")) : undefined };
@@ -477,7 +393,6 @@ function browserStep(w: string[]): { action: BrowserAction; target?: string } {
     case "uncheck":
       return { action, target: name ? quoted(name) : element(rest[0]) };
     case "other":
-      // find <locator> <value> <action> [text]: the action at the end, on what was found
       if (cmd === "find") {
         const at = rest.findIndex((x, i) => i >= 1 && !!alias(x));
         if (at > 0) {
@@ -492,13 +407,6 @@ function browserStep(w: string[]): { action: BrowserAction; target?: string } {
   }
 }
 
-/**
- * A browser step in plain words, from what was run (`open https://acme.dev/pricing`,
- * `click @e3`, a chain of ondra-browser calls) or a stored description
- * ("acme.dev/pricing 열기"). `label` is the step done ("열었음"), `now` the step going
- * on ("여는 중"), `target` what it worked on ("acme.dev/pricing", "‘프로 시작하기’");
- * show them verb first. `action` is "other" when it isn't one this knows ("브라우저 씀").
- */
 export function describeBrowser(cmd: string): Said & { action: BrowserAction } {
   const c = cmd.trim();
   const ko = c.match(/^(.+?)\s+(열기|클릭|입력|선택|스크롤|캡처)$/);
@@ -509,7 +417,6 @@ export function describeBrowser(cmd: string): Said & { action: BrowserAction } {
     step = { action, target: action === "open" ? address(x) : /^['"‘“]/.test(x) ? quoted(words(x).join(" ")) : x };
   } else if (/^(https?:\/\/|www\.)/.test(c)) step = { action: "open", target: address(c.split(/\s/)[0]) };
   else {
-    // a chain: the step that does something (open a page, click) over the looking around it
     const steps = c
       .split(/\s*(?:&&|\|\||;|\n|\|)\s*/)
       .map((p) => p.replace(BROWSER_PROGRAM, ""))
@@ -521,7 +428,6 @@ export function describeBrowser(cmd: string): Said & { action: BrowserAction } {
   return { label: t(label), now: t(now), nowKo: step.target ? `${now} ${step.target}` : now, target: step.target, action: step.action };
 }
 
-/** A computer-use step (extensions/computer.ts), done / going on, the verb before the target. */
 export type ComputerAction = "open" | "look" | "read" | "click" | "dblclick" | "menu" | "type" | "press" | "scroll" | "drag" | "stop" | "other";
 const COMPUTER_VERBS: Record<ComputerAction, [string, string]> = {
   open: ["열었음", "여는 중"],
@@ -539,13 +445,7 @@ const COMPUTER_VERBS: Record<ComputerAction, [string, string]> = {
 };
 const SCROLL_WAY: Record<string, string> = { up: "위로", down: "아래로", left: "왼쪽으로", right: "오른쪽으로" };
 
-/**
- * What a computer call does, from its arguments: the step and what it worked on (the app
- * opened, the text typed, the key, the scroll direction). A click's element is named once
- * the call returns (its label, see tasks.ts).
- */
 export function computerStep(args: any): { action: ComputerAction; target?: string } {
-  // several steps in one call: named by the first ("입력함 ‘hello’")
   const input = args?.input ?? (Array.isArray(args?.steps) ? args.steps[0] : undefined) ?? {};
   switch (args?.action) {
     case "start":
@@ -579,15 +479,12 @@ export function computerStep(args: any): { action: ComputerAction; target?: stri
   return { action: "other" };
 }
 
-/** A computer step in plain words: "클릭함 ‘보내기’", "스크롤 중 아래로", "열었음 Instagram". */
 export function describeComputer(action: string | undefined, target?: string): Said {
   const [label, now] = COMPUTER_VERBS[(action as ComputerAction) in COMPUTER_VERBS ? (action as ComputerAction) : "other"];
   const said = action === "scroll" && target && SCROLL_WAY[target] ? SCROLL_WAY[target] : target;
   return { label: t(label), now: t(now), nowKo: said ? `${now} ${said}` : now, target: said ? (action === "scroll" ? t(said) : said) : undefined };
 }
 
-/** An element's label as a click target: ‘보내기’. */
 export const computerLabel = (label: string) => quoted(label);
 
-/** a `use` tool's own start/update/end: it only carries the call of the tool it names, which has events of its own */
 export const isUseCall = (ev: any) => typeof ev?.type === "string" && ev.type.startsWith("tool_execution_") && ev.toolName === "use";

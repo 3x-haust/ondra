@@ -1,7 +1,3 @@
-// A newer version at the window's top left. While it downloads, a ring around the
-// button fills with the download and the percent counts up beside it; once it's in, the button turns
-// solid blue. A press restarts into it (right after the download if it's still coming), or, while jobs
-// are at work, once they end (a second press doesn't wait).
 import { Show } from "solid-js";
 import { available, installNow, jobsWorking, restartQueued, restartWhenIdle, updateProgress, updateReady, updateStatus } from "../engine/update";
 import { Icon } from "./Icon";
@@ -12,7 +8,6 @@ const RING = 2 * Math.PI * R;
 
 export function UpdateButton() {
   const busy = () => updateStatus() === "installing";
-  /** still coming down: the percent, or -1 while its size is unknown */
   const loading = () => !updateReady() && updateProgress() !== null;
   const pct = () => Math.max(0, Math.min(100, updateProgress() ?? 0));
   const version = () => updateReady() ?? available() ?? "";

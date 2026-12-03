@@ -1,25 +1,18 @@
-// Pictures of things for boards: lucide's icons (the ones the app's own buttons use),
-// loaded in one piece the first time a board draws one. Each is a list of SVG elements
-// on a 24 × 24 grid, drawn with a stroke.
-
 export type IconNode = [string, Record<string, string>][];
 
 let all: Promise<Record<string, IconNode>> | undefined;
 let ready: Record<string, IconNode> | undefined;
 
-/** every lucide icon by name ("server", "file-text"), loaded once */
 export function loadIcons(): Promise<Record<string, IconNode>> {
   all ??= import("./iconSet").then((m) => (ready = m.ICONS));
   return all;
 }
 
-/** an icon's elements once they have loaded; undefined before that or for an unknown name */
 export function iconNode(name: string): IconNode | undefined {
   return ready?.[name] ?? ready?.[ALIAS[name] ?? ""];
 }
 export const iconsReady = () => !!ready;
 
-/** names a model reaches for that lucide spells differently */
 const ALIAS: Record<string, string> = {
   computer: "monitor",
   desktop: "monitor",

@@ -1,9 +1,3 @@
-// The composer's mic: press to talk, press again and the words go in at the cursor.
-// Recognition runs on this computer (ondra-dictate: Apple's on-device speech recognition on
-// the Mac, a speech model fetched the first time on Windows and Linux); no audio leaves it. While recording, a small level meter and the time sit beside the
-// button and the words heard so far show under the text; Esc (or a press while it is
-// starting or finishing) drops it. One dictation at a time across every composer.
-// The flow follows deepseek-ai/chat-demo's voice input (MIT), with its cloud ASR left out.
 import { createEffect, createSignal, Index, onCleanup, Show } from "solid-js";
 import { lang, t } from "../i18n";
 import { logWarn } from "../lib/log";
@@ -18,14 +12,11 @@ type Status = "idle" | "starting" | "recording" | "finishing";
 const BARS = 14;
 const quiet = () => Array<number>(BARS).fill(0);
 const [status, setStatus] = createSignal<Status>("idle");
-/** the composer it belongs to */
 const [owner, setOwner] = createSignal<object | null>(null);
 const [partial, setPartial] = createSignal("");
 const [bars, setBars] = createSignal(quiet());
 const [since, setSince] = createSignal(0);
-/** how much of the speech model has come, while it is fetched the first time */
 const [fetched, setFetched] = createSignal<number | null>(null);
-/** the run in progress (0: none); the helper's lines carry it */
 let run = 0;
 let shown = 0;
 let deliver: ((words: string) => void) | null = null;
@@ -45,7 +36,6 @@ function reset() {
   window.removeEventListener("keydown", onEsc, true);
 }
 
-// before the input's own Esc (which closes it) and anything else's
 function onEsc(e: KeyboardEvent) {
   if (e.key !== "Escape" || e.isComposing) return;
   e.preventDefault();
@@ -73,7 +63,6 @@ function explain(code: DictateError, detail?: string) {
     "no-model": t("음성 인식 모델을 받지 못했어요. 인터넷 연결을 확인한 뒤 다시 해 보세요."),
     failed: t("받아쓰기에 실패했어요."),
   }[code];
-  // Windows has a page for the microphone only; Linux has none
   const settings = onMac() || (onWindows() && code === "mic-denied");
   const where = settings && (code === "mic-denied" || code === "speech-denied") ? pane[code] : null;
   toast(text, "bad", where ? { label: t("설정 열기"), run: () => void openPrivacySettings(where).catch(() => {}) } : undefined);
@@ -115,7 +104,6 @@ function onEvent(raw: Record<string, unknown>) {
       explain(ev.code, ev.detail);
       return;
     case "end":
-      // gone without a word: it crashed or was stopped from outside (the window was closed)
       reset();
       return;
   }
@@ -124,7 +112,6 @@ function onEvent(raw: Record<string, unknown>) {
 let seq = 0;
 async function startDictation(me: object, onText: (words: string) => void) {
   cancelDictation();
-  // unique across reloads of the page: a helper from before one can still say goodbye
   const id = Date.now() * 100 + (++seq % 100);
   run = id;
   deliver = onText;
@@ -135,7 +122,6 @@ async function startDictation(me: object, onText: (words: string) => void) {
   try {
     listening ??= onDictate(onEvent);
     await listening;
-    // dropped while the listener was being set up
     if (run !== id) return;
     await dictateStart(id, dictateLang(lang()));
   } catch (e) {
@@ -152,7 +138,6 @@ function stopDictation() {
   void dictateStop(run).catch(() => {});
 }
 
-/** Drop the dictation in progress, and what it heard. */
 export function cancelDictation(me?: object) {
   if (!run || (me && owner() !== me)) return;
   const id = run;
@@ -160,10 +145,8 @@ export function cancelDictation(me?: object) {
   void dictateCancel(id).catch(() => {});
 }
 
-/** This composer is dictating: it stays open meanwhile. */
 export const dictating = (me: object) => owner() === me && status() !== "idle";
 
-/** The words heard so far, under the text. */
 export function DictateLive(props: { owner: object }) {
   return (
     <Show when={dictating(props.owner)}>

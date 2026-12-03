@@ -1,7 +1,4 @@
 #!/bin/sh
-# Throw a thought into Ondra from a terminal, a hook or a Shortcut.
-#   scripts/throw.sh "폰 백업 고쳐 줘"
-#   scripts/throw.sh --home "블로그 초안 써 줘"
 space=""
 case "$1" in --work) space=work; shift;; --home) space=home; shift;; esac
 [ -n "$*" ] || { echo "usage: throw.sh [--work|--home] \"thought\"" >&2; exit 1; }

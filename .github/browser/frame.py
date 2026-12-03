@@ -1,4 +1,3 @@
-# One picture from a session's stream (what the app's small browser window shows): exits 0 once a frame arrives.
 import base64, json, os, socket, sys
 
 s = socket.create_connection(("127.0.0.1", int(sys.argv[1])), timeout=15)

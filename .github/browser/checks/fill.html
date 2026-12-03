@@ -1,11 +1,8 @@
 <!doctype html><html lang="en"><head><title>Fields</title></head><body>
-<!-- fields that rewrite what is typed into them, the way price, phone and amount fields do -->
 <p><label>Price US <input id="us"></label> <label>Price EU <input id="eu"></label> <label>Price plain <input id="plain"></label></p>
 <p><label>Cents <input id="cents"></label> <label>Unsigned <input id="unsigned"></label> <label>Wrapped <input id="parens"></label></p>
 <p><label>Phone <input id="phone"></label> <label>Name <input id="name"></label> <label>Restored <input id="restored" value="old"></label></p>
-<!-- a chat widget's focusable box: not a field, and keys never reach its editor -->
 <div role="application" tabindex="0" id="app" aria-label="Chat"><div class="editor" contenteditable="false"></div><span>0/500</span></div>
-<!-- a custom element with a value of its own -->
 <p><x-amount id="amount"></x-amount></p>
 <p><button id="save">Save</button> <span id="saved">0</span></p>
 <script>
@@ -17,9 +14,7 @@
   on('cents', (v) => (digits(v) ? (Number(digits(v)) / 100).toFixed(2) : v));
   on('unsigned', (v) => v.replace(/[-−]/g, ''));
   on('parens', (v) => (digits(v) ? '(' + digits(v) + ')' : v));
-  // a mask that formats real typing only (a value set from a script is left as it is)
   on('phone', (v, e) => (e.inputType && digits(v).length === 11 ? digits(v).replace(/(\d{3})(\d{4})(\d{4})/, '$1-$2-$3') : v));
-  // a page that puts its old value back a moment later
   restored.addEventListener('input', () => setTimeout(() => { restored.value = 'old'; }, 100));
   save.addEventListener('click', () => { saved.textContent = +saved.textContent + 1; });
   customElements.define('x-amount', class extends HTMLElement {

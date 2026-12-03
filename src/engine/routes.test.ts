@@ -164,7 +164,6 @@ describe("which project new work joins", () => {
 describe("the Discord agent's own chat", () => {
   beforeEach(() => {
     setState("projects", [{ id: "ondra", space: "home", name: "ondra", folder: "/p/ondra" }]);
-    // the user's words came from a Discord channel
     setState("captain", [{ id: "u1", at: 1, space: "home", project: "@agent", from: "me", text: "ondra 탭 고쳐줘", discord: { channel: "c9", message: "m1" } }]);
   });
 
@@ -172,7 +171,6 @@ describe("the Discord agent's own chat", () => {
     const out = await applyRoutes("home~@agent", [{ kind: "new", title: "탭 고치기", task: "panel tabs" }], "ondra 탭 고쳐줘");
     const made = taskById((out[0] as { taskId: string }).taskId)!;
     expect(made.agent).toEqual({ channel: "c9" });
-    // it may work in the project's folder, but the project's chat hears nothing of it
     expect(state.captain.filter((m) => m.project === "ondra")).toHaveLength(0);
   });
 
@@ -194,7 +192,6 @@ describe("the Discord agent's own chat", () => {
   it("main's work isn't the agent's", async () => {
     const out = await applyRoutes("home", [{ kind: "new", title: "탭 고치기", task: "panel tabs" }], "ondra 탭 고쳐줘");
     expect(taskById((out[0] as { taskId: string }).taskId)!.agent).toBeUndefined();
-    // (main does hand it to the project's chat: what the agent's chat must not do)
     expect(state.captain.filter((m) => m.project === "ondra").length).toBeGreaterThan(0);
   });
 });
@@ -219,7 +216,6 @@ describe("main's card that keeps changing", () => {
     expect(out[0]).toMatchObject({ kind: "answer", blocks: [{ value: 3 }] });
     const a = state.captain.find((m) => m.id === "a")!.routes![0] as { blocks: { type: string }[] };
     expect(a.blocks.map((b) => b.type)).toEqual(["text"]);
-    // another chat's card stays
     expect((state.captain.find((m) => m.id === "b")!.routes![0] as { blocks: unknown[] }).blocks).toHaveLength(1);
   });
 });
@@ -260,7 +256,6 @@ describe("work handed to another space or device", () => {
     const out = await applyRoutes("home~@agent", [{ kind: "new", title: "빌드", task: "빌드해 봐" }], "빌드해");
     const id = (out[0] as { taskId: string }).taskId;
     expect(far.started).toEqual([[PC, expect.objectContaining({ id, host: PC, agent: { channel: "777777" } }), expect.objectContaining({ id, hostSpace: "home", agent: { channel: "777777" } })]]);
-    // a job's end (not the user's words) may carry it on there too
     far.started.length = 0;
     await applyRoutes("home~@agent", [{ kind: "new", title: "이어서", task: "테스트도" }], "", undefined, false);
     expect(far.started).toHaveLength(1);

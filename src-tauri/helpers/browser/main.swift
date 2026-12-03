@@ -1,17 +1,3 @@
-// ondra-browser: Ondra's browser tool for agents. Drives Chrome over the DevTools protocol.
-//
-//   ondra-browser [--session <name>] [--json] <command> [args]
-//
-// Each session has a small daemon (started on first use, gone after a while idle) that
-// keeps the connection, the session's tab, its refs and logs between commands. With
-// ONDRA_BROWSER_CDP it attaches to a running browser (the app's shared one) instead of
-// starting its own; with ONDRA_BROWSER_PIN_TAB=1 the session works in a tab of its own.
-//
-// Environment: ONDRA_BROWSER_SESSION, ONDRA_BROWSER_CDP, ONDRA_BROWSER_PIN_TAB,
-// ONDRA_BROWSER_IDLE_TIMEOUT_MS, ONDRA_BROWSER_EXECUTABLE_PATH, ONDRA_BROWSER_INIT_SCRIPTS
-// (comma-separated JS files run in every page before its own scripts),
-// ONDRA_BROWSER_KEYCHAIN (the credential helper for `auth login`), ONDRA_BROWSER_STREAM_PORT.
-
 import Foundation
 
 let version = "1.0.0"
@@ -144,8 +130,6 @@ func selfPath() -> String {
     return CommandLine.arguments[0]
 }
 
-// ───────────── the daemon side ─────────────
-
 func runDaemon(session: String, cdp: String?, pin: Bool) -> Never {
     let config = Config.fromEnv(session: session, cdp: cdp, pin: pin)
     let daemon: Daemon
@@ -183,7 +167,6 @@ func runDaemon(session: String, cdp: String?, pin: Bool) -> Never {
         while true {
             sleep(1)
             daemon.idleCheck()
-            // the socket file was removed (or taken over): this daemon is no longer reachable
             var sb = stat()
             if daemon.ownSocket == 0 || stat(socketPath(session), &sb) != 0 || sb.st_ino != daemon.ownSocket {
                 daemon.ownSocket = 0
@@ -203,7 +186,6 @@ func runDaemon(session: String, cdp: String?, pin: Bool) -> Never {
                 guard let line = readLine(c), let msg = parseJSON(line) as? JSON else { return }
                 let reqCdp = msg["cdp"] as? String
                 if reqCdp != cdp || (msg["pin"] as? Bool ?? pin) != pin {
-                    // the caller wants another browser (the app restarted it elsewhere): make way
                     daemon.releaseSocket()
                     _ = writeAll(c, jsonData(["restart": true]) + Data("\n".utf8))
                     daemon.q.sync { daemon.shutdown(code: 0) }
@@ -217,8 +199,6 @@ func runDaemon(session: String, cdp: String?, pin: Bool) -> Never {
     dispatchMain()
 }
 
-// ───────────── the CLI side ─────────────
-
 struct Client {
     let session: String
     let cdp: String?
@@ -230,7 +210,6 @@ struct Client {
         return true
     }
 
-    /// Start the session's daemon if it is not running (one at a time per session).
     func ensure() throws {
         if running() { return }
         let lockPath = "\(baseDir)/\(safeName(session)).lock"
@@ -248,7 +227,6 @@ struct Client {
         var fa: posix_spawn_file_actions_t?
         posix_spawn_file_actions_init(&fa)
         posix_spawn_file_actions_addopen(&fa, 0, "/dev/null", O_RDONLY, 0)
-        // the log keeps the last daemon's end (why it stopped) unless it grew large
         let big = ((try? FileManager.default.attributesOfItem(atPath: logPath(session)))?[.size] as? Int ?? 0) > 1 << 20
         posix_spawn_file_actions_addopen(&fa, 1, logPath(session), O_WRONLY | O_CREAT | O_APPEND | (big ? O_TRUNC : 0), 0o600)
         posix_spawn_file_actions_adddup2(&fa, 1, 2)
@@ -285,7 +263,6 @@ struct Client {
                 throw BrowserError("no response came back from the browser session (it may have stopped); try again")
             }
             if reply.bool("restart") == true && attempt == 0 {
-                // the old daemon is going away; wait for its socket to go
                 let until = nowMs() + 5000
                 while running() && nowMs() < until { sleepMs(50) }
                 continue
@@ -356,7 +333,6 @@ func main() -> Int32 {
     let client = Client(session: session, cdp: cdp, pin: pin)
     let cmd = argv[0], sub = argv.count > 1 ? argv[1] : ""
 
-    // answered without starting anything
     if cmd == "session" && (sub == "list" || sub == "ls") {
         let names = liveSessions()
         return finish(true, ["sessions": names], names.joined(separator: "\n"), nil)

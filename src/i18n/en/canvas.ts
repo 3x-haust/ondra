@@ -1,6 +1,4 @@
-// Canvas, board, results, memory, devices, capture, reverse engineering.
 export default {
-  // ── states and shared words
   "진행 중": "Running",
   "응답 필요": "Needs reply",
   "병합 필요": "Ready to merge",
@@ -44,7 +42,6 @@ export default {
   "메시지 보내기": "Message",
   "Finder에서 보기": "Show in Finder",
 
-  // ── canvas: what a task is doing
   "읽는 중": "Reading",
   "찾는 중": "Searching",
   "수정 중": "Editing",
@@ -107,7 +104,6 @@ export default {
   "{a}줄 추가 · {d}줄 삭제": "{a} added · {d} removed",
   "서브에이전트 {n}개 중 {live}개 진행 중": "{live} of {n} subagent running|{live} of {n} subagents running",
 
-  // ── canvas: cards and chrome
   "캔버스": "Canvas",
   "보드": "Board",
   "{name}에 새 작업": "New task in {name}",
@@ -138,7 +134,6 @@ export default {
   "완료된 작업 모두 접기": "Collapse done tasks",
   "완료된 작업 모두 펼치기": "Expand done tasks",
 
-  // ── board
   "상태별": "By state",
   "프로젝트별": "By project",
   "최근만": "Recent only",
@@ -147,7 +142,6 @@ export default {
   "지금 시작": "Start now",
   "응답": "Reply",
 
-  // ── results
   "결과물": "Results",
   "결과물 없음": "No results",
   "검색 결과 없음": "No matches",
@@ -159,7 +153,6 @@ export default {
   "대화에서 보기": "Show in chat",
   "{n}개 삭제": "Delete {n}",
 
-  // ── memory
   "메모리": "Memory",
   "파일": "Files",
   "작업 기록": "Task log",
@@ -270,7 +263,6 @@ export default {
   "메모리 바꿈": "Memory replaced",
   "메모리 확인": "Memory review",
 
-  // ── devices
   "디바이스": "Devices",
   "켜짐 {on} · 전체 {all}": "{on} on · {all} total",
   "켜짐": "On",
@@ -313,7 +305,6 @@ export default {
   "목록으로 (Esc)": "Back to list (Esc)",
   "목록으로": "Back to list",
 
-  // ── reverse engineering
   "맥 실행 파일": "Mac executable",
   "리눅스 실행 파일": "Linux executable",
   "윈도우 실행 파일": "Windows executable",
@@ -333,7 +324,6 @@ export default {
   "호출됨": "Called by",
   "호출": "Calls",
 
-  // ── chart gallery (dev)
   "차트 {n}종": "{n} chart|{n} charts",
   "라이트": "Light",
   "다크": "Dark",

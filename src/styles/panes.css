@@ -1,13 +1,9 @@
-/* ───────────── split panes (src/views/Panes.tsx) ─────────────
-   One pane looks like the center always did. Split, the center's card gives way to one card
-   per pane with the gutter between them; the gutter is the divider you drag. */
 .panes {
   position: relative;
   flex: 1;
   min-width: 0;
   min-height: 0;
 }
-/* only the layout's panes: the panel's 작업 정보 list is a .pane too (Panel.tsx Overview) */
 .panes > .pane {
   --ring: var(--warn);
   position: absolute;
@@ -51,7 +47,6 @@
 .main.split .pane.focused {
   border-color: var(--line);
 }
-/* the panes you aren't in: their header steps back */
 .main.split .pane .head > *,
 .main.split .pane .head-actions > * {
   transition: opacity var(--dur) var(--ease);
@@ -64,7 +59,6 @@
 .main.split .pane:not(.focused):hover .head-actions > :not(.panel-btn) {
   opacity: 0.8;
 }
-/* a job that needs you, in a pane you aren't looking at: a still ring until you go there */
 .main.split .pane::after {
   content: "";
   position: absolute;
@@ -83,7 +77,6 @@
   --ring: var(--bad);
 }
 
-/* only the top-left pane sits under the window buttons when the sidebar is away */
 .app.sb-hidden .main.split .pane:not(.corner) .head {
   padding-left: var(--s-20);
 }
@@ -92,7 +85,6 @@
   display: none;
 }
 
-/* the divider: the gutter between two panes, a line while it is pointed at or dragged */
 .pane-div {
   position: absolute;
   z-index: 6;
@@ -137,7 +129,6 @@
   opacity: 1;
 }
 
-/* a job dragged from the sidebar: where it lands */
 .pane-drop {
   position: absolute;
   z-index: 7;
@@ -168,7 +159,6 @@ body.pane-dragging * {
   user-select: none;
 }
 
-/* a pane's own controls at the end of its header */
 .pane-ctl {
   display: inline-flex;
   align-items: center;
@@ -213,7 +203,6 @@ button.pane-state:hover {
   color: var(--ink-3);
 }
 
-/* a narrow pane: the input's chips give up their words before they run into each other */
 .panes > .pane {
   container: pane / inline-size;
 }

@@ -1,6 +1,3 @@
-// What a web link in the chat points at, for the card that shows when the pointer rests on it:
-// the page's title, its one-line description, the site's name and icon. Read from the page's own
-// <head> (no outside service in between), only for public http(s) addresses, a little at a time.
 use base64::Engine;
 use serde::Serialize;
 use std::time::Duration;
@@ -13,11 +10,9 @@ pub struct LinkCard {
     pub title: Option<String>,
     pub description: Option<String>,
     pub site: Option<String>,
-    /// the site's icon as a data: URL
     pub icon: Option<String>,
 }
 
-/// Only pages on the open web: no localhost, no addresses on this network, no other schemes.
 pub fn public(url: &str) -> bool {
     let Some(rest) = url.strip_prefix("https://").or_else(|| url.strip_prefix("http://")) else { return false };
     let host = rest.split(['/', '?', '#']).next().unwrap_or("");
@@ -27,7 +22,7 @@ pub fn public(url: &str) -> bool {
         return false;
     }
     if host.starts_with('[') {
-        return false; // IPv6 literals: none of ours to show
+        return false;
     }
     if let Ok(ip) = host.parse::<std::net::Ipv4Addr>() {
         return !(ip.is_private() || ip.is_loopback() || ip.is_link_local() || ip.is_unspecified() || ip.is_broadcast() || ip.octets()[0] == 100 && (64..128).contains(&ip.octets()[1]));
@@ -48,7 +43,6 @@ fn client() -> Result<reqwest::Client, ()> {
         .map_err(|_| ())
 }
 
-/// up to `max` bytes of `url`'s body, with the type it says it is and where it ended up
 async fn get(http: &reqwest::Client, url: &str, max: usize) -> Option<(Vec<u8>, String, String)> {
     if !public(url) {
         return None;
@@ -109,7 +103,6 @@ fn decode(s: &str) -> String {
     out.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-/// the attributes of one tag (`<meta …>` without the brackets), names lowercased
 fn attrs(tag: &str) -> Vec<(String, String)> {
     let b = tag.as_bytes();
     let mut out = Vec::new();
@@ -156,7 +149,6 @@ fn attrs(tag: &str) -> Vec<(String, String)> {
     out
 }
 
-/// Every `<name …>` tag in `html` (case-insensitive), as its attribute text.
 fn tags<'a>(html: &'a str, lower: &'a str, name: &'a str) -> impl Iterator<Item = &'a str> + 'a {
     let open = format!("<{name}");
     let mut from = 0;
@@ -171,7 +163,6 @@ fn tags<'a>(html: &'a str, lower: &'a str, name: &'a str) -> impl Iterator<Item 
     })
 }
 
-/// A URL found in a page, made absolute against the page's own address.
 fn absolute(base: &str, href: &str) -> Option<String> {
     let href = href.trim();
     if href.starts_with("http://") || href.starts_with("https://") {
@@ -193,7 +184,6 @@ fn absolute(base: &str, href: &str) -> Option<String> {
     Some(format!("{scheme}://{host}{}{href}", if dir.is_empty() { "/" } else { dir }))
 }
 
-/// What the page's <head> says about it, and where its icon is.
 pub fn read_head(html: &str, at: &str) -> (LinkCard, Option<String>) {
     let lower = html.to_ascii_lowercase();
     let head_end = lower.find("</head>").unwrap_or(html.len());
@@ -222,7 +212,6 @@ pub fn read_head(html: &str, at: &str) -> (LinkCard, Option<String>) {
     });
     card.title = og_title.or(title).map(|t| clip(&t, 200));
     card.description = og_desc.or(desc).map(|d| clip(&d, 300));
-    // a big square icon reads better than a 16px favicon
     let mut icon: Option<(i32, String)> = None;
     for t in tags(html, lower, "link") {
         let a = attrs(t);
@@ -264,7 +253,6 @@ pub async fn link_card(url: String) -> Option<LinkCard> {
         if let Some((bytes, kind, _)) = get(&http, &u, ICON_BYTES).await {
             let kind = kind.split(';').next().unwrap_or("").trim().to_string();
             let svg = kind.contains("svg") || u.ends_with(".svg");
-            // an SVG icon is drawn as an <img>, where it cannot run anything
             let kind = if svg { "image/svg+xml".to_string() } else if kind.starts_with("image/") { kind } else if u.ends_with(".ico") { "image/x-icon".to_string() } else { String::new() };
             if !kind.is_empty() && !bytes.is_empty() && bytes.len() < ICON_BYTES {
                 card.icon = Some(format!("data:{kind};base64,{}", base64::engine::general_purpose::STANDARD.encode(&bytes)));

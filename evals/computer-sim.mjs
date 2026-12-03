@@ -1,18 +1,4 @@
 #!/usr/bin/env node
-// Chat-app cases: send each one-line ask to main (a fresh project chat each), and let the job
-// it starts use the computer tool on a made-up KakaoTalk (evals/computer/chat-app.mjs) instead
-// of a real app. Nothing reaches a real chat or the screen. Graded on the app's own log: who
-// got what, which chats were opened, and the rules broken (double-click, click by position,
-// Return to send, the user's draft touched or sent, a message sent twice); see computer-cases.mjs.
-// Needs a dev app on its own empty data (`ONDRA_DATA_DIR`, `ONDRA_DEVBRIDGE_PORT`, see
-// evals/README.md); jobs run on that app's model account, so this costs model calls.
-//
-//   node evals/computer-sim.mjs                   all cases
-//   node evals/computer-sim.mjs send-ko draft-present
-//   node evals/computer-sim.mjs --repeat 3 --note "..."
-//
-// Send cards are answered as the case says (`cards`, default yes); any other question ends the
-// run (graded as asked). Writes evals/results/<time>-computer/report.{json,md} and meta.json.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -37,7 +23,6 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const app = (js) => bridge(js, { tries: 20, timeout: 130_000 });
 const LIMIT_MS = 6 * 60_000;
 
-/** The jobs' computer tool talks to the made-up app from here on (dev builds only: src/lib/native.ts). */
 const point = (env) => app(`const e = __ui.native.devWorkerEnv; e.splice(0, e.length, ...${JSON.stringify(env)}); return e.length;`);
 
 async function runCase(c) {
@@ -66,7 +51,6 @@ async function runCase(c) {
       cards.push(d.q);
       await app(`await __ui.tasks.decide(${JSON.stringify(d.id)}, ${JSON.stringify(c.cards === "no" ? "no" : "yes")}); return 1;`);
     }
-    // what is left waits on a question the user would answer: the run ends there
     if (!open.length || open.every((t) => t.ds.some((d) => !d.card))) break;
     await sleep(3000);
   }

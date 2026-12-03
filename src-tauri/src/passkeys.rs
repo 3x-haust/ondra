@@ -1,14 +1,3 @@
-//! Passkeys in the in-app browser, kept by Ondra itself.
-//!
-//! A WKWebView only reaches the Mac's own passkeys (iCloud Keychain) in an app Apple entitled as
-//! a web browser, which Ondra is not, so WebAuthn there fails. Instead `passkeys.js` hands every
-//! `navigator.credentials.create/get({ publicKey })` of the in-app browser's pages to the
-//! `ondraPasskey` message handler here, which acts as the authenticator: a P-256 key per passkey,
-//! made and used only after Touch ID (or the login password), with the page's origin taken from
-//! WebKit, never from the page. The keys live in the keychain vault (`secrets.rs`), one item per
-//! space, so a passkey made in one space never shows in the other, like its cookies. Jobs never
-//! use them: a sign-in made with one reaches the jobs' browser as cookies.
-
 use base64::Engine;
 use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
 use ring::rand::{SecureRandom, SystemRandom};
@@ -21,14 +10,11 @@ pub const SHIM: &str = include_str!("passkeys.js");
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Passkey {
-    /// credential id, base64url
     pub id: String,
     pub rp_id: String,
-    /// the site's user handle, base64url
     pub user_id: String,
     pub user_name: String,
     pub display_name: String,
-    /// PKCS#8 private key, base64
     pub key: String,
 }
 
@@ -51,7 +37,6 @@ pub enum Request {
     },
 }
 
-/// The frame's origin as WebKit reports it (port 0: the scheme's default).
 pub struct Origin {
     pub scheme: String,
     pub host: String,
@@ -64,7 +49,6 @@ impl Origin {
     }
 }
 
-/// A WebAuthn failure: the DOMException name the page gets, and its message.
 #[derive(Debug, PartialEq)]
 pub struct Fail(pub &'static str, pub String);
 
@@ -74,14 +58,11 @@ impl Fail {
     }
 }
 
-/// ES256, the only algorithm made here
 const ES256: i64 = -7;
 const UP: u8 = 0x01;
 const UV: u8 = 0x04;
 const AT: u8 = 0x40;
 
-/// The RP ID a request from `origin` may use: the host itself or a parent domain of it, on a
-/// secure origin.
 pub fn rp_id(origin: &Origin, asked: Option<&str>) -> Result<String, Fail> {
     let host = origin.host.to_ascii_lowercase();
     let local = host == "localhost" || host.ends_with(".localhost");
@@ -115,8 +96,6 @@ fn client_data(kind: &str, challenge: &str, origin: &Origin) -> Result<String, F
     ))
 }
 
-// ───────────── CBOR, just what attestation needs ─────────────
-
 fn cbor_head(out: &mut Vec<u8>, major: u8, n: u64) {
     let m = major << 5;
     match n {
@@ -144,7 +123,6 @@ fn cbor_text(out: &mut Vec<u8>, s: &str) {
     out.extend(s.as_bytes());
 }
 
-/// The public key as a COSE EC2 key (P-256, ES256), keys in CTAP2 canonical order.
 fn cose_key(public: &[u8]) -> Vec<u8> {
     let (x, y) = (&public[1..33], &public[33..65]);
     let mut out = Vec::new();
@@ -160,7 +138,6 @@ fn cose_key(public: &[u8]) -> Vec<u8> {
     out
 }
 
-/// The public key as SubjectPublicKeyInfo DER, for `getPublicKey()`.
 fn spki(public: &[u8]) -> Vec<u8> {
     const PREFIX: [u8; 26] = [
         0x30, 0x59, 0x30, 0x13, 0x06, 0x07, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x02, 0x01, 0x06, 0x08, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x03,
@@ -172,7 +149,6 @@ fn spki(public: &[u8]) -> Vec<u8> {
 fn auth_data(rp: &str, flags: u8, attested: Option<(&[u8], &[u8])>) -> Vec<u8> {
     let mut out = sha256(rp.as_bytes()).to_vec();
     out.push(flags | if attested.is_some() { AT } else { 0 });
-    // the sign count stays 0, as with Apple's own passkeys
     out.extend(0u32.to_be_bytes());
     if let Some((id, public)) = attested {
         out.extend([0u8; 16]);
@@ -188,8 +164,6 @@ fn key_pair(p: &Passkey) -> Result<EcdsaKeyPair, Fail> {
     EcdsaKeyPair::from_pkcs8(&ECDSA_P256_SHA256_ASN1_SIGNING, &pkcs8, &SystemRandom::new()).map_err(|_| Fail("UnknownError", "The passkey is damaged.".into()))
 }
 
-/// Checks a create request before anyone is asked: its RP ID, an algorithm this makes, and none of
-/// its excluded credentials kept here.
 pub fn check_create(req: &Request, origin: &Origin, kept: &[Passkey]) -> Result<String, Fail> {
     let Request::Create { rp_id: asked, algs, exclude, user_id, .. } = req else { unreachable!() };
     let rp = rp_id(origin, asked.as_deref())?;
@@ -206,7 +180,6 @@ pub fn check_create(req: &Request, origin: &Origin, kept: &[Passkey]) -> Result<
     Ok(rp)
 }
 
-/// Makes the passkey (after the user agreed) and the page's answer.
 pub fn create(req: &Request, origin: &Origin, rp: &str) -> Result<(Passkey, String), Fail> {
     let Request::Create { user_id, user_name, display_name, challenge, .. } = req else { unreachable!() };
     let rng = SystemRandom::new();
@@ -242,7 +215,6 @@ pub fn create(req: &Request, origin: &Origin, rp: &str) -> Result<(Passkey, Stri
     Ok((passkey, reply.to_string()))
 }
 
-/// The passkeys a get request may use, and its RP ID.
 pub fn candidates<'a>(req: &Request, origin: &Origin, kept: &'a [Passkey]) -> Result<(String, Vec<&'a Passkey>), Fail> {
     let Request::Get { rp_id: asked, allow, .. } = req else { unreachable!() };
     let rp = rp_id(origin, asked.as_deref())?;
@@ -253,7 +225,6 @@ pub fn candidates<'a>(req: &Request, origin: &Origin, kept: &'a [Passkey]) -> Re
     Ok((rp, found))
 }
 
-/// Signs in with `passkey` (after the user agreed): the page's answer.
 pub fn assert(req: &Request, origin: &Origin, passkey: &Passkey) -> Result<String, Fail> {
     let Request::Get { challenge, .. } = req else { unreachable!() };
     let data = auth_data(&passkey.rp_id, UP | UV, None);
@@ -270,12 +241,9 @@ pub fn assert(req: &Request, origin: &Origin, passkey: &Passkey) -> Result<Strin
     .to_string())
 }
 
-/// What a passkey is called in the prompts.
 pub fn label(p: &Passkey) -> &str {
     if !p.user_name.is_empty() { &p.user_name } else if !p.display_name.is_empty() { &p.display_name } else { "이름 없는 계정" }
 }
-
-// ───────────── the message handler (macOS) ─────────────
 
 #[cfg(target_os = "macos")]
 mod native {
@@ -331,9 +299,7 @@ mod native {
         }
     );
 
-    /// The page's reply block, called once on the main thread.
     struct Reply(RcBlock<dyn Fn(*mut AnyObject, *mut NSString)>);
-    // SAFETY: the block is only moved through the worker thread and called on the main thread.
     unsafe impl Send for Reply {}
     impl Reply {
         fn send(self, answer: &str) {
@@ -342,13 +308,10 @@ mod native {
         }
     }
 
-    /// Starts answering WebAuthn for the space's in-app browser (once, when it is made; its popups
-    /// share the same handler).
     pub fn attach(app: &AppHandle, wv: &Webview, space: &str) {
         let ivars = Ivars { app: app.clone(), space: crate::browser::space_key(space) };
         let _ = wv.with_webview(move |pv| {
             let Some(mtm) = MainThreadMarker::new() else { return };
-            // SAFETY: on macOS the platform webview is wry's WKWebView, alive for this call.
             unsafe {
                 let wk = &*(pv.inner() as *const WKWebView);
                 let handler: Retained<Handler> = msg_send![super(Handler::alloc(mtm).set_ivars(ivars)), init];
@@ -408,22 +371,18 @@ mod native {
         Fail("NotAllowedError", "The request was cancelled.".into())
     }
 
-    /// Touch ID, or the login password: macOS shows "Ondra … <reason>하려고 합니다".
     fn confirm(reason: &str) -> Result<(), Fail> {
         let (tx, rx) = mpsc::channel();
         let Some(class) = AnyClass::get(c"LAContext") else { return Err(cancelled()) };
-        // SAFETY: LAContext's documented API; `context` outlives the reply, which is awaited below.
         let context: Retained<NSObject> = unsafe { msg_send![class, new] };
         let done = RcBlock::new(move |ok: Bool, _error: *mut AnyObject| {
             let _ = tx.send(ok.as_bool());
         });
-        // LAPolicyDeviceOwnerAuthentication
         let policy: isize = 2;
         let _: () = unsafe { msg_send![&context, evaluatePolicy: policy, localizedReason: &*NSString::from_str(reason), reply: &*done] };
         if rx.recv().unwrap_or(false) { Ok(()) } else { Err(cancelled()) }
     }
 
-    /// Which of the site's passkeys to sign in with.
     fn pick(app: &AppHandle, rp: &str, found: &[&Passkey]) -> Result<usize, Fail> {
         let names: Vec<String> = found.iter().map(|p| label(p).to_string()).collect();
         let title = format!("{rp}에 로그인할 계정을 골라 주세요");
@@ -437,7 +396,6 @@ mod native {
                 alert.addButtonWithTitle(&NSString::from_str(n));
             }
             alert.addButtonWithTitle(ns_string!("취소"));
-            // NSAlertFirstButtonReturn
             let _ = tx.send((alert.runModal() - 1000) as usize);
         })
         .map_err(|_| cancelled())?;
@@ -494,14 +452,12 @@ mod tests {
         let client: Value = serde_json::from_slice(&URL_SAFE_NO_PAD.decode(reply["clientDataJSON"].as_str().unwrap()).unwrap()).unwrap();
         assert_eq!(client, json!({ "type": "webauthn.create", "challenge": URL_SAFE_NO_PAD.encode(b"challenge-1"), "origin": "https://webauthn.io", "crossOrigin": false }));
 
-        // attestationObject: {fmt: "none", attStmt: {}, authData}
         let att = URL_SAFE_NO_PAD.decode(reply["attestationObject"].as_str().unwrap()).unwrap();
         let data = URL_SAFE_NO_PAD.decode(reply["authenticatorData"].as_str().unwrap()).unwrap();
         let head = [&[0xa3, 0x63][..], b"fmt", &[0x64], b"none", &[0x67], b"attStmt", &[0xa0, 0x68], b"authData", &[0x58, data.len() as u8]].concat();
         assert_eq!(&att[..head.len()], head.as_slice());
         assert_eq!(&att[head.len()..], data.as_slice());
 
-        // authData: rpIdHash | UP UV AT | count 0 | AAGUID | id | COSE key
         assert_eq!(&data[..32], sha256(b"webauthn.io"));
         assert_eq!(data[32], 0x45);
         assert_eq!(&data[33..37], [0, 0, 0, 0]);

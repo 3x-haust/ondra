@@ -1,7 +1,3 @@
-// `auth login <site> --credential-provider keychain`: fill a login form from the macOS
-// keychain. The password goes keychain → the app's credential helper → this process →
-// the page's field. It is never printed, logged, returned or written anywhere.
-
 import Foundation
 
 private let findFieldsJS = #"""
@@ -40,7 +36,6 @@ function (sel) {
 """#
 
 extension Daemon {
-    /// The account and password for a URL, from the credential helper the app names.
     private func credential(url: String, item: String?) throws -> (String, String) {
         guard let helper = config.keychain, FileManager.default.isExecutableFile(atPath: helper) else {
             throw BrowserError("keychain sign-in is not available here (no credential helper)")
@@ -56,7 +51,6 @@ extension Daemon {
         let req: JSON = ["protocol": "ondra.keychain.v1", "type": "credential.resolve", "request": ["url": url, "itemRef": item.map { $0 as Any } ?? NSNull()] as JSON]
         try? inPipe.fileHandleForWriting.write(contentsOf: jsonData(req))
         try? inPipe.fileHandleForWriting.close()
-        // the user may be looking at a keychain approval prompt
         let out = outPipe.fileHandleForReading.readDataToEndOfFile()
         p.waitUntilExit()
         guard let reply = parseJSON(out) as? JSON else { throw BrowserError("the keychain gave no answer") }
@@ -101,7 +95,6 @@ extension Daemon {
         if !url.contains("://") { url = site.isEmpty ? t.with { t.url } : "https://\(site)" }
         let userSel = a["username-selector"], passSel = a["password-selector"], submitSel = a["submit-selector"]
 
-        // the form may still be rendering
         let (user0, pass0) = try poll(timeoutMs: 15000, what: "a login form") { () -> (String?, String?)? in
             let f = try self.fields(t, userSel, passSel)
             if f.1 != nil { return f }
@@ -117,7 +110,6 @@ extension Daemon {
             filledUser = true
         }
         if pass == nil, let u = user {
-            // a two-step sign-in: the account first, then the password page
             try submit(t, from: u, submitSel)
             release(t, u)
             user = nil

@@ -1,26 +1,3 @@
-//! The credential helper for ondra-browser's `auth login --credential-provider
-//! keychain`, so a job can sign in without ever seeing the password.
-//!
-//! ondra-browser runs this binary as its helper (`ondra --keychain-credential`)
-//! over the `ondra.keychain.v1` stdio protocol: one JSON request on stdin,
-//! one JSON reply on stdout. The password goes from the system's password store
-//! (the macOS keychain, Windows Credential Manager, the Secret Service on Linux) → this process →
-//! ondra-browser (memory) → the page's password field. It is never printed
-//! anywhere else, logged, or written to disk, and ondra-browser keeps it out
-//! of every output.
-//!
-//! Lookup: the login keychain (the user's default search list) by the host
-//! of the login URL, then by its parent domains (`accounts.example.com` →
-//! `example.com`); internet passwords first, then generic passwords whose
-//! service is that host. `--item <account>` picks one account when a site has
-//! several. Reading the secret goes through `/usr/bin/security`, so macOS asks
-//! the user to allow it; nothing here can skip that prompt.
-//!
-//! Windows: a generic credential whose target is the host or a parent domain
-//! (`cmdkey /generic:example.com /user:me /pass`). Linux: a Secret Service item
-//! with `server` set to the host and the account in `user`
-//! (`secret-tool store --label=example.com server example.com user me`).
-
 use std::io::{Read, Write};
 #[cfg(target_os = "macos")]
 use std::process::{Command, Stdio};
@@ -30,11 +7,7 @@ const PROTOCOL: &str = "ondra.keychain.v1";
 #[cfg(target_os = "macos")]
 const SECURITY: &str = "/usr/bin/security";
 
-/// Entry point for plugin mode. `args` are what follows the flag: an optional
-/// keychain file to search instead of the default list (used by tests).
 pub fn plugin_main(args: &[String]) -> i32 {
-    // Only the bundled ondra-browser gets an answer: run by hand (or by an
-    // agent's shell) this would print the secret.
     if !called_by_browser() {
         return reply_error("not allowed");
     }
@@ -51,7 +24,6 @@ pub fn plugin_main(args: &[String]) -> i32 {
     let url = r.get("url").and_then(|v| v.as_str()).unwrap_or_default();
     let item = r.get("itemRef").and_then(|v| v.as_str()).map(str::trim).filter(|s| !s.is_empty());
     let Some(host) = host_of(url).or_else(|| item.and_then(host_of)) else { return reply_error("no host") };
-    // `--item` is the account; a URL there only names the site
     let account = item.filter(|i| host_of(i).is_none() || !i.contains("://"));
     match resolve(&host, account, keychain.as_deref()) {
         Some((username, password)) => {
@@ -92,7 +64,6 @@ pub(crate) fn exe_of(pid: u32) -> Option<std::path::PathBuf> {
     use std::os::windows::ffi::OsStringExt;
     use windows_sys::Win32::Foundation::CloseHandle;
     use windows_sys::Win32::System::Threading::{OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW};
-    // SAFETY: a handle we open and close here; the buffer outlives the call.
     unsafe {
         let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
         if h.is_null() {
@@ -116,7 +87,6 @@ fn parent_pid() -> Option<u32> {
     use windows_sys::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
     use windows_sys::Win32::System::Diagnostics::ToolHelp::{CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS};
     let me = std::process::id();
-    // SAFETY: a snapshot handle we own, walked with a correctly sized entry.
     unsafe {
         let snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
         if snap == INVALID_HANDLE_VALUE {
@@ -138,7 +108,6 @@ fn parent_pid() -> Option<u32> {
     }
 }
 
-/// The parent process is the ondra-browser that ships next to this binary.
 fn called_by_browser() -> bool {
     let Some(parent) = parent_pid().and_then(exe_of).and_then(|p| p.canonicalize().ok()) else { return false };
     let Some(dir) = std::env::current_exe().ok().and_then(|e| e.parent().map(|d| d.to_path_buf())) else { return false };
@@ -157,7 +126,6 @@ fn reply_error(message: &str) -> i32 {
     1
 }
 
-/// `https://user@accounts.example.com:8443/login?x` → `accounts.example.com`.
 fn host_of(url: &str) -> Option<String> {
     let rest = url.split_once("://").map_or(url, |(_, r)| r);
     let authority = rest.split(['/', '?', '#']).next()?;
@@ -171,7 +139,6 @@ fn host_of(url: &str) -> Option<String> {
     (host.contains('.') || host == "localhost").then_some(host).filter(|h| !h.contains(' '))
 }
 
-/// The host, then each parent domain with at least two labels.
 fn candidates(host: &str) -> Vec<String> {
     let mut out = vec![host.to_string()];
     if host.parse::<std::net::IpAddr>().is_ok() {
@@ -189,8 +156,6 @@ fn resolve(host: &str, account: Option<&str>, _keychain: Option<&str>) -> Option
     candidates(host).iter().find_map(|h| windows_credential(h, account))
 }
 
-/// A generic credential for `host`: one named `host`, or for a second account on the same site
-/// `host/<anything>` (a target name holds one credential). (user name, password)
 #[cfg(windows)]
 fn windows_credential(host: &str, account: Option<&str>) -> Option<(String, String)> {
     use windows_sys::Win32::Security::Credentials::{CRED_TYPE_GENERIC, CREDENTIALW, CredEnumerateW, CredFree};
@@ -198,7 +163,6 @@ fn windows_credential(host: &str, account: Option<&str>) -> Option<(String, Stri
         if p.is_null() {
             return String::new();
         }
-        // SAFETY: a NUL-terminated string the credential owns, read while it is alive.
         unsafe {
             let mut n = 0;
             while *p.add(n) != 0 {
@@ -209,7 +173,6 @@ fn windows_credential(host: &str, account: Option<&str>) -> Option<(String, Stri
     };
     let filter: Vec<u16> = format!("{host}*").encode_utf16().chain(std::iter::once(0)).collect();
     let (mut count, mut list): (u32, *mut *mut CREDENTIALW) = (0, std::ptr::null_mut());
-    // SAFETY: CredEnumerateW fills `list` with `count` credentials; read here, freed with CredFree.
     let mut found: Vec<(bool, String, String)> = unsafe {
         if CredEnumerateW(filter.as_ptr(), 0, &mut count, &mut list) == 0 || list.is_null() {
             return None;
@@ -230,7 +193,6 @@ fn windows_credential(host: &str, account: Option<&str>) -> Option<(String, Stri
         CredFree(list.cast());
         out
     };
-    // the one named for the site first
     found.sort_by_key(|(exact, ..)| !exact);
     found
         .into_iter()
@@ -238,8 +200,6 @@ fn windows_credential(host: &str, account: Option<&str>) -> Option<(String, Stri
         .map(|(_, user, password)| (user, password))
 }
 
-/// A credential blob has no encoding mark: cmdkey and the Credential Manager store UTF-16
-/// (ASCII has a zero in every other byte), other tools UTF-8 (which has no zero bytes).
 #[cfg(any(windows, test))]
 fn decode_blob(blob: &[u8]) -> String {
     match std::str::from_utf8(blob) {
@@ -256,7 +216,6 @@ fn decode_blob(blob: &[u8]) -> String {
 fn resolve(host: &str, account: Option<&str>, _keychain: Option<&str>) -> Option<(String, String)> {
     use crate::providers::linux_keys::{first_attributes, lookup_by};
     candidates(host).iter().find_map(|h| {
-        // the account: the one asked for, else the user of the first item saved for the site
         let user = match account {
             Some(a) => a.to_string(),
             None => first_attributes(&[("server", h)]).and_then(|found| ["user", "username", "account"].iter().find_map(|k| found.get(*k).cloned())).unwrap_or_default(),
@@ -283,8 +242,6 @@ fn resolve(host: &str, account: Option<&str>, keychain: Option<&str>) -> Option<
 }
 
 #[cfg(target_os = "macos")]
-/// The account of the first matching item. Reading attributes needs no approval
-/// and prints no secret.
 fn find_account(kind: &str, host: &str, account: Option<&str>, keychain: Option<&str>) -> Option<String> {
     let mut cmd = Command::new(SECURITY);
     cmd.arg(kind).arg("-s").arg(host);
@@ -308,7 +265,6 @@ fn find_account(kind: &str, host: &str, account: Option<&str>, keychain: Option<
 }
 
 #[cfg(target_os = "macos")]
-/// `"name"`, `0x6E616D65  "name"` or `<NULL>` as printed by `security`.
 fn parse_blob(v: &str) -> Option<String> {
     let v = v.trim();
     if let Some(hex) = v.strip_prefix("0x") {
@@ -321,7 +277,6 @@ fn parse_blob(v: &str) -> Option<String> {
 }
 
 #[cfg(target_os = "macos")]
-/// The secret itself; this is the call macOS asks the user about.
 fn read_secret(kind: &str, host: &str, account: &str, keychain: Option<&str>) -> Option<String> {
     let mut cmd = Command::new(SECURITY);
     cmd.arg(kind).arg("-s").arg(host);

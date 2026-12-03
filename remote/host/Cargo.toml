@@ -6,7 +6,6 @@ edition = "2021"
 publish = false
 rust-version = "1.91"
 
-# Its own workspace: built with a newer Rust than the app (iroh needs 1.91).
 [workspace]
 
 [dependencies]

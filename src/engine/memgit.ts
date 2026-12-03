@@ -1,6 +1,3 @@
-// Versions of the memory: the memory folder is its own git repo. A quiet while
-// after the pieces change, the markdown files plus a JSON copy of the pieces are committed with a short
-// message ("기억 +2 · 바뀜 1 · 내림 1"). Any version can be brought back.
 import { createEffect, createRoot, createSignal, on } from "solid-js";
 import { inTauri, memoryGitCommit, memoryGitLog, memoryGitShow } from "../lib/native";
 import { loaded, setState, state } from "../state/store";
@@ -11,7 +8,6 @@ import { t } from "../i18n";
 
 const QUIET_MS = 20_000;
 const [version, setVersion] = createSignal(0);
-/** bumps after each saved version (for lists to refetch) */
 export const memoryVersion = version;
 
 let last: Map<string, string> | undefined;
@@ -40,11 +36,6 @@ async function save() {
 
 export const memoryHistory = (limit = 60) => memoryGitLog(limit);
 
-/**
- * Bring one space's pieces back as they were in a version (the current ones are
- * saved first, so this can be undone). The other space and the pieces every space
- * shares stay as they are now.
- */
 export async function restoreMemoryAt(sha: string, space: SpaceId = state.space): Promise<number> {
   const raw = await memoryGitShow(sha);
   let list: Memory[];

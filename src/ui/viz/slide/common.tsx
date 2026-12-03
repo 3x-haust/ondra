@@ -1,5 +1,3 @@
-// Parts the slide figures share: the card, state tags, check/cross marks,
-// Harvey balls, status dots and a text measure for SVG labels.
 import { For, Show, type JSX } from "solid-js";
 import { textW } from "../../Charts";
 import { Icon } from "../../Icon";
@@ -7,10 +5,8 @@ import { status as STATUS } from "../kit";
 import { t } from "../../../i18n";
 import type { Measure, State, Status } from "./util";
 
-/** canvas text width in the app font (falls back to an estimate before fonts load) */
 export const measure: Measure = (s, size, weight = 500) => textW(s, size, weight);
 
-/** the card every HTML-laid figure sits in (charts drawn in SVG use the kit's Frame) */
 export function Card(props: { label?: string; class: string; children: JSX.Element; aside?: JSX.Element; legend?: { label: string; color: string }[] }) {
   return (
     <div class={`blk viz sl ${props.class}`}>
@@ -29,7 +25,6 @@ export function Card(props: { label?: string; class: string; children: JSX.Eleme
 }
 
 export const STATE_WORD: Record<State, string> = { done: "완료", now: "진행 중|state", todo: "예정", new: "새로", changed: "바뀜", gone: "없앰", off: "안 씀", risk: "위험|state", late: "지연" };
-/** a state as a word in a soft chip (colour is never the only cue) */
 export const Tag = (p: { state?: State }) => (
   <Show when={p.state}>
     <span class={`sl-tag t-${p.state}`}>{t(STATE_WORD[p.state!])}</span>
@@ -38,7 +33,6 @@ export const Tag = (p: { state?: State }) => (
 
 const STATUS_WORD: Record<Status, string> = { good: "달성", warn: "주의", bad: "미달" };
 const STATUS_ICON: Record<Status, string> = { good: "check", warn: "minus", bad: "x" };
-/** a status as a filled dot with its glyph and word */
 export const StatusMark = (p: { s: Status; word?: string; bare?: boolean }) => (
   <span class={`sl-status s-${p.s}`}>
     <i style={{ background: STATUS[p.s === "warn" ? "warn" : p.s] }}><Icon name={STATUS_ICON[p.s]} size={9} stroke={3.5} /></i>
@@ -46,7 +40,6 @@ export const StatusMark = (p: { s: Status; word?: string; bare?: boolean }) => (
   </span>
 );
 
-/** supported / not / partly, as icons (never emoji) */
 export function Mark(p: { k: "yes" | "no" | "part" }) {
   return (
     <span class={`sl-mark m-${p.k}`} aria-label={p.k === "yes" ? t("지원") : p.k === "no" ? t("미지원") : t("일부")} role="img">
@@ -57,7 +50,6 @@ export function Mark(p: { k: "yes" | "no" | "part" }) {
   );
 }
 
-/** a Harvey ball, 0–4 quarters filled */
 export function Harvey(p: { q: number; size?: number }) {
   const s = () => p.size ?? 16;
   const r = () => s() / 2 - 1.2;
@@ -76,7 +68,6 @@ export function Harvey(p: { q: number; size?: number }) {
   );
 }
 
-/** two-letter initials for an avatar ("김하린" → "하린", "Jane Doe" → "JD") */
 export function initials(name: string): string {
   const t = name.trim();
   if (/^[가-힯]+$/.test(t)) return t.length >= 3 ? t.slice(1, 3) : t;

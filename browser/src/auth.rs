@@ -1,8 +1,3 @@
-// `auth login <site> --credential-provider keychain`: fill a login form from the system's
-// password store (the macOS keychain, Windows Credential Manager, the Secret Service on Linux).
-// The password goes store → the app's credential helper → this process → the page's field.
-// It is never printed, logged, returned or written anywhere.
-
 use crate::commands::{err, Args};
 use crate::daemon::{Daemon, Outcome};
 use crate::page_js::{FIND_FIELDS_JS, SUBMIT_JS};
@@ -23,7 +18,6 @@ const SET_PASSWORD_JS: &str = r#"function(v) {
 type Fields = (Option<String>, Option<String>);
 
 impl Daemon {
-    /// The account and password for a URL, from the credential helper the app names.
     fn credential(&self, url: &str, item: Option<&str>) -> Res<(String, String)> {
         let Some(helper) = self.config.keychain.as_deref().filter(|h| std::path::Path::new(h).is_file()) else {
             return err("keychain sign-in is not available here (no credential helper)");
@@ -33,7 +27,6 @@ impl Daemon {
         if let Some(mut i) = p.stdin.take() {
             let _ = i.write_all(json_string(&req).as_bytes());
         }
-        // the user may be looking at an approval prompt
         let mut out = Vec::new();
         if let Some(mut o) = p.stdout.take() {
             let _ = o.read_to_end(&mut out);
@@ -50,7 +43,6 @@ impl Daemon {
         }
     }
 
-    /// The field's page is on the site the credential was looked up for (or one of its subdomains).
     fn same_site(&self, t: &Tab, field: &str, url: &str) -> Res<()> {
         let r = self.call_on(t, field, "function(){ return this.ownerDocument.location.href; }", vec![], true)?;
         let page = r.str("value").unwrap_or_default().to_string();
@@ -112,7 +104,6 @@ impl Daemon {
         }
         let (user_sel, pass_sel, submit_sel) = (a.get("username-selector"), a.get("password-selector"), a.get("submit-selector"));
 
-        // the form may still be rendering
         let (user0, pass0) = poll(15000.0, 100.0, "a login form", || {
             let f = self.fields(&t, user_sel, pass_sel)?;
             Ok((f.1.is_some() || f.0.is_some()).then_some(f))
@@ -129,7 +120,6 @@ impl Daemon {
         }
         if pass.is_none() {
             if let Some(u) = user.take() {
-                // a two-step sign-in: the account first, then the password page
                 self.submit(&t, &u, submit_sel)?;
                 self.release(&t, &u);
                 pass = Some(poll(20000.0, 100.0, "the password field", || {
@@ -142,7 +132,6 @@ impl Daemon {
             }
         }
         let Some(pw) = pass else { return err("no password field on the page") };
-        // the page may have moved on (a redirect, the second step of a sign-in): fill only the site the password is for
         self.same_site(&t, &pw, &url)?;
         self.focus(&t, &pw)?;
         self.call_on(&t, &pw, "function(){ if (typeof this.select === 'function') this.select(); }", vec![], true)?;
@@ -169,7 +158,6 @@ impl Daemon {
     }
 }
 
-/// `https://user@accounts.example.com:8443/login?x` → `accounts.example.com`.
 fn host_of(url: &str) -> String {
     let rest = url.split_once("://").map_or(url, |(_, r)| r);
     let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();

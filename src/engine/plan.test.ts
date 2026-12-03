@@ -20,7 +20,6 @@ describe("nextPlan", () => {
       { text: "설문 넣기", state: "now", user: true, sub: [{ text: "문항 옮기기", state: "done" }, { text: "모달 만들기", state: "now" }] },
       { text: "배포", state: "todo" },
     ];
-    // the user asked for mmhs.app while the survey was being built: it goes before the deploy, not now
     const plan = nextPlan(old, [
       "포스트호그 지표 넣기",
       { text: "설문 넣기", sub: ["문항 옮기기", "모달 만들기", "앱에 연결"] },
@@ -41,7 +40,6 @@ describe("nextPlan", () => {
     const plan = nextPlan([], ["코드 파악", { text: "구조 설계", skip: "파일 두 개라 이미 다 읽음" }, { text: "구현", done: true }, "확인"]);
     expect(states(plan)).toEqual(["now", "skip", "done", "todo"]);
     expect(plan[1].why).toBe("파일 두 개라 이미 다 읽음");
-    // sent again without the mark: the skip and its reason stay
     const again = nextPlan(plan, ["코드 파악", "구조 설계", "구현", "확인"]);
     expect(again[1]).toMatchObject({ state: "skip", why: "파일 두 개라 이미 다 읽음" });
     expect(planText(again)[1]).toBe("[-] 구조 설계 (skipped: 파일 두 개라 이미 다 읽음)");
@@ -55,7 +53,6 @@ describe("nextPlan", () => {
     const plan = nextPlan(old, ["설문 넣기", "배포"]);
     expect(plan.map((s) => s.text)).toEqual(["설문 넣기", "배포", "대시보드도"]);
     expect(openAsked(plan)).toEqual(["대시보드도"]);
-    // skipped with a reason, it is closed
     expect(openAsked(nextPlan(old, ["설문 넣기", { text: "대시보드도", skip: "이미 있어요" }]))).toEqual([]);
   });
 

@@ -1,6 +1,3 @@
-/* ═════════════ canvas, board, results, memory, devices: polish ═════════════ */
-
-/* ── canvas: header */
 .canvas-view .board-sum b {
   font-weight: var(--fw-medium);
   color: var(--ink-2);
@@ -13,7 +10,6 @@
 .canvas-view .cv-progress i {
   border-radius: var(--r-bar);
 }
-/* the page's title is its two views by name: 캔버스 | 보드, the one shown filled */
 .cv-mode {
   flex: none;
   display: inline-flex;
@@ -46,14 +42,12 @@
   outline-offset: -2px;
 }
 
-/* ── canvas: frame */
 .cv-frame {
   margin: 0 var(--s-8) var(--s-8);
   border-radius: var(--r-xl);
   box-shadow: 0 0 0 1px var(--line);
 }
 
-/* ── canvas: cards */
 .cv-node {
   border-radius: var(--r-xl);
   background: var(--cv-card);
@@ -89,7 +83,6 @@
   line-height: 20px;
   font-weight: var(--fw-medium);
 }
-/* a task's title may take two lines, then an ellipsis */
 .cv-job .cv-title {
   display: -webkit-box;
   -webkit-line-clamp: 2;
@@ -121,8 +114,6 @@
   padding: 0 var(--s-16) var(--s-16);
 }
 
-/* the status glyph: dashed ring (queued), ring + pie (running), ring + dot (needs reply,
-   paused, failed), full pie (review), check (done); static, as in the sidebar */
 .cv-st {
   position: relative;
   flex: none;
@@ -198,7 +189,6 @@
   transform: rotate(45deg);
 }
 
-/* one status line: what it is doing (or its state), then quiet meta */
 .cv-status {
   gap: var(--s-8);
   min-height: 18px;
@@ -249,7 +239,6 @@
   height: 4px;
 }
 
-/* what a card shows of the work */
 .cv-live {
   margin: var(--s-10) var(--s-12) var(--s-10);
   border-radius: var(--r-md);
@@ -277,7 +266,6 @@
   font-size: var(--fs-xs);
   line-height: 18px;
 }
-/* the steps read at a glance: the verb in body ink, its target a step quieter */
 .cv-act-row {
   gap: var(--s-6);
   font-size: var(--fs-xs);
@@ -307,7 +295,6 @@
   border-radius: var(--r-bar);
 }
 
-/* a question, answered right on the card */
 .cv-ask {
   gap: var(--s-8);
 }
@@ -354,7 +341,6 @@
   transform: scale(0.98);
 }
 
-/* finished tasks folded into one row */
 .cv-more-row {
   gap: var(--s-6);
   font-size: var(--fs-sm);
@@ -376,7 +362,6 @@
   background: transparent;
 }
 
-/* ── canvas: chrome over the map */
 .cv-add {
   top: var(--s-12);
   right: var(--s-12);
@@ -496,7 +481,6 @@
   stroke-width: 1;
 }
 
-/* 다시 정렬 sits in the header (only while cards are out of line) */
 .head .cv-retidy {
   position: static;
   translate: none;
@@ -509,7 +493,6 @@
   color: var(--ink-3);
 }
 
-/* ── canvas: the drawer a picked task opens */
 .cv-drawer {
   top: var(--s-8);
   right: var(--s-8);
@@ -657,7 +640,6 @@
   }
 }
 
-/* ── board: columns of tasks by state (panels) */
 :root {
   --bd-col: #f4f4f5;
   --bd-card: #ffffff;
@@ -708,7 +690,6 @@
   background: color-mix(in srgb, var(--ink) 7%, transparent);
   font-family: inherit;
 }
-/* columns share the width; under the minimum they scroll, with a fade at the edge that has more */
 .board {
   grid-auto-columns: minmax(172px, 1fr);
   gap: var(--s-8);
@@ -848,7 +829,6 @@
 .bc-sent {
   color: var(--accent-text);
 }
-/* on hover the time in the top row turns into the card's actions (icons, named in the tooltip) */
 .bc-acts {
   right: var(--s-8);
   top: 7px;
@@ -899,7 +879,6 @@
   font-size: var(--fs-2xs);
 }
 
-/* ── results */
 .res-view .res-none {
   flex: 1;
   display: flex;
@@ -921,7 +900,6 @@
   color: var(--ink-3);
 }
 
-/* ── devices */
 .devices-body {
   padding: 0 var(--s-20) var(--s-32);
 }
@@ -1044,15 +1022,11 @@
   color: var(--ink-3);
   font-size: var(--fs-xs);
 }
-/* a screen not drawn yet: a quiet panel, not a black slab */
 .dev-screen,
 .dev-frame {
   background: color-mix(in srgb, var(--ink) 5%, var(--card));
 }
 
-/* ═════════════ round 2 ═════════════ */
-
-/* ── canvas / board header: 새 작업 opens the new-task screen */
 .new-task-btn {
   flex: none;
   gap: var(--s-6);
@@ -1068,12 +1042,10 @@
   overflow: hidden;
   white-space: nowrap;
 }
-/* the board under the canvas header: no bar of its own, columns start right away */
 .canvas-view > .board-view.embedded .board {
   padding-top: 0;
 }
 
-/* ── canvas: an empty workspace */
 .cv-empty {
   height: 100%;
   box-sizing: border-box;
@@ -1091,18 +1063,15 @@
   color: var(--ink-4);
 }
 
-/* ── canvas: finished tasks folded into one row, the count in the phrase */
 .cv-more-row span {
   font-variant-numeric: tabular-nums;
 }
 
-/* ── board: a column per project carries the folder mark */
 .bcol-ic {
   flex: none;
   color: var(--ink-3);
 }
 
-/* ── devices: who may use a device, labelled */
 .dev-space-pick {
   display: inline-flex;
   align-items: center;
@@ -1112,7 +1081,6 @@
   color: var(--ink-3);
   white-space: nowrap;
 }
-/* the devices list is open (no one device): its sidebar header reads as the current place */
 .sb-head:has([data-shortcut="devices"].on):not(:has(+ .fold .sb-row.on)) .sb-head-btn {
   color: var(--ink);
 }
@@ -1124,7 +1092,6 @@
   flex-wrap: wrap;
   row-gap: var(--s-6);
 }
-/* in a running device's card the picker takes its own line above the buttons */
 .dev-info .dev-space-pick {
   flex-basis: 100%;
 }
@@ -1133,7 +1100,6 @@
   max-width: 100%;
 }
 
-/* ── results: 작업 열기 says what it does; narrow (a panel beside it), the list steps back */
 .res-open {
   margin-right: var(--s-4);
 }
@@ -1159,7 +1125,6 @@
     flex-basis: 100%;
   }
 }
-/* beside the panel: the list stays (it's how you move between results), the project filter steps out */
 @container (max-width: 640px) {
   .res-seg {
     display: none;
@@ -1181,10 +1146,6 @@
   }
 }
 
-/* ═════════════ round 3 ═════════════ */
-
-/* ── status glyphs on the canvas, the board and memory's task rows: the sidebar's (one look everywhere;
-   review is the blue ring with a dot, never a check) */
 :is(.canvas-view, .board-view, .ms-entry) .st-icon {
   width: 14px;
   height: 14px;
@@ -1240,7 +1201,6 @@
   height: 14px;
   padding: 2px;
 }
-/* the glyph sits on the first line of a card's title */
 .cv-stg,
 .bc-glyph {
   display: inline-flex;
@@ -1256,7 +1216,6 @@
   height: auto;
 }
 
-/* ── canvas: an empty workspace, centred in the frame */
 .cv-frame > .cv-empty,
 .board-view > .cv-empty {
   position: static;
@@ -1275,7 +1234,6 @@
   margin: 0 var(--s-8) var(--s-8);
 }
 
-/* ── canvas: the controls sit in a strip under the map, never on a card */
 .cv-frame > .cv-viewport {
   flex: 1;
   height: auto;
@@ -1296,7 +1254,6 @@
   bottom: var(--s-12);
 }
 
-/* ── canvas: a running card says its state and where it is in the plan */
 .cv-step {
   font-variant-numeric: tabular-nums;
 }
@@ -1307,7 +1264,6 @@
   background: color-mix(in srgb, var(--accent-text) 45%, transparent);
 }
 
-/* ── subagents: ⑂ 1/2 on the board and the canvas alike */
 .kids-n {
   display: inline-flex;
   flex: none;
@@ -1321,7 +1277,6 @@
   color: var(--ink-3);
 }
 
-/* ── devices: one open device, centred in the pane; its buttons beside it, typing under it */
 .dev-seg-off {
   visibility: hidden;
 }
@@ -1380,9 +1335,6 @@
   color: var(--ink-3);
 }
 
-/* ═════════════ round 4 ═════════════ */
-
-/* ── failed is its own state: red, never the needs-reply amber */
 .cv-node.t-failed {
   box-shadow: 0 0 0 1px color-mix(in srgb, var(--bad) 55%, transparent);
 }
@@ -1407,7 +1359,6 @@
   color: var(--bad-ink);
 }
 
-/* ── canvas header legend: the sidebar's glyphs at the normal small size */
 .canvas-view .cv-legend {
   gap: var(--s-12);
   font-size: var(--fs-xs);
@@ -1417,7 +1368,6 @@
   gap: var(--s-6);
   color: var(--ink-2);
 }
-/* the glyph is a span too: keep the board-sum row rule off it */
 .canvas-view .cv-legend .st-icon {
   display: grid;
   place-items: center;
@@ -1428,7 +1378,6 @@
   color: var(--ink);
 }
 
-/* ── board by project: the state in words beside the glyph */
 .bc-state {
   flex: none;
   font-size: var(--fs-xs);
@@ -1452,21 +1401,16 @@
   color: var(--ink-3);
 }
 
-/* ── memory: a finished task's row carries the sidebar's glyph */
 .ms-glyph {
   display: inline-flex;
   flex: none;
   align-items: center;
 }
 
-/* ═════════════ round 6 ═════════════ */
-
-/* a discarded task's outcome in memory: muted like its glyph */
 .oc-discarded {
   --oc: var(--ink-4);
 }
 
-/* memory search: a found piece gets the row for its words (up to three lines), its marks under them */
 .mt-list.searching .mt-row.t-memory {
   flex-wrap: wrap;
   align-items: flex-start;
@@ -1491,19 +1435,16 @@
 .mt-list.searching .mt-row.t-memory .mb {
   flex-basis: 100%;
   margin-left: 0;
-  /* under the words: past the chevron and the file mark */
   padding-left: calc(14px + 13px + 12px);
   line-height: 16px;
 }
 
-/* discarded on the canvas, the board and memory's task rows: the done check, muted (as in polish-task) */
 :is(.canvas-view, .board-view, .ms-entry) .st-icon.done.discarded {
   background: var(--active);
   box-shadow: none;
   color: var(--ink-3);
 }
 
-/* a card with nothing to show of the work: the status line sits right under the title */
 .cv-job .cv-live.w-none:has(> .cv-live-empty:empty) {
   flex: none;
   height: 0;
@@ -1511,7 +1452,6 @@
   box-shadow: none;
 }
 
-/* a card's words, then the unchecked badge under them (it was cut off below the text before) */
 .cv-job .cv-live.w-summary {
   display: flex;
   flex-direction: column;
@@ -1527,10 +1467,6 @@
   flex: none;
 }
 
-/* ── canvas: card type on screen. At the default 75% a title reads ≈13px and everything else ≥11px.
-   Zoomed in, the words shrink in card space so they keep that size on screen (down to the app's own
-   sizes); zoomed out past 75%, they keep their 75% size in card space, so a card measured at 75%
-   (Canvas.tsx `measure`) always holds its words. --cv-k is the zoom, never under 75%. */
 .cv-world {
   --cv-k: max(var(--cv-z, 1), 0.75);
   --cv-title: max(var(--fs-sm), calc(13px / var(--cv-k)));
@@ -1591,8 +1527,6 @@
   font-size: max(var(--fs-sm), calc(11.5px / var(--cv-k)));
 }
 
-/* the status row never wraps: the state word gives way (Canvas.tsx drops "할 일", then the subagent
-   count first); the to-do count, the diff and the time keep whole */
 .cv-status .cv-status-text {
   flex: 0 1 auto;
 }
@@ -1615,7 +1549,6 @@
   display: inline-flex;
 }
 
-/* a question card: the answers right under the question (no gap), the card as tall as both */
 .cv-job .cv-live.w-question {
   flex: none;
   height: auto;
@@ -1627,7 +1560,6 @@
   margin-top: 0;
 }
 
-/* the side sheet's to-dos: done ones a quiet check with quiet words; only the one being worked on is accent */
 .cv-dr-plan li.p-done {
   color: var(--ink-3);
 }
@@ -1654,8 +1586,6 @@
   font-size: var(--fs-xs);
 }
 
-/* ── memory tree: a piece's name comes first; its "2번 사용" tag shows only where it fits beside a
-   readable name (it wraps onto a hidden second line otherwise; the row's tooltip and the detail say it) */
 .mt-row.t-memory {
   flex-wrap: wrap;
   align-content: flex-start;
@@ -1677,10 +1607,6 @@
   height: 20px;
 }
 
-/* ═════════════ round 9 ═════════════ */
-
-/* ── canvas: a finished or waiting card steps back by its edge and its title only; the state line,
-   the time and the words stay at the muted ink (readable at 11px), with no fade over the card */
 .cv-node:is(.t-done, .t-idle):not(:hover, .sel) {
   box-shadow: 0 0 0 1px var(--line-soft);
 }
@@ -1691,7 +1617,6 @@
   color: var(--ink);
 }
 
-/* ── canvas: a failed card says why in one muted line under the title */
 .cv-text.one {
   display: block;
   overflow: hidden;
@@ -1704,7 +1629,6 @@
   align-items: stretch;
 }
 
-/* ── canvas: the strip's buttons stay in place; one with nothing to do is off */
 .cv-ctrl button:disabled {
   opacity: 0.5;
   cursor: default;
@@ -1714,7 +1638,6 @@
   background: none;
 }
 
-/* ── side sheet: header actions, the line under the state, steps in the card's words, files */
 .cv-dr-head .btn,
 .cv-dr-head .icon-btn {
   flex: none;
@@ -1815,15 +1738,12 @@
   color: var(--bad-ink);
 }
 
-/* ── board: columns give way to the window (down to a readable width) before the board scrolls */
 .board {
   grid-auto-columns: minmax(148px, 1fr);
 }
-/* the card's top row: the gap before the time comes once (the spacer added a second one) */
 .bc-top .spacer {
   margin-left: calc(-1 * var(--s-6));
 }
-/* a narrow column keeps its name, the project and the time on one line */
 .bcol {
   container-type: inline-size;
 }
@@ -1836,10 +1756,6 @@
   }
 }
 
-/* ═════════════ round 10 ═════════════ */
-
-/* ── canvas: paused is its own state. The card steps back like a queued one; its meter part and
-   minimap mark are the muted ink a step darker than queued */
 .cv-node.t-paused:not(:hover, .sel) {
   box-shadow: 0 0 0 1px var(--line-soft);
 }
@@ -1858,8 +1774,6 @@
   fill: var(--ink-3);
 }
 
-/* ── canvas: a running card's steps, newest first from the top under what it's on; a row that
-   doesn't fit (the oldest) drops out whole, and the room left sits under the rows */
 .cv-world .cv-node .cv-act-feed {
   flex: 0 1 auto;
   flex-direction: column;
@@ -1867,21 +1781,17 @@
   justify-content: flex-start;
 }
 
-/* ── canvas: a subagent card is as tall as its title and state line */
 .cv-world .cv-sub .cv-status {
   margin-top: auto;
   padding-top: var(--s-4);
 }
 
-/* ── canvas: what a finished card couldn't check sits in its state line, after the state */
 .cv-world .cv-node .cv-status .unverified-badge {
   flex: none;
   padding: 0 var(--s-6);
   border-radius: var(--r-sm);
 }
 
-/* ── side sheet: the title (two lines at most) with open / close at the right of its first row;
-   the task's actions (버리기 · 병합, 다시 시작, …) on the row under it */
 .cv-dr-head {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
@@ -1930,7 +1840,6 @@
   justify-content: flex-end;
   gap: var(--s-8);
 }
-/* what was asked, in full */
 .cv-dr-ask {
   margin: 0;
   font-size: var(--fs-sm);
@@ -1940,18 +1849,15 @@
   overflow-wrap: anywhere;
 }
 
-/* ── steps: a command reads as code on the card as in the sheet */
 .cv-act-row .tg.cmd {
   font-family: var(--mono);
   font-size: 0.92em;
 }
 
-/* ── lane meter: discarded is its own part, quieter than queued */
 .cv-proj-meter i.t-gone {
   background: color-mix(in srgb, var(--ink) 16%, transparent);
 }
 
-/* ── canvas header legend: the words go only when they overflow (Canvas.tsx fitLegend); the glyph, count and tooltip stay */
 .canvas-view .head {
   container-type: inline-size;
 }
@@ -1963,7 +1869,6 @@
   min-width: 0;
   overflow: hidden;
 }
-/* still too narrow bare: a state drops whole onto a hidden second line, never cut in half */
 .canvas-view .cv-legend.bare {
   flex-wrap: wrap;
   height: 18px;
@@ -1977,7 +1882,6 @@
   display: none;
 }
 
-/* ── light mode: the lines read over the dot grid (a stronger ink, a longer dash than a dot) */
 :root[data-theme="light"] .cv-edge:not(.hot) path {
   stroke-dasharray: 6 4;
 }
@@ -2001,7 +1905,6 @@
   }
 }
 
-/* ── board: a finished card's "확인 안 됨" leads its bottom line (and is the first to give way) */
 .bc-meta .unverified-badge {
   flex: 0 1 auto;
   min-width: 0;
@@ -2013,10 +1916,6 @@
   line-height: 18px;
 }
 
-/* ── canvas: where a card runs off the view (left, right or the sheet's left edge, bottom), the cards fade
-   out along that edge (Canvas.tsx `fades`: --cv-fl/-fr/-fb are 0 where nothing runs off), so it reads as
-   "more there". The fade drops off steeply, so what is left of a word at the edge can't be read; nothing
-   shows in the sheet's inset. */
 @property --cv-fl {
   syntax: "<length>";
   inherits: false;
@@ -2057,12 +1956,10 @@
     transition: none;
   }
 }
-/* a narrow view gives the sheet less width (Canvas.tsx sheetW), so a card still fits whole beside it */
 .cv-drawer {
   width: min(400px, max(320px, calc(100% - 300px)), calc(100% - 80px));
 }
 
-/* ── board: what a running task is on, in one line; the diff never wraps (the "확인 안 됨" badge gives way first) */
 .bcard.tone-running .bc-line {
   display: block;
   white-space: nowrap;
@@ -2082,8 +1979,6 @@
   white-space: nowrap;
 }
 
-/* ── canvas: a card past the view's left edge, or mostly past its right one or the sheet's: its words go, so no fragment of them
-   is left to read; the card and its line stay (Canvas.tsx `fades`) */
 .cv-node > * {
   transition: opacity var(--dur) var(--ease);
 }
@@ -2096,7 +1991,6 @@
   }
 }
 
-/* ── board: what a finished card couldn't check, as a mark and its count (never cut in a narrow column) */
 .bc-meta .unverified-badge.bc-unchecked {
   flex: none;
   display: inline-flex;
@@ -2106,15 +2000,10 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* ── canvas: a command on a card reads as code at the card's own size (≥ 11px on screen at 75%) */
 .cv-world .cv-node .cv-act-row .tg.cmd {
   font-size: var(--cv-body);
 }
 
-/* ═════════════ clarity ═════════════ */
-
-/* everything that waits on you reads in the attention colour, wherever a task's state shows:
-   병합 필요 (finished, its worktree waiting) beside 응답 필요. The glyph keeps its own shape. */
 .cv-viewport {
   --c-review: var(--warn);
 }
@@ -2138,7 +2027,6 @@
   color: var(--warn-ink);
 }
 
-/* a project card says its most pressing state in words, in that state's colour (no unlabelled bar) */
 .cv-proj-state {
   flex: 0 1 auto;
   min-width: 0;
@@ -2159,7 +2047,6 @@
   color: var(--ink-2);
 }
 
-/* devices: a screen that can't be reached says so, with the one thing to try */
 .dev-wait.dev-lost {
   display: grid;
   place-content: center;
@@ -2180,7 +2067,6 @@
   text-wrap: balance;
 }
 
-/* lines changed: the numbers in their colours, the unit once after them, quiet ("+9 −10줄") */
 .lines-n,
 .cv-status .lines-n.cv-diff {
   display: inline;
@@ -2190,7 +2076,6 @@
   font-family: var(--font);
   color: var(--ink-3);
 }
-/* a board card's line under the title wraps rather than cutting its numbers */
 .bc-meta {
   flex-wrap: wrap;
   row-gap: var(--s-2);

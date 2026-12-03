@@ -1,7 +1,3 @@
-/* Chat polish: the main chat, the composer, messages, fork and decision cards,
-   the model and permission menus, the quote button (docs/DESIGN.md §9.4, §9.5, §9.8). */
-
-/* ═════════════ composer: one clean box ═════════════ */
 .composer-wrap .composer {
   border-color: var(--line);
   box-shadow: var(--shadow-composer);
@@ -13,8 +9,6 @@
 .composer-wrap .composer.drop {
   border-color: var(--accent);
 }
-/* reading size, the same as the messages it sends. The line is kept close to the glyphs: macOS draws the caret
-   the full line tall, so a roomy line leaves it towering over the text; the padding gives the room back */
 .composer-wrap .composer textarea {
   font-size: var(--fs-lg);
   line-height: var(--lh-md);
@@ -38,7 +32,6 @@
 .composer-wrap .composer-right {
   margin-right: 0;
 }
-/* + : a 28 ghost icon button */
 .composer-wrap .cbtn {
   width: var(--h-sm);
   height: var(--h-sm);
@@ -50,8 +43,6 @@
   background: var(--hover);
   color: var(--ink);
 }
-/* dictation (ui/VoiceButton.tsx): the mic is a ghost button like +; recording, it turns
-   red, with a small level meter and the time beside it and the words so far under the text */
 .composer-wrap .dictate-btn.rec,
 .composer-wrap .dictate-btn.rec:hover {
   background: var(--bad-soft);
@@ -124,7 +115,6 @@
     transition: none;
   }
 }
-/* chips in the bar: h 28, ghost, quiet until hovered */
 .composer-bar .chip {
   height: var(--h-sm);
   padding: 0 var(--s-8);
@@ -143,7 +133,6 @@
   background: var(--hover);
   color: var(--ink);
 }
-/* permission: neutral, except full access, which says so in red */
 .composer-bar .perm-chip.p-ask,
 .composer-bar .perm-chip.p-edits {
   color: var(--ink-2);
@@ -169,7 +158,6 @@
 .composer-bar .perm-chip.p-full.on {
   background: var(--bad-soft);
 }
-/* model: name, then the effort a step quieter, then a 12 chevron */
 .composer-bar .model-chip .model-name {
   color: var(--ink-2);
   font-weight: var(--fw-medium);
@@ -186,7 +174,6 @@
   margin-left: 0;
   color: var(--ink-3);
 }
-/* send: a 28 circle; stop: the same circle in ink with a square */
 .composer-bar .send {
   width: var(--h-sm);
   height: var(--h-sm);
@@ -213,7 +200,6 @@
   border-radius: 2px;
 }
 
-/* + menu: a menu like the others */
 .plus-wrap .plus-menu {
   left: -4px;
   width: 320px;
@@ -257,14 +243,12 @@
   white-space: nowrap;
 }
 
-/* "/" and "@" picker over the input */
 .composer .cpick-head {
   font-size: var(--fs-xs);
   font-weight: var(--fw-medium);
   color: var(--ink-3);
 }
 
-/* ═════════════ model menu (compact, keyboard-first) ═════════════ */
 .pop.model-pop {
   width: 296px;
   padding: var(--s-4);
@@ -320,8 +304,6 @@
   font-size: var(--fs-sm);
 }
 
-/* effort: a segmented control with a cell per level */
-/* the same inset at the top as the list's last row leaves at the bottom, and the same either side of the line */
 .model-pop .eff {
   padding: 0 var(--s-4);
 }
@@ -380,7 +362,6 @@
   }
 }
 
-/* ═════════════ permission menu ═════════════ */
 .pop.perm-pop {
   width: 264px;
   padding: var(--s-4);
@@ -425,7 +406,6 @@
   color: var(--ink-3);
 }
 
-/* ═════════════ messages: one reading size, even rhythm ═════════════ */
 .thread-inner .msg-text,
 .thread-inner .reply-line,
 .thread-inner .msg-user {
@@ -445,7 +425,6 @@
   font-size: var(--fs-xs);
   color: var(--ink-3);
 }
-/* the hover row under a message: 28 icon buttons, 14 icons */
 .msg-actions .msg-act {
   width: var(--h-sm);
   height: var(--h-sm);
@@ -456,8 +435,6 @@
   color: var(--ink-3);
   font-variant-numeric: tabular-nums;
 }
-/* the actions under a reply hang in the space before the next turn, so a turn
-   (ask + reply) reads as one block and turns sit 40 apart */
 .convo .reply-body > .reply-foot {
   height: var(--h-sm);
   min-height: var(--h-sm);
@@ -466,12 +443,10 @@
 .convo .reply-body > .reply-foot .msg-actions {
   height: var(--h-sm);
 }
-/* (the reply's own 12 gap before the hanging row, + 24 + 4 = 40) */
 .convo > .reply + .user-turn,
 .convo > .reply + .decision {
   margin-top: var(--s-4);
 }
-/* notes in a reply (handed to a task, stopped, saved to memory) */
 .reply-body .reply-note {
   font-size: var(--fs-sm);
   color: var(--ink-3);
@@ -483,7 +458,6 @@
 .reply-body .reply-note .icon {
   color: var(--ink-3);
 }
-/* the request board, closed: what needs you (in its tone), then what runs (plain) */
 .req-head .req-sum {
   display: inline-flex;
   align-items: center;
@@ -507,7 +481,6 @@
 .req-head .req-sep {
   color: var(--ink-4);
 }
-/* each state as on the canvas header: its glyph in its tone, the word quiet, the count a step up */
 .main-view .req-head .req-tag {
   display: inline-flex;
   align-items: center;
@@ -515,7 +488,6 @@
   color: var(--ink-2);
   font-weight: var(--fw-regular);
 }
-/* the count only: the paused glyph's bars are a <b> too, and were pulled 1px off centre */
 .main-view .req-head .req-tag > b {
   margin-left: calc(var(--s-2) * -1);
   color: var(--ink);
@@ -528,7 +500,6 @@
   display: none;
 }
 
-/* ═════════════ fork cards: rows in one group card ═════════════ */
 .thread-inner .sub-group {
   gap: 0;
   padding: var(--s-4);
@@ -586,7 +557,6 @@
   transform: none;
 }
 
-/* ═════════════ decision card (§9.5) ═════════════ */
 .decision {
   gap: var(--s-12);
   padding: var(--s-16);
@@ -607,7 +577,6 @@
   font-size: var(--fs-xs);
   line-height: var(--lh-xs);
 }
-/* what the task said: plain text under the question, not a box in a box */
 .decision .decision-ctx > .blk:has(> .md) {
   padding: 0;
   border: 0;
@@ -670,7 +639,6 @@
 .decision .decision-foot {
   margin-top: 0;
 }
-/* answering: a quiet outline until something is chosen, then the filled main action */
 .decision .decision-send {
   padding: 0 var(--s-12);
   border: 1px solid transparent;
@@ -687,7 +655,6 @@
   color: var(--ink-4);
   opacity: 1;
 }
-/* your own answer reads as a choice like the others, not as a disabled one */
 .decision .decision-own .decision-input {
   height: 20px;
   font-size: var(--fs-md);
@@ -705,7 +672,6 @@
   background: var(--hover);
 }
 
-/* ═════════════ quote button over a selection ═════════════ */
 .quote-bar {
   font-size: var(--fs-sm);
 }
@@ -713,9 +679,6 @@
   color: var(--ink-3);
 }
 
-/* ═════════════ round 2 ═════════════ */
-
-/* the input is one size, focused or not; the model chip gives up the effort first, then truncates its name */
 .composer-wrap .composer {
   container: composer / inline-size;
 }
@@ -740,7 +703,6 @@
     display: none;
   }
 }
-/* the tray under the input: one line, always the same height (numbers arrive without moving anything) */
 .composer-wrap .ctray .ctray-in {
   height: 40px;
   min-height: 40px;
@@ -754,7 +716,6 @@
   flex: none;
 }
 
-/* key chips in the "/" and + menus (not "(⌘J)" in the text) */
 .cpick-kbd {
   flex: none;
   margin-left: auto;
@@ -780,7 +741,6 @@
   margin-left: var(--s-8);
 }
 
-/* answer stats: on hover only, every one of them */
 .convo > .reply .reply-foot .usage-line,
 .task-view .thread-inner > .reply-foot .usage-line,
 .thread-inner .reply-foot .usage-line {
@@ -793,7 +753,6 @@
 .thread-inner .reply-foot:focus-within .usage-line {
   opacity: 1;
 }
-/* a copied message keeps its row in view until the check goes back */
 .msg-actions.copied {
   opacity: 1 !important;
 }
@@ -802,7 +761,6 @@
   color: var(--ok-ink);
 }
 
-/* the Main strip: a solid bar above the thread; its list opens over the thread at the bar's width */
 .main-view .req-board {
   position: relative;
   z-index: 3;
@@ -832,7 +790,6 @@
   min-width: 0;
   text-align: left;
 }
-/* status words in the sidebar's tones */
 .req-tag.waiting,
 .req-state.waiting,
 .req-job-time.waiting {
@@ -864,12 +821,10 @@
 .req-row .req-steps {
   color: var(--ink-3);
 }
-/* a jump to a message lands with room above it */
 .main-view .thread [data-mid] {
   scroll-margin-top: var(--s-16);
 }
 
-/* new task: the input centred like an empty Main, with its project and permission */
 .new-task-page .hero {
   padding-bottom: 14vh;
 }
@@ -922,7 +877,6 @@
   background: var(--line-soft);
 }
 
-/* model menu: find any model */
 .model-pop .model-find {
   display: flex;
   align-items: center;
@@ -952,7 +906,6 @@
   width: 320px;
 }
 
-/* side chat, empty: a quiet icon and one line on what it is for, a little above the middle (§9.12) */
 .side-chat .side-empty {
   display: flex;
   flex-direction: column;
@@ -969,7 +922,6 @@
 .side-chat .side-empty .icon {
   color: var(--ink-4);
 }
-/* the side chat's input has the composer's corners */
 .side-chat .side-input {
   border-radius: var(--r-2xl);
 }
@@ -982,7 +934,6 @@
   height: 1px;
   background: var(--line-soft);
 }
-/* each level's name sits in the middle of its cell */
 .model-pop .eff-seg button {
   display: flex;
   align-items: center;
@@ -992,10 +943,6 @@
   text-overflow: ellipsis;
 }
 
-/* ═════════════ round 3 ═════════════ */
-
-/* the strip under the input: one line that drops whole items when narrow (Usage.tsx fit),
-   so nothing is clipped and the account menu can open out of it */
 .composer-wrap .ctray .ctray-in,
 .composer-wrap .ctray .composer-status,
 .composer-wrap .ctray .status-line {
@@ -1008,7 +955,6 @@
   flex: none !important;
 }
 
-/* the card's own answer line: a choice like the others (same ink), a text field once you're in it */
 .decision .decision-own,
 .decision .decision-own .decision-input {
   cursor: text;
@@ -1024,7 +970,6 @@
   color: var(--ink-4);
 }
 
-/* review, the sidebar's mark: a blue ring with a dot, and the word in blue */
 .st-icon.inreview {
   background: transparent;
   box-shadow: inset 0 0 0 1.5px var(--accent-text);
@@ -1035,7 +980,6 @@
   height: 6px;
   background: currentColor;
 }
-/* (a discarded task's glyph keeps its own muted look) */
 .st-icon.done:not(.discarded) {
   color: var(--accent-text);
 }
@@ -1043,7 +987,6 @@
   color: var(--accent-text);
 }
 
-/* effort: each level gets the width its name needs (매우 높음 / Extra high), the rest shared out, names centred */
 .model-pop .eff-seg {
   grid-auto-columns: auto;
 }
@@ -1053,7 +996,6 @@
   overflow: visible;
 }
 
-/* a paused row: 끝내기 takes the state word's place on hover (paused work stays listed until ended) */
 .req-list > li.req-paused {
   position: relative;
 }
@@ -1083,7 +1025,6 @@
   background: var(--hover);
 }
 
-/* the strip's open list lines up with its head: same edges, the dots under "작업" */
 .main-view .req-board .req-list .req-row {
   padding-left: 5px;
 }
@@ -1091,7 +1032,6 @@
   padding-left: calc(5px + 7px + var(--s-10));
 }
 
-/* the + menu opens from the input's edge like the other menus, so it never covers what is being typed */
 .composer .composer-bar .plus-wrap {
   position: static;
 }
@@ -1099,8 +1039,6 @@
   left: 0;
 }
 
-/* "맨 아래로": a small round button beside the reading column (in its gutter), never over the text;
-   when the column fills the pane it sits in the column's own side padding */
 .thread > .jump-latest {
   float: none;
   display: flex;
@@ -1121,7 +1059,6 @@
   background: var(--card);
 }
 
-/* new task: projects carry the sidebar's badge (16, like the sidebar rows) */
 .proj-chip .pbadge,
 .proj-pop .pbadge {
   width: 16px;
@@ -1131,9 +1068,6 @@
   letter-spacing: 0;
 }
 
-/* ═════════════ round 5 ═════════════ */
-
-/* new task's project menu: the check has its own column, so a path never moves when it shows */
 .proj-pop .pop-check {
   display: inline-flex;
   flex: none;
@@ -1141,7 +1075,6 @@
   height: 14px;
 }
 
-/* decision crumb: the project's badge and name, then the task */
 .decision .decision-src {
   display: inline-flex;
   align-items: center;
@@ -1166,7 +1099,6 @@
   white-space: nowrap;
 }
 
-/* an answered question, kept where its card was: one compact row */
 .decision-done {
   display: flex;
   align-items: baseline;
@@ -1197,8 +1129,6 @@
   font-weight: var(--fw-medium);
 }
 
-/* Main: each job a reply started or relayed to, one quiet line that keeps up with it
-   (its step, then its own result line and screenshot). Several stack tightly. */
 .job-rows {
   display: grid;
   gap: var(--s-2);
@@ -1226,7 +1156,6 @@
 .job-row > .sb-glyph {
   flex: none;
 }
-/* the title keeps its room; what follows it gives way first */
 .job-row .job-title {
   flex: 0 1 auto;
   min-width: 0;
@@ -1251,7 +1180,6 @@
   white-space: nowrap;
   transition: color var(--dur) var(--ease);
 }
-/* a step under way stays faint; a result reads a step stronger */
 .job-row.tone-live .job-detail {
   color: var(--ink-4);
 }
@@ -1281,7 +1209,6 @@
   animation: fade var(--dur) var(--ease);
 }
 
-/* a task's input while it works: pause, two bars */
 .composer-bar .send.stop.pause .pause-glyph {
   display: inline-flex;
   gap: 2px;
@@ -1293,7 +1220,6 @@
   background: currentColor;
 }
 
-/* a call that never finished on a task that stopped: no spinner, no clock */
 .tool-row .tool-stopped {
   order: 4;
   flex: none;
@@ -1302,7 +1228,6 @@
   color: var(--ink-3);
 }
 
-/* a project's chat: badge and name, then how its tasks stand */
 .main-view .head-title .head-proj-name {
   display: inline-flex;
   align-items: center;
@@ -1329,7 +1254,6 @@
   margin-left: var(--s-12);
   white-space: nowrap;
 }
-/* a project with nothing said yet: its tasks from the top, then its questions and starts */
 .main-view .proj-empty .hero-picks {
   margin-top: 0;
   padding: 0;
@@ -1337,7 +1261,6 @@
 .main-view .proj-empty .hero-picks:empty {
   display: none;
 }
-/* its tasks: the sidebar's rows (glyph, title, state or time), a click opens one */
 .proj-tasks {
   display: flex;
   flex-direction: column;
@@ -1369,14 +1292,12 @@
   font-size: var(--fs-sm);
 }
 
-/* the sign-in notice over the docked input: one compact row */
 .main-view .dock-inner > .notice {
   margin-bottom: var(--s-8);
   padding: var(--s-8) var(--s-8) var(--s-8) var(--s-16);
   border-radius: var(--r-lg);
 }
 
-/* the thread scrolls under the strip: its first line fades in instead of being cut */
 .main-view .req-board + .thread {
   -webkit-mask-image: linear-gradient(to bottom, transparent 0, transparent var(--s-8), #000 var(--s-32));
   mask-image: linear-gradient(to bottom, transparent 0, transparent var(--s-8), #000 var(--s-32));
@@ -1385,12 +1306,10 @@
   padding-top: var(--s-16);
 }
 
-/* a shell cut off when the run ended reads quiet, not as a pass */
 .tool-out .exit.cut {
   color: var(--ink-3);
 }
 
-/* an error from an attempt that was tried again: history, said quietly on one line */
 .thread .note.err-past {
   min-width: 0;
 }
@@ -1400,11 +1319,9 @@
   white-space: nowrap;
   text-overflow: ellipsis;
 }
-/* system notes in a row read as one short list */
 .thread-inner > .note + .note {
   margin-top: calc(var(--s-12) - var(--s-24));
 }
-/* plan windows read as one phrase: "5시간 41% 사용 · 주간 100% 사용 · 크레딧 12.5" */
 .composer-status .status-line > .st-lim + .st-lim {
   margin-left: calc(var(--s-6) - var(--s-12));
 }
@@ -1414,9 +1331,6 @@
   color: var(--ink-4);
 }
 
-/* ═════════════ round 7 ═════════════ */
-
-/* a project's tasks above its conversation: the Main strip's shell, rows in the sidebar's look */
 .main-view .proj-board .proj-tasks {
   margin: 0;
   max-height: min(240px, 40vh);
@@ -1443,7 +1357,6 @@
   padding: var(--s-6) var(--s-10);
 }
 
-/* the recommended answer: marked beside its label, never preselected */
 .decision .decision-rec {
   flex: none;
   margin-left: var(--s-6);
@@ -1452,7 +1365,6 @@
   color: var(--accent-text);
 }
 
-/* the first plan window dropped for width: the one after it reads as the first (no dot) */
 .composer-status .status-line > .st-lim.st-drop + .st-lim {
   margin-left: 0;
 }
@@ -1460,12 +1372,7 @@
   content: none !important;
 }
 
-/* ───────── round 8 ───────── */
-
-/* end of a finished job: the answer, the end line 16px under it (its actions on hover in the same row),
-   then the notes 12–16px apart; the row never stands empty */
 .task-view .thread-inner > .reply-foot.end {
-  /* the row is the end line's height; the actions (taller) overhang it evenly */
   min-height: 20px;
   height: 20px;
   margin-top: calc(var(--s-16) - var(--s-24));
@@ -1486,12 +1393,10 @@
 .task-view .thread-inner > .reply-foot + .note {
   margin-top: calc(var(--s-16) - var(--s-24));
 }
-/* a note with nothing above it in its turn (the answer folded away) keeps the thread's rhythm */
 .thread-inner > .note > svg,
 .thread-inner > .note > .note-glyph {
   flex: none;
 }
-/* a pause in the thread: the shared paused glyph at icon size, in the icons' column */
 .thread-inner > .note > .note-glyph {
   width: 14px;
   height: 14px;
@@ -1501,8 +1406,6 @@
   min-width: 0;
 }
 
-/* work lines: one trailing column, so the counts, the time (on hover) and 중단됨 end at the same edge
-   on every row; rows that don't open keep the chevron's room */
 .tool-row > .tool-end {
   order: 3;
   flex: none;
@@ -1516,7 +1419,6 @@
   order: 0;
   margin-left: 0;
 }
-/* a step that is still running shows how long it has been going */
 .tool-row:has(> .spin) > .tool-end > .tool-time {
   opacity: 1;
 }
@@ -1528,17 +1430,14 @@
   visibility: hidden;
 }
 
-/* Main's strip: the list it opens has the thread column's edges */
 .main-view .req-board .req-list {
   left: var(--s-24);
   right: var(--s-24);
 }
-/* open, the strip's head stays flat: its hover fill would sit wider than the list under it */
 .main-view .req-board.open .req-head.req-head {
   background: transparent;
 }
 
-/* a request whose tasks were all discarded: the shared muted trash in the dot's place, text on the same line as the dots */
 .req-row .req-glyph.st-icon {
   flex: none;
   width: 12px;
@@ -1549,8 +1448,6 @@
   color: var(--ink-3);
 }
 
-/* round 11: a request waiting on a merge reads 검토 in the sidebar's review blue (class inreview: .review is the
-   changes tab's panel); merged reads like done */
 .req-tag.inreview,
 .req-state.inreview,
 .req-job-time.inreview {
@@ -1562,8 +1459,6 @@
   color: var(--ink-3);
 }
 
-/* a step that waits on CI: the run's jobs under its row, at the row's text (icon 14 + gap 10),
-   each with the step it is on and its time; a thin bar against the usual time when one is known */
 .ci-jobs {
   display: grid;
   gap: var(--s-4);
@@ -1619,13 +1514,11 @@
   color: var(--ink-3);
 }
 
-/* ═════════════ work lines: a command reads as code, cut at the row's end ═════════════ */
 .tool-row .tool-target.cmd {
   font-family: var(--mono);
   font-size: var(--fs-code);
 }
 
-/* how many steps a browser row holds, and a call Ondra stopped: quiet, at the row's end */
 .tool-row > .tool-end > .tool-count {
   font-size: var(--fs-xs);
   color: var(--ink-3);
@@ -1634,15 +1527,11 @@
 .tool.halted .tool-target {
   color: var(--ink-3);
 }
-/* a note about the work just above it (stopped, retried, saved) sits with that work */
 .thread-inner > .tool + .note,
 .thread-inner > .note + .tool {
   margin-top: calc(var(--s-12) - var(--s-24));
 }
 
-/* answer stats sit on the actions' row and never drop to a line of their own (which hung
-   over the space before the composer); when the row is short they end in a fade, and the
-   last reply keeps its full space above the composer */
 .reply-foot {
   flex-wrap: nowrap;
 }
@@ -1657,8 +1546,6 @@
   margin-bottom: 0;
 }
 
-/* where a Main reply came from ("버들 웹에서") sits on its own line above it, so the
-   reply keeps the column's full width and left edge instead of being pushed right */
 .reply:has(> .reply-from) {
   flex-direction: column;
   gap: var(--s-4);
@@ -1671,8 +1558,6 @@
   min-width: 0;
 }
 
-/* ═════════════ Main: questions attached above the input ═════════════ */
-/* the newest messages stay in sight above them; a long list of questions scrolls in place */
 .ask-dock {
   display: grid;
   gap: var(--s-6);
@@ -1729,7 +1614,6 @@
   font-weight: var(--fw-medium);
   color: var(--ink);
 }
-/* opened, the whole question reads */
 .decision.dock.open .decision-head {
   align-items: flex-start;
 }
@@ -1746,7 +1630,6 @@
   margin: 0;
   color: var(--ink-3);
 }
-/* the project keeps its name; the task's title gives way */
 .decision.dock .decision-head .decision-src > :not(.decision-src-title) {
   flex: none;
   white-space: nowrap;
@@ -1777,7 +1660,6 @@
 .decision.dock.open .decision-more .icon {
   transform: rotate(90deg);
 }
-/* opened: what the job said folds in between the question and the answers, and scrolls inside */
 .decision.dock .decision-fold {
   display: grid;
   grid-template-rows: 0fr;
@@ -1802,9 +1684,7 @@
   overflow-y: auto;
   padding-left: calc(14px + var(--s-8));
 }
-/* a page to look at (a mockup, a draft): opened on purpose, so it shows at its own height */
 .decision.dock .decision-ctx:has(.blk-page) {
-  /* tall, but the answers under it stay in sight */
   max-height: clamp(200px, 100vh - 520px, 960px);
 }
 .decision.dock .decision-notes {
@@ -1828,7 +1708,6 @@
     transition-duration: 0s;
   }
 }
-/* the answers, one button each: a click answers */
 .decision-chips {
   display: flex;
   flex-wrap: wrap;
@@ -1880,7 +1759,6 @@
   height: var(--h-sm);
   padding: 0 var(--s-10);
 }
-/* your own words, in the buttons' place */
 .decision-own-line {
   display: flex;
   align-items: center;
@@ -1922,12 +1800,10 @@
   background: var(--hover);
   color: var(--ink);
 }
-/* the list's own line: its answer button sits at the row's end */
 .decision .decision-own .decision-go {
   margin-left: auto;
 }
 
-/* thin until used (one row: +, model and send), open while you use it */
 .composer-wrap.slim .composer-right {
   margin-right: var(--s-4);
 }
@@ -1942,7 +1818,6 @@
   margin-left: 0;
 }
 
-/* a thin composer takes its tray away for real: no 40px of empty room left under it */
 .composer-wrap .ctray .ctray-in {
   transition: height var(--dur) var(--ease), min-height var(--dur) var(--ease);
 }
@@ -1957,7 +1832,6 @@
   }
 }
 
-/* a project's chat: under a finished job's row, its own closing answer, as it said it */
 .job-result {
   justify-self: stretch;
   display: grid;
@@ -1971,8 +1845,6 @@
   min-width: 0;
 }
 
-/* Main: the requests line sits in the header beside the title, a quiet button; opened, its list hangs from
-   the header in the view's own colour, no frame, the thread's column inside, a soft shadow below */
 .main-view > .head {
   position: relative;
   z-index: 4;
@@ -2000,7 +1872,6 @@
 .main-view .head .req-board.open .req-head.req-head {
   background: var(--hover);
 }
-/* narrow: a state that doesn't fit drops whole onto a hidden second line, never over the buttons */
 .main-view .head .req-board .req-sum {
   flex-wrap: wrap;
   align-content: flex-start;
@@ -2030,7 +1901,6 @@
   }
 }
 
-/* "생각하는 중": a quiet button once there is reasoning to show; opened, it streams under the line */
 .reply-think > .reply-thinking {
   display: inline-flex;
   align-items: center;
@@ -2054,7 +1924,6 @@
 .reply-think.open .reply-think-chev {
   transform: rotate(90deg);
 }
-/* opened: indented under the line (no rule beside it); reasoning dim, each step one row */
 .reply-thought {
   display: flex;
   flex-direction: column;
@@ -2072,7 +1941,6 @@
 .reply-thought-line {
   margin: 0;
 }
-/* a step, as a job's tool row says it: icon, verb, name */
 .step-row {
   display: inline-flex;
   align-items: center;
@@ -2105,7 +1973,6 @@
   font-family: var(--mono);
   font-size: var(--fs-code);
 }
-/* an answer's steps, folded above it: a quiet line, not the live one */
 .reply-think.worked > .reply-thinking {
   font-size: var(--fs-sm);
   color: var(--ink-3);
@@ -2120,8 +1987,6 @@
   }
 }
 
-/* a quote from a reply waits above what is typed: the quoted words behind a thin rule, no box */
-/* a quote waits with the attachments: a small card, its words in two lines, its × in its corner */
 .cquote {
   position: relative;
   display: inline-flex;
@@ -2171,7 +2036,6 @@
   background: var(--hover);
   color: var(--ink);
 }
-/* sent, it sits at the top of the bubble the same way */
 .msg-user .msg-quote {
   margin: 2px 0 var(--s-8);
   padding-left: var(--s-10);
@@ -2185,7 +2049,6 @@
   overflow: hidden;
 }
 
-/* the login button keeps its words on one line; the address beside it is what gives way */
 .decision-login > span:not(.muted) {
   flex: none;
   white-space: nowrap;
@@ -2195,7 +2058,6 @@
   min-width: 0;
 }
 
-/* a picture an answer drew (```svg): the column's width at most, in the app's font */
 .md .md-svg {
   margin: var(--s-12) 0;
   padding: var(--s-16);
@@ -2216,7 +2078,6 @@
   width: min(1100px, 90vw);
   padding: var(--s-24);
   border-radius: var(--r-xl);
-  /* the same ground the picture had in the chat (surface over the page), opaque here */
   background: linear-gradient(var(--surface), var(--surface)), var(--bg);
   cursor: default;
 }
@@ -2227,7 +2088,6 @@
   color: var(--ink-3);
   font-size: var(--fs-sm);
 }
-/* a ```mermaid diagram: Mermaid sizes it (its max-width); larger only in the lightbox */
 .md .md-mermaid > svg {
   margin: 0 auto;
 }
@@ -2235,7 +2095,6 @@
   max-width: 100% !important;
 }
 
-/* math: TeX as written until KaTeX has drawn it; a long formula scrolls on its own */
 .md .md-math:not(.on) {
   font-family: var(--mono);
   font-size: 0.92em;
@@ -2257,7 +2116,6 @@
   margin: 0;
 }
 
-/* a numbered source ([1]): a small round mark; resting on it shows where it goes */
 .md a.md-cite {
   display: inline-flex;
   align-items: center;
@@ -2284,7 +2142,6 @@
   color: var(--accent-text);
 }
 
-/* the card a web link shows when the pointer rests on it */
 .link-card {
   position: fixed;
   z-index: 1000;
@@ -2359,7 +2216,6 @@
   white-space: nowrap;
 }
 
-/* a board (```board): an explanation drawn stroke by stroke, its steps named under it */
 .bd {
   margin: var(--s-12) 0;
   border: 1px solid var(--line-soft);
@@ -2396,7 +2252,6 @@
   max-height: 520px;
   margin: 0 auto;
   padding: var(--s-8) var(--s-16);
-  /* drawing paper: a faint grid under the strokes */
   background-image:
     linear-gradient(color-mix(in srgb, var(--line-soft) 55%, transparent) 1px, transparent 1px),
     linear-gradient(90deg, color-mix(in srgb, var(--line-soft) 55%, transparent) 1px, transparent 1px);
@@ -2419,11 +2274,9 @@
 .bd-stage svg rect {
   transition: opacity var(--dur-slow) ease;
 }
-/* a step being looked at: what came before steps back */
 .bd-stage svg .bd-past {
   opacity: 0.32;
 }
-/* the ring around what this step is about breathes while the step is on */
 .bd-pulse {
   opacity: 0;
 }
@@ -2479,7 +2332,6 @@
   cursor: pointer;
   box-shadow: 0 1px 2px color-mix(in srgb, var(--ink) 12%, transparent);
 }
-/* each name its own soft colour, so a tag is easy to match to its line */
 .bd-chip-1 {
   background: color-mix(in srgb, var(--bad) 26%, var(--card));
 }
@@ -2538,7 +2390,6 @@
 .bd-tag[hidden] {
   display: none;
 }
-/* drag across a drawing to pick a part of it (to quote it) */
 .bd-stage.bd-pickable {
   cursor: crosshair;
   user-select: none;
@@ -2579,7 +2430,6 @@
 .bd-steps > li.is-now {
   font-weight: var(--fw-strong);
 }
-/* steps not shown yet while one is looked at */
 .bd-steps > li.is-ahead {
   opacity: 0.55;
 }
@@ -2589,7 +2439,6 @@
 }
 .lightbox .lb-board > .bd {
   margin: 0;
-  /* the same ground the board had in the chat, opaque here */
   background: linear-gradient(var(--surface), var(--surface)), var(--bg);
   border-radius: var(--r-xl);
 }
@@ -2597,7 +2446,6 @@
   max-height: 76vh;
 }
 
-/* fenced code: one box, its language and a copy button on a quiet head above the code */
 .md .md-code {
   margin: 0 0 var(--s-12);
   border: 1px solid var(--line);
@@ -2646,7 +2494,6 @@
   color: var(--ok);
 }
 
-/* sites by their icons: a few overlapping beside a browser row, one in each link chip */
 .site-ico {
   flex: none;
   width: 16px;
@@ -2678,7 +2525,6 @@
   margin-left: -5px;
 }
 
-/* the web links a message carries, under it, by their own titles */
 .link-chips {
   display: flex;
   flex-wrap: wrap;
@@ -2726,7 +2572,6 @@
   line-height: 1.3;
 }
 
-/* what a claim stands on: (확인함) ran or saw it, (추론) read the code, (추측) neither */
 .md .md-footing {
   display: inline-flex;
   align-items: center;
@@ -2754,7 +2599,6 @@
   background: color-mix(in srgb, var(--warn) 14%, transparent);
 }
 
-/* 에이전트 (AgentView): the Discord agent's talk, work and memory, apart from main */
 .agent-view {
   display: flex;
   flex-direction: column;
@@ -2783,7 +2627,6 @@
   margin: 0;
   max-width: 760px;
 }
-/* its 작업: the sidebar's list, as is, in the page (no panel of its own, the page scrolls) */
 .agent-view .agent-part .sidebar.sb-embed {
   display: block;
   max-width: 520px;
@@ -2856,7 +2699,6 @@
   margin: 6px 0 0;
 }
 
-/* a round's place (2/4) and how unclear the request still is (the sharpen skill) */
 .decision .decision-step,
 .decision .decision-clarity {
   flex: none;
@@ -2874,7 +2716,6 @@
   color: var(--accent-text);
 }
 
-/* things to fill in on a question card: label above, the field below, one per row */
 .decision .dform {
   display: grid;
   gap: var(--s-12);
@@ -2993,7 +2834,6 @@ textarea.dform-input {
 .dform-number {
   max-width: 420px;
 }
-/* a card with things to fill in: its choices are the buttons that send it, side by side */
 .decision.form .decision-list {
   display: flex;
   flex-wrap: wrap;
@@ -3018,7 +2858,6 @@ textarea.dform-input {
 .decision.form .decision-opt.primary .decision-label {
   font-weight: var(--fw-medium);
 }
-/* on the accent fill the grey note disappears: it takes the button's ink, set apart by size and weight */
 .decision.form .decision-opt.primary .decision-note {
   color: inherit;
 }

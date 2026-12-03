@@ -2,13 +2,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createViewState, inSpace, keepScroll, ofJob, topFor, type Scroller } from "./viewState";
 import { keepBottom } from "../ui/stick";
 
-/** localStorage, in memory */
 const memory = () => {
   const m = new Map<string, string>();
   return { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v), m };
 };
 
-/** a scrolling box with `height` of content in a `client`-tall window; the browser clamps what is set */
 class Box implements Scroller {
   height: number;
   clientHeight: number;
@@ -49,7 +47,6 @@ class Box implements Scroller {
   fire(type: string) {
     this.dispatchEvent(new Event(type));
   }
-  /** the user scrolls it to `top` */
   scrollBy(top: number) {
     this.scrollTop = top;
     this.fire("scroll");
@@ -158,7 +155,6 @@ describe("scroll places", () => {
     expect(vs.spot("list")).toEqual({ top: 400, left: 0 });
     keep.stop();
 
-    // mounted again with its rows still coming in
     const b = new Box(200);
     keepScroll(b, () => "list", vs);
     await Promise.resolve();
@@ -166,7 +162,6 @@ describe("scroll places", () => {
     b.height = 1000;
     vi.advanceTimersByTime(20);
     expect(b.scrollTop).toBe(400);
-    // our own scroll doesn't overwrite the place, the user's does
     b.scrollBy(450);
     expect(vs.spot("list")?.top).toBe(450);
   });
@@ -249,7 +244,6 @@ describe("a chat as it was left", () => {
     vi.unstubAllGlobals();
     vi.useRealTimers();
   });
-  /** the content changed: what the observers would hear */
   const changed = () => observers.forEach((o) => o.cb());
   const chat = (height: number, key: () => string, vs: ReturnType<typeof createViewState>, onStick?: (v: boolean) => void) => {
     const el = new Box(height);
@@ -277,7 +271,6 @@ describe("a chat as it was left", () => {
     el.height = 1000;
     changed();
     expect(el.scrollTop).toBe(300);
-    // new messages don't carry it down
     el.height = 1400;
     changed();
     expect(el.scrollTop).toBe(300);
@@ -287,7 +280,6 @@ describe("a chat as it was left", () => {
     const vs = createViewState(memory());
     const { el } = chat(1000, () => "t:a/thread", vs);
     changed();
-    // the browser tells of the scroll it made itself
     el.fire("scroll");
     el.dispatchEvent(Object.assign(new Event("wheel"), { deltaY: -100 }));
     el.scrollBy(200);

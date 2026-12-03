@@ -1,5 +1,3 @@
-// Hierarchies: treemap, sunburst, icicle, circle packing, dendrogram (linear/radial),
-// tidy tree, radial tree, org chart (collapsible) and mind map (balanced both sides).
 import { createMemo, createSignal, For, Show } from "solid-js";
 import { cluster, pack, partition, tree, treemap, treemapSquarify, type HierarchyNode } from "d3-hierarchy";
 import { arc as d3arc, linkHorizontal } from "d3-shape";
@@ -17,7 +15,6 @@ const share = (n: HierarchyNode<TNode>) => {
   const r = n.ancestors().pop()!;
   return r.value ? ` · ${Math.round(((n.value ?? 0) / r.value) * 1000) / 10}%` : "";
 };
-/** colour slot of a node: its top-level branch (when there are 2+ branches), else slot 0 */
 const slotOf = (n: HierarchyNode<TNode>, branches: number) => (branches > 1 ? Math.min(8, Math.max(0, branchOf(n))) : 0);
 const branchLegend = (root: HierarchyNode<TNode>) => {
   const k = root.children?.filter((c) => c.children?.length).length ?? 0;
@@ -31,7 +28,6 @@ const fillOf = (n: HierarchyNode<TNode>, root: HierarchyNode<TNode>) => {
   return { c: series(s), slot: s };
 };
 
-// ───────────── treemap
 function Treemap(b: TreeB) {
   const root = createMemo(() => sized(toTree(b)));
   const tip = useTip();
@@ -130,7 +126,6 @@ defineViz<TreeB>({
   examples: [BUDGET, DISK],
 });
 
-// ───────────── sunburst
 function Sunburst(b: TreeB) {
   const root = createMemo(() => sized(toTree(b)));
   const tip = useTip();
@@ -215,7 +210,6 @@ defineViz<TreeB>({
   ],
 });
 
-// ───────────── icicle
 function Icicle(b: TreeB) {
   const root = createMemo(() => sized(toTree(b)));
   const tip = useTip();
@@ -225,7 +219,6 @@ function Icicle(b: TreeB) {
         {(box) => {
           const depth = Math.max(1, root().height);
           const p = partition<TNode>().size([box.h, depth + 1]).padding(0)(root().copy());
-          // the root is a thin column; every level below gets an equal share of the width
           const rootW = Math.min(64, box.w * 0.14);
           const colW = (box.w - rootW) / depth;
           const xOf = (d: number) => (d === 0 ? 0 : rootW + (d - 1) * colW);
@@ -289,7 +282,6 @@ defineViz<TreeB>({
   ],
 });
 
-// ───────────── circle packing
 function Pack(b: TreeB) {
   const root = createMemo(() => sized(toTree(b)));
   const tip = useTip();
@@ -303,7 +295,6 @@ function Pack(b: TreeB) {
           const all = p.descendants();
           const leaves = all.filter((d) => !d.children);
           const parents = all.filter((d) => d.children && d.depth > 0);
-          // leaf labels first, then group names along the top of their circle where free
           const labels = [
             ...leaves.map((n) => {
               const name = n.r >= 14 ? fit(n.data.name, n.r * 1.7, FS_SM, 500) : "";
@@ -368,7 +359,6 @@ defineViz<TreeB>({
   ],
 });
 
-// ───────────── dendrogram (linear / radial) and trees
 function colorOfBranch(n: HierarchyNode<TNode>, root: HierarchyNode<TNode>) {
   if (hasEm(root)) return n.ancestors().some((a) => a.data.em) ? series(0) : "var(--rl-edge)";
   const k = root.children?.length ?? 0;
@@ -398,7 +388,6 @@ function Dendrogram(b: TreeB & { kind: "dendrogram" | "tidytree" | "radialtree" 
             const pt = (a: number, rr: number) => [Math.sin(a) * rr, -Math.cos(a) * rr];
             const link = (s: any, d: any) => {
               if (isCluster) {
-                // radial elbow: along the parent's ring, then out
                 const [x0, y0] = pt(s.x, s.y);
                 const [x1, y1] = pt(d.x, s.y);
                 const [x2, y2] = pt(d.x, d.y);
@@ -437,7 +426,6 @@ function Dendrogram(b: TreeB & { kind: "dendrogram" | "tidytree" | "radialtree" 
               </g>
             );
           }
-          // linear, left → right
           const rootW = isCluster ? 4 : Math.min(90, tw(root.data.name, FS, 500) + 10);
           const innerW = Math.max(40, box.w - leafW() - rootW - 8);
           const lay = (isCluster ? cluster<TNode>() : tree<TNode>()).size([box.h - 12, innerW]);
@@ -448,7 +436,6 @@ function Dendrogram(b: TreeB & { kind: "dendrogram" | "tidytree" | "radialtree" 
           const Y = (d: any) => d.x + 6;
           const curve = linkHorizontal<any, any>().x((d) => X(d)).y((d) => Y(d));
           const depthGap = innerW / Math.max(1, r.height);
-          // internal labels (tidy tree) sit above-left of their dot, kept apart
           const inner = isCluster ? [] : r.descendants().filter((d) => d.children && d.depth > 0).map((d) => {
             const name = fit(d.data.name, depthGap - 10, FS_SM, 500);
             const w = tw(name, FS_SM, 500);
@@ -540,7 +527,6 @@ defineViz<TreeB>({
   examples: [ORG_TREE],
 });
 
-// ───────────── org chart
 interface OrgB extends TreeB { depth?: number }
 
 function OrgChart(b: OrgB) {
@@ -563,7 +549,6 @@ function OrgChart(b: OrgB) {
     <Frame label={b.label} class="rl" height={(w) => { const L = layoutFor(w); return Math.round(L.indent ? L.rows * (BH() + 8) + 4 : L.rows * BH() + 8); }} margin={{ t: 0, r: 0, b: 0, l: 0 }} alt={b.label}>
       {(box) => {
         const L = layoutFor(box.w);
-        // one box-unit in px (boxes are 1 wide, gaps 0.25); never wider than 176
         const IND = 18;
         const deepest = Math.max(0, ...L.boxes.map((x) => x.depth));
         const bw = L.indent ? Math.min(300, box.w - 2 - deepest * IND) : Math.min(176, box.w / Math.max(1, L.cols));
@@ -641,12 +626,10 @@ defineViz<OrgB>({
   ],
 });
 
-// ───────────── mind map
 function MindMap(b: TreeB) {
   const tr = createMemo(() => toTree(b, b.label ?? t("주제|root")));
   const tip = useTip();
   const ROW = 26;
-  // the width a side needs: the widest label at each depth
   const depthW = (nodes: TNode[], depth = 1, acc: number[] = []): number[] => {
     for (const n of nodes) {
       acc[depth] = Math.max(acc[depth] ?? 0, Math.min(150, tw(n.name, depth === 1 ? FS : FS_SM, depth === 1 ? 500 : 400) + 22));

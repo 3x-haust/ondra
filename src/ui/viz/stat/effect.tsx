@@ -1,5 +1,3 @@
-// Uncertainty and effects: how sure, how big, and is the difference real.
-//   errorbars · forest · funnelPlot · signif
 import { createMemo, For, Show } from "solid-js";
 import { defineViz } from "../registry";
 import { arr, col, ColPlot, Dot, ell, fix, Nearest, Plot, RowPlot, SM, str, Tip, tw, withU } from "./common";
@@ -8,7 +6,6 @@ import { extent, isNum, logDomain, pooled, pText, stars, toNum } from "./math";
 import { rnorm } from "./sample";
 import { t } from "../../../i18n";
 
-/** a bar rounded at its data end (4px), square at the baseline */
 export function barPath(x: number, y0: number, y1: number, w: number, r = 4): string {
   const up = y1 < y0, h = Math.abs(y1 - y0), rr = Math.min(r, w / 2, h);
   if (h < 0.5) return "";
@@ -20,7 +17,6 @@ export function barPath(x: number, y0: number, y1: number, w: number, r = 4): st
 type Err = "sd" | "se" | "ci";
 const ERR: Record<Err, string> = { sd: "표준편차", se: "표준오차", ci: "95% 신뢰구간" };
 interface EItem { label: string; value: number; sd?: number; se?: number; lo?: number; hi?: number; n?: number; group?: string; em?: boolean }
-/** the interval an item carries: explicit lo/hi, else value ± sd or se */
 function intervalOf(i: EItem, err: Err): [number, number] | null {
   if (isNum(i.lo) && isNum(i.hi)) return [i.lo, i.hi];
   const e = err === "se" ? i.se ?? i.sd : err === "sd" ? i.sd ?? i.se : i.se !== undefined ? i.se * 1.96 : i.sd;
@@ -33,7 +29,6 @@ const itemsOf = (b: any): EItem[] =>
 const num0 = (v: unknown) => (isNum(toNum(v)) ? toNum(v) : undefined);
 const errOf = (b: any): Err => (b.err === "se" || b.err === "ci" || b.err === "sd" ? b.err : arr<any>(b.items).some((i) => i?.lo !== undefined || i?.ci) ? "ci" : arr<any>(b.items).some((i) => i?.se !== undefined) ? "se" : "sd");
 
-/** categories × groups, dodged inside each band */
 function layoutOf(items: EItem[]) {
   const cats: string[] = [], groups: string[] = [];
   for (const i of items) {
@@ -44,7 +39,6 @@ function layoutOf(items: EItem[]) {
 }
 
 interface EbB { label?: string; unit?: string; y?: string; err?: Err; mode?: "bar" | "dot"; connect?: boolean; items?: EItem[]; pairs?: { a: string; b: string; p?: number; text?: string }[] }
-/** bars or dots with error whiskers; shared by errorbars and signif */
 function MeanErr(b: EbB & { brackets?: boolean }) {
   const items = () => itemsOf(b);
   const L = createMemo(() => layoutOf(items()));
@@ -71,7 +65,6 @@ function MeanErr(b: EbB & { brackets?: boolean }) {
             const iv = intervalOf(i, err());
             return `${withU(fix(i.value), b.unit)}${iv ? `\n${t(ERR[err()])} ${fix(iv[0])} – ${fix(iv[1])}` : ""}\n${i.label}${i.group ? ` · ${i.group}` : ""}${i.n ? `\nn = ${i.n}` : ""}`;
           };
-          // the top of each column's marks, for brackets
           const tops = () => L().cats.map((cat) => Math.min(c.y0 + c.ih, ...items().filter((i) => i.label === cat).map((i) => c.Y(Math.max(i.value, intervalOf(i, err())?.[1] ?? i.value)))));
           return (
             <g>
@@ -113,7 +106,6 @@ function MeanErr(b: EbB & { brackets?: boolean }) {
     </Show>
   );
 }
-/** interval stacking: each pair gets the lowest level that doesn't overlap a shorter pair on it */
 function stackLevels(spans: [number, number][]): number[] {
   const order = spans.map((s, i) => [Math.min(...s), Math.max(...s), i] as const).sort((a, b) => a[1] - a[0] - (b[1] - b[0]));
   const out = new Array(spans.length).fill(0);
@@ -126,7 +118,6 @@ function stackLevels(spans: [number, number][]): number[] {
   }
   return out;
 }
-/** significance brackets over columns, placed above whatever is under them */
 function Brackets(props: { pairs: any[]; cats: string[]; colX: (i: number) => number; tops: number[]; minY: number }) {
   const placed = createMemo(() => {
     const top = [...props.tops];
@@ -173,8 +164,6 @@ defineViz<EbB>({
   ],
 });
 
-// ───────────── significance brackets
-
 interface SigB extends EbB { series?: { label: string; values: number[] }[] }
 function Signif(b: SigB) {
   const boxes = () => groupsWithStats({ series: b.series }).filter((g) => g.values.length);
@@ -216,8 +205,6 @@ defineViz<SigB>({
     { label: "교수법별 시험 점수", y: "점수", series: [{ label: "강의식", values: rnorm(40, 68, 9, 91, 0) }, { label: "토론식", values: rnorm(40, 73, 8, 92, 0) }, { label: "플립러닝", values: rnorm(40, 79, 7, 93, 0) }], pairs: [{ a: "강의식", b: "토론식", p: 0.08 }, { a: "토론식", b: "플립러닝", p: 0.004 }, { a: "강의식", b: "플립러닝", p: 0.0003 }] },
   ],
 });
-
-// ───────────── forest plot
 
 interface FItem { label: string; value: number; lo: number; hi: number; weight?: number; n?: number; note?: string; em?: boolean }
 interface ForestB { label?: string; x?: string; log?: boolean; null?: number; left?: string; right?: string; items?: FItem[]; pooled?: { label?: string; value: number; lo: number; hi: number; note?: string }; digits?: number }
@@ -298,12 +285,9 @@ defineViz<ForestB>({
   ],
 });
 
-// ───────────── funnel plot
-
 interface FunB { label?: string; x?: string; log?: boolean; pooled?: number; items?: { label?: string; value: number; se: number }[] }
 function Funnel(b: FunB) {
   const items = () => arr<any>(b.items).filter((i) => i && isNum(toNum(i.value)) && toNum(i.se) > 0 && (!b.log || i.value > 0)).map((i, k) => ({ label: str(i.label) || t("연구 {n}", { n: k + 1 }), value: +i.value, se: +i.se }));
-  // on a log axis (odds/risk ratios) the funnel is symmetric in log space
   const tx = (v: number) => (b.log ? Math.log(v) : v);
   const ux = (v: number) => (b.log ? Math.exp(v) : v);
   const centre = () => (isNum(b.pooled) ? tx(b.pooled) : pooled(items().map((i) => ({ value: tx(i.value), se: i.se })))?.value ?? 0);

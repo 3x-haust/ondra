@@ -1,5 +1,3 @@
-// Settings › 훅: shell commands that run on agent events (hooks).
-// Saved as JSON in the app's data folder; extensions/hooks.ts reads it in every job.
 import { createSignal, For, onMount, Show } from "solid-js";
 import { kept } from "../state/viewState";
 import { hooksLoad } from "../lib/native";
@@ -16,11 +14,8 @@ import { t } from "../i18n";
 export { EVENTS, forTools, saveHooks, newHook, commandPatch, type Hook, type HookEvent } from "../engine/hooksData";
 import { EVENTS, forTools, saveHooks, newHook, commandPatch, type Hook, type HookEvent } from "../engine/hooksData";
 
-/** what the hooks page reads and writes: this device's hooks, or a connected device's (FarHooks) */
 export interface HookSource {
-  /** the workspaces hooks may be for, as that device names them */
   spaces: () => { id: string; label: string }[];
-  /** none until read */
   list: () => Hook[] | undefined;
   save: (next: Hook[]) => void;
 }
@@ -45,7 +40,6 @@ function localHooks(): HookSource {
   };
 }
 
-/** Settings › 훅 of a connected device: its hooks on this same page, written there whole */
 export function FarHooks(props: { host: string }) {
   const far = farData<{ list: Hook[]; spaces: { id: string; label: string }[] }>(props.host, "hooks");
   const src: HookSource = {
@@ -72,12 +66,10 @@ function HooksPage(props: { src: HookSource }) {
   const list = () => src.list() ?? [];
   const loaded = () => !!src.list();
   const [space, setSpace] = createSpacePick();
-  // that device's: the one picked while it has it, else its first
   const [farSpace, setFarSpace] = createSignal<string>();
   const spaceNow = () => (src.spaces().some((s) => s.id === (farSpace() ?? space())) ? (farSpace() ?? space()) : (src.spaces()[0]?.id ?? space()));
   const pick = (id: string) => (setFarSpace(id), setSpace(id));
   const shown = () => hooksFor(list(), spaceNow(), src.spaces().map((s) => s.id));
-  // "훅에 넘기는 값" stays open once opened
   const [more, setMore] = kept("settings.hooks.more", false);
   const save = (next: Hook[]) => src.save(next);
   const patch = (id: string, p: Partial<Hook>) => save(list().map((h) => (h.id === id ? { ...h, ...p } : h)));

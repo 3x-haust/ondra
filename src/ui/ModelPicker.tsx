@@ -1,5 +1,3 @@
-// Model + effort, as one chip with a popover. Lists what the account's
-// login can actually use (asked from the engine once per account).
 import { createResource, createSignal, For, onCleanup, Show } from "solid-js";
 import { accountById } from "../state/store";
 import { ignoredKey, noModifiers } from "../lib/shortcuts";
@@ -10,7 +8,6 @@ import { accountName } from "./AccountPicker";
 import { canUseTools, connectionOf, connModelLabel, effortLevels, effortShown } from "../engine/connections";
 import { t } from "../i18n";
 
-/** `name` is the Korean key: show it with t(name) (낮음 · 보통 · 높음 · 매우 높음 · 최대). */
 export const EFFORTS: { id: string; label: string; name: string }[] = [
   { id: "low", label: "low", name: "낮음" },
   { id: "medium", label: "medium", name: "보통" },
@@ -19,10 +16,8 @@ export const EFFORTS: { id: string; label: string; name: string }[] = [
   { id: "max", label: "max", name: "최대" },
 ];
 const effortLabel = (id: string) => t(EFFORTS.find((e) => e.id === id)?.name ?? id);
-/** effort when nothing was picked */
 export const effortOf = (t: string | undefined) => (EFFORTS.some((e) => e.id === t) ? t! : "high");
 
-/** "openai-codex/gpt-6.1-sol" → "GPT-6.1 Sol" */
 export function prettyModel(m: string): string {
   const id = m.split("/").pop() ?? m;
   return id
@@ -34,7 +29,6 @@ export function prettyModel(m: string): string {
 }
 
 
-/** One popover open at a time across the app: opening one closes the others; Esc closes it. */
 const [openPop, setOpenPop] = createSignal<symbol | null>(null);
 if (typeof window !== "undefined") {
   window.addEventListener("click", () => setOpenPop(null));
@@ -48,7 +42,6 @@ export function usePop(): [() => boolean, (v: boolean) => void] {
   return [() => openPop() === me, (v) => setOpenPop(v ? me : null)];
 }
 
-/** The nearest box that clips what is inside it (a scroller), else the window. */
 function clipBox(el: HTMLElement) {
   for (let p = el.parentElement; p && p !== document.body; p = p.parentElement) {
     const o = getComputedStyle(p);
@@ -60,13 +53,7 @@ function clipBox(el: HTMLElement) {
   return { top: 0, bottom: innerHeight };
 }
 
-/**
- * Place a popover beside the box it is positioned against: on the side it
- * was drawn for when it fits there, else on the side with more room, scrolling
- * if even that is short. It never covers its control.
- */
 export function placePop(el: HTMLElement) {
-  // what it is positioned against: its picker, or the input's edge for the composer's menus
   const host = (el.offsetParent as HTMLElement | null) ?? el.parentElement;
   if (!host || !el.isConnected) return;
   const a = host.getBoundingClientRect();
@@ -77,7 +64,6 @@ export function placePop(el: HTMLElement) {
   el.style.maxHeight = "";
   const h = el.offsetHeight;
   const r = el.getBoundingClientRect();
-  // a screen can ask its menus to drop down (the new-task form); otherwise the side it was drawn for
   const prefer = el.closest<HTMLElement>("[data-pops]")?.dataset.pops;
   const wasUp = prefer === "down" ? false : prefer === "up" ? true : r.bottom <= a.top + 1;
   const up = wasUp ? h <= above || above >= below : !(h <= below || below >= above);
@@ -91,15 +77,11 @@ export function placePop(el: HTMLElement) {
   }
 }
 
-/** another device's account, for picking a model there */
 export interface RemoteModels {
   models: string[];
-  /** the account's own model there */
   auto?: string;
   name: string;
-  /** a direct connection's models: the levels each takes ([] = none) */
   levels?: Record<string, string[]>;
-  /** a direct connection's models: their own names */
   names?: Record<string, string>;
 }
 
@@ -108,28 +90,22 @@ export function ModelPicker(props: {
   model: string;
   thinking: string;
   onChange: (model: string, thinking: string) => void;
-  /** the level a model keeps of its own: picking it brings that back instead of carrying this one over */
   effortOf?: (model: string) => string;
-  /** open upward (inside a composer at the bottom) */
   up?: boolean;
-  /** an account of another device (Settings › 연결): its models and levels as that device sent them */
   remote?: RemoteModels;
 }) {
   const [open, setOpen] = usePop();
-  // the kept list shows at once; the engine is asked again behind it
   const [asked] = createResource(() => (open() && !props.remote ? props.accountId : false), (id) => refreshModels(id as string));
   const models = () => (props.remote ? props.remote.models : (modelsNow(props.accountId) ?? asked()));
   const loading = () => !models() && asked.loading;
   const [showOld, setShowOld] = createSignal(false);
   const [q, setQ] = createSignal("");
   const auto = () => (props.remote ? props.remote.auto : accountById(props.accountId)?.model);
-  // a direct connection's models go by their own names ("llama3.1:8b"), as one list under the connection
   const direct = () => (props.remote ? !!props.remote.names : !!connectionOf(props.accountId));
   const nameOf = (m: string) => (props.remote ? props.remote.names?.[m] : connModelLabel(props.accountId, m)) ?? prettyModel(m);
   const label = () => (props.model ? nameOf(props.model) : auto() ? nameOf(auto()!) : t("모델 선택"));
   const noTools = (m: string) => (props.remote ? false : !canUseTools(props.accountId, m));
   const current = () => props.model || auto() || "";
-  // a connection's model offers the levels its server takes (none when it doesn't reason)
   const levels = () => (props.remote ? props.remote.levels?.[current()] : effortLevels(props.accountId, current()));
   const effort = () => {
     if (!props.remote) return effortShown(props.accountId, current(), effortOf(props.thinking));
@@ -139,20 +115,17 @@ export function ModelPicker(props: {
   };
   const all = () => models() ?? [];
   const ranked = () => rankModels(all());
-  // a short list is shown whole; "자주 씀" only earns its place in front of a long one
   const long = () => all().length > 6 && !direct();
   const often = () => (long() ? ranked().often : []);
   const groups = (): [string, string[]][] =>
     long() ? ranked().latest : [...new Set(all().map((m) => m.split("/")[0]))].map((pv) => [pv, all().filter((m) => m.split("/")[0] === pv)]);
   const older = () => (long() ? ranked().older : []);
-  // typing finds any model, the folded older ones too
   const found = () => {
     const k = q().trim().toLowerCase();
     return k ? all().filter((m) => m.toLowerCase().includes(k) || nameOf(m).toLowerCase().includes(k)) : null;
   };
   const PROVIDER: Record<string, string> = { "openai-codex": "OpenAI · ChatGPT 계정", openai: "OpenAI", anthropic: "Anthropic · Claude 계정", google: "Google" };
   const provider = (id: string) => (PROVIDER[id] ? t(PROVIDER[id]) : id);
-  // the models of one account: it is named the way the usage chip names it; several providers keep theirs
   const heading = (id: string) => (groups().length <= 1 && (props.remote ? props.remote.name : accountName(props.accountId))) || provider(id);
   const Item = (p: { m: string }) => (
     <button type="button" class="pop-item" classList={{ on: current() === p.m }} onClick={() => (props.onChange(p.m, props.effortOf ? props.effortOf(p.m) : effort()), setOpen(false))}>
@@ -234,7 +207,6 @@ export function ModelPicker(props: {
   );
 }
 
-// ───────────── what a job may do without asking
 export const PERMISSIONS: { id: Permission; label: string; icon: string; desc: string }[] = [
   { id: "ask", label: "매번 묻기", icon: "lock", desc: "수정 전에 확인" },
   { id: "auto", label: "자동 판단", icon: "bolt", desc: "AI가 판단해서 위험한 것만 물어봐요" },
@@ -270,7 +242,6 @@ export function PermissionPicker(props: { value: Permission; onChange: (p: Permi
   );
 }
 
-/** 추론 강도 as a segmented control, a cell per level: click one, or the arrow keys. */
 function EffortSlider(props: { value: string; levels?: string[]; onChange: (id: string) => void }) {
   const list = () => (props.levels ? EFFORTS.filter((e) => props.levels!.includes(e.id)) : EFFORTS);
   const n = () => list().length;

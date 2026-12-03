@@ -1,5 +1,3 @@
-// Working on another device (Settings › 연결): its files, terminal, attachments and memory, read
-// and handled from here (engine/far.ts, engine/farHost.ts, views/RemoteMemory.tsx).
 export default {
   "{name}이(가) 답하지 않아요": "{name} isn't answering",
   "그 기기의 Ondra를 업데이트해야 볼 수 있어요": "Update Ondra on that device to see this",
@@ -17,7 +15,6 @@ export default {
   "그 기기의 터미널": "Terminal on that device",
   "{name}의 메모리 · 그 기기에서 하는 작업이 읽어요": "{name}'s memory · jobs on that device read it",
   "잊기": "Forget",
-  // said by the other Mac when a call can't be done (engine/farHost.ts, src-tauri/src/farfs.rs)
   "그 작업이 이 기기에 없어요": "That job isn't on this device",
   "그 프로젝트가 이 기기에 없어요": "That project isn't on this device",
   "그 기기에서 열 수 없는 위치예요": "That location can't be opened on that device",

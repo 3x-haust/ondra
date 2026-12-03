@@ -1,6 +1,3 @@
-// The center as split panes: every pane shows its own view with its own
-// history; one has the focus. Panes are laid out from the tree in src/state/layout.ts and
-// drawn side by side (never re-mounted when another one opens), with dividers to drag.
 import { createEffect, createMemo, createSignal, For, type JSX, on, onCleanup, onMount, Show, untrack } from "solid-js";
 import { Portal } from "solid-js/web";
 import * as L from "../state/layout";
@@ -17,12 +14,9 @@ import { Devices } from "./Devices";
 import { TaskView } from "./TaskView";
 import { t } from "../i18n";
 
-/** the least a pane may get: a chat column with its input, and a header that still fits */
 const MIN_W = 360;
 const MIN_H = 220;
 const MAIN: View = { name: "main" };
-
-// ───────────── what a pane shows
 
 function Slide(props: { from: 1 | -1; first: () => boolean; children: JSX.Element }) {
   let el!: HTMLDivElement;
@@ -33,7 +27,6 @@ function Slide(props: { from: 1 | -1; first: () => boolean; children: JSX.Elemen
   return <div class="slide" ref={el}>{props.children}</div>;
 }
 
-/** The pane's view; it slides over when it changes (not when the pane first paints). */
 function Body() {
   const v = usePane()!.view;
   let first = true;
@@ -65,17 +58,13 @@ function Body() {
   );
 }
 
-// ───────────── the host
-
 const allSplits = (n: L.Node): L.Split[] => (L.isLeaf(n) ? [] : [n, ...allSplits(n.a), ...allSplits(n.b)]);
-/** what each pane's ring was last seen for, kept while the panes are away (settings) */
 const seenBy = new Map<string, string | null>();
 const sameList = (a: string[], b: string[]) => a.length === b.length && a.every((x, i) => x === b[i]);
 
 export function Panes() {
   let host!: HTMLDivElement;
   const [box, setBox] = createSignal({ w: 0, h: 0 });
-  /** no movement while the window or the sidebar resizes, or a divider is dragged */
   const [still, setStill] = createSignal(true);
   const [dragging, setDragging] = createSignal<string | null>(null);
   let gut = 8;
@@ -98,10 +87,8 @@ export function Panes() {
   const multi = () => ids().length > 1;
   const fit = createMemo(() => !box().w || L.fits(layout().root, room()));
   createEffect(() => setAlone(multi() && !fit()));
-  // the list steps aside for the panel sooner when panes sit side by side
   createEffect(() => setSplitNeed(multi() ? L.minSize(layout().root, "row", room()) : 0));
   onCleanup(() => setSplitNeed(0));
-  /** one pane fills the area: zoomed, or the window too narrow for them all */
   const solo = () => (multi() ? (layout().zoom ?? (fit() ? null : layout().focus)) : null);
   const boxes = createMemo(() => L.rects(layout().root, room()));
   const full = (): L.Rect => ({ x: 0, y: 0, w: box().w, h: box().h });
@@ -115,7 +102,6 @@ export function Panes() {
     return s.axis === "row" ? { x: a.x + a.w, y: r.y, w: gut, h: r.h, axis: "row" } : { x: r.x, y: a.y + a.h, w: r.w, h: gut, axis: "col" };
   };
 
-  // focus moved by the keyboard (⌥⌘ arrows, ⌘W, the palette): the cursor goes along, into its input
   let byPointer = false;
   createEffect(on(() => layout().focus, (id) => {
     if (byPointer) return;
@@ -126,7 +112,6 @@ export function Panes() {
     });
   }, { defer: true }));
 
-  // a dragged job: which pane and which side of it is under the pointer
   setZoneAt((x, y): Zone | null => {
     const h = host.getBoundingClientRect();
     const px = x - h.left;
@@ -192,7 +177,6 @@ export function Panes() {
         {(id) => {
           const focused = () => layout().focus === id;
           const v = createMemo(() => layout().panes[id]?.view ?? MAIN);
-          // the attention ring: a job here started needing you while you looked elsewhere; seen once focused
           const want = createMemo(() => {
             const n = needs(id);
             return n ? `${(v() as { id: string }).id}:${n}` : null;
@@ -208,7 +192,6 @@ export function Panes() {
             const r = rectOf(id);
             return !r || (r.x < 1 && r.y < 1);
           };
-          // the top-right pane (when split): the panel's one button sits at its header's end
           const edge = () => {
             if (!multi() || solo() === id) return true;
             const r = rectOf(id);
@@ -217,7 +200,6 @@ export function Panes() {
           let el!: HTMLElement;
           onMount(() => {
             const down = (e: PointerEvent) => {
-              // a control for the focused pane (the panel button): it acts there, it doesn't take the focus
               if ((e.target as Element | null)?.closest?.("[data-keep-focus]")) return;
               byPointer = true;
               focusPane(id);
@@ -227,7 +209,6 @@ export function Panes() {
             el.addEventListener("pointerdown", down, true);
             el.addEventListener("focusin", into);
             onCleanup(() => (el.removeEventListener("pointerdown", down, true), el.removeEventListener("focusin", into)));
-            // a pane that opens comes in quietly; the ones beside it make room
             if (untrack(multi) && !matchMedia("(prefers-reduced-motion: reduce)").matches)
               el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 220, easing: "cubic-bezier(.2,0,0,1)" });
           });

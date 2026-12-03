@@ -1,5 +1,3 @@
-// Part of a whole in blocks: marimekko, one 100% segmented bar and
-// proportional areas.
 import { For, Show } from "solid-js";
 import { defineViz } from "../registry";
 import { series, useTip } from "../kit";
@@ -141,7 +139,6 @@ defineViz({
     const colsOf = (w: number) => clamp(Math.min(ps.length, Math.floor(w / 96)), 1, 6);
     const dMax = (w: number) => Math.min(w / colsOf(w) - 12, 150);
     const dOf = (w: number, i: number) => Math.max(3, Math.sqrt(ps[i].value / max) * dMax(w));
-    // each row as tall as its biggest shape
     const rowTops = (w: number) => {
       const c = colsOf(w);
       const tops = [0];

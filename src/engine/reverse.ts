@@ -1,11 +1,5 @@
-// What a job's reverse engineering has found so far, read from the trace that
-// `ondra-binary` appends to the job's artifacts folder (.reverse/trace.jsonl):
-// one line when an operation starts, one when it finishes or fails. The 리버싱
-// view draws from this; nothing here is guessed or sampled.
-
 import type { Task } from "../state/types";
 
-/** Whether a job (or one of its subagents) has used the bundled analyzer. */
 export function usesReverse(t: Task, all: Task[]): boolean {
   const used = (x: Task) => x.entries.some((e) => e.kind === "tool" && /\bondra-binary\b/.test(`${e.tool.target} ${e.tool.detail ?? ""}`));
   return used(t) || all.some((k) => k.parentId === t.id && used(k));
@@ -16,7 +10,6 @@ interface RFn {
   addr: number;
   size: number;
 }
-/** an instruction: address, bytes, text, kind (call, cjmp, jmp, ret…), jump target, fall-through */
 export interface ROp {
   a: number;
   b: string;
@@ -33,7 +26,6 @@ interface RAsm {
   totalOps: number;
   at: number;
 }
-/** decompiler pseudocode, with the instruction addresses each line came from */
 interface RCode {
   code: string;
   lines: number[][];
@@ -51,13 +43,10 @@ export interface RStep {
   seq: string;
   op: ROpName;
   file: string;
-  /** when it started (or finished, if the start line is missing) */
   at: number;
-  /** how long it took; unset while running */
   ms?: number;
   address?: number;
   filter?: string;
-  /** functions found, or instructions / lines read */
   count?: number;
   state: "live" | "ok" | "fail";
   error?: string;
@@ -68,13 +57,10 @@ export interface RBinary {
   size?: number;
   target: Record<string, unknown>;
   sections: RSection[];
-  /** every function known so far, by address */
   fns: RFn[];
-  /** functions a name search found */
   matched: Set<number>;
   asm: Map<number, RAsm>;
   code: Map<number, RCode>;
-  /** when it was last worked on */
   last: number;
 }
 export interface RTrace {
@@ -104,7 +90,6 @@ function addFns(b: RBinary, list: RFn[], replace: boolean) {
   b.fns = [...by.values()].sort((x, y) => x.addr - y.addr);
 }
 
-/** Read new trace lines into a new trace (the old one is left as it was). */
 export function readTrace(prev: RTrace, text: string): RTrace {
   const lines = text.split("\n").filter((l) => l.trim());
   if (!lines.length) return prev;
@@ -181,7 +166,6 @@ export function readTrace(prev: RTrace, text: string): RTrace {
 
 export const hex = (n: number) => `0x${n.toString(16)}`;
 
-/** The function an address falls in. */
 export function fnAt(b: RBinary, addr: number): RFn | undefined {
   let lo = 0;
   let hi = b.fns.length - 1;
@@ -194,11 +178,6 @@ export function fnAt(b: RBinary, addr: number): RFn | undefined {
   return f && addr < f.addr + Math.max(1, f.size) ? f : undefined;
 }
 
-/**
- * A readable name for a symbol: engine prefixes dropped, and Swift or Itanium
- * C++ mangling read as far as its length-prefixed names ("main.isSecure").
- * The full name stays available where it is shown.
- */
 export function shortName(name: string): string {
   const n = name.replace(/^(sym\.imp\.|sym\.|method\.|fcn\.|sub\.|imp\.)/, "");
   const parts = (s: string) => {
@@ -233,7 +212,6 @@ export function shortName(name: string): string {
   return n;
 }
 
-/** How far each function has been read: 0 unknown, 1 listed, 2 found by name, 3 disassembled, 4 decompiled. */
 export function depth(b: RBinary, addr: number): number {
   if (b.code.has(addr)) return 4;
   if (b.asm.has(addr)) return 3;
@@ -241,10 +219,8 @@ export function depth(b: RBinary, addr: number): number {
   return 1;
 }
 
-/** The address range the map covers: the executable sections that hold code, widened to every known function. */
 export function span(b: RBinary): { lo: number; hi: number; sections: RSection[] } {
   const all = b.sections.filter((s) => s.perm.includes("x"));
-  // constants and strings can sit in executable segments too: keep the sections functions are in
   const coded = all.filter((s) => b.fns.some((f) => f.addr >= s.vaddr && f.addr < s.vaddr + s.vsize));
   const exec = coded.length ? coded : all;
   let lo = Infinity;
@@ -259,7 +235,6 @@ export function span(b: RBinary): { lo: number; hi: number; sections: RSection[]
   return { lo, hi, sections: exec.filter((s) => s.vaddr < hi && s.vaddr + s.vsize > lo).sort((x, y) => x.vaddr - y.vaddr) };
 }
 
-/** Each cell of a `cells`-cell map over the range: the deepest state of any function in it. */
 export function cellDepths(b: RBinary, cells: number): Uint8Array {
   const out = new Uint8Array(cells);
   const { lo, hi } = span(b);
@@ -274,7 +249,6 @@ export function cellDepths(b: RBinary, cells: number): Uint8Array {
   return out;
 }
 
-/** Jump arrows inside a listing: from row, to row, and a lane so arrows that overlap sit side by side. */
 export interface Arrow {
   from: number;
   to: number;
@@ -289,7 +263,6 @@ export function arrows(ops: ROp[], maxLanes = 6): { list: Arrow[]; lanes: number
     const to = row.get(o.j);
     if (to !== undefined && to !== i) raw.push({ from: i, to, cond: o.t === "cjmp" });
   });
-  // shortest first, each in the innermost lane free over its whole span
   raw.sort((x, y) => Math.abs(x.to - x.from) - Math.abs(y.to - y.from));
   const used: [number, number][][] = [];
   const list: Arrow[] = raw.map((r) => {
@@ -303,7 +276,6 @@ export function arrows(ops: ROp[], maxLanes = 6): { list: Arrow[]; lanes: number
   return { list, lanes: Math.min(used.length, maxLanes) };
 }
 
-/** What a function calls (known targets, in order) and which read functions call it. */
 export function calls(b: RBinary, addr: number): { out: { addr: number; name: string }[]; in: RFn[] } {
   const asm = b.asm.get(addr);
   const seen = new Set<number>();

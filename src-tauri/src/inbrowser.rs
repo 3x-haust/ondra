@@ -1,12 +1,3 @@
-//! The in-app browser: a real webview inside the main window, laid over the
-//! right panel where the page shows it. The page reports where that area is;
-//! this moves, shows and hides the webview, and drives it (open, back, reload).
-//! Sign-ins made here are copied into the shared browser the jobs use, so a
-//! job that needs the site is signed in too.
-//!
-//! Each space has its own webview with its own cookie store, and copies only into
-//! that space's browser: a login in one space never shows up in the other.
-
 use std::process::Stdio;
 use std::sync::atomic::{AtomicU32, Ordering};
 #[cfg(target_os = "macos")]
@@ -34,12 +25,10 @@ fn webview(app: &AppHandle, space: &str) -> Option<Webview> {
     app.get_webview(&label(space))
 }
 
-/// Every space's webview.
 fn all(app: &AppHandle) -> Vec<Webview> {
     app.webviews().into_iter().filter(|(l, _)| l.starts_with(LABEL)).map(|(_, w)| w).collect()
 }
 
-/// The space's own WebKit data store (cookies, storage), stable across runs.
 fn store_id(space: &str) -> [u8; 16] {
     let mut out = [0u8; 16];
     for (half, seed) in [(0usize, 0xcbf2_9ce4_8422_2325u64), (8, 0x9e37_79b9_7f4a_7c15)] {
@@ -53,8 +42,6 @@ fn store_id(space: &str) -> [u8; 16] {
     out
 }
 
-/// Safari's own user agent. The webview's default leaves out "Version/… Safari/…", and
-/// Google's sign-in refuses such embedded browsers.
 #[cfg(target_os = "macos")]
 fn user_agent() -> &'static str {
     static UA: OnceLock<String> = OnceLock::new();
@@ -71,14 +58,6 @@ fn user_agent() -> &'static str {
     })
 }
 
-// ───────────── popups: "Google 계정으로 계속하기", payments, OAuth ─────────────
-//
-// A page's window.open gets a real window that shares the page's WebKit session, so
-// what it signs in lands in the page (and so in the jobs' browser). WebKit tells nobody
-// when the popup closes itself, so its window.close goes through a navigation this
-// catches, and the popups still open close once the page that opened them moves on
-// (the sign-in finished and the site redirected).
-
 const POPUP: &str = "ondra-popup";
 const CLOSE_URL: &str = "https://ondra-popup.invalid/close";
 
@@ -86,13 +65,10 @@ fn popups(app: &AppHandle) -> Vec<tauri::WebviewWindow> {
     app.webview_windows().into_iter().filter(|(l, _)| l.starts_with(POPUP)).map(|(_, w)| w).collect()
 }
 
-/// popup label → the address its opener was on when it opened
 static OPENED_ON: std::sync::Mutex<std::collections::BTreeMap<String, String>> = std::sync::Mutex::new(std::collections::BTreeMap::new());
 
-/// each space's webview → the page it last finished loading
 static PAGE_OF: std::sync::Mutex<std::collections::BTreeMap<String, String>> = std::sync::Mutex::new(std::collections::BTreeMap::new());
 
-/// The opener finished loading `now`: close the popups it opened on another page.
 fn close_left_popups(app: &AppHandle, opener: &str, now: &Url) {
     PAGE_OF.lock().unwrap().insert(opener.to_string(), now.to_string());
     let mut on = OPENED_ON.lock().unwrap();
@@ -155,8 +131,6 @@ fn bounds(x: f64, y: f64, w: f64, h: f64) -> Rect {
     Rect { position: LogicalPosition::new(x, y).into(), size: LogicalSize::new(w.max(1.0), h.max(1.0)).into() }
 }
 
-/// Copy cookies into the shared browser (logins carry over to jobs). Cookies
-/// belong to the whole browser, so the command is not tied to any tab.
 fn push_cookies(app: &AppHandle, space: &str, cookies: Vec<Cookie<'static>>) {
     let Some(port) = crate::browser::port(app, space) else { return };
     for c in cookies {
@@ -193,8 +167,6 @@ fn share_cookies(app: AppHandle, space: String, wv: Webview, url: Url) {
     });
 }
 
-/// Copy the cookies for `url` (or all of them) now and wait until they are in:
-/// the user says they signed in, and the job goes on right after.
 #[tauri::command]
 pub async fn inbrowser_share(app: AppHandle, url: Option<String>, space: Option<String>) -> Result<(), String> {
     let space = space.unwrap_or_default();
@@ -212,13 +184,10 @@ pub async fn inbrowser_share(app: AppHandle, url: Option<String>, space: Option<
     .map_err(|e| e.to_string())
 }
 
-/// Show the browser over the given area (logical px from the window's top left),
-/// making it the first time. `url` opens a page.
 #[tauri::command]
 pub async fn inbrowser_show(app: AppHandle, x: f64, y: f64, w: f64, h: f64, url: Option<String>, space: Option<String>) -> Result<(), String> {
     let space = space.unwrap_or_default();
     let target = url.as_deref().and_then(parse);
-    // only this space's page shows
     for other in all(&app) {
         if other.label() != label(&space) {
             let _ = other.hide();
@@ -239,13 +208,11 @@ pub async fn inbrowser_show(app: AppHandle, x: f64, y: f64, w: f64, h: f64, url:
     let popup_app = app.clone();
     let popup_label = label(&space);
     let builder = WebviewBuilder::new(label(&space), WebviewUrl::External(start));
-    // popups share these scripts and the passkey handler (they take the opener's configuration)
     #[cfg(target_os = "macos")]
     let builder = builder
         .data_store_identifier(store_id(&space))
         .user_agent(user_agent())
         .initialization_script_for_all_frames(crate::passkeys::SHIM);
-    // its own cookie store per space (WebView2 and WebKitGTK take a folder)
     #[cfg(not(target_os = "macos"))]
     let builder = builder.data_directory(crate::engine::data_dir(&app).join("webviews").join(format!("space-{:x}", u128::from_be_bytes(store_id(&space)))));
     let builder = builder.on_new_window(move |url, features| {
@@ -271,7 +238,6 @@ pub async fn inbrowser_show(app: AppHandle, x: f64, y: f64, w: f64, h: f64, url:
     Ok(())
 }
 
-/// Hide it (the panel closed or shows something else); the page stays loaded.
 #[tauri::command]
 pub fn inbrowser_hide(app: AppHandle) {
     for wv in all(&app) {
@@ -279,7 +245,6 @@ pub fn inbrowser_hide(app: AppHandle) {
     }
 }
 
-/// Open a page, or go back / forward / reload.
 #[tauri::command]
 pub fn inbrowser_go(app: AppHandle, action: String, url: Option<String>, space: Option<String>) -> Result<(), String> {
     let wv = webview(&app, &space.unwrap_or_default()).ok_or("브라우저가 아직 없어요")?;

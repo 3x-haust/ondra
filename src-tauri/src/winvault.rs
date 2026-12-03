@@ -1,4 +1,3 @@
-//! Windows user-scoped DPAPI. Only ciphertext reaches either the destination or its temporary file.
 use std::{
     fs,
     io::{self, Write},
@@ -40,7 +39,6 @@ fn dpapi(bytes: &[u8], purpose: &[u8], protect: bool) -> io::Result<Vec<u8>> {
         &bound
     };
     let mut out = CRYPT_INTEGER_BLOB::default();
-    // DPAPI borrows the input and owns the output until LocalFree. No machine scope or UI.
     unsafe {
         let ok = if protect {
             CryptProtectData(
@@ -87,7 +85,6 @@ pub fn read_optional_bound(path: &Path, purpose: &[u8]) -> io::Result<Option<Vec
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
         other => other?,
     };
-    // A missing DPAPI master key is *not* a missing vault. Never overwrite it.
     dpapi(&encrypted, purpose, false).map(Some)
 }
 pub fn write(path: &Path, bytes: &[u8]) -> io::Result<()> {

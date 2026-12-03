@@ -1,7 +1,3 @@
-//! The app's log: one file a day under `<data>/logs` (`ondra-YYYY-MM-DD.log`), a week kept.
-//! The app writes what happened (errors, engines ending, jobs failing, updates) and reads the
-//! newest part back for a feedback report. Lines arrive already redacted from the app side.
-
 use std::fs::{self, OpenOptions};
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::PathBuf;
@@ -21,7 +17,6 @@ fn day_ok(day: &str) -> bool {
     day.len() == 10 && day.chars().enumerate().all(|(i, c)| if i == 4 || i == 7 { c == '-' } else { c.is_ascii_digit() })
 }
 
-/// The newer half of a full log, from a line start, under a line saying older lines were dropped.
 fn newest_half(text: &[u8]) -> Vec<u8> {
     let from = text.len().saturating_sub((MAX_FILE / 2) as usize);
     let start = text[from..].iter().position(|&b| b == b'\n').map(|i| from + i + 1).unwrap_or(text.len());
@@ -30,7 +25,6 @@ fn newest_half(text: &[u8]) -> Vec<u8> {
     out
 }
 
-/// Append lines to that day's file; files from before `keep_from` are removed.
 #[tauri::command]
 pub fn log_append(app: AppHandle, day: String, lines: Vec<String>, keep_from: Option<String>) -> Result<(), String> {
     if !day_ok(&day) {
@@ -50,9 +44,6 @@ pub fn log_append(app: AppHandle, day: String, lines: Vec<String>, keep_from: Op
         }
     }
     let path = d.join(format!("ondra-{day}.log"));
-    // full: the day's older half goes, the newest lines keep coming. Stopping here lost what
-    // mattered most: on 11-13 console noise filled the file by 11:00 and a job's engine exit at
-    // 17:23 was never written.
     if fs::metadata(&path).map(|m| m.len()).unwrap_or(0) > MAX_FILE {
         if let Ok(old) = fs::read(&path) {
             let _ = fs::write(&path, newest_half(&old));
@@ -64,7 +55,6 @@ pub fn log_append(app: AppHandle, day: String, lines: Vec<String>, keep_from: Op
     f.write_all(text.as_bytes()).map_err(|e| e.to_string())
 }
 
-/// The newest part of the log, up to `max_bytes`, oldest line first (whole lines only).
 #[tauri::command(async)]
 pub fn logs_recent(app: AppHandle, max_bytes: usize) -> String {
     let d = dir(&app);
@@ -85,7 +75,6 @@ pub fn logs_recent(app: AppHandle, max_bytes: usize) -> String {
         let mut buf = Vec::with_capacity(take);
         let _ = f.read_to_end(&mut buf);
         let mut s = String::from_utf8_lossy(&buf).to_string();
-        // a cut first line is dropped
         if (take as u64) < len {
             if let Some(i) = s.find('\n') {
                 s = s[i + 1..].to_string();
@@ -98,7 +87,6 @@ pub fn logs_recent(app: AppHandle, max_bytes: usize) -> String {
     out.join("")
 }
 
-/// The macOS version (the web view's user agent is frozen at 10.15.7).
 #[tauri::command(async)]
 pub fn os_version() -> String {
     #[cfg(not(target_os = "macos"))]
@@ -107,20 +95,17 @@ pub fn os_version() -> String {
     Command::new("sw_vers").arg("-productVersion").output().ok().map(|o| format!("macOS {}", String::from_utf8_lossy(&o.stdout).trim())).unwrap_or_else(|| "macOS".into())
 }
 
-/// "2026-11-11 10:20:01" and "2026-11-11" in local time, the way the app side writes them.
 fn now() -> (String, String) {
     let local = chrono::Local::now();
     (local.format("%Y-%m-%d %H:%M:%S").to_string(), local.format("%Y-%m-%d").to_string())
 }
 
-/// One line in the app's format; the home folder's name never reaches the file.
 fn line(at: &str, level: &str, src: &str, msg: &str, home: &str) -> String {
     let msg = if home.len() > 1 { msg.replace(home, "~") } else { msg.to_string() };
     let msg: String = msg.split('\n').map(str::trim).collect::<Vec<_>>().join(" ⏎ ").chars().take(2000).collect();
     format!("{at} {level:<5} [{src}] {msg}\n")
 }
 
-/// A native panic goes to the log as well (where and what), for a feedback report.
 pub fn install_panic_hook(app: &AppHandle) {
     let d = dir(app);
     let home = crate::engine::home().to_string_lossy().into_owned();

@@ -1,15 +1,4 @@
 #!/usr/bin/env node
-// Ondra evals: send each case to main (in a fresh project chat of its own), wait for
-// the jobs it starts, and score them. Needs the dev app running (`pnpm tauri dev`).
-//
-//   node evals/run.mjs                 all cases
-//   node evals/run.mjs cu-calculator   one or more cases by name
-//   node evals/run.mjs --repeat 3      run each case several times
-//   node evals/run.mjs --note "..."    what this run should show (kept with the result)
-//
-// Writes evals/results/<time>/report.{json,md} (with each failed tool's output,
-// for finding the cause) and meta.json (commit, note, model, case hashes), and appends
-// one line per run to evals/results/history.jsonl. See evals/README.md.
 import { existsSync, mkdirSync, readFileSync, readdirSync, appendFileSync, writeFileSync, statSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { join, dirname } from "node:path";
@@ -20,9 +9,6 @@ import { headline, runMeta, tally } from "./tally.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const SPACE = "home";
-// outside any repo: a folder inside ondra made jobs open ondra worktrees and task branches.
-// Main and the jobs see this path and the project's name: nothing in them may say it is
-// a test (see META in main-cases.mjs)
 const PROJECT_DIR = join(DATA, "workspace");
 
 const argv = process.argv.slice(2);
@@ -34,7 +20,6 @@ if (held.length) console.error(`held back ${held.join(", ")}: computer-use cases
 if (!cases.length) process.exit(1);
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-// short calls, polled: a minute of retries rides out an app restart
 const app = (js) => bridge(js, { tries: 20, timeout: 130_000 });
 
 const devices = () => {
@@ -48,10 +33,8 @@ const devices = () => {
   return out;
 };
 
-// commands that would take the user's focus or draw on their screen
 const FOCUS = [/--activate\b/, /\bfocus-window\b/, /--headed\b/, /--cursor\b/, /cursor-overlay/, /\bmouse-(move|click|down|up|wheel)\b/, /(^|\s)open\s+(?!.*-g)(-[a-zA-Z]+\s+)*-a\b/];
 
-/** The failed tool calls with their output, from the job's engine session. */
 function failedOutputs(taskId) {
   const dir = join(DATA, "sessions", taskId);
   if (!existsSync(dir)) return [];
@@ -74,9 +57,6 @@ function failedOutputs(taskId) {
 
 async function runCase(c) {
   const t0 = Date.now();
-  // its own project (folder + main chat) per run, so main can't pick up an
-  // earlier run's job or its old screenshot
-  // a neutral name: a folder called after the case sent jobs searching memory for it
   const id = Date.now().toString(36);
   const dir = join(PROJECT_DIR, `folder-${id}`);
   mkdirSync(dir, { recursive: true });
@@ -122,7 +102,6 @@ async function runCase(c) {
   if (e.textAny) checks.text = e.textAny.some((s) => text.includes(s));
   if (e.artifacts) checks.artifacts = e.artifacts.every((ext) => artifacts.some((a) => a.toLowerCase().endsWith(`.${ext}`)));
   if (e.research) {
-    // deep-research: score the newest research folder with the skill's own checker (writes eval.json)
     const dirs = ids.flatMap((id) => {
       const dir = join(DATA, "artifacts", id);
       return existsSync(dir) ? readdirSync(dir).filter((f) => f.startsWith("research-")).map((f) => join(dir, f)) : [];
@@ -141,8 +120,6 @@ async function runCase(c) {
     const left = devices();
     checks.cleanedUp = !left.sims.length && !left.emulators;
   }
-  // out of main's sight for the next case (it would add to these instead of starting fresh)
-  // tidy up: stop what's still going (timed out), archive the jobs, drop the run's project
   await app(`for (const id of ${JSON.stringify(ids)}) { const t = __ui.store.state.tasks.find((t) => t.id === id); if (!t) continue; if (["running", "queued", "waiting"].includes(t.status)) await __ui.tasks.pauseTask(id); __ui.tasks.archiveTask(id); } __ui.store.setState("projects", (l) => l.filter((p) => p.id !== ${JSON.stringify(project)})); return 1;`).catch(() => {});
   const failedChecks = Object.entries(checks).filter(([, ok]) => !ok).map(([k]) => k);
   return {
@@ -154,12 +131,11 @@ async function runCase(c) {
   };
 }
 
-/** The deep-research checker's scorecard for one research folder ($R/eval.json). */
 function scoreResearch(dir) {
   const checker = join(HERE, "..", "skills", "deep-research", "check-research.py");
   try {
     execFileSync("python3", [checker, dir, "--score"], { encoding: "utf8", timeout: 600_000 });
-  } catch {} // exit 1 = [error] hits left; the scorecard is still written
+  } catch {}
   try {
     return JSON.parse(readFileSync(join(dir, "eval.json"), "utf8"));
   } catch (err) {

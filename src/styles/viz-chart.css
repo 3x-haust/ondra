@@ -1,5 +1,3 @@
-/* chart family (src/ui/viz/chart): comparison, change over time, part of a whole,
-   finance and KPIs. Marks wear the palette; text stays in ink tokens. */
 .viz.ch .viz-svg { font: 400 12.5px/1.2 var(--font); }
 .viz.ch .viz-axis text { font-size: 12px; }
 .viz.ch .viz-svg text.ch-val { fill: var(--ink-2); font-variant-numeric: tabular-nums; }
@@ -10,11 +8,9 @@
 .viz.ch .viz-svg text.ch-muted { fill: var(--ink-3); }
 .viz.ch .viz-svg text.ch-panel-title { fill: var(--ink-2); font-weight: 500; }
 .viz.ch .viz-svg text.ch-big { fill: var(--ink); font-weight: 600; }
-/* text set inside a coloured fill: white, near-black on yellow / warning */
 .viz.ch .viz-svg text.ch-in { fill: #ffffff; font-weight: 500; pointer-events: none; }
 .viz.ch .viz-svg text.ch-in.dark { fill: #0b0b0b; }
 
-/* legends mirror the mark: line keys for line charts */
 .viz.ch-lines .viz-legend i { width: 14px; height: 2px; border-radius: 1px; }
 
 .ch-line { fill: none; stroke-width: 2px; stroke-linejoin: round; stroke-linecap: round; }
@@ -35,7 +31,6 @@
 .ch-seg { stroke: var(--card); stroke-width: 2px; }
 .ch-track { fill: var(--viz-grid); }
 
-/* tooltip */
 .ch-tip { display: grid; gap: 2px; white-space: normal; }
 .ch-tip-title { color: var(--ink-3); margin-bottom: 2px; }
 .ch-tip-row { display: flex; align-items: center; gap: var(--s-6); }
@@ -46,13 +41,11 @@
 .ch-key.box { height: 8px; width: 8px; border-radius: 2px; }
 .ch-key.dash { background: repeating-linear-gradient(90deg, var(--c) 0 3px, transparent 3px 5px); }
 
-/* deltas: direction by the arrow, good / bad by the text-safe status inks */
 .ch-arrow { flex: none; fill: currentColor; }
 .ch-good { color: var(--ok-ink); }
 .ch-bad { color: var(--bad-ink); }
 .ch-flat { color: var(--ink-3); }
 
-/* text on fills that change lightness between themes (diverging and sequential steps) */
 .viz.ch .viz-svg text.ch-in.lt, .viz.ch .viz-svg text.ch-in.seq1, .viz.ch .viz-svg text.ch-in.seq2, .viz.ch .viz-svg text.ch-in.seq3 { fill: #0b0b0b; }
 :root[data-theme="dark"] .viz.ch .viz-svg text.ch-in.lt,
 :root[data-theme="dark"] .viz.ch .viz-svg text.ch-in.seq1, :root[data-theme="dark"] .viz.ch .viz-svg text.ch-in.seq2,
@@ -69,7 +62,6 @@
   :root:not([data-theme="light"]) .viz.ch .viz-svg text.ch-in.seq7 { fill: #0b0b0b; }
 }
 
-/* ── HTML-drawn kinds: tables, tiles, goals, big number ── */
 .ch-htable-scroll { overflow-x: auto; }
 .ch-htable table, .ch-sparks table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: var(--fs-xs); }
 .ch-htable th, .ch-htable td, .ch-sparks th, .ch-sparks td { padding: var(--s-6) var(--s-8); text-align: right; white-space: nowrap; }
@@ -126,5 +118,4 @@
 .ch-big-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-4) var(--s-12); }
 .ch-big .ch-spark { margin-top: var(--s-4); max-width: 100%; }
 .ch-big-note { color: var(--ink-3); font-size: var(--fs-xs); }
-/* forecast fan: the interval keys are areas, not lines */
 .viz.ch-fan .viz-legend li:nth-child(n + 3) i { width: 10px; height: 10px; border-radius: 3px; }

@@ -1,10 +1,3 @@
-//! One git worktree per task, so tasks in the same repo never write over each
-//! other. Created on a new branch from the latest the remote has for the
-//! checked-out branch (the local HEAD when it has commits of its own, or the
-//! remote can't be reached); merged back
-//! into whatever branch the repo has checked out; removed when the task is
-//! merged, thrown away or deleted (deleting keeps the branch so nothing is lost).
-
 use crate::engine::home;
 use serde::Serialize;
 use std::{path::Path, process::Command};
@@ -12,14 +5,10 @@ use std::{path::Path, process::Command};
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Worktree {
-    /// Top folder of the original repo.
     repo: String,
-    /// Where the worktree lives.
     path: String,
     branch: String,
-    /// Commit the branch started from (diffs are shown against it).
     base: String,
-    /// The task's folder relative to the repo top ("" = the top itself).
     sub: String,
 }
 
@@ -32,13 +21,9 @@ fn expand(p: &str) -> String {
 }
 
 thread_local! {
-    /// The job's space environment for the git commands of one call (see `with_env`).
     static ENV: std::cell::RefCell<Vec<(String, String)>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
-/// Run `f` with every git command in it using the space's environment (its git
-/// identity, GitHub login, ssh keys), so a commit or fetch in a company repo
-/// never goes out as the personal account.
 fn with_env<T>(env: Vec<(String, String)>, f: impl FnOnce() -> T) -> T {
     ENV.with(|e| *e.borrow_mut() = env);
     let out = f();
@@ -55,7 +40,6 @@ fn git_cmd(cwd: &str) -> Command {
     cmd
 }
 
-/// Run git; Ok(stdout) or Err(stderr, trimmed).
 fn run(cwd: &str, args: &[&str]) -> Result<String, String> {
     let out = git_cmd(cwd).args(args).output().map_err(|e| e.to_string())?;
     if out.status.success() {
@@ -66,7 +50,6 @@ fn run(cwd: &str, args: &[&str]) -> Result<String, String> {
     }
 }
 
-/// `git fetch` for the checked-out branch's remote, given up after `secs`.
 fn fetch(top: &str, secs: u64) -> bool {
     let remote = run(top, &["config", &format!("branch.{}.remote", run(top, &["rev-parse", "--abbrev-ref", "HEAD"]).unwrap_or_default())]).unwrap_or_else(|_| "origin".into());
     let Ok(mut child) = git_cmd(top)
@@ -92,8 +75,6 @@ fn fetch(top: &str, secs: u64) -> bool {
     }
 }
 
-/// Where a new task starts: the remote's tip of the checked-out branch when the
-/// local branch is only behind it (nothing of its own), else the local HEAD.
 fn start_point(top: &str) -> Result<String, String> {
     let head = run(top, &["rev-parse", "HEAD"]).map_err(|_| "커밋이 하나도 없어요".to_string())?;
     if run(top, &["rev-parse", "--abbrev-ref", "@{u}"]).is_err() || !fetch(top, 20) {
@@ -125,8 +106,6 @@ fn create(cwd: &str, dest: &str, branch: &str) -> Result<Worktree, String> {
     Ok(Worktree { repo: top, path: dest.to_string(), branch: branch.to_string(), base, sub })
 }
 
-/// Ondra's own notes (`.ondra/`) never go into the user's commits: list them in the
-/// repo's local exclude file (shared by its worktrees, never committed).
 fn keep_notes_out(top: &str) {
     let Ok(common) = run(top, &["rev-parse", "--path-format=absolute", "--git-common-dir"]) else { return };
     let file = Path::new(&common).join("info").join("exclude");
@@ -139,7 +118,6 @@ fn keep_notes_out(top: &str) {
     let _ = std::fs::write(&file, format!("{now}{sep}.ondra/\n"));
 }
 
-/// Commit everything left in the worktree. Ok(true) if a commit was made.
 fn commit_all(path: &str, message: &str) -> Result<bool, String> {
     run(path, &["add", "-A"])?;
     if run(path, &["diff", "--cached", "--quiet"]).is_ok() {
@@ -156,7 +134,7 @@ fn merge(repo: &str, path: &str, branch: &str, message: &str) -> Result<String, 
         return Err("원래 폴더가 브랜치에 있지 않아요 (detached HEAD)".into());
     }
     if run(repo, &["merge-base", "--is-ancestor", branch, "HEAD"]).is_ok() {
-        return Ok(target); // nothing new on the branch
+        return Ok(target);
     }
     if let Err(e) = run(repo, &["merge", "--no-edit", branch]) {
         let _ = run(repo, &["merge", "--abort"]);
@@ -165,11 +143,7 @@ fn merge(repo: &str, path: &str, branch: &str, message: &str) -> Result<String, 
     Ok(target)
 }
 
-/// Whether the job's work is already on the remote's main line (the job pushed
-/// and its PR was merged): nothing uncommitted, and HEAD is in the remote's
-/// default branch. Returns that branch ("origin/main"), or None.
 fn landed(path: &str) -> Option<String> {
-    // Ondra's own folder (job notes, memory) is not work left behind
     if !Path::new(path).is_dir() || !run(path, &["status", "--porcelain", "--", ".", ":(exclude).ondra"]).ok()?.is_empty() {
         return None;
     }
@@ -181,9 +155,6 @@ fn landed(path: &str) -> Option<String> {
     if run(path, &["merge-base", "--is-ancestor", "HEAD", &main]).is_ok() {
         return Some(main);
     }
-    // A squash, a rebase or a PR from another branch puts other commits on main with the
-    // same changes: every commit of ours has its twin there, or the files we changed
-    // read the same on main.
     let cherry = run(path, &["cherry", &main, "HEAD"]).ok()?;
     if !cherry.is_empty() && cherry.lines().all(|l| l.starts_with('-')) {
         return Some(main);
@@ -198,22 +169,18 @@ fn landed(path: &str) -> Option<String> {
     run(path, &args).ok().map(|_| main)
 }
 
-/// The job's branch is already merged on the remote: Some("origin/main").
 #[tauri::command]
 pub async fn worktree_landed(path: String, env: Option<Vec<(String, String)>>) -> Result<Option<String>, String> {
     blocking(move || Ok(with_env(env.unwrap_or_default(), || landed(&path)))).await
 }
 
 fn remove(repo: &str, path: &str, branch: &str, keep_branch: bool) -> Result<(), String> {
-    // a checkout of its own (.git in it), not a folder git would read as part of one further up
     let checkout = Path::new(path).join(".git").exists();
     if keep_branch && checkout {
         let _ = commit_all(path, "작업 중 저장");
     }
     if Path::new(path).exists() {
         if let Err(e) = run(repo, &["worktree", "remove", "--force", path]) {
-            // no longer a worktree, only what was written there after it went (a dev server's
-            // cache, an empty folder): delete the folder itself
             if checkout {
                 return Err(e);
             }
@@ -238,8 +205,6 @@ pub async fn worktree_create(cwd: String, dest: String, branch: String, env: Opt
     blocking(move || with_env(env.unwrap_or_default(), || create(&cwd, &dest, &branch))).await
 }
 
-/// Commit what is left in the worktree and merge its branch into the repo's current branch.
-/// Returns that branch's name. On conflict the merge is aborted and the error returned.
 #[tauri::command]
 pub async fn worktree_merge(repo: String, path: String, branch: String, message: String, env: Option<Vec<(String, String)>>) -> Result<String, String> {
     blocking(move || with_env(env.unwrap_or_default(), || merge(&repo, &path, &branch, &message))).await
@@ -273,7 +238,6 @@ mod tests {
         sh(&r, &["add", "-A"]);
         sh(&r, &["commit", "-q", "-m", "init"]);
 
-        // two tasks from the same subfolder, side by side
         let a = root.join("wt/a").display().to_string();
         let b = root.join("wt/b").display().to_string();
         let wa = create(&repo.join("app").display().to_string(), &a, "task/a").unwrap();
@@ -285,7 +249,6 @@ mod tests {
         std::fs::write(Path::new(&a).join("app/a.txt"), "one\ntwo\n").unwrap();
         std::fs::write(Path::new(&b).join("app/b.txt"), "bee\n").unwrap();
         assert_eq!(std::fs::read_to_string(repo.join("app/a.txt")).unwrap(), "one\n");
-        // the Changes panel sees committed + uncommitted work since the start
         run(&b, &["add", "-A"]).unwrap();
         run(&b, &["-c", "user.email=t@t", "-c", "user.name=t", "-c", "commit.gpgsign=false", "commit", "-q", "-m", "b"]).unwrap();
         let cb = crate::git::changes(&b, Some(&wb.base));
@@ -301,14 +264,12 @@ mod tests {
         remove(&wa.repo, &a, "task/a", false).unwrap();
         remove(&wb.repo, &b, "task/b", true).unwrap();
         assert!(!Path::new(&a).exists());
-        // written there after it went (a dev server's cache): removing again deletes the folder
         std::fs::create_dir_all(Path::new(&a).join(".vite")).unwrap();
         remove(&wa.repo, &a, "task/a", true).unwrap();
         assert!(!Path::new(&a).exists());
         assert!(run(&r, &["rev-parse", "--verify", "task/b"]).is_ok());
         assert!(run(&r, &["rev-parse", "--verify", "task/a"]).is_err());
 
-        // conflicting edits: second merge is refused and the repo stays clean
         let c = root.join("wt/c").display().to_string();
         let d = root.join("wt/d").display().to_string();
         create(&r, &c, "task/c").unwrap();
@@ -339,7 +300,6 @@ mod tests {
         git(&a, &["add", "-A"]);
         git(&a, &["commit", "-q", "-m", "one"]);
         git(&a, &["push", "-q", "-u", "origin", "main"]);
-        // someone else pushes; this clone is now behind
         let b = format!("{t}/b");
         git(&t, &["clone", "-q", &origin, &b]);
         for (k, v) in [("user.email", "t@t"), ("user.name", "t")] { git(&b, &["config", k, v]); }
@@ -349,7 +309,6 @@ mod tests {
         let tip = git(&b, &["rev-parse", "HEAD"]);
         let w = create(&a, &format!("{t}/w"), "task/x").unwrap();
         assert_eq!(w.base, tip);
-        // with a commit of its own, the local HEAD is kept
         std::fs::write(format!("{a}/g"), "3").unwrap();
         git(&a, &["add", "-A"]);
         git(&a, &["commit", "-q", "-m", "mine"]);
@@ -381,7 +340,6 @@ mod tests {
         assert_eq!(landed(&wt), None, "not on the remote yet");
         sh(&wt, &["push", "-q", "origin", "job:main"]);
         assert_eq!(landed(&wt).as_deref(), Some("origin/main"));
-        // Ondra's own notes in the folder are not work left behind
         std::fs::create_dir_all(root.join("wt/.ondra")).unwrap();
         std::fs::write(root.join("wt/.ondra/note.md"), "x").unwrap();
         assert_eq!(landed(&wt).as_deref(), Some("origin/main"));
@@ -411,7 +369,6 @@ mod tests {
         sh(&wt, &["add", "g.txt"]);
         sh(&wt, &[&id[..], &["commit", "-q", "-m", "two"]].concat());
         assert_eq!(landed(&wt), None, "not on the remote yet");
-        // squashed into one commit on main by someone else (a PR from another branch)
         std::fs::write(repo.join("f.txt"), "x").unwrap();
         std::fs::write(repo.join("g.txt"), "y").unwrap();
         sh(&r, &["add", "-A"]);

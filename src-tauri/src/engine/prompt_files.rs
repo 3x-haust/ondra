@@ -1,11 +1,9 @@
 use std::{fs, io::{self, Write}, path::Path};
 use tempfile::NamedTempFile;
 
-/// Pi accepts a filename for each --append-system-prompt (including on resource reload).
-/// Keep each section separate, in order; no prompt text goes in the Windows command line.
 pub(super) fn prepare(args: &mut [String], local_app_data: &Path) -> io::Result<Vec<NamedTempFile>> {
     let mut files = Vec::new();
-    let dir = local_app_data.join("engine-prompts"); // inherits the user's LocalAppData ACL, never the job's cwd or %TEMP%
+    let dir = local_app_data.join("engine-prompts");
     let mut it = args.iter_mut();
     while let Some(arg) = it.next() {
         if arg != "--append-system-prompt" { continue; }
@@ -17,8 +15,7 @@ pub(super) fn prepare(args: &mut [String], local_app_data: &Path) -> io::Result<
             #[cfg(windows)]
             {
                 use std::os::windows::fs::OpenOptionsExt;
-                // Read sharing for the engine; delete on the last handle close even if Ondra crashes.
-                opts.share_mode(0x1 | 0x4).custom_flags(0x04000000); // FILE_SHARE_READ | DELETE, FILE_FLAG_DELETE_ON_CLOSE
+                opts.share_mode(0x1 | 0x4).custom_flags(0x04000000);
             }
             #[cfg(unix)]
             { use std::os::unix::fs::OpenOptionsExt; opts.mode(0o600); }

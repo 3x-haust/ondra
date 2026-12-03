@@ -1,6 +1,3 @@
-//! Remote control: runs the `ondra-remote` helper (Ondra's own private network, see
-//! remote/host) while this Mac is connected to other devices, passes its events to the
-//! window as "remote" and the window's commands to it.
 use std::{
     io::{BufRead, BufReader, Write},
     process::{Child, ChildStdin, Command, Stdio},
@@ -15,7 +12,6 @@ struct Running {
 
 static HELPER: Mutex<Option<Running>> = Mutex::new(None);
 
-/// Start the helper (if it isn't running). Its events arrive as "remote".
 #[tauri::command]
 pub fn remote_start(app: AppHandle) -> Result<(), String> {
     let mut slot = HELPER.lock().map_err(|e| e.to_string())?;
@@ -48,7 +44,6 @@ pub fn remote_start(app: AppHandle) -> Result<(), String> {
     Ok(())
 }
 
-/// One command to the helper ({"cmd":"send","conn":1,"data":{…}} …).
 #[tauri::command]
 pub fn remote_cmd(cmd: serde_json::Value) -> Result<(), String> {
     let mut slot = HELPER.lock().map_err(|e| e.to_string())?;
@@ -62,24 +57,19 @@ fn devices_file(app: &AppHandle) -> std::path::PathBuf {
     crate::engine::data_dir(app).join("remote").join("devices.json")
 }
 
-/// The Macs allowed in, read from the helper's own list: shown even while it isn't running.
 #[tauri::command]
 pub fn remote_devices(app: AppHandle) -> serde_json::Value {
     let list = std::fs::read(devices_file(&app)).ok().and_then(|b| serde_json::from_slice(&b).ok());
     list.filter(serde_json::Value::is_array).unwrap_or_else(|| serde_json::json!([]))
 }
 
-/// The list without that Mac (a list that can't be read counts as empty).
 fn forget_in(bytes: &[u8], id: &str) -> Vec<serde_json::Value> {
     let list: Vec<serde_json::Value> = serde_json::from_slice(bytes).unwrap_or_default();
     list.into_iter().filter(|d| d.get("id").and_then(|v| v.as_str()) != Some(id)).collect()
 }
 
-/// Forget a Mac allowed in. The running helper does it (it holds the list and cuts that Mac
-/// off); when it isn't running the file is changed here. The new list, when changed here.
 #[tauri::command]
 pub fn remote_forget(app: AppHandle, id: String) -> Result<Option<serde_json::Value>, String> {
-    // held throughout, so the helper can't start (and read the old file) halfway
     let mut slot = HELPER.lock().map_err(|e| e.to_string())?;
     if let Some(r) = slot.as_mut() {
         if r.child.try_wait().ok().flatten().is_none() {
@@ -99,7 +89,6 @@ pub fn remote_forget(app: AppHandle, id: String) -> Result<Option<serde_json::Va
     Ok(Some(serde_json::Value::Array(list)))
 }
 
-/// The computer name shown to the peer approving a connection.
 #[tauri::command(async)]
 pub fn remote_host_name() -> String {
     #[cfg(windows)]
@@ -124,8 +113,6 @@ static AWAKE: Mutex<Option<Child>> = Mutex::new(None);
 #[cfg(windows)]
 mod power;
 
-/// Keep this computer from sleeping while others may work on it, never longer than this app runs:
-/// a Windows power request, a `caffeinate` (on power only) or a `systemd-inhibit` lock.
 #[tauri::command]
 pub fn remote_awake(on: bool) -> Result<(), String> {
     #[cfg(windows)]
@@ -147,7 +134,6 @@ fn keep_awake(on: bool) -> Result<(), String> {
         let mut cmd = Command::new("/usr/bin/caffeinate");
         #[cfg(target_os = "macos")]
         cmd.args(["-s", "-i", "-w", &pid]);
-        // holds the lock until `tail` sees this app exit
         #[cfg(target_os = "linux")]
         let mut cmd = Command::new("systemd-inhibit");
         #[cfg(target_os = "linux")]
@@ -173,7 +159,6 @@ mod tests {
         let rest = forget_in(file, "a");
         assert_eq!(rest.len(), 1);
         assert_eq!(rest[0]["id"], "b");
-        // its other fields stay as the helper wrote them
         assert_eq!(rest[0]["lastSeen"], 2);
         assert_eq!(forget_in(file, "zzz").len(), 2);
         assert!(forget_in(b"not json", "a").is_empty());

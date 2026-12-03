@@ -2,7 +2,6 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-// the engine provides typebox at run time; the schemas don't matter here
 vi.mock("typebox", () => ({ Type: new Proxy({}, { get: () => () => ({}) }) }));
 import { browserSearch, Cache, onTopic, Pace, passages, type Run } from "./web";
 
@@ -14,7 +13,7 @@ describe("Pace", () => {
     const sleep = async (ms: number) => void (now += ms);
     const d = dir();
     const a = new Pace(d, 2000, () => now, sleep);
-    const b = new Pace(d, 2000, () => now, sleep); // another job: same folder, own object
+    const b = new Pace(d, 2000, () => now, sleep);
     expect(await a.turn()).toBe(true);
     const before = now;
     expect(await b.turn()).toBe(true);
@@ -111,14 +110,12 @@ describe("web_lookup on a computer without ondra-browser", () => {
   it("doesn't try a browser tab when the engine refuses, nor point to one", async () => {
     vi.useFakeTimers();
     vi.resetModules();
-    // its own pace and cache folder, and a PATH without the browser
     vi.stubEnv("TMPDIR", dir());
     vi.stubEnv("PATH", dir());
     const ran: string[] = [];
     vi.doMock("node:child_process", () => ({
       execFile: (file: string, _args: string[], _o: unknown, done: (err: Error | null, out: string, errOut: string) => void) => {
         ran.push(file);
-        // the engine turns every search away; no program but curl is there
         if (file.endsWith("curl")) done(null, "\n@@ondra@@429 text/html", "");
         else done(Object.assign(new Error(`spawn ${file} ENOENT`), { code: "ENOENT" }), "", "");
         return { stdin: { end() {} }, kill() {} };

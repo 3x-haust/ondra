@@ -51,7 +51,6 @@ const ids = (r: { hits: Task[] }) => r.hits.map((t) => t.id);
 describe("jobs_search", () => {
   it("finds jobs by name in this space only, any status, age or project, subagents with their parent", () => {
     const r = searchJobs(main, "리디자인", { now: NOW });
-    // the title hit first; the subagent only mentions it in its ask; the other space and quick answers never
     expect(ids(r)).toEqual(["t-redesign", "t-review"]);
     expect(jobLine(taskById("t-review")!, NOW)).toContain('(subagent of t-guest "비로그인 먼저 쓰기")');
     expect(ids(searchJobs(main, "비로그인에 전달", { now: NOW }))[0]).toBe("t-guest");
@@ -118,7 +117,6 @@ describe("job_read", () => {
     const sibling = callerOf("t-review")!;
     expect(readJob(sibling, taskById("t-redesign")!)).not.toContain("진행 상황");
     expect(readJob(sibling, taskById("t-redesign")!)).toContain("this is its record");
-    // its own fork is its to read
     setState("tasks", (t) => t.id === "t-guest", "entries", [said("부모의 진행 상황")]);
     expect(readJob(sibling, taskById("t-guest")!)).toContain("부모의 진행 상황");
   });
@@ -142,7 +140,6 @@ describe("job_tell", () => {
     const r = tellJob(callerOf("t-wait")!, "t-guest", "배너는 내가 맡을게요");
     expect(r).toMatchObject({ ok: true, line: "delivered" });
     expect(taskById("t-guest")!.queue ?? []).toHaveLength(0);
-    // the thread shows the words and who sent them
     const e = taskById("t-guest")!.entries.slice(-1)[0]!;
     expect(e).toMatchObject({ kind: "user", text: "배너는 내가 맡을게요", by: "t-wait" });
     expect(tellJob(callerOf("t-wait")!, "t-guest", "지금 봐줘", { now: true }).line).toBe("delivered");
@@ -159,7 +156,6 @@ describe("job_tell", () => {
     expect(taskById("t-old")!).toMatchObject({ status: "queued", inbox: ["다시 해봐요"] });
     expect(taskById("t-old")!.entries.slice(-1)[0]).toMatchObject({ kind: "user", by: "main" });
 
-    // another project's finished job is read, not started up again
     const cross = tellJob(callerOf("t-guest")!, "t-redesign", "모바일 히어로도 손봐줘요");
     expect(cross).toMatchObject({ ok: false });
     expect(cross.line).toContain("job_read t-redesign");
@@ -182,7 +178,6 @@ describe("job_tell", () => {
     expect(tellJob(a, "w-redesign", "hi").ok).toBe(false);
     expect(tellJob(a, "t-answer", "hi").ok).toBe(false);
 
-    // a burst from one job
     for (let i = 0; i < TELL_PER_MIN; i++) expect(tellJob(a, "t-review", `${i}`, { at: NOW + i }).ok).toBe(true);
     expect(tellJob(a, "t-review", "more", { at: NOW + 10 }).line).toContain(`${TELL_PER_MIN} messages in the last minute`);
   });
@@ -215,7 +210,6 @@ describe("main and the bridge", () => {
   });
 
   it("appends to a job main found with jobs_search, not only listed ones", async () => {
-    // a subagent and a finished job of another project, days old: not in main's fork list
     markAlive(agentOf("t-review"));
     const out = await applyRoutes("home~p-app", [
       { kind: "append", taskId: "t-review", message: "비로그인 화면도 봐주세요" },
@@ -226,7 +220,6 @@ describe("main and the bridge", () => {
     expect(out[1].kind).toBe("new");
     const next = taskById((out[1] as { taskId: string }).taskId)!;
     expect(next.follows).toBe("t-redesign");
-    // main's own follow-up isn't marked as sent by someone: it is the user's request
     expect(next.entries[0]).not.toHaveProperty("by");
   });
 

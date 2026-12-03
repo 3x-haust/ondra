@@ -1,6 +1,3 @@
-// Maps, all offline (no tiles, no network): world and 시도 choropleths, the 시도
-// tile grid, bubble (symbol) maps, dot density, great-circle connections and flow maps.
-// Shapes: world-atlas 110m (Natural Earth, public domain) and layout/krSido.ts.
 import { createMemo, createResource, For, Show, type JSX } from "solid-js";
 import { geoCentroid, geoEqualEarth, geoMercator, geoPath, type GeoProjection } from "d3-geo";
 import { feature } from "topojson-client";
@@ -14,7 +11,6 @@ import { Empty, FS_SM, Ramp, Safe, fit, onFillStyle, tw, val } from "./ui";
 type Feat = { type: "Feature"; id?: string; properties: { name?: string; code?: string }; geometry: any };
 type MapKind = "world" | "korea";
 
-// ───────────── shapes (loaded once, lazily, from the bundle)
 let worldP: Promise<Feat[]> | undefined;
 let koreaP: Promise<Feat[]> | undefined;
 const loadWorld = () =>
@@ -29,12 +25,10 @@ const useShapes = (kind: () => MapKind) => {
   return r;
 };
 
-/** a projection fitted to the width, and the height the map then needs */
 function fitMap(kind: MapKind, feats: Feat[], w: number, maxH: number, opt: { rotate?: number; side?: number } = {}): { proj: GeoProjection; h: number } {
   const fc = { type: "FeatureCollection", features: feats } as any;
   if (kind === "korea") {
     const side = opt.side ?? 0;
-    // as tall as the map is at this width (no empty band), within 220..maxH
     const probe = geoMercator().fitWidth(Math.max(40, w - 2 * side - 12), fc);
     const [[, y0], [, y1]] = geoPath(probe).bounds(fc);
     const h = Math.round(Math.max(220, Math.min(maxH, y1 - y0 + 12)));
@@ -46,7 +40,6 @@ function fitMap(kind: MapKind, feats: Feat[], w: number, maxH: number, opt: { ro
   return { proj, h: Math.ceil(y1 - y0 + 4) };
 }
 
-/** where a region's label goes: the centroid of its largest piece (so France sits in Europe) */
 function labelAt(path: ReturnType<typeof geoPath>, f: Feat): [number, number] {
   const g = f.geometry;
   if (g?.type !== "MultiPolygon") return path.centroid(f as any) as [number, number];
@@ -60,7 +53,6 @@ function labelAt(path: ReturnType<typeof geoPath>, f: Feat): [number, number] {
   return path.centroid(best) as [number, number];
 }
 
-/** which map: given, or Korea when every place is a 시도 / inside Korea's box */
 function pickMap(given: unknown, places: { region?: string; ll?: [number, number] }[]): MapKind {
   if (given === "korea" || given === "kr" || given === "한국") return "korea";
   if (given === "world" || given === "세계") return "world";
@@ -68,7 +60,6 @@ function pickMap(given: unknown, places: { region?: string; ll?: [number, number
   return places.length && places.every((p) => (p.ll ? inKorea(p.ll) : !!p.region && !!sidoCode(p.region))) ? "korea" : "world";
 }
 
-/** the feature key an item's region matches: 시도 code or world-atlas name */
 const regionKey = (kind: MapKind, raw: unknown) => (kind === "korea" ? sidoCode(raw) : countryName(raw));
 const featKey = (kind: MapKind, f: Feat) => (kind === "korea" ? f.properties.code : f.properties.name);
 const featName = (kind: MapKind, f: Feat) => (kind === "korea" ? SIDO[f.properties.code ?? ""]?.[0] ?? "" : countryKo(f.properties.name ?? ""));
@@ -86,13 +77,11 @@ function valued(kind: MapKind, raw: unknown): Valued[] {
   return [...out.values()];
 }
 
-/** colour for a value: classes from layout/geo classify (quantile when skewed, diverging around 0) */
 function scaleOf(vs: number[]) {
   const c = classify(vs);
   return { ...c, diverging: c.kind === "diverging", color: (v: number) => (c.kind === "diverging" ? div(c.t(v)) : seq(c.t(v))) };
 }
 
-/** maps overlap marks everywhere, so only three colours stay apart: the rest fold into "기타" grey */
 const gslot = (i: number) => (i < 0 ? 0 : i < 3 ? i : 8);
 const groupLegend = (gs: string[]) => [...gs.slice(0, 3).map((g, i) => ({ label: g, color: series(i) })), ...(gs.length > 3 ? [{ label: t("기타"), color: series(8) }] : [])];
 
@@ -119,9 +108,8 @@ const MapFrame = (p: { label?: string; kind: MapKind; feats: Feat[] | undefined;
   </Frame>
 );
 
-// ───────────── choropleths
-const METRO_W = ["28", "11", "50", "30", "29"]; // labelled in the left column
-const METRO_E = ["27", "31", "26"]; // right column
+const METRO_W = ["28", "11", "50", "30", "29"];
+const METRO_E = ["27", "31", "26"];
 const calloutW = (w: number) => (w >= 300 ? Math.min(64, w * 0.17) : 0);
 
 function Choropleth(b: MapB & { kind: MapKind }) {
@@ -139,7 +127,6 @@ function Choropleth(b: MapB & { kind: MapKind }) {
           const side = korea() ? calloutW(w) : 0;
           const metro = new Set(side ? [...METRO_W, ...METRO_E] : []);
           const [[mx0], [mx1]] = path.bounds({ type: "FeatureCollection", features: fs } as any);
-          // labels inside regions: Korea's provinces (and metros when there is no callout room); the world's biggest few
           const labels = fs
             .map((f) => {
               const key = featKey(b.kind, f) ?? "";
@@ -155,7 +142,6 @@ function Choropleth(b: MapB & { kind: MapKind }) {
               return { d, name, v, x: cx, y: cy, rect: { x: cx - tw1 / 2, y: cy - 13, w: tw1, h: 26, rank: (d.em ? 1e12 : 0) + (korea() ? area : Math.abs(d.value) * 1e3 + area) } };
             })
             .filter(Boolean) as { d: Valued; name: string; v: string; x: number; y: number; rect: any }[];
-          // metro callouts: a column each side, in map order top to bottom, leader line to the city
           const callouts: { name: string; v: string; d: Valued; x: number; y: number; ax: number; ay: number; left: boolean }[] = [];
           for (const [codes, left] of [[METRO_W, true], [METRO_E, false]] as const) {
             if (!side) break;
@@ -269,7 +255,6 @@ defineViz<MapB>({
   ],
 });
 
-// ───────────── 시도 tile grid
 function KoreaTiles(b: MapB) {
   const data = createMemo(() => valued("korea", b.items));
   const tip = useTip();
@@ -336,7 +321,6 @@ defineViz<MapB>({
   ],
 });
 
-// ───────────── places (points by lat/lon, a 시도 or a country)
 interface Place { id: string; label: string; ll?: [number, number]; region?: string; value?: number; group?: string; note?: string; em?: boolean }
 function placesOf(raw: unknown): Place[] {
   const out: Place[] = [];
@@ -347,7 +331,6 @@ function placesOf(raw: unknown): Place[] {
   }
   return out;
 }
-/** screen point for a place: its lat/lon, else the centroid of its 시도 / country */
 function locate(kind: MapKind, feats: Feat[], proj: GeoProjection, p: Place): [number, number] | undefined {
   const ll = p.ll ?? (() => {
     const key = regionKey(kind, p.region);
@@ -358,9 +341,7 @@ function locate(kind: MapKind, feats: Feat[], proj: GeoProjection, p: Place): [n
   return xy && Number.isFinite(xy[0]) ? (xy as [number, number]) : undefined;
 }
 
-/** two reference circles drawn on the map's bottom-left, at the map's own scale */
 const SizeKey = (p: { max: number; R: number; h: number; unit?: string }) => {
-  /** the largest 1-significant-digit value not above v (48,200 → 40,000) */
   const nice = (v: number) => {
     const k = Math.pow(10, Math.floor(Math.log10(Math.max(v, 1e-9))));
     return Math.floor(v / k) * k;
@@ -384,7 +365,6 @@ const SizeKey = (p: { max: number; R: number; h: number; unit?: string }) => {
   );
 };
 
-// ───────────── bubble (symbol) map
 function BubbleMap(b: MapB) {
   const ps = createMemo(() => placesOf(b.items).filter((p) => p.value !== undefined && p.value > 0));
   const kind = createMemo(() => pickMap(b.map, ps()));
@@ -469,7 +449,6 @@ defineViz<MapB>({
   ],
 });
 
-// ───────────── dot density
 function DotMap(b: MapB) {
   const items = createMemo(() =>
     arr(b.items)
@@ -482,7 +461,6 @@ function DotMap(b: MapB) {
   const tip = useTip();
   const groups = createMemo(() => [...new Set(items().map((i) => i.group).filter(Boolean))] as string[]);
   const total = () => items().reduce((s, i) => s + i.value, 0);
-  /** units per dot: about 1,500 dots in all, rounded to 1/2/5 × 10^k */
   const per = () => {
     if (b.per && b.per > 0) return b.per;
     const raw = total() / 1500;
@@ -501,7 +479,6 @@ function DotMap(b: MapB) {
       const g = it.group ? groups().indexOf(it.group) : 0;
       for (const ll of dotsIn(f, n, hash(`${key}|${it.group ?? ""}`))) out.push({ ll, g, key: key as string });
     }
-    // interleave groups so no colour sits on top of another everywhere
     return out.sort((a, c) => hash(`${a.ll[0]}${a.ll[1]}`) - hash(`${c.ll[0]}${c.ll[1]}`));
   });
   return (
@@ -572,7 +549,6 @@ defineViz<MapB>({
   ],
 });
 
-// ───────────── connections (great circles) and flows (directed arcs)
 function Routes(b: MapB & { flow: boolean }) {
   const places = createMemo(() => placesOf(b.places));
   const links = createMemo(() =>
@@ -581,7 +557,6 @@ function Routes(b: MapB & { flow: boolean }) {
       .map((l) => ({ from: l.from, to: l.to, value: toNum(l.value), em: !!(l.em || l.highlight), note: toStr(l.note) }))
       .filter((l) => l.from != null && l.to != null),
   );
-  // an end is a place id, a 시도 / country name, or {lat, lon}
   const endOf = (raw: unknown): Place | undefined => {
     if (isObj(raw)) return placesOf([raw])[0];
     const s = toStr(raw);
@@ -592,7 +567,6 @@ function Routes(b: MapB & { flow: boolean }) {
   const kind = createMemo(() => pickMap(b.map, ends().flatMap(([a, c]) => [a, c]).filter(Boolean).map((p) => ({ ll: p!.ll, region: p!.region }))));
   const feats = useShapes(kind);
   const tip = useTip();
-  /** the world map turns to the middle of the places (a hub in Asia puts the Pacific in the centre) */
   const centerLon = () => {
     const ls = ends().flatMap(([a, c]) => [a, c]).map((p) => p?.ll?.[0]).filter((x): x is number => x !== undefined);
     if (!ls.length) return 0;

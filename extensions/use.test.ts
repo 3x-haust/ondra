@@ -51,7 +51,6 @@ describe("use: Ondra's tools called by name in one step", () => {
     expect(executeTool).not.toHaveBeenCalled();
     await def.execute("c1", { tool: "mcp__docs__find", args: { q: "x" } }, undefined, undefined, { executeTool });
     expect(executeTool).toHaveBeenCalledWith("mcp__docs__find", { q: "x" }, expect.anything());
-    // the engine waits for that server before the call
     expect(def.reachesTools({ tool: "mcp__docs" })).toEqual(["mcp__docs"]);
   });
 });

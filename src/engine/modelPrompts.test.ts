@@ -4,7 +4,6 @@ import { SUB_SYSTEM, TASK_SYSTEM } from "./prompts";
 
 const count = (s: string, part: string) => s.split(part).length - 1;
 
-// a model id for every family Senpi / oh-my-openagent tune, as providers write them
 const IDS: Record<string, string[]> = {
   "openai-codex/gpt-6-astra": ["gpt-6"],
   "openai/gpt-6.1-sol-fast": ["gpt-6"],
@@ -32,7 +31,6 @@ const IDS: Record<string, string[]> = {
   "devin/swe-2-high": ["mechanics", "kimi-k3"],
   "xai/grok-4.7": ["mechanics", "grok"],
   "google/gemini-4-argon": ["mechanics", "gemini"],
-  // the shared text as it is
   "ollama/gpt-oss:20b": [],
   "minimax-m2.7": [],
   "": [],
@@ -74,20 +72,18 @@ describe("model prompts", () => {
     expect(gpt).toContain("never a harness, runner, helper app or checker script built to verify");
     expect(gpt).toContain("a prompt, doc, mockup or visual change gets none");
     expect(gpt).toContain("no extra verification pass");
-    // GPT-5.6's own preset asks for a real check: it keeps the shared verification
     expect(forModel(TASK_SYSTEM, "gpt-5.6-sol")).not.toContain("never a harness");
     const claude = forModel(TASK_SYSTEM, "claude-opus-5-5").replace(/\s+/g, " ");
     expect(claude).toContain("the exact command you ran here, copied as it was");
     expect(claude).toContain("read the SKILL.md before the first step");
     expect(claude).toContain("When the plan check or the review below applies, it is required");
     expect(claude).toContain("never end the turn with text");
-    // Kimi K3 acts on its own too readily: the mechanics, not the required review
     expect(forModel(TASK_SYSTEM, "kimi-k3")).not.toContain("it is required");
   });
 
   it("keeps each model's prompts near the shared budget", () => {
     for (const id of Object.keys(IDS)) {
-      expect(forModel(TASK_SYSTEM, id).length, id).toBeLessThan(24_650); // + plain writing (ASD-STE100), ask fields, live cards
+      expect(forModel(TASK_SYSTEM, id).length, id).toBeLessThan(24_650);
       expect(forModel(SUB_SYSTEM, id).length, id).toBeLessThan(9_200);
     }
   });

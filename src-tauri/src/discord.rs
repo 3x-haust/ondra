@@ -1,14 +1,3 @@
-//! The agent on Discord: a bot connection held here, in the native process.
-//!
-//! The bot token lives in the secrets vault (keychain, account `@discord/bot`): not a secret's
-//! name a job can be given (those are `NAME` or `<project>/NAME`), so no job's engine ever gets
-//! it, and the page never reads it back (only whether one is set).
-//!
-//! `discord_start` holds the gateway (websocket) open: hello → identify (or resume) → heartbeat,
-//! reconnecting with a back-off when it drops. Each message the bot can see comes to the page as
-//! a `discord` event; the page decides whether it is for the agent and answers through
-//! `discord_send`. The page can't do this itself: its CSP allows no connection to Discord.
-
 use futures_util::{SinkExt, StreamExt};
 use serde::Serialize;
 use serde_json::{json, Value};
@@ -19,15 +8,10 @@ use tokio_tungstenite::tungstenite::Message;
 
 const API: &str = "https://discord.com/api/v10";
 const GATEWAY: &str = "wss://gateway.discord.gg/?v=10&encoding=json";
-/// where the token is kept in the secrets vault
 pub const TOKEN_ITEM: &str = "@discord/bot";
-/// GUILDS | GUILD_MESSAGES | DIRECT_MESSAGES | MESSAGE_CONTENT
-// guilds, guild messages, guild typing, DMs, DM typing, message content
 const INTENTS: u64 = (1 << 0) | (1 << 9) | (1 << 11) | (1 << 12) | (1 << 14) | (1 << 15);
-/// a Discord message holds at most this many characters
 const MAX_LEN: usize = 2000;
 
-/// the running connection (a new start ends the old one)
 static RUN: Mutex<Option<tauri::async_runtime::JoinHandle<()>>> = Mutex::new(None);
 
 #[derive(Serialize, Clone, Debug, PartialEq)]
@@ -35,7 +19,6 @@ pub struct Author {
     pub id: String,
     pub name: String,
     pub bot: bool,
-    /// the account name ("@...") when it isn't the name shown, so "@that" can be made a mention
     #[serde(skip_serializing_if = "Option::is_none")]
     pub user: Option<String>,
 }
@@ -44,25 +27,18 @@ pub struct Author {
 pub struct Incoming {
     pub id: String,
     pub channel: String,
-    /// none in a DM
     pub guild: Option<String>,
     pub author: Author,
     pub content: String,
-    /// user ids mentioned
     pub mentions: Vec<String>,
-    /// the author of the message this one replies to
     pub reply_to: Option<String>,
-    /// the message this one replies to
     pub reply_msg: Option<String>,
-    /// attachment links (images, files)
     pub files: Vec<String>,
     pub at: String,
-    /// the app that sent it (an app's own webhook or interaction): the bot's id on what it said as someone else
     #[serde(skip_serializing_if = "Option::is_none")]
     pub app: Option<String>,
 }
 
-/// A MESSAGE_CREATE's `d` as the page gets it; None for what isn't a message.
 pub fn incoming(d: &Value) -> Option<Incoming> {
     let s = |v: &Value| v.as_str().map(str::to_string);
     let author = d.get("author")?;
@@ -74,12 +50,10 @@ pub fn incoming(d: &Value) -> Option<Incoming> {
         author: Author { id: s(&author["id"])?, user: s(&author["username"]).filter(|u| *u != name), name, bot: author["bot"].as_bool().unwrap_or(false) },
         content: s(&d["content"]).unwrap_or_default(),
         mentions: d["mentions"].as_array().map(|a| a.iter().filter_map(|m| s(&m["id"])).collect()).unwrap_or_default(),
-        // a reply to what the bot said as someone else (its webhook) is a reply to the bot
         reply_to: (if d["referenced_message"]["webhook_id"].is_string() { d["referenced_message"]["application_id"].as_str() } else { None })
             .or(d["referenced_message"]["author"]["id"].as_str())
             .map(str::to_string),
         reply_msg: d["message_reference"]["message_id"].as_str().or(d["referenced_message"]["id"].as_str()).map(str::to_string),
-        // its own pictures and files, and those of a message it forwards
         files: std::iter::once(&d["attachments"])
             .chain(d["message_snapshots"].as_array().into_iter().flatten().map(|x| &x["message"]["attachments"]))
             .filter_map(|a| a.as_array())
@@ -91,7 +65,6 @@ pub fn incoming(d: &Value) -> Option<Incoming> {
     })
 }
 
-/// Split a long answer into Discord-sized pieces, at a line break when there is one.
 pub fn pieces(text: &str) -> Vec<String> {
     let mut out = Vec::new();
     let mut rest = text.trim();
@@ -108,7 +81,6 @@ pub fn pieces(text: &str) -> Vec<String> {
     out
 }
 
-/// What the page is told: a message, the bot's own identity once connected, or why it stopped.
 fn emit(app: &AppHandle, ev: Value) {
     let _ = app.emit("discord", ev);
 }
@@ -140,7 +112,6 @@ async fn rest(method: reqwest::Method, path: &str, body: Option<Value>) -> Resul
         let res = req.send().await.map_err(|e| format!("디스코드에 닿지 못했어요: {e}"))?;
         let status = res.status();
         let text = res.text().await.unwrap_or_default();
-        // rate limited: wait as told, once or twice
         if status.as_u16() == 429 {
             let wait = serde_json::from_str::<Value>(&text).ok().and_then(|v| v["retry_after"].as_f64()).unwrap_or(1.0);
             tokio::time::sleep(Duration::from_secs_f64(wait.min(10.0))).await;
@@ -167,8 +138,6 @@ pub async fn discord_token_set(token: String) -> Result<(), String> {
     .await?
 }
 
-/// Use a saved secret (Settings › 시크릿, by name) as the bot token: the value moves here, natively,
-/// so an agent that set it up for the user never sees it.
 #[tauri::command]
 pub async fn discord_token_from_secret(name: String) -> Result<(), String> {
     crate::secrets::off_main(move || {
@@ -183,11 +152,9 @@ pub async fn discord_token_has() -> bool {
     crate::secrets::off_main(|| token().is_ok()).await.unwrap_or(false)
 }
 
-/// Send `text` to a channel, as a reply to `reply_to` when given; the ids of what was sent.
 #[tauri::command]
 pub async fn discord_send(channel: String, text: String, reply_to: Option<String>, pings: Option<Vec<String>>) -> Result<Vec<String>, String> {
     let mut ids = Vec::new();
-    // only the people it tagged by id are notified (never @everyone or a role)
     let users: Vec<String> = pings.unwrap_or_default().into_iter().filter(|x| !x.is_empty() && x.chars().all(|c| c.is_ascii_digit())).take(100).collect();
     for (i, piece) in pieces(&text).into_iter().enumerate() {
         let mut body = json!({ "content": piece, "allowed_mentions": { "parse": [], "users": users, "replied_user": false } });
@@ -202,7 +169,6 @@ pub async fn discord_send(channel: String, text: String, reply_to: Option<String
     Ok(ids)
 }
 
-/// Who owns the bot's application (a team's owner for a team app): the user, when they made the bot.
 #[tauri::command]
 pub async fn discord_owner() -> Result<Option<String>, String> {
     let app = rest(reqwest::Method::GET, "/oauth2/applications/@me", None).await?;
@@ -213,22 +179,18 @@ pub fn owner_of(app: &Value) -> Option<String> {
     app["team"]["owner_user_id"].as_str().or(app["owner"]["id"].as_str()).map(str::to_string)
 }
 
-/// A reaction on a message (👀: "got it", without a line that only says so).
 #[tauri::command]
 pub async fn discord_react(channel: String, message: String, emoji: String) -> Result<(), String> {
     let e: String = emoji.bytes().map(|b| format!("%{b:02X}")).collect();
     rest(reqwest::Method::PUT, &format!("/channels/{channel}/messages/{message}/reactions/{e}/@me"), None).await.map(|_| ())
 }
 
-/// Its own reaction taken off (👀 once the message is answered).
 #[tauri::command]
 pub async fn discord_unreact(channel: String, message: String, emoji: String) -> Result<(), String> {
     let e: String = emoji.bytes().map(|b| format!("%{b:02X}")).collect();
     rest(reqwest::Method::DELETE, &format!("/channels/{channel}/messages/{message}/reactions/{e}/@me"), None).await.map(|_| ())
 }
 
-/// A file on Discord's own hosts (an attachment's link), and the name it is saved under; any
-/// other link is never fetched.
 fn discord_file(url: &str) -> Option<String> {
     let rest = url.strip_prefix("https://")?;
     let (host, path) = rest.split_once('/')?;
@@ -240,8 +202,6 @@ fn discord_file(url: &str) -> Option<String> {
     Some(if name.trim_matches('.').is_empty() { "file".into() } else { name })
 }
 
-/// A picture or file sent to it, saved where the page's pasted pictures go, so the model
-/// reads it as a file instead of getting a link it can't open.
 #[tauri::command]
 pub async fn discord_save_file(app: AppHandle, url: String) -> Result<String, String> {
     let name = discord_file(&url).ok_or("디스코드 파일 링크가 아니에요")?;
@@ -264,16 +224,11 @@ pub async fn discord_save_file(app: AppHandle, url: String) -> Result<String, St
     Ok(path.to_string_lossy().into_owned())
 }
 
-/// Take back what the bot said (the user asked it to: "그거 지워").
 #[tauri::command]
 pub async fn discord_delete(channel: String, message: String) -> Result<(), String> {
     rest(reqwest::Method::DELETE, &format!("/channels/{channel}/messages/{message}"), None).await.map(|_| ())
 }
 
-// ── the server itself, for the agent's own hands (engine/discordHands.ts): which servers it is
-// in, their channels, and making or removing a channel. Needs the bot's Manage Channels permission.
-
-/// A channel as the agent sees it: id, name, kind, the category it is under, its topic.
 pub fn channel_brief(v: &Value) -> Value {
     let kind = match v["type"].as_u64() {
         Some(0) => "text",
@@ -301,11 +256,8 @@ pub async fn discord_channels(guild: String) -> Result<Vec<Value>, String> {
     Ok(list)
 }
 
-/// See, send, read history, react: what a member of a private channel gets.
 const MEMBER: u64 = (1 << 10) | (1 << 11) | (1 << 16) | (1 << 6);
 
-/// The body that makes a channel. `only`: user ids that alone may see it (the bot is added), so
-/// work posted there stays between the user and the agent.
 pub fn channel_body(guild: &str, name: &str, kind: &str, category: Option<&str>, topic: Option<&str>, only: &[String], bot: &str) -> Value {
     let mut body = json!({ "name": name, "type": if kind == "category" { 4 } else { 0 } });
     if let Some(c) = category.filter(|c| !c.is_empty()) {
@@ -338,8 +290,6 @@ pub async fn discord_channel_delete(channel: String) -> Result<(), String> {
     rest(reqwest::Method::DELETE, &format!("/channels/{channel}"), None).await.map(|_| ())
 }
 
-/// A picture from this Mac posted in a channel (a screenshot the work took), with an optional line.
-/// Pictures only, up to 8 MB (what any server takes).
 #[tauri::command]
 pub async fn discord_send_file(channel: String, path: String, text: Option<String>) -> Result<Vec<String>, String> {
     let p = std::path::Path::new(&path);
@@ -361,7 +311,6 @@ pub async fn discord_send_file(channel: String, path: String, text: Option<Strin
     Ok(v["id"].as_str().map(|s| vec![s.to_string()]).unwrap_or_default())
 }
 
-/// A body with files (multipart: the body as payload_json, each file as files[n]), rate limits waited out.
 async fn multipart(method: reqwest::Method, path: &str, payload: &Value, files: &[(String, String, Vec<u8>)]) -> Result<Value, String> {
     let token = token()?;
     let http = client()?;
@@ -394,11 +343,6 @@ async fn multipart(method: reqwest::Method, path: &str, payload: &Value, files: 
     Err("디스코드가 잠시 막았어요. 조금 뒤에 다시 해 주세요".into())
 }
 
-/// Any call on Discord's bot API, for the agent's own `discord` tool: whatever a bot's code can do
-/// (messages with buttons, menus, embeds and polls; reactions, pins, threads, roles, members,
-/// channels, slash commands, events…) without a command per action. A path under the API only
-/// (no host, no `..`); the token is added here and never comes back. `files`: local files sent
-/// with the body (it becomes payload_json), never secret ones.
 #[tauri::command]
 pub async fn discord_api(method: String, path: String, body: Option<Value>, files: Option<Vec<String>>) -> Result<Value, String> {
     let m = api_method(&method)?;
@@ -428,7 +372,6 @@ pub fn api_method(m: &str) -> Result<reqwest::Method, String> {
     }
 }
 
-/// a path under the API: "/channels/123/messages?limit=5", never another host
 pub fn api_path(p: &str) -> Result<(), String> {
     let bad = !p.starts_with('/') || p.starts_with("//") || p.contains("..") || p.contains("://") || p.chars().any(|c| c.is_whitespace() || c == '\\' || c == '#');
     if bad {
@@ -437,7 +380,6 @@ pub fn api_path(p: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// files that hold keys or sign-ins never leave this Mac
 pub fn secret_file(path: &str) -> bool {
     let l = path.to_ascii_lowercase();
     let name = l.rsplit('/').next().unwrap_or("");
@@ -456,7 +398,6 @@ async fn load_file(path: &str) -> Result<(String, String, Vec<u8>), String> {
         Some(rest) => format!("{}/{rest}", std::env::var("HOME").unwrap_or_default()),
         None => path.to_string(),
     };
-    // where it really is (a link can't carry a secret out)
     let real = tokio::fs::canonicalize(&full).await.map_err(|e| format!("파일을 못 찾았어요: {e}"))?;
     let real_s = real.to_string_lossy().to_string();
     if secret_file(&full) || secret_file(&real_s) {
@@ -484,16 +425,10 @@ async fn load_file(path: &str) -> Result<(String, String, Vec<u8>), String> {
     Ok((name, mime, bytes))
 }
 
-/// Interactions it acknowledged (a click on its button or menu, a slash command), kept 15 minutes
-/// (Discord's limit) so its answer can go to one: id → (application, token). Never to the page.
 static INTERACTIONS: Mutex<Vec<(String, String, String, std::time::Instant)>> = Mutex::new(Vec::new());
 
-/// A click, a menu choice or a slash command, as the page is told (no token).
-/// Popups (modals) a button opens, by its custom_id, set by the page before it posts the button:
-/// Discord wants the popup as the answer to the click within 3 seconds, so it can't wait for the page
 static MODALS: Mutex<Vec<(String, Value, std::time::Instant)>> = Mutex::new(Vec::new());
 
-/// The popup a button opens (none: `modal` null); kept a day
 #[tauri::command]
 pub fn discord_modal_set(custom_id: String, modal: Value) {
     let mut m = MODALS.lock().unwrap();
@@ -507,7 +442,6 @@ fn modal_for(custom_id: &str) -> Option<Value> {
     MODALS.lock().unwrap().iter().find(|x| x.0 == custom_id).map(|x| x.1.clone())
 }
 
-/// What was typed in a popup: each input's custom_id and value (or picked values), however nested
 fn modal_values(v: &Value, out: &mut serde_json::Map<String, Value>) {
     match v {
         Value::Array(a) => a.iter().for_each(|x| modal_values(x, out)),
@@ -571,8 +505,6 @@ pub fn interaction_event(d: &Value) -> Option<Value> {
     Some(json!({ "kind": "interaction", "interaction": ev }))
 }
 
-/// Discord waits 3 seconds for an answer: say "got it" at once (a click: nothing changes on the
-/// message; a command: "… is thinking" until its answer replaces it).
 async fn acknowledge(d: Value) {
     let (Some(id), Some(tok), Some(app), Some(kind)) = (d["id"].as_str(), d["token"].as_str(), d["application_id"].as_str(), d["type"].as_u64()) else { return };
     {
@@ -581,7 +513,6 @@ async fn acknowledge(d: Value) {
         held.push((id.to_string(), app.to_string(), tok.to_string(), std::time::Instant::now()));
     }
     let Ok(http) = client() else { return };
-    // a button that opens a popup: the popup is the answer
     if kind == 3 {
         if let Some(modal) = d["data"]["custom_id"].as_str().and_then(modal_for) {
             let _ = http.post(format!("{API}/interactions/{id}/{tok}/callback")).json(&json!({ "type": 9, "data": modal })).send().await;
@@ -592,7 +523,6 @@ async fn acknowledge(d: Value) {
     let _ = http.post(format!("{API}/interactions/{id}/{tok}/callback")).json(&json!({ "type": kind })).send().await;
 }
 
-/// Its answer to an interaction (the message a slash command shows; a follow-up to a click)
 #[tauri::command]
 pub async fn discord_interaction_reply(id: String, body: Value, follow_up: Option<bool>) -> Result<Value, String> {
     let held = INTERACTIONS.lock().unwrap().iter().find(|x| x.0 == id && x.3.elapsed() < Duration::from_secs(15 * 60)).map(|x| (x.1.clone(), x.2.clone()));
@@ -604,13 +534,11 @@ pub async fn discord_interaction_reply(id: String, body: Value, follow_up: Optio
     }
 }
 
-/// "… is typing" in a channel (lasts about 10 seconds)
 #[tauri::command]
 pub async fn discord_typing(channel: String) -> Result<(), String> {
     rest(reqwest::Method::POST, &format!("/channels/{channel}/typing"), None).await.map(|_| ())
 }
 
-/// The channel's last `limit` messages, oldest first (what was said before a message the agent answers).
 #[tauri::command]
 pub async fn discord_history(channel: String, before: Option<String>, limit: Option<u32>) -> Result<Vec<Incoming>, String> {
     let n = limit.unwrap_or(20).clamp(1, 50);
@@ -637,7 +565,6 @@ pub async fn discord_start(app: AppHandle) -> Result<(), String> {
     Ok(())
 }
 
-/// what a session needs to resume after a drop
 #[derive(Default)]
 struct Session {
     id: Option<String>,
@@ -646,11 +573,8 @@ struct Session {
 }
 
 enum Ended {
-    /// connect again (resuming when it can)
     Again,
-    /// a fresh session (the old one can't be resumed)
     Fresh,
-    /// the token or the bot's settings are wrong: no point trying again
     Fatal(String),
 }
 
@@ -675,7 +599,6 @@ async fn hold_with(tell: &(dyn Fn(Value) + Send + Sync), token: &str) {
             Ended::Fresh => session = Session::default(),
             Ended::Again => {}
         }
-        // up for a while: it was a normal drop, come back quickly
         if started.elapsed() > Duration::from_secs(60) {
             wait = 1;
         }
@@ -685,7 +608,6 @@ async fn hold_with(tell: &(dyn Fn(Value) + Send + Sync), token: &str) {
     }
 }
 
-/// Close codes that mean the bot itself is set up wrong (Discord's gateway close codes).
 fn fatal_close(code: u16) -> Option<&'static str> {
     match code {
         4004 => Some("봇 토큰이 맞지 않아요"),
@@ -703,7 +625,6 @@ async fn once(tell: &(dyn Fn(Value) + Send + Sync), token: &str, session: &mut S
         return Ended::Again;
     };
     let (mut tx, mut rx) = ws.split();
-    // hello: how often to beat
     let interval = loop {
         match tokio::time::timeout(Duration::from_secs(20), rx.next()).await {
             Ok(Some(Ok(Message::Text(t)))) => {
@@ -728,7 +649,6 @@ async fn once(tell: &(dyn Fn(Value) + Send + Sync), token: &str, session: &mut S
     loop {
         tokio::select! {
             _ = beat.tick() => {
-                // no answer to the last beat: the connection is dead
                 if !acked {
                     return Ended::Again;
                 }
@@ -745,7 +665,6 @@ async fn once(tell: &(dyn Fn(Value) + Send + Sync), token: &str, session: &mut S
                         if let Some(why) = fatal_close(code) {
                             return Ended::Fatal(why.to_string());
                         }
-                        // 4007 bad seq, 4009 timed out: start over
                         return if matches!(code, 4007 | 4009) { Ended::Fresh } else { Ended::Again };
                     }
                     Some(Ok(_)) => continue,
@@ -764,7 +683,6 @@ async fn once(tell: &(dyn Fn(Value) + Send + Sync), token: &str, session: &mut S
                             tell(json!({ "kind": "ready", "id": me["id"], "name": me["global_name"].as_str().or(me["username"].as_str()) }));
                         }
                         Some("RESUMED") => tell(json!({ "kind": "resumed" })),
-                        // someone started typing: it waits for the rest before it answers
                         Some("TYPING_START") => tell(json!({ "kind": "typing", "channel": v["d"]["channel_id"], "user": v["d"]["user_id"] })),
                         Some("INTERACTION_CREATE") => {
                             if let Some(ev) = interaction_event(&v["d"]) {
@@ -779,13 +697,11 @@ async fn once(tell: &(dyn Fn(Value) + Send + Sync), token: &str, session: &mut S
                         }
                         _ => {}
                     },
-                    // asked to beat now
                     Some(1) => {
                         let _ = tx.send(Message::Text(json!({ "op": 1, "d": session.seq }).to_string().into())).await;
                     }
                     Some(7) => return Ended::Again,
                     Some(9) => {
-                        // invalid session: resumable or not, wait a little first (as Discord asks)
                         tokio::time::sleep(Duration::from_secs(2)).await;
                         return if v["d"].as_bool() == Some(true) { Ended::Again } else { Ended::Fresh };
                     }
@@ -876,7 +792,6 @@ mod tests {
 
     use super::*;
 
-    /// Against the real gateway: `DISCORD_TOKEN=… cargo test --lib discord::tests::live -- --ignored`
     #[test]
     #[ignore]
     fn live() {
@@ -909,17 +824,14 @@ mod tests {
         assert_eq!(m.reply_to.as_deref(), Some("99"));
         assert_eq!(m.reply_msg.as_deref(), Some("m0"));
         assert_eq!(m.files, vec!["https://cdn.discordapp.com/a.png"]);
-        // a forwarded message's pictures come with it
         let fw = incoming(&json!({ "id": "m3", "channel_id": "c1", "content": "", "author": { "id": "u1", "username": "lyu" },
             "message_snapshots": [{ "message": { "attachments": [{ "url": "https://cdn.discordapp.com/f.png" }] } }] })).unwrap();
         assert_eq!(fw.files, vec!["https://cdn.discordapp.com/f.png"]);
-        // what it said as someone else (its webhook) is its own: a reply to it is a reply to the bot
         let hooked = incoming(&json!({ "id": "m4", "channel_id": "c1", "content": "ㅋㅋ", "author": { "id": "u1", "username": "lyu" },
             "referenced_message": { "id": "m3", "webhook_id": "w1", "application_id": "99", "author": { "id": "w1", "username": "피카츄", "bot": true } } })).unwrap();
         assert_eq!(hooked.reply_to.as_deref(), Some("99"));
         let said = incoming(&json!({ "id": "m5", "channel_id": "c1", "content": "피카", "webhook_id": "w1", "application_id": "99", "author": { "id": "w1", "username": "피카츄", "bot": true } })).unwrap();
         assert_eq!(said.app.as_deref(), Some("99"));
-        // a DM has no guild and no reply
         let dm = incoming(&json!({ "id": "m2", "channel_id": "c2", "content": "hi", "author": { "id": "u1", "username": "lyu", "bot": false } })).unwrap();
         assert_eq!((dm.guild, dm.reply_to), (None, None));
         assert!(incoming(&json!({ "id": "x" })).is_none());
@@ -931,7 +843,6 @@ mod tests {
         assert!(discord_file("https://media.discordapp.net/attachments/1/2/b.jpg").is_some());
         assert!(discord_file("https://evil.example/cdn.discordapp.com/a.png").is_none());
         assert!(discord_file("http://cdn.discordapp.com/a.png").is_none());
-        // the saved name is the file's own, kept to safe characters
         assert_eq!(discord_file("https://cdn.discordapp.com/attachments/1/2/스크린 샷..png?x=1").unwrap(), "_____..png");
     }
 
@@ -949,7 +860,6 @@ mod tests {
         let long = format!("{}\n{}", "가".repeat(1500), "나".repeat(1500));
         let p = pieces(&long);
         assert_eq!(p, vec!["가".repeat(1500), "나".repeat(1500)]);
-        // no line break: cut at the limit
         let p = pieces(&"다".repeat(4100));
         assert_eq!(p.iter().map(|s| s.chars().count()).collect::<Vec<_>>(), vec![2000, 2000, 100]);
     }

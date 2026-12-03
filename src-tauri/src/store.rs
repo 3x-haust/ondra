@@ -1,8 +1,3 @@
-//! Small file-backed helpers: the app state file, per-worker artifact folders,
-//! per-account engine login folders (one `PI_CODING_AGENT_DIR` per account so
-//! several subscriptions sit side by side), folder picking and opening things,
-//! and the inbox folder other tools can drop tasks into.
-
 use crate::engine::{data_dir, home, user_path};
 use std::{
     path::{Path, PathBuf},
@@ -19,13 +14,6 @@ fn state_file(app: &AppHandle) -> PathBuf {
     data_dir(app).join("state.json")
 }
 
-/// The memory pieces as an Obsidian-friendly folder: one markdown file per piece
-/// plus an index. Rewritten as a whole (the app state is the source of truth);
-/// only `.md` files we wrote are removed, anything else in the folder stays.
-/// Without `space`: the app's own folder (모든 일, git versions). With `space`
-/// (an existing space folder): `<space>/.ondra/memory`, that space's pieces.
-/// The memory folder's writers and its git, one at a time: they run off the main thread (a few
-/// thousand files read and compared, git add/commit) and must not interleave.
 static MEMORY_FOLDER: std::sync::Mutex<()> = std::sync::Mutex::new(());
 fn memory_folder_lock() -> std::sync::MutexGuard<'static, ()> {
     MEMORY_FOLDER.lock().unwrap_or_else(|e| e.into_inner())
@@ -56,7 +44,6 @@ pub fn memory_mirror(app: AppHandle, files: Vec<MirrorFile>, space: Option<Strin
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
         }
-        // Obsidian settings are a starting point only: once there, they're the user's
         if f.once && path.exists() {
             continue;
         }
@@ -84,7 +71,6 @@ pub fn memory_mirror(app: AppHandle, files: Vec<MirrorFile>, space: Option<Strin
     Ok(root.display().to_string())
 }
 
-/// One saved version of the memory folder (git log line).
 #[derive(serde::Serialize)]
 pub struct MemoryVersion {
     sha: String,
@@ -96,7 +82,6 @@ fn memory_git(root: &Path, args: &[&str]) -> Result<String, String> {
     let out = crate::engine::background_command("git")
         .arg("-C")
         .arg(root)
-        // the memory folder is the app's own repo: never the user's signing or hooks
         .args(["-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null", "-c", "user.name=Ondra", "-c", "user.email=memory@ondra.local"])
         .args(args)
         .stdin(Stdio::null())
@@ -109,9 +94,6 @@ fn memory_git(root: &Path, args: &[&str]) -> Result<String, String> {
     }
 }
 
-/// Save this version of the memory: the pieces as JSON (what a restore reads back)
-/// next to the markdown files, committed to the folder's own git repo.
-/// Returns the new commit, or None when nothing changed.
 #[tauri::command(async)]
 pub fn memory_git_commit(app: AppHandle, msg: String, snapshot: String) -> Result<Option<String>, String> {
     let _one = memory_folder_lock();
@@ -129,7 +111,6 @@ pub fn memory_git_commit(app: AppHandle, msg: String, snapshot: String) -> Resul
     Ok(Some(memory_git(&root, &["rev-parse", "--short", "HEAD"])?.trim().to_string()))
 }
 
-/// The saved versions, newest first.
 #[tauri::command(async)]
 pub fn memory_git_log(app: AppHandle, limit: Option<u32>) -> Vec<MemoryVersion> {
     let _one = memory_folder_lock();
@@ -148,7 +129,6 @@ pub fn memory_git_log(app: AppHandle, limit: Option<u32>) -> Vec<MemoryVersion> 
         .collect()
 }
 
-/// The pieces as they were in one saved version.
 #[tauri::command(async)]
 pub fn memory_git_show(app: AppHandle, sha: String) -> Result<String, String> {
     let _one = memory_folder_lock();
@@ -159,7 +139,6 @@ pub fn memory_git_show(app: AppHandle, sha: String) -> Result<String, String> {
     memory_git(&root, &["show", &format!("{sha}:.ondra-memory.json")])
 }
 
-/// Which of these files still exist (a code fact whose files are gone is stale).
 #[tauri::command]
 pub fn paths_exist(paths: Vec<String>) -> Vec<bool> {
     paths
@@ -178,16 +157,12 @@ pub fn memory_folder(app: AppHandle) -> String {
     root.display().to_string()
 }
 
-/// A note file another agent tool keeps in a folder (to bring into Ondra's memory).
 #[derive(serde::Serialize)]
 pub struct NoteFile {
     path: String,
     text: String,
 }
 
-/// Memory and rule files other tools keep inside a folder: Work-style `context/`,
-/// Cline `memory-bank/`, Cursor / Windsurf / Cline rules, Copilot and Gemini
-/// instructions. AGENTS.md / CLAUDE.md are left out: the engine reads them itself.
 #[tauri::command]
 pub async fn memory_sources(folder: String) -> Vec<NoteFile> {
     tauri::async_runtime::spawn_blocking(move || {
@@ -223,8 +198,6 @@ pub async fn memory_sources(folder: String) -> Vec<NoteFile> {
         for f in [".cursorrules", ".windsurfrules", ".clinerules", ".github/copilot-instructions.md", "GEMINI.md"] {
             push(root.join(f));
         }
-        // Claude Code's memory for this folder (<config>/projects/<folder as a slug>/memory);
-        // MEMORY.md is only its index
         let slug: String = folder.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect();
         for cfg in claude_dirs() {
             for p in dir_files(cfg.join("projects").join(&slug).join("memory"), &["md"]) {
@@ -239,8 +212,6 @@ pub async fn memory_sources(folder: String) -> Vec<NoteFile> {
     .unwrap_or_default()
 }
 
-/// Claude Code config folders: ~/.claude, $CLAUDE_CONFIG_DIR, and the ones
-/// wrappers keep under ~/.local/share/<tool>/home/.claude*.
 fn claude_dirs() -> Vec<std::path::PathBuf> {
     let Some(home) = crate::engine::user_home() else { return vec![] };
     let mut dirs = vec![home.join(".claude")];
@@ -269,8 +240,6 @@ pub struct MirrorFile {
     once: bool,
 }
 
-/// The main chat lives as text in the state file; its engine sessions are
-/// disposable. Keep only the newest session file in one of our session folders.
 #[tauri::command(async)]
 pub fn sessions_prune(app: AppHandle, dir: String) -> Result<(), String> {
     let root = data_dir(&app).join("sessions");
@@ -293,15 +262,10 @@ pub fn sessions_prune(app: AppHandle, dir: String) -> Result<(), String> {
     Ok(())
 }
 
-/// The app state, one file per part under `<data>/state/`: each task (`t.<slot>.json`), each of
-/// the state's other fields (`f.<name>.json`) and the index of both (`index.json`). A save writes
-/// only the parts that changed: the whole state (40+ MB after a few weeks of jobs) used to be
-/// written again every couple of seconds while a job ran, 4 MB/s around the clock.
 fn state_dir(app: &AppHandle) -> PathBuf {
     data_dir(app).join("state")
 }
 
-/// What the parts folder holds, as last written or read.
 #[derive(Default)]
 pub struct Held {
     fields: std::collections::HashMap<String, String>,
@@ -310,7 +274,6 @@ pub struct Held {
 }
 static HELD: std::sync::Mutex<Option<Held>> = std::sync::Mutex::new(None);
 
-/// What a save lacked (the app sends those next): the native side started fresh or dropped them.
 #[derive(serde::Serialize, Default, Debug, PartialEq)]
 pub struct Missing {
     fields: Vec<String>,
@@ -323,8 +286,6 @@ struct Index {
     tasks: Vec<String>,
 }
 
-/// A part's file name. Only lower-case letters, digits, `-` and `_` are kept as they are (the
-/// disk may not tell cases apart): anything else is `%XX`.
 fn part_file(kind: &str, name: &str) -> String {
     let mut out = format!("{kind}.");
     for b in name.bytes() {
@@ -338,8 +299,6 @@ fn part_file(kind: &str, name: &str) -> String {
     out
 }
 
-/// Write the parts that changed; once nothing is missing, the index too, and the parts no longer
-/// in it go. `names`: every field of the state besides its tasks; `order`: every task's slot.
 pub fn save_parts(
     dir: &Path,
     held: &mut Held,
@@ -390,8 +349,6 @@ pub fn save_parts(
     Ok(missing)
 }
 
-/// The whole state as one JSON text, put together from its parts (None: no parts folder yet).
-/// What was read is held, so the first save after a start writes only what changed since.
 pub fn load_parts(dir: &Path, held: &mut Held) -> Option<String> {
     let index_text = std::fs::read_to_string(dir.join("index.json")).ok()?;
     let index: Index = serde_json::from_str(&index_text).ok()?;
@@ -427,15 +384,12 @@ pub fn state_load(app: AppHandle) -> Option<String> {
     load_parts(&state_dir(&app), held).or_else(|| std::fs::read_to_string(state_file(&app)).ok())
 }
 
-/// Written via a temp file so a crash mid-write never leaves half a file.
 fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
     let mut tmp = path.as_os_str().to_owned();
     tmp.push(".tmp");
     std::fs::write(&tmp, bytes).and_then(|_| std::fs::rename(&tmp, path)).map_err(|e| e.to_string())
 }
 
-/// Save the state from its parts (see src/state/persist.ts): only what changed crosses the
-/// bridge and only what changed is written. Returns what it lacked (nothing written for the index then).
 #[tauri::command(async)]
 pub fn state_save_parts(
     app: AppHandle,
@@ -447,7 +401,6 @@ pub fn state_save_parts(
     let mut guard = HELD.lock().unwrap_or_else(|e| e.into_inner());
     let held = guard.get_or_insert_with(Default::default);
     let missing = save_parts(&state_dir(&app), held, &names, fields, &order, tasks)?;
-    // the one-file state of older versions: kept once, aside, after the first whole save
     if missing.fields.is_empty() && missing.tasks.is_empty() {
         let old = state_file(&app);
         if old.exists() {
@@ -460,9 +413,6 @@ pub fn state_save_parts(
 static QUIT_SAVED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static QUIT_WAITING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-/// The app is about to quit: ask the page for its last save first (it saves a moment after
-/// a change, so the newest one may not be on disk yet), then quit once it says it's written,
-/// or after a second and a half at most. True: the quit is held until then.
 pub fn hold_quit_for_save(app: &AppHandle, code: i32) -> bool {
     use std::sync::atomic::Ordering;
     if QUIT_SAVED.load(Ordering::SeqCst) {
@@ -487,7 +437,6 @@ pub fn hold_quit_for_save(app: &AppHandle, code: i32) -> bool {
     true
 }
 
-/// The page's last save before quitting is written.
 #[tauri::command]
 pub fn state_flushed() {
     QUIT_SAVED.store(true, std::sync::atomic::Ordering::SeqCst);
@@ -503,17 +452,12 @@ pub fn artifacts_dir(app: AppHandle, worker_id: String) -> String {
     dir.display().to_string()
 }
 
-/// A job's folder for builds, caches and scratch work, kept out of its artifacts folder.
-/// It is in the system temp folder, which macOS clears on its own; Ondra never deletes it.
 pub fn scratch_dir(worker_id: &str) -> PathBuf {
     let dir = std::env::temp_dir().join("ondra-scratch").join(safe_id(worker_id));
     let _ = std::fs::create_dir_all(&dir);
     dir
 }
 
-// ───────────── accounts ─────────────
-
-/// Where an account keeps its engine login. `None` = the user's normal ~/.pi/agent.
 pub fn account_dir(app: &AppHandle, account_id: &str) -> Option<PathBuf> {
     if account_id == "default" || account_id.is_empty() {
         return None;
@@ -534,7 +478,6 @@ pub fn account_dir_path(app: AppHandle, account_id: String) -> Option<String> {
     })
 }
 
-/// Which providers this account is logged into (names only; secrets stay in the file).
 #[tauri::command(async)]
 pub fn account_providers(app: AppHandle, account_id: String) -> Vec<String> {
     let own = account_dir(&app, &account_id);
@@ -546,7 +489,6 @@ pub fn account_providers(app: AppHandle, account_id: String) -> Vec<String> {
             _ => None,
         })
         .unwrap_or_default();
-    // an Ondra-made account also counts the direct connections in its models.json (names only)
     if own.is_some() {
         if let Ok(text) = std::fs::read_to_string(dir.join("models.json")) {
             keys.extend(crate::providers::provider_ids(&text));
@@ -557,21 +499,16 @@ pub fn account_providers(app: AppHandle, account_id: String) -> Vec<String> {
     keys
 }
 
-/// Deletes an Ondra-made account folder. The user's own ~/.pi/agent is never touched.
 #[tauri::command]
 pub fn account_remove(app: AppHandle, account_id: String) {
     if let Some(dir) = account_dir(&app, &account_id) {
         if dir.starts_with(data_dir(&app)) {
-            // its direct connections' keys go with it
             crate::providers::forget_secrets(&dir);
             let _ = std::fs::remove_dir_all(dir);
         }
     }
 }
 
-// ───────────── opening things ─────────────
-
-/// Choose an existing local folder. Cancellation leaves the current project alone.
 #[tauri::command]
 pub async fn pick_folder(prompt: String) -> Option<String> {
     #[cfg(not(target_os = "macos"))]
@@ -591,7 +528,6 @@ fn pick_folder_mac(prompt: String) -> Option<String> {
     (out.status.success() && !path.is_empty()).then_some(path)
 }
 
-/// Files to attach to a message (several allowed). Empty if cancelled.
 #[tauri::command]
 pub async fn pick_files(prompt: String) -> Vec<String> {
     #[cfg(not(target_os = "macos"))]
@@ -623,8 +559,6 @@ pub fn reveal_path(path: String) {
     let _ = Command::new("/usr/bin/open").arg("-R").arg(path).spawn();
 }
 
-/// The system's default browser for a web page; Mail or the phone for mailto: and tel:.
-/// No other scheme is handed out (an agent's link must not launch an app).
 #[tauri::command]
 pub fn open_url(url: String) {
     if ["https://", "http://", "mailto:", "tel:"].iter().any(|p| url.starts_with(p)) {
@@ -637,18 +571,15 @@ pub fn open_url(url: String) {
     }
 }
 
-/// A page of Windows Settings (`privacy-microphone`): one the app names, never an agent's link.
 #[cfg(windows)]
 pub(crate) fn open_windows_settings(page: &str) {
     windows::open_url(&format!("ms-settings:{page}"));
 }
 
-/// Opens the licenses of the open-source software in the app (Settings › 정보) in the default text app.
 #[tauri::command]
 pub fn open_notices(app: tauri::AppHandle) -> Result<(), String> {
     use tauri::Manager;
     let dir = app.path().resource_dir().map_err(|e| e.to_string())?;
-    // a development build reads it where scripts/bundle.mjs wrote it
     let file = [dir.join("THIRD_PARTY_NOTICES.txt"), dir.join("resources").join("notices").join("THIRD_PARTY_NOTICES.txt")]
         .into_iter()
         .find(|p| p.is_file())
@@ -666,12 +597,10 @@ fn which(name: &str) -> Option<PathBuf> {
     std::env::split_paths(user_path()).filter(|d| !d.as_os_str().is_empty()).map(|d| d.join(name)).find(|p| p.is_file())
 }
 
-/// Opens a file or folder in the user's editor (Cursor, VS Code, Zed), else the default app.
 #[tauri::command]
 pub fn open_in_editor(path: String) -> Result<(), String> {
     #[cfg(windows)]
     let path = windows::native(&path);
-    // Windows installers put a .cmd shim on PATH (running it opens a console); the app is a few folders up
     #[cfg(windows)]
     let editors = [("cursor.cmd", "Cursor.exe"), ("code.cmd", "Code.exe"), ("zed.exe", "zed.exe")]
         .map(|(shim, exe)| which(shim).and_then(|s| s.ancestors().take(5).map(|d| d.join(exe)).find(|p| p.is_file())));
@@ -699,8 +628,6 @@ pub fn open_in_editor(path: String) -> Result<(), String> {
     fallback.arg(&path).spawn().map(|_| ()).map_err(|e| e.to_string())
 }
 
-/// A script that opens a shell in `path` with the space's environment (its git
-/// identity, GitHub login, ssh keys, CLI shims first on PATH).
 #[cfg(not(windows))]
 fn shell_script(path: &str, env: &[(String, String)]) -> String {
     let q = |s: &str| format!("'{}'", s.replace('\'', "'\\''"));
@@ -714,7 +641,6 @@ fn shell_script(path: &str, env: &[(String, String)]) -> String {
             lines.push(format!("export {k}={}", q(v)));
         }
     }
-    // a login shell rebuilds PATH, so the space's commands go back in front after it
     lines.push(format!(
         "exec \"${{SHELL:-{sh}}}\" -l -c {}",
         q(&format!("export PATH={}:\"$PATH\"; exec \"${{SHELL:-{sh}}}\" -i", q(&shims)))
@@ -736,8 +662,6 @@ fn space_shell_script(app: &AppHandle, path: &str, env: &[(String, String)]) -> 
     Ok(file.display().to_string())
 }
 
-/// Opens a terminal window in a folder: Ghostty, iTerm, Warp, else Terminal. With
-/// `env` (the space's `space_env`) the shell runs as that space.
 #[tauri::command]
 pub fn open_in_terminal(app: AppHandle, path: String, env: Option<Vec<(String, String)>>) -> Result<(), String> {
     #[cfg(windows)]
@@ -765,7 +689,6 @@ fn open_mac_terminal(app: AppHandle, path: String, env: Option<Vec<(String, Stri
         } else if has("iTerm") {
             cmd.args(["-a", "iTerm", &script]);
         } else {
-            // Warp doesn't run scripts it's handed: Terminal does
             cmd.args(["-a", "Terminal", &script]);
         }
         return cmd.spawn().map(|_| ()).map_err(|e| e.to_string());
@@ -782,11 +705,6 @@ fn open_mac_terminal(app: AppHandle, path: String, env: Option<Vec<(String, Stri
     cmd.spawn().map(|_| ()).map_err(|e| e.to_string())
 }
 
-// ───────────── inbox: throw from anywhere ─────────────
-
-/// Any `*.txt` dropped into `<data>/inbox/` becomes a task (an optional first
-/// line `space: work|home` picks the space). `scripts/throw.sh` wraps this so a
-/// terminal, a hook or a Shortcut can throw too.
 pub fn watch_inbox(app: AppHandle) {
     let dir = data_dir(&app).join("inbox");
     let _ = std::fs::create_dir_all(&dir);
@@ -816,20 +734,13 @@ pub fn watch_inbox(app: AppHandle) {
     });
 }
 
-// ───────────── plan limits ─────────────
-
-/// How much of each plan window is used. Asked straight from the provider with
-/// the account's own login; tokens go to curl on stdin, never on the command line.
 #[derive(serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Limit {
     provider: String,
-    /// window length in minutes (300 = 5 hours, 10080 = a week)
     window: u64,
     used: f64,
-    /// unix ms
     resets_at: Option<u64>,
-    /// paid credits on top of the plan ("12.5", "무제한", "$61.95 / $200"); only on the window-0 entry
     #[serde(skip_serializing_if = "Option::is_none")]
     credits: Option<String>,
 }
@@ -885,7 +796,6 @@ pub async fn account_limits(app: AppHandle, account_id: String) -> Vec<Limit> {
                         });
                     }
                 }
-                // credits bought on top of the plan keep it going past 100%
                 let c = &j["credits"];
                 let credits = if c["unlimited"].as_bool() == Some(true) {
                     Some("무제한".to_string())
@@ -915,7 +825,6 @@ pub async fn account_limits(app: AppHandle, account_id: String) -> Vec<Limit> {
                         out.push(Limit { provider: "anthropic".into(), window: mins, used, resets_at, credits: None });
                     }
                 }
-                // extra usage: paid use past the plan, in cents
                 let x = &j["extra_usage"];
                 if x["is_enabled"].as_bool() == Some(true) {
                     let dollars = |v: &serde_json::Value| v.as_f64().map(|c| format!("${:.2}", c / 100.0));
@@ -932,7 +841,6 @@ pub async fn account_limits(app: AppHandle, account_id: String) -> Vec<Limit> {
     out
 }
 
-/// "2026-11-04T12:00:00.000Z" → unix ms, without pulling in a date crate.
 fn chrono_ms(s: &str) -> Option<u64> {
     let b = s.as_bytes();
     if b.len() < 19 {
@@ -940,7 +848,6 @@ fn chrono_ms(s: &str) -> Option<u64> {
     }
     let n = |r: std::ops::Range<usize>| s.get(r)?.parse::<i64>().ok();
     let (y, mo, d, h, mi, se) = (n(0..4)?, n(5..7)?, n(8..10)?, n(11..13)?, n(14..16)?, n(17..19)?);
-    // days from civil (Howard Hinnant)
     let y2 = if mo <= 2 { y - 1 } else { y };
     let era = y2.div_euclid(400);
     let yoe = y2 - era * 400;
@@ -950,7 +857,6 @@ fn chrono_ms(s: &str) -> Option<u64> {
     Some(((days * 86400 + h * 3600 + mi * 60 + se) * 1000) as u64)
 }
 
-/// The payload of a JWT (no signature check: we only read our own login's claims).
 fn jwt_claims(token: &str) -> Option<serde_json::Value> {
     let part = token.split('.').nth(1)?;
     let mut bits: u32 = 0;
@@ -976,7 +882,6 @@ fn jwt_claims(token: &str) -> Option<serde_json::Value> {
     serde_json::from_slice(&out).ok()
 }
 
-/// Who an account is logged in as (email), for the status line.
 #[tauri::command]
 pub async fn account_email(app: AppHandle, account_id: String) -> Option<String> {
     let dir = account_dir(&app, &account_id).unwrap_or_else(default_agent_dir);
@@ -1013,7 +918,6 @@ pub struct ArtifactFile {
     modified: u64,
 }
 
-/// What a worker left in its artifacts folder (pages, pictures, recordings), newest first.
 #[tauri::command(async)]
 pub fn artifacts_list(app: AppHandle, worker_id: String) -> Vec<ArtifactFile> {
     let dir = artifacts_dir(app, worker_id);
@@ -1045,8 +949,6 @@ pub struct TraceChunk {
     end: u64,
 }
 
-/// The reverse-engineering trace `ondra-binary` keeps in a job's artifacts folder,
-/// from byte `from` on (whole lines only), so the 리버싱 view reads only what is new.
 #[tauri::command]
 pub async fn reverse_trace(app: AppHandle, worker_id: String, from: u64) -> TraceChunk {
     let path = std::path::PathBuf::from(artifacts_dir(app, worker_id)).join(".reverse/trace.jsonl");
@@ -1060,7 +962,6 @@ fn read_lines_from(path: &std::path::Path, from: u64) -> TraceChunk {
     let empty = |end| TraceChunk { text: String::new(), end };
     let Ok(mut f) = std::fs::File::open(path) else { return empty(0) };
     let len = f.metadata().map_or(0, |m| m.len());
-    // a shorter file is a new trace: read it from the start
     let from = if from > len { 0 } else { from };
     if f.seek(SeekFrom::Start(from)).is_err() {
         return empty(from);
@@ -1069,7 +970,6 @@ fn read_lines_from(path: &std::path::Path, from: u64) -> TraceChunk {
     if f.take(TRACE_CHUNK).read_to_end(&mut buf).is_err() {
         return empty(from);
     }
-    // a line still being written waits for the next read
     let whole = buf.iter().rposition(|b| *b == b'\n').map_or(0, |i| i + 1);
     buf.truncate(whole);
     TraceChunk { text: String::from_utf8_lossy(&buf).into_owned(), end: from + whole as u64 }
@@ -1085,7 +985,6 @@ mod scratch_tests {
         let dir = scratch_dir(&id);
         assert!(dir.is_dir());
         assert_eq!(dir, std::env::temp_dir().join("ondra-scratch").join(&id));
-        // the id never reaches outside the scratch folder
         assert_eq!(scratch_dir("../../x").file_name().unwrap(), "x");
         let _ = std::fs::remove_dir(&dir);
     }
@@ -1110,7 +1009,6 @@ mod trace_tests {
         let v: serde_json::Value = serde_json::from_str(&text).unwrap();
         assert_eq!(v["tasks"][1]["id"], "a");
 
-        // only a changed part is written again
         let a = dir.join(part_file("t", "a"));
         let before = std::fs::metadata(&a).unwrap().modified().unwrap();
         std::thread::sleep(std::time::Duration::from_millis(20));
@@ -1118,13 +1016,11 @@ mod trace_tests {
         assert_eq!(std::fs::metadata(&a).unwrap().modified().unwrap(), before);
         assert_eq!(load_parts(&dir, &mut Held::default()).unwrap(), r#"{"tasks":[{"id":"b","x":1},{"id":"a"}],"version":3,"space":"work"}"#);
 
-        // a native side that starts fresh asks for what it lacks, and writes no index until it has it
         let mut fresh = Held::default();
         let missing = save_parts(&dir, &mut fresh, &s(&["version"]), m(&[]), &s(&["a", "c"]), m(&[("c", r#"{"id":"c"}"#)])).unwrap();
         assert_eq!((missing.fields, missing.tasks), (s(&["version"]), s(&["a"])));
         assert!(load_parts(&dir, &mut Held::default()).unwrap().contains(r#""space":"work""#));
 
-        // read back, it holds what's there: a save of the same parts writes nothing, and a task gone goes from the folder
         let mut back = Held::default();
         load_parts(&dir, &mut back).unwrap();
         let missing = save_parts(&dir, &mut back, &s(&["version", "space"]), m(&[]), &s(&["a"]), m(&[])).unwrap();
@@ -1132,7 +1028,6 @@ mod trace_tests {
         assert!(!dir.join(part_file("t", "b")).exists());
         assert_eq!(load_parts(&dir, &mut Held::default()).unwrap(), r#"{"tasks":[{"id":"a"}],"version":3,"space":"work"}"#);
 
-        // names the disk could confuse stay apart
         assert_ne!(part_file("f", "memoryNow"), part_file("f", "memorynow"));
         assert_eq!(part_file("t", "tmw1#2"), "t.tmw1%232.json");
         let _ = std::fs::remove_dir_all(&dir);
@@ -1147,7 +1042,6 @@ mod trace_tests {
         assert_eq!(first.end, 16);
         std::fs::write(&path, "{\"a\":1}\n{\"b\":2}\n{\"c\":3}\n").unwrap();
         assert_eq!(read_lines_from(&path, first.end).text, "{\"c\":3}\n");
-        // replaced by a shorter trace: start over
         std::fs::write(&path, "{\"d\":4}\n").unwrap();
         assert_eq!(read_lines_from(&path, 40).text, "{\"d\":4}\n");
         let _ = std::fs::remove_file(&path);
@@ -1171,7 +1065,6 @@ mod terminal_tests {
         ];
         let script = shell_script(&odd.display().to_string(), &env);
         assert!(!script.contains("BAD KEY"));
-        // run it with a stand-in SHELL that prints what the user's shell would see
         let file = dir.join("t.command");
         std::fs::write(&file, &script).unwrap();
         let out = std::process::Command::new(crate::engine::DEFAULT_SHELL)

@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
-"""GEPA (arXiv 2507.19457, github.com/gepa-ai/gepa) on main's system prompt (CAPTAIN_SYSTEM).
+from __future__ import annotations
+
+__doc__ = """GEPA on main's system prompt (CAPTAIN_SYSTEM).
 
 The prompt is cut into parts (its "# " sections, and in the long Role section each route
 bullet), and each part is a component GEPA evolves on its own: a reflection reads the cases
@@ -19,8 +21,6 @@ app goes through evals/gepa/bridge.mjs (the dev bridge), so this file reads no c
 See evals/gepa/README.md.
 """
 
-from __future__ import annotations
-
 import argparse
 import difflib
 import json
@@ -39,7 +39,7 @@ from gepa.core.adapter import EvaluationBatch
 HERE = Path(__file__).resolve().parent
 BRIDGE = HERE / "bridge.mjs"
 RUNS = Path(os.environ.get("GEPA_RUNS", "/Users/lyu/Work/cache/gepa-runs"))
-CHARS_PER_TOKEN = 3.2  # main's prompt is English with Korean examples
+CHARS_PER_TOKEN = 3.2
 
 
 def bridge(op: str, payload: dict[str, Any] | None = None, mock: bool = False) -> Any:
@@ -51,11 +51,8 @@ def bridge(op: str, payload: dict[str, Any] | None = None, mock: bool = False) -
     return out
 
 
-# ── the prompt in parts ──────────────────────────────────────────────────────────────────────
-
 
 def split_prompt(text: str) -> list[tuple[str, str]]:
-    """Ordered (name, text) parts whose texts joined give the prompt back exactly."""
     sections = re.split(r"(?m)^(?=# )", text)
     parts: list[tuple[str, str]] = []
     for sec in sections:
@@ -63,7 +60,6 @@ def split_prompt(text: str) -> list[tuple[str, str]]:
             continue
         head = sec.split("\n", 1)[0].lstrip("# ").strip()
         key = re.sub(r"[^a-z0-9]+", "-", head.lower()).strip("-")[:24] or "part"
-        # a long section is cut before each top-level route bullet (- "answer": …)
         pieces = re.split(r'(?m)^(?=- "[a-z]+")', sec) if len(sec) > 6000 else [sec]
         for i, piece in enumerate(pieces):
             if not piece:
@@ -81,8 +77,6 @@ def join_prompt(candidate: dict[str, str], order: list[str]) -> str:
     return "".join(candidate[k] for k in order)
 
 
-# ── the adapter: evaluate with main-sim, explain failures, propose edits ────────────────────
-
 
 class MainAdapter:
     def __init__(self, order: list[str], args: argparse.Namespace, seed: str):
@@ -95,23 +89,19 @@ class MainAdapter:
         self.usd = 0.0
         self.log = open(Path(args.run_dir) / "calls.jsonl", "a")
 
-    # a rough price for what a step sends and gets back (the app does not report usage here)
     def _cost(self, chars_in: int, chars_out: int) -> float:
         a = self.args
         return (chars_in / CHARS_PER_TOKEN) * a.price_in / 1e6 + (chars_out / CHARS_PER_TOKEN) * a.price_out / 1e6
 
     def _sim(self, case: dict, system: str) -> dict:
-        """A case run --repeats times: its score is the mean, and the worst run is the one shown to
-        a reflection (one lucky or unlucky sample says little about a prompt)."""
         runs = [self._sim_once(case, system) for _ in range(max(1, self.args.repeats))]
         worst = min(runs, key=lambda r: r["score"])
         return {**worst, "score": sum(r["score"] for r in runs) / len(runs), "runs": [r["score"] for r in runs]}
 
     def _sim_once(self, case: dict, system: str) -> dict:
         try:
-            # the prompt as it ships is the app's own: not sent (works with any dev app)
             r = bridge("sim", {"case": case, **({} if system == self.seed else {"system": system})}, self.mock)
-        except Exception as e:  # one case failing to run is a failed case, not a failed run
+        except Exception as e:
             r = {"score": 0.0, "problems": [[f"error: {e}"]], "steps": []}
         r["score"] = float(r["score"])
         steps = r.get("steps", [])
@@ -147,7 +137,6 @@ class MainAdapter:
                     **({"Runs": f"passed {sum(1 for x in o['runs'] if x >= 1)} of {len(o['runs'])} runs; the steps shown are the worst run"} if len(o.get("runs") or []) > 1 else {}),
                 }
             )
-        # what went wrong first; a few that went right keep the edit from breaking them
         records.sort(key=lambda r: r["Score"])
         bad = [r for r in records if r["Score"] < 1][: self.args.reflect_examples]
         good = [r for r in records if r["Score"] >= 1][:2]
@@ -210,8 +199,6 @@ def apply_edits(part: str, text: str) -> str:
 
 
 class Budget:
-    """GEPA stops when the estimated spend reaches --max-usd."""
-
     def __init__(self, adapter: MainAdapter, cap: float):
         self.adapter, self.cap = adapter, cap
 
@@ -222,12 +209,8 @@ class Budget:
         return False
 
 
-# ── run ─────────────────────────────────────────────────────────────────────────────────────
-
 
 def split_cases(cases: list[dict], val_share: float) -> tuple[list[dict], list[dict]]:
-    """A fixed split by name, so a resumed run sees the same sets."""
-
     def h(s: str) -> int:
         v = 7
         for ch in s:
@@ -270,7 +253,7 @@ def main() -> None:
     if args.limit:
         cases = cases[: args.limit]
     seed_path = run_dir / "seed.md"
-    if seed_path.exists():  # a resumed run starts from the same prompt it started with
+    if seed_path.exists():
         seed = seed_path.read_text()
     else:
         s = bridge("seed", {"fromFile": args.seed_from_file}, args.mock)
@@ -284,8 +267,6 @@ def main() -> None:
     adapter = MainAdapter(order, args, seed)
     train, val = split_cases(cases, args.val_share)
     if args.focus:
-        # the cases main gets wrong: reflections mostly see them (with a few others so an edit
-        # doesn't break what works), and they're scored on validation too, so a fix shows
         focus = [c for c in cases if any(c["name"] == n or c["name"].startswith(f"{n}:") for n in args.focus)]
         rest = [c for c in train if c not in focus]
         step = max(1, len(rest) // max(1, args.train_extra))
@@ -294,7 +275,6 @@ def main() -> None:
     print(f"{len(cases)} cases: {len(train)} train, {len(val)} val · prompt {len(seed)} chars in {len(order)} parts: {', '.join(order)}", file=sys.stderr)
 
     if args.eval_only:
-        # --prompt-file: score that prompt (e.g. a run's best.md) instead of the app's own
         cand = dict(split_prompt(Path(args.prompt_file).read_text())) if args.prompt_file else seed_candidate
         adapter.order = list(cand) if args.prompt_file else order
         res = adapter.evaluate(cases, cand, capture_traces=True)

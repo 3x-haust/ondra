@@ -1,4 +1,3 @@
-// btw card (above the input) and the side chat (a panel tab).
 import { createEffect, createSignal, For, on, onCleanup, Show } from "solid-js";
 import { state, taskById } from "../state/store";
 import { skillsIn } from "../engine/memory";
@@ -20,18 +19,12 @@ import { Markdown } from "./Markdown";
 import { lineOf } from "../views/SkillsTab";
 import { t } from "../i18n";
 
-/** The btw card: the one being looked at, with ‹ › through earlier ones. */
-/** What went wrong with an aside question. No account reads as everywhere else; the notice over
- *  the input has the one 계정 추가 button. */
 function ErrLine(props: { text?: string }) {
   const none = () => !!props.text && (props.text === NO_ACCOUNT || props.text === t(NO_ACCOUNT));
   return <span class="btw-err">{none() ? t("계정 없음|notice") : props.text}</span>;
 }
 
 export function BtwCard(props: { scope: string }) {
-  // Esc closes the card first, before it blurs the input or closes the panel
-  // (an open "/" or "@" list in the input still closes before it)
-  // (with two panes open, the one being typed in)
   let card: HTMLDivElement | undefined;
   const btw = () => btwOf(props.scope);
   const close = () => closeBtw(props.scope);
@@ -57,7 +50,6 @@ export function BtwCard(props: { scope: string }) {
     }
     close();
   };
-  // go on talking about it in the side chat, with the question and answer carried over
   const toSide = () => {
     const x = btw();
     if (!x) return;
@@ -66,7 +58,6 @@ export function BtwCard(props: { scope: string }) {
     openPanel("side");
     setTimeout(() => document.getElementById("side-input")?.focus(), 60);
   };
-  // copied: the button says so for a moment, in place of a toast
   const [copied, setCopied] = createSignal(false);
   let copyTimer: ReturnType<typeof setTimeout> | undefined;
   const copy = (text: string) => {
@@ -147,7 +138,6 @@ export function BtwCard(props: { scope: string }) {
   );
 }
 
-/** "/btw <question>" in any composer. */
 export const btwCommand = (scope: () => string) => ({
   name: "btw",
   get desc() {
@@ -162,19 +152,15 @@ export const btwCommand = (scope: () => string) => ({
 });
 
 const SKILL_ASK = " 스킬로 해 줘 (일을 맡길 때 이 스킬을 쓰라고 적어 줘)";
-/** A main request made with /skill:…: the skills it names and the user's own words (the instruction to main is not theirs to read). */
 export function skillAsk(text: string): { skills: string[]; rest: string } {
   const m = text.match(/^((?:`[^`\n]+`(?:, )?)+) 스킬로 해 줘 \(일을 맡길 때 이 스킬을 쓰라고 적어 줘\)(?:: )?/);
   if (!m) return { skills: [], rest: text };
   return { skills: [...m[1].matchAll(/`([^`]+)`/g)].map((x) => x[1]), rest: text.slice(m[0].length) };
 }
 
-/** Menu skills as "/name" commands. In a job it runs there; in main it becomes a job that uses it.
- *  `on`: a job or project of another device, whose skills are that device's (its jobs run with those). */
 export const skillCommands = (target: () => { task?: string; space: SpaceId; project?: string }, on?: { host: string; task?: string; project?: string }) =>
   menuSkills(on).map((sk) => ({
     name: `skill:${sk.name}`,
-    // the same one line as Settings › 스킬 (ours, translated, for a bundled skill); no " · " when there is none
     get desc() {
       const line = lineOf({ name: sk.name, description: sk.description, kind: sk.from === "bundled" ? "bundled" : "mine" });
       return [sk.from === "bundled" ? t("기본 스킬") : t("스킬"), line].filter(Boolean).join(" · ");
@@ -189,7 +175,6 @@ export const skillCommands = (target: () => { task?: string; space: SpaceId; pro
     },
   }));
 
-/** After Whiteboard: ask a job to draw what it did, each part pointing at the code. */
 const DRAW_ASK =
   "방금까지 한 일을 그림 한 장으로 설명해 줘. 구조나 흐름이 보이는 그림(시퀀스·호출 흐름·바뀐 파일 관계 중 맞는 것)으로, 그림의 각 부분에 해당 파일:줄을 적고, 내가 정한 것과 네가 스스로 정한 것을 구분해서 표시해 줘. 결과물 폴더에 HTML 한 장으로 만들어 줘. 코드는 바꾸지 마.";
 export const drawCommand = (task: () => string) => ({
@@ -201,7 +186,6 @@ export const drawCommand = (task: () => string) => ({
   run: () => void tell(task(), DRAW_ASK),
 });
 
-/** The + menu: projects (main only), skills, and the two side ways to talk. */
 export function plusFor(where: { main?: boolean }): PlusItem[] {
   const out: PlusItem[] = [];
   if (where.main) {
@@ -223,7 +207,6 @@ export function plusFor(where: { main?: boolean }): PlusItem[] {
   return out;
 }
 
-/** A second conversation beside the one on screen (each main chat and each job has its own, as btw). */
 export function SideChat() {
   const space = () => sideHere();
   const msgs = () => sideOf(space());
@@ -231,7 +214,6 @@ export function SideChat() {
   let box!: HTMLDivElement;
   let input!: HTMLTextAreaElement;
   createEffect(on(() => [msgs().length, msgs().slice(-1)[0]?.text], () => queueMicrotask(() => box && (box.scrollTop = box.scrollHeight))));
-  // what it worked out goes to where it sits beside: the job, or the main chat (of its project)
   const send = (said: string) => {
     const scope = space();
     if (scope.startsWith("task:")) void tell(scope.slice(5), said).then(() => toast(t("작업에 보냈어요")));

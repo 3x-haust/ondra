@@ -1,5 +1,4 @@
 export default {
-  // describe.ts: what a shell command does (label / going on now)
   "PR에 사진 넣음": "Added images to PR",
   "PR에 사진 넣는 중": "Adding images to PR",
   "GitHub 빌드 기다림": "Waited for GitHub build",
@@ -86,7 +85,6 @@ export default {
   "명령 실행 중": "Running a command",
 
 
-  // describe.ts: browser steps (done / going on), the verb before the target
   "열었음": "Opened",
   "페이지 읽음": "Read page",
   "페이지 읽는 중": "Reading page",
@@ -144,7 +142,6 @@ export default {
   "마우스 조작함": "Moved mouse",
   "마우스 조작 중": "Moving mouse",
 
-  // describe.ts: computer-use steps (done / going on)
   "화면 봄": "Looked at the screen",
   "화면 보는 중": "Looking at the screen",
   "화면 읽음": "Read the screen",
@@ -157,7 +154,6 @@ export default {
   "아래로": "down",
   "왼쪽으로": "left",
   "오른쪽으로": "right",
-  // a task's "now" line (stored in Korean, shown through nowText() / t())
   "이어서 작업 중": "Resuming",
   "시작 중": "Starting",
   "웹 검색 중": "Searching the web",
@@ -180,11 +176,9 @@ export default {
   "서브에이전트 {n}개 기다리는 중": "Waiting for {n} subagent|Waiting for {n} subagents",
   "백그라운드 명령 {n}개 기다리는 중": "Waiting for {n} background command|Waiting for {n} background commands",
 
-  // notes in a task's thread (stored in Korean, shown through noteText())
   "이전 작업의 리뷰가 그대로 유효해요": "The previous task's review still holds",
   "리뷰가 아직 진행 중이에요": "Review still in progress",
   "리뷰는 이미 한 번 받았어요": "Already reviewed once",
-  // 교차 검토: the two review lenses' titles (stored in Korean, shown through taskTitle())
   "설계 검토": "Design review",
   "코드 검토": "Code review",
   "계획 검토": "Plan review",
@@ -231,7 +225,6 @@ export default {
   "사용 한도가 차서 다른 계정의 새 세션에서 이어가요": "Usage limit nearly reached · going on in a fresh session on another account",
   "프로젝트 노트 갱신": "Project notes updated",
   "생각이 10분 넘게 이어져서 끊고 다음 단계로 넘겼어요": "Reasoned for over 10 minutes; cut it and moved on to the next step",
-  // main and jobs looking up other jobs (jobs_search, job_read, job_tell)
   "작업 찾음 · {q}": "Found jobs · {q}",
   "작업 찾는 중 · {q}": "Finding jobs · {q}",
   "작업 살펴봄 · {name}": "Read job · {name}",
@@ -252,7 +245,6 @@ export default {
   "작업 살펴보는 중": "Reading a job",
   "다른 작업에 전달하는 중": "Messaging another job",
 
-  // tasks.ts
   "이 워크스페이스에 계정이 없어요": "No account in this workspace",
   "{into}에 병합했어요": "Merged into {into}",
   "충돌이 있어서 병합하지 못했어요": "Couldn't merge: conflicts",
@@ -265,18 +257,15 @@ export default {
   "보관했어요": "Archived",
   "되돌리기": "Undo",
 
-  // memory.ts
   "메모리 {n}개 저장": "Saved {n} memory|Saved {n} memories",
   "메모리에 저장 · {text}": "Saved to memory · {text}",
   "{what} · 이전 메모리 대체": "{what} · replaced the old one",
 
-  // aside.ts
   "에이전트를 실행할 수 없어요": "Can't run the agent",
   "모델 오류": "Model error",
   "응답이 비어 있어요": "Empty response",
   "사이드챗이 끝났어요": "Side chat ended",
 
-  // tidy.ts
   "스킬 {n}": "{n} skill|{n} skills",
   "새 메모리 {n}": "{n} new memory|{n} new memories",
   "병합 {n}": "{n} merged",
@@ -292,12 +281,10 @@ export default {
   "자동 검사": "Automatic checks",
   "같은 말을 또 하지 않게 이 규칙을 자동 검사로 만들어요: {rule}": "Making this rule an automatic check so it needn't be said again: {rule}",
 
-  // prWatch.ts
   "리뷰·코멘트 {n}개": "{n} review or comment|{n} reviews and comments",
   "검사 실패": "checks failed",
   "PR #{num} · {parts}": "PR #{num} · {parts}",
 
-  // update.ts
   "최신 버전이에요": "You're up to date",
   "{v} 업데이트 준비됨": "Update {v} ready",
   "업데이트하는 중": "Updating",
@@ -313,15 +300,12 @@ export default {
   "{v} 받는 중 · {p}%": "Downloading {v} · {p}%",
   "업데이트 서버가 잠시 응답하지 않아요. 조금 뒤 다시 눌러 주세요": "The update server isn't answering right now. Try again in a little while.",
 
-  // memgit.ts
   "그 버전을 읽지 못했어요": "Couldn't read that version",
 
-  // rpc.ts
   "{s}초 동안 응답이 없어요 ({cmd})": "No response for {s}s ({cmd})",
   "{cmd} 실패": "{cmd} failed",
   "이 계정에서 쓸 수 없는 모델 · {m}": "Model not available on this account · {m}",
   "사용 한도 도달 · {msg}": "Usage limit reached · {msg}",
-  // tasks.ts
   "사용 한도 도달 · {time}에 다시 쓸 수 있어요": "Usage limit reached · usable again at {time}",
   "사용 한도 도달 · 한도가 풀리면 다시 시도해 주세요": "Usage limit reached · try again once it resets",
   "모델 제공사의 정책 검사에 걸려서 답을 못 했어요 · 말을 바꿔서 다시 보내 주세요": "The model provider's policy check turned this down · try saying it another way",

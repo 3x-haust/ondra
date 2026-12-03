@@ -111,7 +111,6 @@ describe("the agent's work, in the open", () => {
     expect(typing).toEqual([]);
     expect(inOpenNote({ agent: { channel: "c1", quiet: true } })).toBe("");
     expect(inOpenNote({})).toBe("");
-    // in the agent's own voice (its gist, not the whole of it), as the same one
     expect(inOpenNote({ agent: { channel: "c1" } })).toContain(voiceGist());
     setState("settings", "agent", { on: true, name: "몽이", voice: "넌 시니컬한 고양이야. 짧게 툭툭.\n\n예시는 길게 길게 길게" });
     const mine = inOpenNote({ agent: { channel: "c1" } });
@@ -119,7 +118,6 @@ describe("the agent's work, in the open", () => {
     expect(mine).toContain("넌 시니컬한 고양이야. 짧게 툭툭.");
     expect(mine).not.toContain("예시는");
     expect(inOpenNote({ agent: { channel: "c1" }, parentId: "t1" })).toBe("");
-    // what it posts on GitHub: for the agent's own work only
     expect(writesLikeTeammate({ agent: { channel: "c1", quiet: true } })).toContain("teammate");
     expect(writesLikeTeammate({})).toBe("");
   });
@@ -156,7 +154,6 @@ describe("the agent's work, in the open", () => {
     await workTick(1000 + 2 * 60_000);
     expect(whisper).toHaveBeenCalledTimes(1);
     expect(whisper.mock.calls[0][1]).toContain("heard nothing from you for 2 minutes");
-    // not again right away; and what it says resets the clock
     await workTick(1000 + 3 * 60_000);
     expect(whisper).toHaveBeenCalledTimes(1);
     add("t1", entry({ kind: "text", text: "diff 다 읽었어, 검색 쪽이 수상해" }, 200_000));
@@ -166,9 +163,7 @@ describe("the agent's work, in the open", () => {
     await workTick(1000 + 5 * 60_000);
     expect(whisper).toHaveBeenCalledTimes(1);
     expect(sent.every(([, t]) => !t.includes("Ondra"))).toBe(true);
-    // the job is told to work out loud
     expect(inOpenNote({ agent: { channel: "c1" } })).toContain("silence there reads as stopped");
-    // the language they hear it in, named; notes to itself never go there
     expect(inOpenNote({ agent: { channel: "c1" }, title: "인스타 릴스 계속 보내기" })).toContain("in Korean, never a note to yourself");
     expect(inOpenNote({ agent: { channel: "c1" }, title: "Fix the tab order" })).toContain("in the language they asked in");
     whisper.mockRestore();
@@ -186,11 +181,9 @@ describe("the agent's work, in the open", () => {
     add("t1", entry({ kind: "tool", tool: { name: "edit", kind: "edit", target: "a.ts" } }));
     await workTick(3000);
     expect(sent[1]).toEqual(["c1", "원인은 캐시였어. 이제 고칠게\n-# 할 일 1/3\n✅ 원인 찾기\n▶️ 고치기\n⬜ 테스트"]);
-    // only the step it's on moved: nothing new
     plan("done", "todo", "now");
     await workTick(4000);
     expect(sent).toHaveLength(2);
-    // its end is the agent's own end line: no last checklist
     plan("done", "done", "done");
     setState("tasks", (t) => t.id === "t1", "status", "done");
     await workTick(5000);
@@ -232,18 +225,15 @@ describe("its words, in the user's language", () => {
     expect(englishLine("ok")).toBe(false);
     const { tongueOf } = await import("./tongue");
     expect([tongueOf("릴스 보내"), tongueOf("テスト"), tongueOf("Запусти"), tongueOf("run it"), tongueOf()]).toEqual(["Korean", "Japanese", "Russian", undefined, undefined]);
-    // English built around a name in Korean is still English; Korean with English terms is Korean
     expect(englishLine("Next reel for 민정원.")).toBe(true);
     expect(englishLine("Good. Send to 민정원.")).toBe(true);
     expect(englishLine("Claude Code 세션 login 확인")).toBe(false);
     expect(englishLine("PR #96 재리뷰 남겼어. 머지는 안 했어")).toBe(false);
     expect(englishLine("build 돌리고 test 통과하면 merge 할게")).toBe(false);
     expect(forThem("Checking the room first.\n방 확인했어\n```\nnpm run the whole build\n```", "방 좀 봐줘")).toBe("방 확인했어\n```\nnpm run the whole build\n```");
-    // whoever writes English (or nothing to tell by) gets it whole, whatever the agent's own voice
     expect(forThem("Running the tests now.", "can you run the tests?")).toBe("Running the tests now.");
     expect(forThem("Running the tests now.")).toBe("Running the tests now.");
     expect(forThem("Sure, I checked it for you.\n방 봤어", "방 봐줘\nplease check it")).toBe("Sure, I checked it for you.\n방 봤어");
-    // any non-Latin script, not only Korean
     expect(forThem("I will answer in Japanese now.\nはい、できました", "テストを実行して")).toBe("はい、できました");
     expect(forThem("Let me think about this one.\nГотово", "Запусти тесты")).toBe("Готово");
   });

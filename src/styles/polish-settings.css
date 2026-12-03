@@ -1,7 +1,3 @@
-/* ═════════════ Settings: one look for every tab (DESIGN §9.13)
-   Bold page title · group title · one bordered group of 44px rows split by hairlines.
-   Scoped under .settings-inner so it wins over the older rules in app.css / t3.css / context.css. */
-
 .settings-inner {
   max-width: 720px;
   padding: var(--s-32) var(--s-32) var(--s-64);
@@ -18,7 +14,6 @@
   color: var(--ink);
 }
 
-/* page title with one action at the right (훅 · 도구) */
 .settings-inner .set-head {
   display: flex;
   align-items: center;
@@ -30,7 +25,6 @@
   margin: 0;
 }
 
-/* group title: 24 above (from the group before), 8 below */
 .settings-inner .set-group-title {
   display: flex;
   align-items: center;
@@ -45,7 +39,6 @@
   margin-right: calc(-1 * var(--s-10));
 }
 
-/* the group */
 .settings-inner .set-group {
   margin: 0 0 var(--s-24);
   border: 1px solid var(--line);
@@ -55,7 +48,6 @@
   overflow: hidden;
 }
 
-/* rows: 44 high, label left, control right, hairline between */
 .settings-inner .set-row {
   display: flex;
   align-items: center;
@@ -96,8 +88,6 @@
   flex-shrink: 0;
   gap: var(--s-8);
 }
-/* a narrow pane: the control drops under its name, still at the right, instead of being cut off;
-   a segmented control wider than the row scrolls inside it */
 .settings-inner .set-row:has(> .set-label + .set-value:last-child) {
   flex-wrap: wrap;
   row-gap: var(--s-6);
@@ -142,7 +132,6 @@
   color: var(--ink-2);
 }
 
-/* one-line empty state inside a group */
 .settings-inner .empty-line {
   display: flex;
   align-items: center;
@@ -151,7 +140,6 @@
   color: var(--ink-3);
 }
 
-/* status pills: ok is green, not the accent */
 .settings-inner .pill {
   height: 22px;
   padding: 0 var(--s-8);
@@ -163,7 +151,6 @@
   color: var(--ok-ink);
 }
 
-/* two-step delete: ghost, then red on the second ask */
 .set-del.sure,
 .set-del.sure:hover:not(:disabled) {
   color: var(--bad-ink);
@@ -173,7 +160,6 @@
   color: var(--bad-ink);
 }
 
-/* ───────── general › workspaces */
 .settings-inner .sp-row {
   min-height: 44px;
   padding: 0 var(--s-14);
@@ -213,7 +199,6 @@
   color: var(--ink-4);
 }
 
-/* workspace sheet: label left, field right, like the settings rows */
 .sheet.sp-sheet {
   width: 520px;
 }
@@ -266,7 +251,6 @@
   white-space: nowrap;
   text-overflow: ellipsis;
 }
-/* 변경 keeps its line; a long path gives way with … */
 .sp-sheet .sp-pick .muted {
   flex-shrink: 0;
   font-size: var(--fs-sm);
@@ -286,7 +270,6 @@
   color: var(--bad-ink);
 }
 
-/* ───────── accounts */
 .settings-inner .acc-row {
   display: grid;
   gap: var(--s-8);
@@ -302,7 +285,6 @@
   gap: var(--s-8);
   min-width: 0;
 }
-/* the name input is as wide as its text: a hidden copy sizes the grid cell */
 .settings-inner .acc-name-wrap {
   display: inline-grid;
   max-width: 240px;
@@ -366,7 +348,6 @@
   color: var(--ink-3);
 }
 
-/* ───────── import */
 .settings-inner .src-row.off .set-label b {
   color: var(--ink-3);
 }
@@ -401,7 +382,6 @@
   color: var(--ink-4);
 }
 
-/* list rows inside a group (sessions, skills) */
 .settings-inner .item-row {
   gap: var(--s-12);
   min-height: 44px;
@@ -421,7 +401,6 @@
   color: var(--ink-3);
 }
 
-/* ───────── skills */
 .settings-inner .sk-row {
   border-radius: 0;
 }
@@ -446,7 +425,6 @@
   font-size: var(--fs-xs);
 }
 
-/* ───────── tools */
 .settings-inner .set-head .tl-total {
   font-size: var(--fs-sm);
   color: var(--ink-3);
@@ -468,8 +446,6 @@
 .settings-inner .tl-row + .tl-row {
   border-top: 1px solid var(--line-soft);
 }
-/* name · description · tokens · switch: every row has the same columns,
-   so the numbers and the switches each line up down the page */
 .settings-inner .tl-head {
   grid-template-columns: minmax(96px, 170px) minmax(0, 1fr) 56px 32px;
   align-items: start;
@@ -494,7 +470,6 @@
   line-height: var(--lh-sm);
 }
 
-/* ───────── hooks */
 .settings-inner .hk-row {
   padding: var(--s-12) var(--s-14);
   border-bottom: 1px solid var(--line-soft);
@@ -520,7 +495,6 @@
   margin-top: 0;
   margin-left: calc(-1 * var(--s-6));
 }
-/* chevron points right when folded, down when open */
 .settings-inner .hk-more svg {
   transform: none;
 }
@@ -528,7 +502,6 @@
   transform: rotate(90deg);
 }
 
-/* ───────── nav */
 .settings-side .settings-back {
   margin-bottom: var(--s-8);
 }
@@ -536,8 +509,6 @@
   flex-shrink: 0;
 }
 
-/* ───────── round 2 */
-/* 공통 지침: a quiet "저장됨" that fades after an edit */
 .settings-inner .set-saved {
   font-size: var(--fs-xs);
   font-weight: 400;
@@ -549,7 +520,6 @@
   opacity: 1;
 }
 
-/* workspace sheet: one label column as wide as its longest label */
 .sp-sheet .sp-form {
   grid-template-columns: max-content minmax(0, 1fr);
   column-gap: var(--s-16);
@@ -564,7 +534,6 @@
   text-overflow: ellipsis;
 }
 
-/* import: nothing found, with the one way forward */
 .settings-inner .imp-empty {
   gap: var(--s-12);
   padding-right: var(--s-8);
@@ -573,14 +542,12 @@
   height: 28px;
 }
 
-/* skills: the line beside the name stays on one line */
 .settings-inner .sk-row .item-main p {
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
 }
 
-/* tools: the unit over the numbers column */
 .settings-inner .tl-gtitle .tl-unit {
   margin-right: calc(var(--s-14) + 32px + var(--s-12));
   font-size: var(--fs-xs);
@@ -588,7 +555,6 @@
   color: var(--ink-4);
 }
 
-/* hooks: each control with its name above */
 .settings-inner .hk-line {
   align-items: flex-end;
   gap: var(--s-12);
@@ -618,17 +584,13 @@
 .settings-inner .sp-folder.word {
   font-family: var(--font);
 }
-/* a ghost action beside the page title lines up with the group edge, like 스킬's 추가 */
 .settings-inner .set-head > .btn.ghost {
   margin-right: calc(-1 * var(--s-10));
 }
 
-/* ───────── round 3 */
-/* tools: the row opens from anywhere but the switch */
 .settings-inner .tl-head {
   cursor: pointer;
 }
-/* a tool's row is only read: no hand, no hover */
 .settings-inner .tl-row.still .tl-head {
   cursor: default;
 }
@@ -661,7 +623,6 @@
   height: var(--lh-sm);
   align-items: center;
 }
-/* the one line folds away as the whole description folds in, in the same place */
 .settings-inner .tl-desc {
   display: grid;
   min-width: 0;
@@ -706,7 +667,6 @@
   }
 }
 
-/* accounts: provider logo, then the name; each select with its name above */
 .settings-inner .acc-logo {
   display: inline-flex;
   flex-shrink: 0;
@@ -746,7 +706,6 @@
 .settings-inner .tl-row.off .tl-more p {
   color: var(--ink-3);
 }
-/* a tool every job gets: a lock where the switch would be, centred on the switch's width */
 .settings-inner .tl-lock {
   display: inline-flex;
   align-items: center;
@@ -756,8 +715,6 @@
   cursor: default;
 }
 
-/* ───────── round 5 */
-/* accounts: the plan windows as the composer shows them ("5시간 41%"), then cache as a labelled stat */
 .settings-inner .acc-usage {
   gap: var(--s-12);
   min-width: 0;
@@ -771,9 +728,6 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* ───────── round 6 */
-/* accounts: "5시간 41% 사용 · 주간 100% 사용 · 크레딧 12.5" by the name, cache hit by the sign-in button;
-   when the row is narrow whole items drop (cache first, then the plan windows), never a word inside one */
 .settings-inner .acc-row {
   container-type: inline-size;
 }
@@ -809,15 +763,11 @@
   }
 }
 
-/* ═════════════ round 8 ═════════════ */
-
-/* accounts: the usage line's "·" sits evenly, as in the composer strip (6px each side) */
 .settings-inner .acc-usage .acc-lim,
 .settings-inner .acc-usage .acc-stat {
   gap: 0;
 }
 
-/* ───────── shortcuts: a key cap per command; click it (or Enter) and press the new keys */
 .settings-inner .kb-row .set-label {
   display: flex;
   align-items: baseline;
@@ -841,7 +791,6 @@
   padding: 0 var(--s-8);
   border: 1px solid var(--input);
   border-radius: var(--r-sm);
-  /* a key cap: a little deeper at the bottom */
   box-shadow: inset 0 -1px 0 var(--line);
   background: var(--card);
   cursor: pointer;
@@ -911,7 +860,6 @@
   color: var(--bad-ink);
 }
 
-/* accounts & workspaces: the title row with its add button, each workspace's own settings row */
 .settings-inner .set-h2-row {
   display: flex;
   align-items: center;
@@ -943,7 +891,6 @@
   color: var(--ink-3);
 }
 
-/* 직접 연결 sheet: the workspace sheet's rows, wider for the model list */
 .sheet.sp-sheet.cn-sheet {
   width: 680px;
   max-width: calc(100vw - 32px);
@@ -1074,7 +1021,6 @@
   text-overflow: ellipsis;
 }
 
-/* a page title and its search that stay at the top while the list scrolls (단축키) */
 .settings-inner .set-sticky {
   position: sticky;
   top: 0;
@@ -1087,7 +1033,6 @@
   margin: 0;
 }
 
-/* ───────── a workspace's model sources: one list (plan logins, API keys, local models) and + 연결 */
 .settings-inner .prov-list {
   padding: 0;
 }
@@ -1169,9 +1114,6 @@
   color: var(--ink);
 }
 
-/* ═════════════ Settings, round 3: page heads, two-line rows, search, empty states, theme picker */
-
-/* the tab's head: icon tile · title · its one action */
 .settings-inner .set-page-head {
   display: flex;
   align-items: center;
@@ -1202,13 +1144,11 @@
   flex-shrink: 0;
 }
 
-/* group titles sit a little in, quieter than the rows */
 .settings-inner .set-group-title {
   padding: 0 var(--s-4);
   color: var(--ink-2);
 }
 
-/* rows: a touch airier; a row with a line under its name grows to fit it */
 .settings-inner .set-row {
   min-height: 48px;
   padding: var(--s-8) var(--s-16);
@@ -1223,7 +1163,6 @@
   line-height: var(--lh-sm);
   color: var(--ink-3);
 }
-/* a row the search found: lit for a moment */
 .settings-inner .found {
   animation: set-found 1.8s var(--ease);
 }
@@ -1237,7 +1176,6 @@
   }
 }
 
-/* 테마: three small windows */
 .settings-inner .theme-pick {
   display: flex;
   gap: var(--s-10);
@@ -1320,7 +1258,6 @@
   box-shadow: 0 0 0 2px var(--focus);
 }
 
-/* 정보: the app with its icon */
 .settings-inner .about-row {
   min-height: 68px;
 }
@@ -1334,7 +1271,6 @@
   font-weight: 600;
 }
 
-/* nothing here yet: icon · what · one line · the one thing to do */
 .settings-inner .set-empty {
   display: flex;
   flex-direction: column;
@@ -1371,7 +1307,6 @@
   margin-top: var(--s-8);
 }
 
-/* ───────── nav: search, groups, icon tiles */
 .settings-side .set-find {
   display: flex;
   align-items: center;
@@ -1406,7 +1341,6 @@
   border: 0;
   box-shadow: none;
 }
-/* whose settings the pages show: this device or a connected one */
 .settings-side .set-device {
   display: flex;
   align-items: center;
@@ -1463,7 +1397,6 @@
   color: var(--ink-3);
 }
 
-/* 시크릿: one row per key (name · its folder · delete), then the add row */
 .settings-inner .sec-row {
   gap: var(--s-8);
 }
@@ -1510,7 +1443,6 @@
 }
 
 
-/* ───────── settings › 에이전트: its account-like head row, where its work goes, the channels it talks in */
 .settings-inner .ag-status {
   display: inline-flex;
   align-items: center;
@@ -1529,7 +1461,6 @@
 .settings-inner .ag-where .select + .select {
   width: 140px;
 }
-/* narrow: the selects give way before the place's name does */
 .settings-inner .ag-where {
   min-width: 0;
 }
@@ -1541,7 +1472,6 @@
   flex-shrink: 0;
   max-width: 50%;
 }
-/* the default row has no remove button: keep its selects lined up with the ones below */
 .settings-inner .ag-gap {
   width: 28px;
   flex: none;
@@ -1610,7 +1540,6 @@
   width: 160px;
 }
 
-/* 코드 리뷰: like the account list; its model pickers open past the group's edge */
 .settings-inner .rv-list {
   overflow: visible;
 }
@@ -1618,12 +1547,10 @@
   border-bottom: 0;
 }
 
-/* the space's terminal command: its name, and what it does under it */
 .sp-sheet .sp-cmd { display: flex; flex-direction: column; gap: var(--s-4); min-width: 0; }
 .sp-sheet .sp-cmd .input { max-width: 200px; font-family: var(--font-mono, ui-monospace, monospace); }
 .sp-sheet .sp-cmd .set-note { overflow-wrap: anywhere; }
 
-/* a settings page of a connected device: its lines, the ones off dimmed */
 .settings-inner .far-row .set-sub {
   overflow-wrap: anywhere;
 }
@@ -1631,7 +1558,6 @@
   color: var(--ink-3);
 }
 
-/* what a line's button or a group's 추가 takes, typed under it */
 .settings-inner .far-form {
   gap: var(--s-8);
 }
@@ -1666,7 +1592,6 @@
   gap: var(--s-8);
 }
 
-/* settings › 에이전트 with a connected device picked: its settings, changed there from here */
 .settings-inner .ag-far-note {
   margin: 0 0 var(--s-8);
 }

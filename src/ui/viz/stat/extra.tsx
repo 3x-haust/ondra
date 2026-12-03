@@ -1,5 +1,3 @@
-// More figures people expect in statistics and papers.
-//   testdist · paired · acf · mosaic · frontier
 import { area, line } from "d3-shape";
 import { createMemo, For, Show } from "solid-js";
 import { Frame, useTip } from "../kit";
@@ -8,8 +6,6 @@ import { arr, col, ColPlot, ell, fix, Nearest, nums, Plot, SM, str, Tip, tw, wit
 import { acf, cdfAt, cdfTable, clamp, distPdf, distRange, distSupport, extent, frontier, isNum, mean, mosaic, placeLabels, pText, sd, tInv, toNum, type Dist, type Pt } from "./math";
 import { rnorm } from "./sample";
 import { t } from "../../../i18n";
-
-// ───────────── null distribution of a test statistic
 
 interface TestB { label?: string; dist?: Dist; df?: number; df2?: number; stat?: number; tail?: "two" | "right" | "left"; alpha?: number; name?: string }
 function TestDist(b: TestB) {
@@ -44,7 +40,6 @@ function TestDist(b: TestB) {
           if (cur.length) out.push(cur);
           return out;
         };
-        // shade exactly to the critical value
         const regions = () => seg(reject).map((r) => {
           const xs = r.map((p) => p[0]);
           const edge = D().crit.filter((v) => v >= xs[0] - (D().hi - D().lo) / 240 && v <= xs[xs.length - 1] + (D().hi - D().lo) / 240);
@@ -89,8 +84,6 @@ defineViz<TestB>({
     { label: "성별 × 선호 채널 독립성 검정", dist: "chi2", df: 4, stat: 11.8, alpha: 0.05 },
   ],
 });
-
-// ───────────── paired (before/after per subject)
 
 interface PairedB { label?: string; unit?: string; y?: string; a?: string; b?: string; items?: { label?: string; before: number; after: number }[]; pairs?: number[][] }
 function Paired(b: PairedB) {
@@ -143,8 +136,6 @@ defineViz<PairedB>({
     })(),
   ],
 });
-
-// ───────────── ACF / PACF
 
 interface AcfB { label?: string; values?: number[]; r?: number[]; n?: number; lags?: number; partial?: boolean }
 function Acf(b: AcfB) {
@@ -199,13 +190,10 @@ defineViz<AcfB>({
   ],
 });
 
-// ───────────── mosaic (two categorical variables)
-
 interface MosB { label?: string; rows?: string[]; cols?: string[]; matrix?: number[][]; x?: string }
 function Mosaic(b: MosB) {
   const rows = () => arr<any>(b.rows).map(str).slice(0, 8);
   const cols = () => arr<any>(b.cols).map(str).slice(0, 12);
-  // matrix is rows × cols; the layout wants columns of cells
   const M = createMemo(() => mosaic(cols().map((_, j) => rows().map((_, i) => toNum(arr<any>(arr<any>(b.matrix)[i])[j])))));
   const total = () => M().flat().reduce((s, c) => s + c.v, 0);
   return (
@@ -258,8 +246,6 @@ defineViz<MosB>({
   ],
 });
 
-// ───────────── Pareto frontier (trade-off)
-
 interface FrontB { label?: string; x?: string; y?: string; logx?: boolean; better?: { x?: "up" | "down"; y?: "up" | "down" }; points?: { label?: string; x: number; y: number; group?: string }[] }
 function Frontier(b: FrontB) {
   const pts = () => arr<any>(b.points).map((p) => ({ label: str(p?.label), x: toNum(p?.x ?? p?.[0]), y: toNum(p?.y ?? p?.[1]), group: str(p?.group) })).filter((p) => isNum(p.x) && isNum(p.y) && (!b.logx || p.x > 0));
@@ -272,7 +258,6 @@ function Frontier(b: FrontB) {
         {(c) => {
           const P = () => pts().map((p, i) => ({ x: c.X(p.x), y: c.Y(p.y), r: front().has(i) ? 5 : 3.5, on: front().has(i), label: p.label, color: groups().length > 1 ? col(Math.max(0, groups().indexOf(p.group))) : col(0), tip: `${p.label ? p.label + "\n" : ""}${fix(p.x)}, ${fix(p.y)}${front().has(i) ? `\n${t("파레토 경계")}` : ""}` }));
           const fl = () => [...front()].map((i) => P()[i]).sort((a, z) => a.x - z.x);
-          // the frontier as a staircase: each step holds until the next better point
           const stair = () => fl().flatMap((p, i) => (i ? [{ x: p.x, y: fl()[i - 1].y }, p] : [p]));
           const labs = createMemo(() => {
             const it = P().filter((p) => p.label && (p.on || P().filter((q) => q.label).length <= 10));

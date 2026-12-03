@@ -18,7 +18,6 @@ const tasks = [
   job("mineKid", { parentId: "mine" }),
   job("theirs", { from: { device: OTHER, space: "sp1" } }),
   job("work", { project: "app", space: "work" }),
-  // shown here from a third Mac: never reachable through this one
   job("far", { project: "app", host: "c".repeat(64) }),
 ];
 const byId = (id: string) => tasks.find((x) => x.id === id);
@@ -95,7 +94,6 @@ describe("a Mac this one works on, removed", () => {
     expect(rest.hosts.map((h) => h.id)).toEqual([OTHER]);
     expect(rest.hostProjects.map((p) => p.id)).toEqual(["web"]);
     expect(rest.computers).toEqual({ work: { host: OTHER } });
-    // nothing set yet: nothing to clean
     expect(withoutHost({}, DEV)).toEqual({ hosts: [], hostProjects: [], computers: {} });
   });
 });

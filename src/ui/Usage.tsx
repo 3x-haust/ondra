@@ -1,4 +1,3 @@
-// What a turn cost and how much of the plan is left, kept right in the chat.
 import { openPanel } from "../state/ui";
 import { createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import { AccountPicker } from "./AccountPicker";
@@ -11,7 +10,6 @@ import { state, taskById } from "../state/store";
 import { ContextSheet } from "../views/Context";
 import { t } from "../i18n";
 
-/** no login yet: no limits to show (numbers kept from before would say otherwise) */
 const limitsShown = (id: string) => (state.accounts.find((a) => a.id === id)?.providers.length ? usageOf(id, now()) : []);
 
 const promptOf = (u: Usage) => u.input + u.cacheRead + u.cacheWrite;
@@ -23,7 +21,6 @@ const secs = (ms: number) => {
   return s ? t("{m}분 {s}초", { m, s }) : t("{m}분", { m });
 };
 
-/** One quiet line under an answer (shown on hover): speed, cache hit, time, tokens; plan windows in its tooltip. */
 export function UsageLine(props: { u: Usage; lead?: string }) {
   const detail = () =>
     [
@@ -45,33 +42,22 @@ export function UsageLine(props: { u: Usage; lead?: string }) {
   );
 }
 
-/** how full a plan window gets before the line under the input names it (%) */
 const NEAR = 80;
 
-/**
- * The status line under an input, like a terminal agent's footer:
- * account · plan windows · context used · permission · shells · branch.
- */
 export function StatusLine(props: { accountId: string; space?: string; onAccount?: (id: string) => void; running?: boolean; agent?: string; permission?: Permission; shells?: number; branch?: string; onCompact?: () => void; last?: Usage }) {
   onMount(() => {
     void refreshLimits(props.accountId);
     void loadEmail(props.accountId);
   });
-  // every plan window shows how much of it is used; near its cap it turns the warning colour
   const list = () => limitsShown(props.accountId);
-  // credits matter once a window is used up (they're what the work runs on then), or when there is no window
   const showCredits = () => !!creditsOf(props.accountId) && (!limitsShown(props.accountId).length || list().some((l) => l.used >= 100));
-  // the one source for how full the context is: the strip, its tooltip and the sheet all read it
-  // a task that hasn't started has no context of its own yet (whatever a kept number says)
   const notStarted = () => {
     const tk = props.agent?.startsWith("t:") ? taskById(props.agent.slice(2)) : undefined;
     return tk?.status === "queued" && !tk.startedAt;
   };
   const c = () => (props.agent && !notStarted() ? ctx[props.agent] : undefined);
   const [ctxOpen, setCtxOpen] = createSignal(false);
-  // with no account and nothing measured yet there is nothing to show: no empty strip
   const any = () => !!state.accounts.some((a) => a.id === props.accountId) || !!c() || !!props.shells || !!props.branch;
-  // one line, never cut: when it doesn't fit, whole items go, least needed first
   let line: HTMLDivElement | undefined;
   const fit = () => {
     const el = line;
@@ -87,8 +73,6 @@ export function StatusLine(props: { accountId: string; space?: string; onAccount
         if (!one) xs.forEach((y) => y.classList.add("st-drop"));
       }
     };
-    // a plan window goes whole ("주간 100% 사용"), never just its word; the one furthest from
-    // its limit first, so the window that is (nearly) used up is the last to go
     for (const sel of [".st-br", ".st-sh", ".st-cache", ".st-credits"]) drop(sel);
     const wins = [...el.querySelectorAll<HTMLElement>(".st-lim:not(.st-credits)")].sort((a, b) => Number(a.dataset.used) - Number(b.dataset.used));
     for (const x of wins) {
@@ -122,7 +106,6 @@ export function StatusLine(props: { accountId: string; space?: string; onAccount
       <Show when={showCredits() && creditsOf(props.accountId)}>
         {(c) => <span class="st-lim st-credits" title={t("요금제 한도 이후 사용")}>{t("크레딧 {n}|left", { n: Number.isFinite(Number(c())) ? Number(c()) : c() })}</span>}
       </Show>
-      {/* nothing measured yet (a queued task, a chat before its first word): no context item */}
       <Show when={props.agent ? c() : undefined}>
         {(x) => (
           <button
@@ -154,11 +137,3 @@ export function StatusLine(props: { accountId: string; space?: string; onAccount
     </Show>
   );
 }
-
-/**
- * There is no ring beside the model any more: the status line under the input
- * already says how full the context is (and opens the sheet). Renders nothing so
- * the task view's call still compiles; drop it there and this can go.
- */
-
-

@@ -1,14 +1,3 @@
-// The session's tab, live: a WebSocket server on 127.0.0.1 that sends screencast frames
-// and takes mouse/keyboard input, and the recorder that turns the same frames into a video.
-//
-// Server → client:  {"type":"frame","data":<jpeg base64>,"metadata":{deviceWidth,deviceHeight,…}}
-//                   {"type":"url","url":…}
-// Client → server:  {"type":"input_mouse","eventType":"mousePressed",x,y,button,clickCount}
-//                   {"type":"viewport","width":…,"height":…}: lay the page out at the viewer's size
-//                   {"type":"input_keyboard","eventType":"keyDown",key,code,text,modifiers}
-//                   {"type":"input_touch","eventType":"touchStart",touchPoints:[{x,y}]}
-// `ws://127.0.0.1:<port>/?maxFps=10` caps the frames one client gets.
-
 import CryptoKit
 import Foundation
 
@@ -61,7 +50,7 @@ final class StreamServer {
     let port: UInt16
     private let lock = NSLock()
     private var clients: [WSClient] = []
-    private var castingOn: String?        // CDP session id of the tab being screencast
+    private var castingOn: String?
     private var timer: DispatchSourceTimer?
     private var stopped = false
 
@@ -118,12 +107,9 @@ final class StreamServer {
         }
     }
 
-    // ───────────── one client ─────────────
-
     private func serve(_ fd: Int32) {
         var buf = Data()
         var chunk = [UInt8](repeating: 0, count: 8192)
-        // the HTTP upgrade request
         while buf.range(of: Data("\r\n\r\n".utf8)) == nil {
             let n = read(fd, &chunk, chunk.count)
             if n <= 0 || buf.count > 65536 { close(fd); return }
@@ -213,8 +199,6 @@ final class StreamServer {
         if left, let d = daemon { DispatchQueue.global().async { d.unfit() } }
     }
 
-    /// A new viewer sees the page at once: its address and a picture (headless Chrome only
-    /// sends a frame when something changes).
     private func welcome(_ c: WSClient) {
         guard let d = daemon, let tab = d.active, !tab.gone else { return }
         c.send(jsonString(["type": "url", "url": tab.with { tab.url }]))
@@ -253,14 +237,11 @@ final class StreamServer {
         case "input_touch":
             d.cdp.send("Input.dispatchTouchEvent", ["type": m.str("eventType") ?? "touchStart", "touchPoints": m.arr("touchPoints") ?? []], session: tab.sessionId)
         case "viewport":
-            // the panel's page area, so the page fills it (Daemon.fit)
             if let w = m.int("width"), let h = m.int("height") { DispatchQueue.global().async { d.fit(w, h) } }
         default:
             break
         }
     }
-
-    // ───────────── frames ─────────────
 
     func frame(_ data: String, _ meta: JSON) {
         let msg = jsonString(["type": "frame", "data": data, "metadata": meta])
@@ -277,8 +258,6 @@ final class StreamServer {
         }
     }
 
-    /// The last frame a client skipped for its cap goes out when its turn comes, so a
-    /// page that stops changing is shown as it ended.
     private func flush() {
         lock.lock(); let all = clients; lock.unlock()
         let now = nowMs()
@@ -302,7 +281,6 @@ final class StreamServer {
         if let d = daemon, let t = d.active, !t.gone { url(t.with { t.url }) }
     }
 
-    /// Screencast the active tab while anyone watches or records; stop otherwise.
     func updateCasting(force: Bool = false) {
         guard let d = daemon else { return }
         let want = (clientCount > 0 || d.recorder != nil) && !stopped
@@ -327,8 +305,6 @@ final class StreamServer {
         }
     }
 }
-
-// ───────────── recording ─────────────
 
 final class Recorder {
     let path: String
@@ -393,14 +369,12 @@ final class Recorder {
         lock.lock(); latest = d; lock.unlock()
     }
 
-    /// One frame per tick, the latest again when nothing changed: the video keeps real time.
     private func tick() {
         lock.lock(); let f = latest; lock.unlock()
         guard let f, proc.isRunning else { return }
         do { try input.write(contentsOf: f); frames += 1 } catch { timer?.cancel() }
     }
 
-    /// Finish the file. Returns seconds recorded.
     @discardableResult
     func stop() -> Double {
         timer?.cancel()
@@ -424,7 +398,6 @@ extension Daemon {
             let t = try tab()
             let file = absolutePath(a.pos[1], cwd: req.cwd)
             let r = try Recorder(path: file)
-            // the page as it is now is the first frame
             if let shot = try? cdp.call("Page.captureScreenshot", ["format": "jpeg", "quality": 80], session: t.sessionId), let d = shot.str("data") {
                 r.frame(d)
             }

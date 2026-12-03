@@ -1,15 +1,3 @@
-//! Direct connections: any OpenAI-, Anthropic- or Google-compatible address
-//! (Ollama, LM Studio, vLLM, OpenRouter, a company gateway…) used as an account.
-//!
-//! Each connection is written as one provider in the account's engine
-//! `models.json` (its `PI_CODING_AGENT_DIR`), merged with whatever else is there.
-//! Keys and header values never go into that file: Keychain or Windows user-scoped DPAPI
-//! protects them, and the file names them with the engine's `!command` form, which
-//! the engine runs when it sends a request. Nothing here prints or logs a key.
-//!
-//! Listing models and the connection check run here rather than in the webview,
-//! so localhost and servers without CORS work.
-
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 #[cfg(any(target_os = "macos", test))]
@@ -25,12 +13,8 @@ use tauri::AppHandle;
 pub const SERVICE: &str = "dev.3xhaust.ondra.provider";
 #[cfg(target_os = "macos")]
 const SECURITY: &str = "/usr/bin/security";
-/// what a keyless provider gets: the engine lists a provider's models only once it has some key
 pub const NO_KEY: &str = "none";
 
-// ───────────── keychain
-
-/// Characters a keychain account name may have here: it is pasted into a shell command.
 fn safe_name(s: &str) -> bool {
     !s.is_empty() && s.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.' | '/' | ':'))
 }
@@ -49,7 +33,6 @@ pub(crate) mod linux_keys;
 #[cfg(target_os = "linux")]
 pub use linux_keys::{secret_set, secret_get, secret_exists, secret_delete, secret_ref, ref_account};
 
-/// Stores (or replaces) a secret. It goes to `security` on stdin as hex, never on a command line.
 #[cfg(target_os = "macos")]
 pub fn secret_set(service: &str, account: &str, value: &str) -> Result<(), String> {
     if !safe_name(service) || !safe_name(account) {
@@ -64,8 +47,6 @@ pub fn secret_set(service: &str, account: &str, value: &str) -> Result<(), Strin
         .map_err(|e| e.to_string())?;
     {
         let mut stdin = child.stdin.take().ok_or("stdin")?;
-        // -U replaces an existing item; the creator (/usr/bin/security) stays trusted, so the
-        // engine's `security find-generic-password` reads it without asking
         let line = format!("add-generic-password -U -s {service} -a {account} -l \"Ondra provider key\" -X {}\n", hex(value));
         stdin.write_all(line.as_bytes()).map_err(|e| e.to_string())?;
     }
@@ -76,7 +57,6 @@ pub fn secret_set(service: &str, account: &str, value: &str) -> Result<(), Strin
     if secret_exists(service, account) { Ok(()) } else { Err("keychain write failed".into()) }
 }
 
-/// Whether an item is there (attributes only; the secret is not read).
 #[cfg(target_os = "macos")]
 pub fn secret_exists(service: &str, account: &str) -> bool {
     Command::new(SECURITY)
@@ -88,7 +68,6 @@ pub fn secret_exists(service: &str, account: &str) -> bool {
         .is_ok_and(|s| s.success())
 }
 
-/// The secret, for a request made from here (listing models, the check). Never returned to the webview.
 #[cfg(target_os = "macos")]
 pub fn secret_get(service: &str, account: &str) -> Option<String> {
     let out = Command::new(SECURITY)
@@ -109,7 +88,6 @@ pub fn secret_get(service: &str, account: &str) -> Option<String> {
 
 #[cfg(target_os = "macos")]
 pub fn secret_delete(service: &str, account: &str) {
-    // a name can have several items (made twice by hand): delete until none is left
     for _ in 0..8 {
         let ok = Command::new(SECURITY)
             .args(["delete-generic-password", "-s", service, "-a", account])
@@ -124,13 +102,11 @@ pub fn secret_delete(service: &str, account: &str) {
     }
 }
 
-/// The engine's command form for a keychain item: `!security find-generic-password … -w`.
 #[cfg(target_os = "macos")]
 pub fn secret_ref(service: &str, account: &str) -> Result<String, String> {
     Ok(format!("!{SECURITY} find-generic-password -s '{service}' -a '{account}' -w"))
 }
 
-/// The keychain account a `secret_ref` value names, when it is one of ours.
 #[cfg(target_os = "macos")]
 pub fn ref_account(service: &str, value: &str) -> Option<String> {
     let rest = value.strip_prefix(&format!("!{SECURITY} find-generic-password -s '{service}' -a '"))?;
@@ -138,7 +114,6 @@ pub fn ref_account(service: &str, value: &str) -> Option<String> {
     (tail == " -w" && safe_name(acct)).then(|| acct.to_string())
 }
 
-/// keychain account names for one connection: the key, and each header by name
 pub fn key_account(account_id: &str, provider: &str) -> String {
     format!("{account_id}/{provider}")
 }
@@ -146,7 +121,6 @@ fn header_account(account_id: &str, provider: &str, header: &str) -> String {
     format!("{account_id}/{provider}/h/{header}")
 }
 
-/// Every keychain item of ours a provider entry names.
 pub fn refs_in(service: &str, entry: &Value) -> Vec<String> {
     let mut out = Vec::new();
     if let Some(a) = entry.get("apiKey").and_then(Value::as_str).and_then(|v| ref_account(service, v)) {
@@ -158,9 +132,6 @@ pub fn refs_in(service: &str, entry: &Value) -> Vec<String> {
     out
 }
 
-// ───────────── models.json
-
-/// models.json may have comments (the engine allows them); they are dropped on write.
 fn strip_comments(s: &str) -> String {
     let (mut out, mut chars) = (String::with_capacity(s.len()), s.chars().peekable());
     let mut in_str = false;
@@ -205,7 +176,6 @@ fn strip_comments(s: &str) -> String {
     out
 }
 
-/// The file as an object with a `providers` object; an unreadable file is an error, never overwritten.
 fn parse_models(text: Option<&str>) -> Result<Map<String, Value>, String> {
     let Some(text) = text.filter(|t| !t.trim().is_empty()) else {
         let mut m = Map::new();
@@ -226,14 +196,12 @@ fn parse_models(text: Option<&str>) -> Result<Map<String, Value>, String> {
     Ok(root)
 }
 
-/// Puts one provider into the file, keeping every other provider and top-level field.
 pub fn merge_provider(text: Option<&str>, id: &str, entry: Value) -> Result<String, String> {
     let mut root = parse_models(text)?;
     root.get_mut("providers").and_then(Value::as_object_mut).ok_or("providers")?.insert(id.to_string(), entry);
     serde_json::to_string_pretty(&Value::Object(root)).map(|s| s + "\n").map_err(|e| e.to_string())
 }
 
-/// Provider ids in the file (names only).
 pub fn provider_ids(text: &str) -> Vec<String> {
     parse_models(Some(text))
         .ok()
@@ -257,8 +225,6 @@ fn models_path(dir: &Path) -> PathBuf {
     dir.join("models.json")
 }
 
-/// Removes every keychain item the folder's models.json names (before the folder goes):
-/// deleting a direct connection deletes its account, and this takes its keys with it.
 pub fn forget_secrets(dir: &Path) {
     forget_in(SERVICE, dir)
 }
@@ -273,13 +239,10 @@ fn forget_in(service: &str, dir: &Path) {
     }
 }
 
-// ───────────── saving a connection
-
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct HeaderIn {
     name: String,
-    /// None = keep the stored value
     value: Option<String>,
 }
 
@@ -290,9 +253,6 @@ fn valid_header(name: &str) -> bool {
     !name.is_empty() && name.len() <= 64 && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
 }
 
-/// Writes the connection into `dir/models.json`. `entry` comes without `apiKey` and
-/// `headers`: those are set here from the keychain. `key`: Some("") clears it,
-/// Some(k) stores k, None keeps what is stored.
 pub fn save_in(service: &str, dir: &Path, account_id: &str, provider: &str, mut entry: Value, key: Option<String>, headers: Vec<HeaderIn>) -> Result<(), String> {
     if !valid_provider_id(provider) || !safe_name(account_id) {
         return Err("bad id".into());
@@ -333,7 +293,6 @@ pub fn save_in(service: &str, dir: &Path, account_id: &str, provider: &str, mut 
         }
         out.insert(h.name.clone(), Value::String(secret_ref(service, &acct)?));
     }
-    // headers that were there and are gone now
     if let Some(old) = &old {
         let keep: Vec<String> = out.values().filter_map(Value::as_str).filter_map(|v| ref_account(service, v)).collect();
         for acct in refs_in(service, old) {
@@ -350,7 +309,6 @@ pub fn save_in(service: &str, dir: &Path, account_id: &str, provider: &str, mut 
 }
 
 fn own_dir(app: &AppHandle, account_id: &str) -> Result<PathBuf, String> {
-    // the user's own ~/.pi/agent is never written: a connection is always an Ondra-made account
     crate::store::account_dir(app, account_id).ok_or_else(|| "bad account".to_string())
 }
 
@@ -360,10 +318,6 @@ pub fn provider_save(app: AppHandle, account_id: String, provider: String, entry
     save_in(SERVICE, &dir, &account_id, &provider, entry, key, headers)
 }
 
-// ───────────── talking to the server
-
-/// Where to ask, and with what. A key or header value that is None is read from
-/// the keychain item of `stored` (editing a saved connection).
 #[derive(Deserialize, Clone)]
 #[serde(rename_all = "camelCase")]
 pub struct Target {
@@ -387,11 +341,9 @@ pub struct StoredRef {
     provider: String,
 }
 
-/// Why a request didn't go through, for a plain sentence in the UI.
 #[derive(Serialize, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Fail {
-    /// unreachable · timeout · auth · notFound · model · rate · server · http · badResponse · badUrl
     pub kind: &'static str,
     pub status: Option<u16>,
     pub detail: String,
@@ -476,7 +428,6 @@ fn with_auth(r: &Resolved, mut req: reqwest::RequestBuilder) -> reqwest::Request
     req
 }
 
-/// A short error text from the server, with any key taken out.
 fn detail_of(body: &str, r: &Resolved) -> String {
     let msg = serde_json::from_str::<Value>(body)
         .ok()
@@ -527,8 +478,6 @@ async fn send(r: &Resolved, req: reqwest::RequestBuilder) -> Result<(u16, String
     Ok((status, body))
 }
 
-// ── listing models
-
 #[derive(Serialize, Debug, PartialEq, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct Found {
@@ -554,7 +503,6 @@ fn strs(v: Option<&Value>) -> Vec<String> {
     v.and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_str).map(str::to_lowercase).collect()).unwrap_or_default()
 }
 
-/// Not a chat model: embeddings, speech, images, moderation.
 fn not_chat(id: &str, m: &Value) -> bool {
     let low = id.to_lowercase();
     let kind = m.get("type").and_then(Value::as_str).unwrap_or_default().to_lowercase();
@@ -568,8 +516,6 @@ fn not_chat(id: &str, m: &Value) -> bool {
     ["embed", "whisper", "tts", "dall-e", "moderation", "rerank", "text-to-speech", "transcribe"].iter().any(|w| low.contains(w))
 }
 
-/// Models in a `/models` (OpenAI, OpenRouter, LM Studio, vLLM, Together, Anthropic, Gemini)
-/// or `/api/tags` (Ollama) reply.
 pub fn parse_models_reply(body: &Value) -> Vec<Found> {
     let list = body
         .get("data")
@@ -633,7 +579,6 @@ pub fn parse_models_reply(body: &Value) -> Vec<Found> {
     out
 }
 
-/// `http://localhost:11434/v1` → `http://localhost:11434`
 fn ollama_root(base: &str) -> &str {
     base.strip_suffix("/v1").unwrap_or(base)
 }
@@ -660,7 +605,6 @@ async fn list_models(r: &Resolved) -> Result<Vec<Found>, Fail> {
         Ok((status, body)) => status_fail(status, &body, r),
         Err(e) => e,
     };
-    // Ollama's own list, for servers where /v1/models is missing or empty
     if r.api == "openai-completions" && !matches!(first_err.kind, "unreachable" | "timeout" | "auth") {
         if let Ok((200..=299, body)) = send(r, http.get(format!("{}/api/tags", ollama_root(&r.base)))).await {
             if let Ok(v) = serde_json::from_str::<Value>(&body) {
@@ -680,12 +624,9 @@ pub async fn provider_models(target: Target) -> Result<Vec<Found>, Fail> {
     list_models(&r).await
 }
 
-// ── the check
-
 #[derive(Serialize, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Checked {
-    /// whether the model called the one tool it was given; None = couldn't tell
     pub tools: Option<bool>,
     pub ms: u64,
 }
@@ -724,7 +665,6 @@ fn request_for(r: &Resolved, http: &reqwest::Client, model: &str, tool: bool, re
             http.post(format!("{base}/responses")).json(&body)
         }
         _ => {
-            // reasoning models think before they answer: leave room so the check sees the answer
             let max = if tool || reasoning { 1024 } else { 16 };
             let mut body = json!({ "model": model, "stream": false, "messages": [{ "role": "user", "content": if tool { CALL } else { PING } }] });
             body[if legacy_max { "max_completion_tokens" } else { "max_tokens" }] = json!(max);
@@ -739,8 +679,6 @@ fn request_for(r: &Resolved, http: &reqwest::Client, model: &str, tool: bool, re
     }
 }
 
-/// Whether a 2xx reply to the tool request holds a call: Some(true) called, Some(false) answered
-/// in words, None cut off before it got there.
 pub fn called_tool(api: &str, body: &Value) -> Option<bool> {
     match api {
         "anthropic-messages" => {
@@ -771,19 +709,16 @@ pub fn called_tool(api: &str, body: &Value) -> Option<bool> {
     }
 }
 
-/// An error that is about tools (the server has none for this model) rather than about the connection.
 fn about_tools(d: &str) -> bool {
     let d = d.to_lowercase();
     d.contains("tool") || d.contains("function call") || d.contains("function_call")
 }
 
-/// A field the server didn't take, so the request can go again without it.
 fn rejects(d: &str, field: &str) -> bool {
     let d = d.to_lowercase();
     d.contains(field) && (d.contains("unsupported") || d.contains("not supported") || d.contains("unrecognized") || d.contains("unknown") || d.contains("invalid") || d.contains("extra") || d.contains("not allowed") || d.contains("use"))
 }
 
-/// `opts` = (send reasoning_effort, use max_completion_tokens); what the server refused is kept for the next request.
 async fn ask(r: &Resolved, http: &reqwest::Client, model: &str, tool: bool, opts: &mut (bool, bool)) -> Result<Value, Fail> {
     for _ in 0..3 {
         let (reasoning, legacy) = *opts;
@@ -810,7 +745,6 @@ async fn check(r: &Resolved, model: &str, reasoning: bool) -> Result<Checked, Fa
     if model.is_empty() {
         return Err(fail("model", None, ""));
     }
-    // local servers load the model on the first request: give it time
     let http = client(Duration::from_secs(120))?;
     let start = std::time::Instant::now();
     let mut opts = (reasoning, false);
@@ -848,13 +782,11 @@ mod tests {
         assert_eq!(v["extra"], 1);
         assert_eq!(v["providers"]["mine"]["models"][0]["id"], "a");
         assert_eq!(v["providers"]["direct-ollama"]["models"][0]["id"], "llama3");
-        // replacing the same id
         let again = merge_provider(Some(&out), "direct-ollama", json!({ "baseUrl": "http://h/v1", "api": "openai-completions" })).unwrap();
         let v: Value = serde_json::from_str(&again).unwrap();
         assert_eq!(v["providers"]["direct-ollama"]["baseUrl"], "http://h/v1");
         assert!(v["providers"]["direct-ollama"].get("models").is_none());
         assert_eq!(v["providers"].as_object().unwrap().len(), 2);
-        // a missing or empty file
         let fresh: Value = serde_json::from_str(&merge_provider(None, "p", json!({})).unwrap()).unwrap();
         assert_eq!(fresh, json!({ "providers": { "p": {} } }));
         assert_eq!(provider_ids(&again), vec!["direct-ollama".to_string(), "mine".to_string()]);
@@ -886,7 +818,6 @@ mod tests {
 
     #[test]
     fn reads_model_lists_from_each_kind_of_server() {
-        // OpenRouter: context, tools, reasoning, images
         let or = json!({ "data": [
             { "id": "anthropic/claude-x", "name": "Claude X", "context_length": 200000, "top_provider": { "max_completion_tokens": 64000 },
               "supported_parameters": ["tools", "reasoning", "max_tokens"], "architecture": { "input_modalities": ["text", "image"] } },
@@ -897,22 +828,17 @@ mod tests {
         assert_eq!(f.len(), 2);
         assert_eq!(f[0], Found { id: "anthropic/claude-x".into(), name: Some("Claude X".into()), context_window: Some(200000), max_tokens: Some(64000), tools: Some(true), reasoning: Some(true), image: Some(true) });
         assert_eq!(f[1].tools, Some(false));
-        // OpenAI-style (Ollama /v1/models, vLLM, LM Studio): ids only
         let oa = json!({ "object": "list", "data": [{ "id": "llama3.1:8b", "object": "model", "owned_by": "library" }, { "id": "qwen3:4b", "max_model_len": 32768 }] });
         let f = parse_models_reply(&oa);
         assert_eq!(f.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(), ["llama3.1:8b", "qwen3:4b"]);
         assert_eq!(f[0].tools, None);
         assert_eq!(f[1].context_window, Some(32768));
-        // Ollama /api/tags
         let tags = json!({ "models": [{ "name": "gemma3:4b", "model": "gemma3:4b", "details": {} }, { "name": "nomic-embed-text:latest", "model": "nomic-embed-text:latest" }] });
         assert_eq!(parse_models_reply(&tags).iter().map(|m| m.id.clone()).collect::<Vec<_>>(), ["gemma3:4b"]);
-        // Together: a bare array
         let tg = json!([{ "id": "meta/llama", "type": "chat", "context_length": 131072 }, { "id": "x/embed", "type": "embedding" }]);
         assert_eq!(parse_models_reply(&tg).len(), 1);
-        // Anthropic
         let an = json!({ "data": [{ "id": "claude-sonnet-4-5", "display_name": "Claude Sonnet 4.5", "type": "model" }] });
         assert_eq!(parse_models_reply(&an)[0].name.as_deref(), Some("Claude Sonnet 4.5"));
-        // Gemini
         let gm = json!({ "models": [
             { "name": "models/gemini-2.5-pro", "displayName": "Gemini 2.5 Pro", "inputTokenLimit": 1048576, "outputTokenLimit": 65536, "supportedGenerationMethods": ["generateContent"], "thinking": true },
             { "name": "models/text-embedding-004", "supportedGenerationMethods": ["embedContent"] }
@@ -920,7 +846,6 @@ mod tests {
         let f = parse_models_reply(&gm);
         assert_eq!(f.len(), 1);
         assert_eq!((f[0].id.as_str(), f[0].context_window, f[0].max_tokens, f[0].reasoning), ("gemini-2.5-pro", Some(1048576), Some(65536), Some(true)));
-        // LM Studio's own capabilities
         let lm = json!({ "data": [{ "id": "qwen2.5-7b", "type": "llm", "capabilities": ["tool_use"], "max_context_length": 32768 }] });
         assert_eq!(parse_models_reply(&lm)[0].tools, Some(true));
         assert!(parse_models_reply(&json!({ "error": "x" })).is_empty());
@@ -939,11 +864,8 @@ mod tests {
         assert_eq!(called_tool("google-generative-ai", &json!({ "candidates": [{ "content": { "parts": [{ "functionCall": {} }] } }] })), Some(true));
     }
 
-    // ── a tiny HTTP server for the requests
-
     type Handler = fn(&str, &str, &str) -> (u16, String);
 
-    /// Serves `n` requests with `h(method, path, body)` on a free port; returns the base and what it saw.
     fn serve(n: usize, h: Handler) -> (String, std::sync::mpsc::Receiver<(String, String, String, String)>) {
         let l = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = l.local_addr().unwrap().port();
@@ -990,7 +912,6 @@ mod tests {
 
     #[test]
     fn lists_models_and_falls_back_to_ollama_tags() {
-        // /v1/models is missing: /api/tags answers
         let (base, seen) = serve(2, |_, path, _| match path {
             "/api/tags" => (200, r#"{"models":[{"name":"llama3.2:3b","model":"llama3.2:3b"}]}"#.into()),
             _ => (404, r#"{"error":"404 page not found"}"#.into()),
@@ -1000,7 +921,6 @@ mod tests {
         assert_eq!(seen.recv().unwrap().1, "/v1/models");
         assert_eq!(seen.recv().unwrap().1, "/api/tags");
 
-        // a key and headers go along; a wrong key is said so
         let (base, seen) = serve(1, |_, _, _| (401, r#"{"error":{"message":"Incorrect API key provided: sk-secret-1234"}}"#.into()));
         let err = tauri::async_runtime::block_on(list_models(&target(&base, "openai-completions", Some("sk-secret-1234")))).unwrap_err();
         assert_eq!(err.kind, "auth");
@@ -1018,7 +938,6 @@ mod tests {
 
     #[test]
     fn checks_the_model_and_whether_it_calls_a_tool() {
-        // a reasoning model: reasoning in reasoning_content, content starting with "\n\n", a tool call when asked
         let (base, seen) = serve(2, |_, _, body| {
             let v: Value = serde_json::from_str(body).unwrap();
             if v.get("tools").is_some() {
@@ -1034,7 +953,6 @@ mod tests {
         let v: Value = serde_json::from_str(&body).unwrap();
         assert_eq!((v["model"].as_str(), v["reasoning_effort"].as_str()), (Some("think-1"), Some("low")));
 
-        // Ollama with a model that has no tools: the tool request is refused
         let (base, _) = serve(2, |_, _, body| {
             if body.contains("\"tools\"") {
                 (400, r#"{"error":{"message":"registry.ollama.ai/library/gemma:2b does not support tools","type":"api_error"}}"#.into())
@@ -1045,12 +963,10 @@ mod tests {
         let ok = tauri::async_runtime::block_on(check(&target(&base, "openai-completions", None), "gemma:2b", false)).unwrap();
         assert_eq!(ok.tools, Some(false));
 
-        // a model the server doesn't have
         let (base, _) = serve(1, |_, _, _| (404, r#"{"error":{"message":"model \"nope\" not found, try pulling it first"}}"#.into()));
         let err = tauri::async_runtime::block_on(check(&target(&base, "openai-completions", None), "nope", false)).unwrap_err();
         assert_eq!(err.kind, "model");
 
-        // a server that won't take reasoning_effort: asked again without it
         let (base, seen) = serve(3, |_, _, body| {
             if body.contains("reasoning_effort") {
                 (400, r#"{"error":{"message":"Unrecognized request argument supplied: reasoning_effort"}}"#.into())
@@ -1073,7 +989,6 @@ mod tests {
                 (200, r#"{"content":[{"type":"text","text":"OK"}],"stop_reason":"end_turn"}"#.into())
             }
         });
-        // the base may or may not end in /v1
         let ok = tauri::async_runtime::block_on(check(&target(&base, "anthropic-messages", Some("ak")), "claude-x", false)).unwrap();
         assert_eq!(ok.tools, Some(true));
         let (_, path, _, auth) = seen.recv().unwrap();
@@ -1081,7 +996,6 @@ mod tests {
         assert!(auth.to_lowercase().contains("x-api-key: ak"));
     }
 
-    /// A running Ollama, if there is one (read-only: lists models). `cargo test -- --ignored local_ollama`
     #[test]
     #[ignore]
     fn local_ollama_lists_models() {
@@ -1090,7 +1004,6 @@ mod tests {
         eprintln!("ollama: {:?}", found.iter().map(|f| f.id.as_str()).collect::<Vec<_>>());
     }
 
-    /// Writes into the real login keychain under a test service name, then deletes it.
     #[test]
     fn keychain_wrapper_stores_reads_and_deletes() {
         let svc = "dev.3xhaust.ondra.provider.test";
@@ -1099,7 +1012,6 @@ mod tests {
         secret_set(svc, &acct, secret).unwrap();
         assert!(secret_exists(svc, &acct));
         assert_eq!(secret_get(svc, &acct).as_deref(), Some(secret));
-        // the engine's command form reads the same value
         let cmd = secret_ref(svc, &acct).unwrap();
         #[cfg(not(windows))]
         let out = Command::new("/bin/sh").arg("-c").arg(&cmd[1..]).output().unwrap();
@@ -1111,7 +1023,6 @@ mod tests {
         secret_set(svc, &acct, "second").unwrap();
         assert_eq!(secret_get(svc, &acct).as_deref(), Some("second"));
 
-        // save → models.json names it; remove → item and entry gone
         let dir = std::env::temp_dir().join(format!("ondra-prov-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
@@ -1124,15 +1035,12 @@ mod tests {
         assert_eq!(entry["apiKey"], secret_ref(svc, &key_account(&id, "direct-x")).unwrap());
         assert!(provider_entry(Some(&text), "other").is_some());
         assert_eq!(secret_get(svc, &key_account(&id, "direct-x")).as_deref(), Some("k-1"));
-        // editing without a new key keeps it; dropping the header deletes its item
         save_in(svc, &dir, &id, "direct-x", json!({ "baseUrl": "http://h2/v1", "api": "openai-completions" }), None, vec![]).unwrap();
         let text = std::fs::read_to_string(dir.join("models.json")).unwrap();
         assert_eq!(provider_entry(Some(&text), "direct-x").unwrap()["apiKey"], secret_ref(svc, &key_account(&id, "direct-x")).unwrap());
         assert!(!secret_exists(svc, &header_account(&id, "direct-x", "X-Team")));
-        // 연결 삭제 deletes the account: every key its models.json names goes with it
         forget_in(svc, &dir);
         assert!(!secret_exists(svc, &key_account(&id, "direct-x")));
-        // no key: a placeholder, nothing in the keychain
         save_in(svc, &dir, &id, "direct-y", json!({ "baseUrl": "http://h/v1", "api": "openai-completions" }), Some(String::new()), vec![]).unwrap();
         let text = std::fs::read_to_string(dir.join("models.json")).unwrap();
         assert_eq!(provider_entry(Some(&text), "direct-y").unwrap()["apiKey"], NO_KEY);

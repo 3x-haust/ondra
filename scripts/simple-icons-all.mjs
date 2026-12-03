@@ -1,9 +1,3 @@
-// Every simple-icons logo for diagrams, as a Vite plugin. src/ui/Logos.tsx bundles a
-// few dozen logos; a name that misses them is looked up here, loaded only then:
-//   virtual:simple-icons-all          [slug, title, hex, other names, shard][] + a loader per shard
-//   virtual:simple-icons-shard-<n>    { slug: path } for that shard
-// Made from node_modules at build time, so nothing big is committed and the main
-// bundle stays as it is. simple-icons is CC0; the marks belong to their owners.
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
@@ -17,7 +11,6 @@ function build() {
   if (built) return built;
   const require = createRequire(import.meta.url);
   const all = Object.values(require("simple-icons")).sort((a, b) => a.slug.localeCompare(b.slug));
-  // other names ("aka") are only in the package's data file, keyed by title
   const dir = dirname(require.resolve("simple-icons"));
   const aka = new Map();
   for (const d of JSON.parse(readFileSync(join(dir, "_data", "simple-icons.json"), "utf8")).icons) {
@@ -32,7 +25,6 @@ function build() {
   return built;
 }
 
-/** JSON.parse of a string literal: much faster to load than the same data as an object literal */
 const json = (v) => `JSON.parse(${JSON.stringify(JSON.stringify(v))})`;
 
 export function simpleIconsAll() {

@@ -1,4 +1,3 @@
-// A centred dialog over a dimmed backdrop: esc or a click outside closes it.
 import { onCleanup, onMount, Show } from "solid-js";
 import { Portal } from "solid-js/web";
 import { Icon } from "./Icon";

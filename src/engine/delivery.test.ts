@@ -24,7 +24,6 @@ const task = (id: string) => state.tasks.find((t) => t.id === id)!;
 
 let emit: (ev: unknown) => void;
 let exit: () => void;
-/** what the engine still has queued when asked to clear it */
 let queued: string[] = [];
 
 beforeEach(async () => {
@@ -41,7 +40,6 @@ beforeEach(async () => {
     exit = () => events.get("agent:exit")?.({ id, code: null });
     const data = command.type === "clear_queue" ? { steering: [], followUp: queued } : {};
     emit({ id: command.id, type: "response", success: true, data });
-    // the job's first prompt: it starts working (a long bash call) and keeps going
     if (command.type === "prompt" && sent("prompt").length === 1) setTimeout(() => emit({ type: "agent_start" }));
   });
   await startRpc();
@@ -51,7 +49,6 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-/** the job is working; its review ends and the result is queued for it */
 async function reviewArrives() {
   setState("tasks", [job(), review()]);
   await startTask("job");
@@ -68,7 +65,6 @@ describe("a subagent's result reaches its job", () => {
     expect(message).toContain(FINDING);
     expect(task("job").pending).toEqual([{ text: message, from: "review" }]);
 
-    // Ondra restarts (an update) before the job's turn ends: the engine and its queue are gone
     exit();
     await startTask("job", true);
 
@@ -104,7 +100,6 @@ describe("a subagent's result reaches its job", () => {
     queued = [];
     emit({ type: "agent_settled" });
     await vi.waitFor(() => expect(task("job").pending).toBeUndefined());
-    // the review is not sent again; the only other prompt is Ondra asking once whether the job is finished
     expect(sent("prompt").filter((m) => !m.includes("without a done block"))).toHaveLength(1);
     expect(task("review").taken).toBeTypeOf("number");
   });
@@ -116,7 +111,6 @@ describe("a subagent's result reaches its job", () => {
     await new Promise((r) => setTimeout(r));
     await tell("job", "also do the onboarding pages", { now: true });
     expect(sent("steer")).toHaveLength(1);
-    // the user's words first, then the note that a question gets answered before more work
     expect(sent("steer")[0]).toMatch(/^also do the onboarding pages\n\n\(Ondra\) The user said this while you were working/);
 
     exit();

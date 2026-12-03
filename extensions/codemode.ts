@@ -1,13 +1,7 @@
-// What a codemode script did, under its result (main's chats: engine/captain.ts mainTools). The
-// engine hands main only the script's own output; a script that swallowed a failed call, skipped
-// something, or was cut short then reads as done. This adds one line per kind of call it made, the
-// failed and cancelled ones with their error, so main sees where to look again before it answers.
-
 type Call = { name?: string; status?: string; error?: string };
 
 const MOST = 600;
 
-/** "(Ondra) The script called read ×12, bash ×2 (1 failed: …)": none for a script that called nothing */
 export function traceOf(calls: readonly Call[] | undefined): string {
   if (!calls?.length) return "";
   const kinds = new Map<string, { n: number; failed: string[]; cancelled: number }>();

@@ -1,8 +1,3 @@
-// The /commands in what is being typed that sending will run, so the input can colour them
-// as it goes. The same rules as sending: "/name" opening the message (a known command,
-// the whole word), and "/skill:name" anywhere for a skill that exists.
-
-/** [start, end) of each command word, in order, and whether it is a skill */
 export type Mark = [number, number, "cmd" | "skill"];
 
 export function commandMarks(text: string, commands: { name: string; skill?: boolean }[]): Mark[] {

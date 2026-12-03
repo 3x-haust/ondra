@@ -1,5 +1,3 @@
-// Another Mac's jobs work here as this Mac's do: every action on one goes to that device (far), its
-// questions come over and are answered there, and a new job in its project carries all it was asked with.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { reconcile } from "solid-js/store";
 import * as native from "../lib/native";
@@ -10,7 +8,6 @@ import { apply, farForgetNote, onFarEnded, onPeer } from "./hosts";
 import { create, decisionsFor, secretCalls } from "./remote";
 import { createTask, decide, duplicateTask, finishTask, markRead, pauseTask, setPriority, setTaskAccount, setWeight, togglePin } from "./tasks";
 
-// remote.ts names accounts with the picker's words (a UI module, not loadable without a window)
 vi.mock("../ui/AccountPicker", () => ({ accountName: () => "", service: (p: string) => p }));
 
 const HOST = "a".repeat(64);
@@ -21,7 +18,6 @@ const job = (over: Partial<Task> = {}): Task => ({
   now: "", plan: [], legs: [], entries: [], shells: [], inbox: [],
   ...over,
 });
-/** a job's fields as that device sends them (its entries go apart) */
 const head = (over: Partial<Task> = {}) => {
   const { entries: _, ...rest } = job(over);
   return rest;
@@ -29,7 +25,6 @@ const head = (over: Partial<Task> = {}) => {
 const ask = (over: Partial<Decision> = {}): Decision => ({ id: "d1", taskId: "far1", at: 1, question: "Which one?", options: [{ id: "a", label: "A" }, { id: "b", label: "B" }], context: [], kind: "ask", ...over });
 
 let sent: Record<string, unknown>[] = [];
-/** the calls sent to that device, in order */
 const calls = () => sent.filter((c) => c.cmd === "peer-send").map((c) => c.data as { t: string; seq: number; fn: string; args: unknown[] });
 const answer = (seq: number, value: unknown) => onPeer({ ev: "peer-msg", peer: HOST, data: { t: "ret", seq, value } });
 
@@ -86,10 +81,8 @@ describe("actions on another device's job", () => {
     setMirror("hosts", HOST, "tasks", 0, "unread", true);
     markRead("far1");
     expect(taskById("far1")?.unread).toBe(false);
-    // that device still has it unread: its next patch doesn't bring the dot back
     apply(HOST, [{ id: "far1", head: head({ unread: true }) }]);
     expect(taskById("far1")?.unread).toBe(false);
-    // it said more: unread again
     apply(HOST, [{ id: "far1", from: 0, entries: [{ id: "e1", at: 2, kind: "text", text: "done" }], n: 1 }]);
     apply(HOST, [{ id: "far1", head: head({ unread: true }) }]);
     expect(taskById("far1")?.unread).toBe(true);
@@ -107,7 +100,6 @@ describe("actions on another device's job", () => {
     const ended: string[] = [];
     onFarEnded((t) => ended.push(t.id));
     apply(HOST, [{ id: "far1", head: head({ status: "done" }) }]);
-    // already over when first heard of: not news
     apply(HOST, [{ id: "old", head: head({ id: "old", status: "done" }) }]);
     expect(ended).toEqual(["far1"]);
   });

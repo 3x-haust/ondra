@@ -29,7 +29,6 @@ pub(super) fn keep_awake(on: bool) -> io::Result<()> {
                     SimpleReasonString: reason.as_mut_ptr(),
                 },
             };
-            // SAFETY: the NUL-terminated reason lives through creation; the returned handle is ours.
             let raw = unsafe { PowerCreateRequest(&context) };
             if raw == INVALID_HANDLE_VALUE {
                 return Err(io::Error::last_os_error());

@@ -3,7 +3,7 @@ import { type Body, groundUnder, hear, joinIn, ledgesOf, meet, MEET_AGAIN_MS, ne
 import { parseSpec } from "./spec";
 import { petWord, togglePet } from "../engine/pet";
 
-const work = { x: 0, y: 25, w: 1440, h: 850 }; // floor at 875
+const work = { x: 0, y: 25, w: 1440, h: 850 };
 const body = (o: Partial<Body> = {}): Body => ({ x: 700, y: 875, vx: 0, vy: 0, act: "idle", dir: 1, until: 1e12, on: -1, stirred: 0, ...o });
 const r = (v: number) => () => v;
 
@@ -68,12 +68,10 @@ describe("moving", () => {
     expect(step(edge, world, work, 0.01, 0, r(0.1)).act).toBe("fall");
   });
   it("walking on the floor into a window's side, it climbs up and onto the window", () => {
-    const tall = { id: 2, x: 600, y: 400, w: 400, h: 475 }; // its bottom on the floor
+    const tall = { id: 2, x: 600, y: 400, w: 400, h: 475 };
     const w2 = worldOf(work, [tall]);
     let b = step(body({ x: 563, act: "walk", dir: 1 }), w2, work, 0.05, 0, r(0.1));
     expect(b).toMatchObject({ act: "climb", x: 600, dir: -1 });
-    // it climbs, then hops over in an arc: never a jump of more than a few points in one step
-    // where the picture's middle is (half its height above the feet; on a wall: beside it, upright)
     const mid = (x: Body) => (x.wall === undefined ? { x: x.x, y: x.y - 44 } : wallMiddle(w2.walls.find((w) => w.id === x.wall)!, x.y, 70));
     let moved = 0;
     for (let i = 0; i < 4000 && !(b.act === "idle" && b.on !== undefined); i++) {
@@ -119,7 +117,6 @@ describe("walls", () => {
       [0, -1],
       [1440, 1],
     ]);
-    // back's left side at x=100 is behind front from 300 to 400
     expect(w.filter((x) => x.x === 100).map((x) => [x.y0, x.y1])).toEqual([[400, 600]]);
     expect(w.find((x) => x.x === 500)).toMatchObject({ y0: 300, y1: 600, side: -1 });
   });

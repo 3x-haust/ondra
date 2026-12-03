@@ -1,7 +1,3 @@
-// The center as a tree of panes (a split tree, as in a tiling terminal): each split holds two
-// children side by side ("row") or stacked ("col") at a ratio. Pure functions
-// only; the app keeps one Layout per space (src/state/panes.ts).
-
 export type Axis = "row" | "col";
 export type Dir = "left" | "right" | "up" | "down";
 export type Leaf = { id: string; pane: string };
@@ -12,10 +8,8 @@ export interface Layout<P> {
   root: Node;
   panes: Record<string, P>;
   focus: string;
-  /** the pane that fills the area, if any */
   zoom: string | null;
 }
-/** what the area measures and how small a pane may get */
 export interface Room { w: number; h: number; gap: number; minW: number; minH: number }
 
 export const isLeaf = (n: Node): n is Leaf => "pane" in n;
@@ -28,12 +22,10 @@ export function single<P>(id: string, p: P): Layout<P> {
   return { root: { id: nid(), pane: id }, panes: { [id]: p }, focus: id, zoom: null };
 }
 
-/** pane ids in reading order (left before right, top before bottom) */
 export function leaves(n: Node): string[] {
   return isLeaf(n) ? [n.pane] : [...leaves(n.a), ...leaves(n.b)];
 }
 
-/** Each node through `f` (a replaced node isn't walked into; a changed split's children still are). */
 function map(n: Node, f: (n: Node) => Node | null): Node | null {
   const m = f(n);
   if (!m || isLeaf(m) || (m !== n && m.id !== n.id)) return m;
@@ -44,13 +36,11 @@ function map(n: Node, f: (n: Node) => Node | null): Node | null {
   return a === m.a && b === m.b ? m : { ...m, a, b };
 }
 
-/** The path of splits from the root down to a pane (closest last). */
 function pathTo(n: Node, pane: string, out: Split[] = []): Split[] | null {
   if (isLeaf(n)) return n.pane === pane ? out : null;
   return pathTo(n.a, pane, [...out, n]) ?? pathTo(n.b, pane, [...out, n]);
 }
 
-/** A new pane beside `target`, on the `dir` side; it takes the focus. */
 export function split<P>(l: Layout<P>, target: string, dir: Dir, id: string, p: P): Layout<P> {
   if (!l.panes[target] || l.panes[id]) return l;
   const fresh: Leaf = { id: nid(), pane: id };
@@ -61,14 +51,12 @@ export function split<P>(l: Layout<P>, target: string, dir: Dir, id: string, p: 
   return { root, panes: { ...l.panes, [id]: p }, focus: id, zoom: null };
 }
 
-/** The pane gone; its neighbour takes its room (and the focus, if it had it). The last pane stays. */
 export function remove<P>(l: Layout<P>, id: string): Layout<P> {
   if (!l.panes[id] || leaves(l.root).length < 2) return l;
   const path = pathTo(l.root, id)!;
   const parent = path[path.length - 1];
   const wasA = isLeaf(parent.a) && parent.a.pane === id;
   const sibling = wasA ? parent.b : parent.a;
-  // the pane next to where it was: the sibling's leaf on the side that touched it
   let next: Node = sibling;
   while (!isLeaf(next)) next = wasA ? next.a : next.b;
   const root = map(l.root, (n) => (n === parent ? sibling : n))!;
@@ -76,7 +64,6 @@ export function remove<P>(l: Layout<P>, id: string): Layout<P> {
   return { root, panes, focus: l.focus === id ? next.pane : l.focus, zoom: l.zoom === id ? null : l.zoom };
 }
 
-/** Focus a pane. A zoomed layout stays zoomed, on the pane you moved to. */
 export function focus<P>(l: Layout<P>, id: string): Layout<P> {
   if (!l.panes[id] || (l.focus === id && (!l.zoom || l.zoom === id))) return l;
   return { ...l, focus: id, zoom: l.zoom ? id : null };
@@ -87,7 +74,6 @@ export function toggleZoom<P>(l: Layout<P>): Layout<P> {
   return leaves(l.root).length > 1 ? { ...l, zoom: l.focus } : l;
 }
 
-/** Rectangles of every pane and split in a unit square (or `room`, with its gaps and minimum sizes). */
 export function rects(root: Node, room?: Room): Map<string, Rect> {
   const out = new Map<string, Rect>();
   const gap = room?.gap ?? 0;
@@ -109,7 +95,6 @@ export function rects(root: Node, room?: Room): Map<string, Rect> {
   return out;
 }
 
-/** The least a subtree needs along an axis. */
 export function minSize(n: Node, axis: Axis, room: Room): number {
   const leaf = axis === "row" ? room.minW : room.minH;
   if (isLeaf(n)) return leaf;
@@ -118,7 +103,6 @@ export function minSize(n: Node, axis: Axis, room: Room): number {
   return n.axis === axis ? a + b + room.gap : Math.max(a, b);
 }
 
-/** A split's ratio kept where both sides get their minimum (shared fairly when they can't). */
 function clampRatio(n: Split, ratio: number, ext: number, room: Room): number {
   const avail = ext - room.gap;
   const minA = minSize(n.a, n.axis, room);
@@ -130,19 +114,16 @@ function clampRatio(n: Split, ratio: number, ext: number, room: Room): number {
   return Math.min(hi, Math.max(lo, ratio));
 }
 
-/** Every pane gets at least its minimum size in this room. */
 export function fits(root: Node, room: Room): boolean {
   return minSize(root, "row", room) <= room.w + 0.5 && minSize(root, "col", room) <= room.h + 0.5;
 }
 
-/** Splitting `target` toward `dir` leaves every pane its minimum. */
 export function canSplit<P>(l: Layout<P>, target: string, dir: Dir, room: Room): boolean {
   return fits(split(l, target, dir, "\u0000probe", undefined as P).root, room);
 }
 
 const overlap = (a0: number, a1: number, b0: number, b1: number) => Math.min(a1, b1) - Math.max(a0, b0);
 
-/** The pane `dir` of `from`, nearest on screen; past the edge it wraps around. */
 export function neighbour(root: Node, from: string, dir: Dir): string | null {
   const all = rects(root);
   const ids = leaves(root);
@@ -171,12 +152,10 @@ export function neighbour(root: Node, from: string, dir: Dir): string | null {
   };
   const near = find(f);
   if (near) return near;
-  // wrap: look again from just past the opposite edge
   const shift = { left: { x: f.x + 1 }, right: { x: f.x - 1 }, up: { y: f.y + 1 }, down: { y: f.y - 1 } }[dir];
   return find({ ...f, ...shift });
 }
 
-/** previous / next in reading order, wrapping around */
 export function step(root: Node, from: string, by: -1 | 1): string | null {
   const ids = leaves(root);
   const i = ids.indexOf(from);
@@ -184,7 +163,6 @@ export function step(root: Node, from: string, by: -1 | 1): string | null {
   return ids[(i + by + ids.length) % ids.length];
 }
 
-/** Move the divider nearest to the pane on that axis by `px` (right/down grow the first side). */
 export function resize<P>(l: Layout<P>, pane: string, dir: Dir, px: number, room: Room): Layout<P> {
   const axis = axisOf(dir);
   const path = pathTo(l.root, pane);
@@ -197,7 +175,6 @@ export function resize<P>(l: Layout<P>, pane: string, dir: Dir, px: number, room
   return setRatio(l, s.id, now + (sign * px) / Math.max(1, ext - room.gap), room);
 }
 
-/** A split's ratio (dragging its divider), kept to what fits. */
 export function setRatio<P>(l: Layout<P>, splitId: string, ratio: number, room?: Room): Layout<P> {
   const s = findSplit(l.root, splitId);
   if (!s) return l;
@@ -217,13 +194,11 @@ export function findSplit(n: Node, id: string): Split | null {
   return findSplit(n.a, id) ?? findSplit(n.b, id);
 }
 
-/** How many panes a subtree lines up along an axis (its weight when equalizing). */
 function weight(n: Node, axis: Axis): number {
   if (isLeaf(n)) return 1;
   return n.axis === axis ? weight(n.a, axis) + weight(n.b, axis) : 1;
 }
 
-/** Every split at the share its panes give it, so panes in a line come out the same size. `only`: one split. */
 export function equalize<P>(l: Layout<P>, only?: string): Layout<P> {
   const root = map(l.root, (n) => {
     if (isLeaf(n) || (only && n.id !== only)) return n;
@@ -234,7 +209,6 @@ export function equalize<P>(l: Layout<P>, only?: string): Layout<P> {
   return root === l.root ? l : { ...l, root };
 }
 
-/** Panes that fail `keep` (a task deleted meanwhile) left out; null when none is left. */
 export function prune<P>(l: Layout<P>, keep: (p: P, id: string) => boolean): Layout<P> | null {
   const gone = new Set(Object.keys(l.panes).filter((id) => !keep(l.panes[id], id)));
   if (!gone.size) return l;
@@ -245,7 +219,6 @@ export function prune<P>(l: Layout<P>, keep: (p: P, id: string) => boolean): Lay
   return { root, panes, focus: gone.has(l.focus) ? ids[0] : l.focus, zoom: l.zoom && !gone.has(l.zoom) ? l.zoom : null };
 }
 
-/** A layout read back from storage, or null when it doesn't hold together. */
 export function parse<P>(raw: unknown, pane: (x: unknown) => P | null): Layout<P> | null {
   if (!raw || typeof raw !== "object") return null;
   const r = raw as Partial<Layout<unknown>>;

@@ -9,8 +9,6 @@ const vision = { model: { provider: "fixture", id: "vision", input: ["text", "im
 const data = (r: any) => JSON.parse(r.content[0].text);
 const text = (r: any): string => r.content[0].text;
 
-// A fake ondra-cuhost: launches return a pid + env; observe returns a tiny tree;
-// act echoes backgroundPreserved and a changed tree; look returns a 1x1 PNG.
 function fakeHelperBin(matchedTree: boolean | null = true): string {
   const dir = mkdtempSync(join(tmpdir(), "cuhost-tool-"));
   const path = join(dir, "fake.mjs");
@@ -66,7 +64,6 @@ describe("computer tool — host background mode", () => {
     const start = text(await call({ action: "start", app: "TextEdit" }));
     expect(start).toBe('Opened TextEdit in the background, pid 4242.\nscreen h1:\n[1] window\n  [2] textfield = "a"\n  [3] button "Go"');
     const set = text(await call({ action: "act", input: { kind: "set-value", ref: 2, value: "hello" } }));
-    // the re-observation after the action carries the change, in the same call
     expect(set).toBe('set-value [2]: done, screen changed\nscreen h2, changes since h1 (~ changed, + new, - gone):\n~ [2] textfield = "hello"');
     const look = await call({ action: "look" });
     expect(look.content.length).toBe(2);
@@ -103,11 +100,9 @@ describe("computer tool — host background mode", () => {
   it("a flow done once is saved and done again in one call, opening the app and filling its values", async () => {
     vi.stubEnv("ONDRA_FLOWS_DIR", mkdtempSync(join(tmpdir(), "cu-flows-")));
     const { call, hooks } = load();
-    // refs and pixels are this session's only: refused
     await expect(call({ action: "save", app: "TextEdit", flow: "x", about: "x", steps: [{ kind: "click", ref: 3 }] })).rejects.toThrow("find");
     const saved = text(await call({ action: "save", app: "TextEdit", flow: "enter", about: "입력하고 Go", steps: [{ kind: "type", text: "{word}" }, { kind: "click", find: "Go" }] }));
     expect(saved).toContain("enter(word): 입력하고 Go");
-    // a new session hears of it with its first words
     const fresh = load();
     const note = fresh.hooks.get("before_agent_start")!({ messageType: "user", prompt: "hi" }) as any;
     expect(note.message.content).toContain("- textedit: enter(word): 입력하고 Go");
@@ -115,7 +110,6 @@ describe("computer tool — host background mode", () => {
     await expect(fresh.call({ action: "run", app: "TextEdit", flow: "enter", values: {} })).rejects.toThrow("values needed: word");
     const ran = text(await fresh.call({ action: "run", app: "TextEdit", flow: "enter", values: { word: "hello" } }));
     expect(ran).toMatch(/^Opened TextEdit in the background, pid 4242\.\nflow “enter” done in [\d.]+ s:\n1\. type: done.*\n2\. click \[3\] “Go”: done/);
-    // its start says what is saved for the app
     await fresh.call({ action: "stop" });
     expect(text(await fresh.call({ action: "start", app: "TextEdit" }))).toContain("Saved flows for this app (run {app, flow, values} does one in a single call): enter(word): 입력하고 Go");
     await expect(fresh.call({ action: "run", app: "TextEdit", flow: "nope" })).rejects.toThrow("saved: enter(word)");

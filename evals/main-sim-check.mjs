@@ -1,11 +1,5 @@
-// What a case's "expect" can ask of one of main's decisions (evals/main-sim.mjs, evals/gepa).
-
-// Every key check() reads. A key it doesn't know is skipped without a word, so a typo in a
-// case would pass every time: evals/main-cases.mjs rejects keys not here, and
-// evals/cases.test.mjs fails when this list and check() drift apart.
 export const EXPECT_KEYS = ["new", "append", "stop", "answerOnly", "ask", "project", "cwdIncludes", "reach", "taskIncludes", "taskExcludes", "has", "hasNot", "stopCount", "follows", "appendAny", "cwdEmpty", "appendOrAfter", "afterTask", "answerIncludes", "answerIncludesAny", "quiet", "maxAnswer", "after", "noAfter", "size"];
 
-/** Every check a step's "expect" can hold; each returns a problem or "". */
 export function check(step, x) {
   const routes = step.routes ?? [];
   const kinds = routes.map((r) => r?.kind);
@@ -47,16 +41,13 @@ export function check(step, x) {
   for (const k of x.has ?? []) need(kinds.includes(k), `expected a "${k}" route, got ${kinds.join(", ") || "none"}`);
   for (const k of x.hasNot ?? []) need(!kinds.includes(k), `expected no "${k}" route`);
   if (x.stopCount !== undefined) need(routes.filter((r) => r?.kind === "stop").length === x.stopCount, `stops: ${routes.filter((r) => r?.kind === "stop").length}, expected ${x.stopCount}`);
-  // a finished job is carried on by a new job with "from" (an append to it is turned into one, but main should say so)
   if (x.follows) need(news.some((r) => r.from === x.follows), routes.some((r) => r?.kind === "append" && r.taskId === x.follows) ? `appended to finished ${x.follows}, expected a new job with "from"` : `expected a new job following ${x.follows}`);
   if (x.appendAny) need(routes.some((r) => r?.kind === "append" && x.appendAny.includes(r.taskId)), `expected append to one of ${x.appendAny.join(", ")}`);
   if (x.cwdEmpty) need(news.every((r) => !r.cwd && !r.project), `expected no cwd/project, got ${news.map((r) => r.cwd || JSON.stringify(r.project)).join(", ")}`);
-  // one id or several: an append to any of them, or a new job that waits for any of them
   if (x.appendOrAfter) {
     const ids = [x.appendOrAfter].flat();
     need(routes.some((r) => r?.kind === "append" && ids.includes(r.taskId)) || news.some((r) => Array.isArray(r.after) && r.after.some((a) => ids.includes(a))), `expected an append to ${ids.join(" or ")} or a job after it`);
   }
-  // "small" | "large" | "normal" (no size given): how much rigor main gave the new job
   if (x.size !== undefined) need(news.some((r) => (r.size ?? "normal") === x.size), `expected a ${x.size} job, got ${news.map((r) => r.size ?? "normal").join(", ") || "none"}`);
   if (x.afterTask) need(news.some((r) => Array.isArray(r.after) && r.after.includes(x.afterTask)), `expected a job after ${x.afterTask}`);
   if (x.answerIncludes) {
@@ -67,9 +58,7 @@ export function check(step, x) {
     const t = routes.filter((r) => r?.kind === "answer").map((r) => r.text ?? "").join(" ");
     need(x.answerIncludesAny.some((w) => t.includes(w)), `answer mentions none of ${x.answerIncludesAny.join(", ")}`);
   }
-  // a job's end that needs nothing from the user: its row in the chat says it, main adds nothing
   if (x.quiet) need(!routes.length && !String(step.reply ?? "").trim(), `expected nothing added, got ${kinds.join(", ") || `reply "${step.reply}"`}`);
-  // at most a short line: no blocks, and the answer text within this many characters
   if (x.maxAnswer) {
     const ans = routes.filter((r) => r?.kind === "answer");
     const len = ans.map((r) => r.text ?? "").join(" ").length;

@@ -11,7 +11,6 @@ vi.mock("../lib/native", async (orig) => {
     farStat: vi.fn(async () => ({ size: 1, modified: 1, dir: false })),
     artifactsList: vi.fn(async (id: string) => [{ path: `/tmp/ondra/artifacts/${id}/a.png`, name: "a.png", size: 1, modified: 1 }]),
     ptyOpen: vi.fn(async () => {}),
-    // links followed: one link inside the project points out of it
     farReal: vi.fn(async (paths: string[]) => paths.map((p) => (p === "/Users/me/work/app/link" ? "/Users/me/.ssh" : p))),
     ghIssues: vi.fn(async () => []),
     spaceEnv: vi.fn(async (s: { id: string }) => [["SPACE", s.id]]),
@@ -31,7 +30,6 @@ const peer = (o: Partial<FarPeer> = {}): FarPeer => ({
   conn: 7,
   device: "dev",
   watch: new Set(["p1"]),
-  // as remote.ts decides: a job of a project it added, or one it started
   sees: (t) => t.project === "p1" || t.from?.device === "dev",
   send: () => {},
   ...o,
@@ -40,7 +38,6 @@ const call = (fn: string, ...args: unknown[]) => farCall(peer(), fn)!(...args) a
 const NO = "그 기기에서 열 수 없는 위치예요";
 
 beforeAll(async () => {
-  // outside the app: home /Users/me, data /tmp/ondra
   await refreshEngine();
 });
 beforeEach(() => {
@@ -53,7 +50,6 @@ beforeEach(() => {
   setState("tasks", [
     task("t1", { project: "p1", cwd: "~/work/app", worktree: { path: "/Users/me/worktrees/app/t1", repo: "/Users/me/work/app", branch: "b", base: "main", state: "open" } as Task["worktree"], shot: "/tmp/shots/t1.png", entries: [{ id: "e", at: 1, kind: "text", text: "see /var/folders/x/look.png" }] }),
     task("t2", { project: "p2", cwd: "~/work/secret" }),
-    // started from that device, no project: its folder is the home folder, too wide to open
     task("t3", { cwd: "~", from: { device: "dev", space: "" } }),
   ]);
 });
@@ -95,7 +91,6 @@ describe("what another device may reach here", () => {
     const path = "/Users/me/Desktop/mockup.png";
     const text = `첨부한 파일:\n- [Image #1] ${path}`;
     setState("tasks", [task("t1", { project: "p1", entries: [{ kind: "user", id: "u", at: 1, text }] })]);
-    // A user row (including the legacy attachment-list format) is not a file selection.
     await expect(call("far.read", path)).rejects.toThrow(NO);
     await rememberPickedFiles("task", "t1", [path]);
     await call("far.read", path);
@@ -185,7 +180,6 @@ describe("what another device may reach here", () => {
     setState("spaces", [{ id: "s1", label: "회사", folder: "~", rules: "" }, { id: "s2", label: "개인", folder: "~", rules: "" }] as never);
     setState("space", "s2");
     setState("projects", [{ id: "p1", space: "s1", name: "app", folder: "~/work/app" }] as Project[]);
-    // the project's folder is a link: everything under it resolves to the volume it points at
     vi.mocked(farReal).mockImplementation(async (paths) => paths.map((p) => p && p.replace("/Users/me/work/app", "/Volumes/data/app")));
     await call("far.ghIssues", "/Users/me/work/app", "");
     expect(ghIssues).toHaveBeenCalledWith("/Volumes/data/app", "", [["SPACE", "s1"]]);

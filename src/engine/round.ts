@@ -1,8 +1,3 @@
-// A question of the sharpen skill's interview: one at a time, as a person asks: the answer
-// goes back before the next is chosen, so each question can follow from the last answer. It
-// shows on the usual card (its one choice is the recommendation; any other answer is typed in
-// the chat box). The machinery still carries a round of several (a card each, the answers back
-// together), but a block with several questions is cut to its first.
 import type { Block, Decision } from "../state/types";
 
 export type RoundQ = { question: string; recommend: string; note?: string };
@@ -14,7 +9,6 @@ const unit = (x: unknown): number | undefined => {
   return Math.min(1, Math.max(0, n > 1 ? n / 100 : n));
 };
 
-/** how clear the request is now (0–1) and by part; a percentage is read as one */
 export function readClarity(x: unknown): Clarity | undefined {
   const raw = x && typeof x === "object" ? (x as { score?: unknown; parts?: unknown }) : { score: x };
   const score = unit(raw.score);
@@ -26,7 +20,6 @@ export function readClarity(x: unknown): Clarity | undefined {
   return { score, ...(parts.length ? { parts } : {}) };
 }
 
-/** an ask block with "questions": its first (`most` 1), the rest asked after its answer, if still needed */
 export function readRound(b: any, most = 1): { qs: RoundQ[]; clarity?: Clarity } | undefined {
   if (!Array.isArray(b?.questions)) return undefined;
   const qs = (b.questions as any[])
@@ -43,7 +36,6 @@ export function readRound(b: any, most = 1): { qs: RoundQ[]; clarity?: Clarity }
   return { qs, ...(clarity ? { clarity } : {}) };
 }
 
-/** the card for the first of `qs` (what's left of the round), after `answers` */
 export function roundDecision(
   base: { id: string; taskId: string; at: number; context: Block[] },
   qs: RoundQ[],
@@ -55,14 +47,12 @@ export function roundDecision(
     ...base,
     kind: "ask",
     question: q.question,
-    // the recommendation is the only choice: any other answer is typed in the chat box
     options: [{ id: "o0", label: q.recommend, primary: true, ...(q.note ? { note: q.note } : {}) }],
     round: { rest, answers, n: answers.length + 1, total: answers.length + qs.length, recommend: q.recommend },
     ...(clarity ? { clarity } : {}),
   };
 }
 
-/** The answer to this card: the next card of the round, or (after the last) every answer. */
 export function answerRound(d: Decision, optionId: string): { next?: Decision; answers: { q: string; a: string }[] } {
   const r = d.round!;
   const a = optionId === "o0" ? r.recommend : optionId;
@@ -71,5 +61,4 @@ export function answerRound(d: Decision, optionId: string): { next?: Decision; a
   return { answers, next: roundDecision({ id: `${d.id}.${answers.length}`, taskId: d.taskId, at: Date.now(), context: [] }, r.rest, answers, d.clarity) };
 }
 
-/** the answers as the model gets them, one `"question" → answer` per line */
 export const roundText = (answers: { q: string; a: string }[]) => answers.map((x) => `"${x.q}" → ${x.a}`).join("\n");

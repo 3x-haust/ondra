@@ -1,5 +1,3 @@
-// Relationships between two (or a few) measures.
-//   scatter · splom · hexbin · density2d · residual · blandAltman
 import { contourDensity } from "d3-contour";
 import { geoPath } from "d3-geo";
 import { area, line } from "d3-shape";
@@ -12,7 +10,6 @@ import { rnorm } from "./sample";
 import { t } from "../../../i18n";
 
 type P = { x: number; y: number; label?: string; em?: boolean };
-/** points from [[x,y]], [[x,y,"label"]] or [{x,y,label}] */
 export function pointsOf(v: unknown): P[] {
   return arr<any>(v).map((p): P | null => (Array.isArray(p) ? { x: toNum(p[0]), y: toNum(p[1]), label: str(p[2]) || undefined } : p && typeof p === "object" ? { x: toNum(p.x), y: toNum(p.y), label: str(p.label) || undefined, em: !!(p.em ?? p.highlight) } : null))
     .filter((p): p is P => !!p && Number.isFinite(p.x) && Number.isFinite(p.y));
@@ -26,7 +23,6 @@ const xTitle = (b: any) => str(b.x) || undefined;
 const yTitle = (b: any) => str(b.y) || undefined;
 const domOf = (vals: number[], log?: boolean): [number, number] => (log ? logDomain(vals) : extent(vals, 0.05));
 
-/** labelled points: direct labels where they fit, the rest in the tip */
 function PointLabels(props: { c: Ctx; pts: { x: number; y: number; label: string }[] }) {
   const placed = createMemo(() => {
     const items = props.pts.map((p) => ({ x: p.x, y: p.y, w: tw(p.label, SM) + 2, h: 14 }));
@@ -39,8 +35,6 @@ function PointLabels(props: { c: Ctx; pts: { x: number; y: number; label: string
     </g>
   );
 }
-
-// ───────────── scatter
 
 interface ScatterB { label?: string; x?: string; y?: string; unit?: string; logx?: boolean; logy?: boolean; fit?: "linear" | "loess" | "none"; ci?: boolean; span?: number; points?: unknown[]; series?: { label: string; points: unknown[] }[]; refs?: { x?: number; y?: number; label?: string }[] }
 function Scatter(b: ScatterB) {
@@ -113,8 +107,6 @@ defineViz<ScatterB>({
     })(),
   ],
 });
-
-// ───────────── scatter matrix (SPLOM)
 
 interface SplomB { label?: string; vars?: string[]; rows?: number[][]; group?: string[] }
 function Splom(b: SplomB) {
@@ -214,8 +206,6 @@ defineViz<SplomB>({
   ],
 });
 
-// ───────────── hexbin
-
 interface HexB { label?: string; x?: string; y?: string; radius?: number; points?: unknown[] }
 function Hexbin(b: HexB) {
   const pts = () => pointsOf(b.points);
@@ -263,8 +253,6 @@ defineViz<HexB>({
     })(),
   ],
 });
-
-// ───────────── 2D density contours
 
 interface D2B { label?: string; x?: string; y?: string; points?: unknown[]; series?: { label: string; points: unknown[] }[]; dots?: boolean }
 function Density2d(b: D2B) {
@@ -318,8 +306,6 @@ defineViz<D2B>({
   ],
 });
 
-// ───────────── residual plot
-
 interface ResB { label?: string; x?: string; y?: string; points?: unknown[]; xy?: unknown[] }
 function Residual(b: ResB) {
   const pts = createMemo((): P[] => {
@@ -365,8 +351,6 @@ defineViz<ResB>({
     })(),
   ],
 });
-
-// ───────────── Bland–Altman
 
 interface BaB { label?: string; a?: string; b?: string; unit?: string; pairs?: number[][]; points?: unknown[]; percent?: boolean }
 function BlandAltman(b: BaB) {

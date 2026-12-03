@@ -1,6 +1,3 @@
-// Passkeys for the in-app browser: WebAuthn calls go to Ondra's own passkeys (see passkeys.rs)
-// through the `ondraPasskey` message handler. Popups share the opener's scripts, so this may run
-// twice in one page: the first run wins.
 (() => {
   if (window.__ondraPasskeys || !window.PublicKeyCredential || !navigator.credentials) return;
   Object.defineProperty(window, '__ondraPasskeys', { value: true });
@@ -25,7 +22,6 @@
   };
   const aborted = (signal) => signal.reason ?? new DOMException('The operation was aborted.', 'AbortError');
 
-  // what the page passed, in the shape passkeys.rs reads
   const request = (op, pk) =>
     op === 'create'
       ? {
@@ -84,7 +80,6 @@
     const pk = options.publicKey;
     const signal = options.signal;
     if (signal?.aborted) return Promise.reject(aborted(signal));
-    // no passkey list in the page's autofill: a conditional request waits until the page drops it
     if (op === 'get' && options.mediation === 'conditional') {
       return new Promise((_, reject) => signal?.addEventListener('abort', () => reject(aborted(signal)), { once: true }));
     }

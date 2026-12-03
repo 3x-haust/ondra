@@ -1,5 +1,3 @@
-// What every pane can do, from its header, the keyboard and the sidebar: split, zoom, close,
-// go to the one that needs you, and take a job dragged from the sidebar.
 import { createSignal, onCleanup, Show } from "solid-js";
 import * as L from "../state/layout";
 import { closePane, equalizePanes, focusPane, layout, paneCount, paneRoom, panelOpen, setPaneView, splitPane, togglePanel, toggleZoom, view, type View } from "../state/ui";
@@ -14,19 +12,14 @@ import { t } from "../i18n";
 
 const MAIN: View = { name: "main" };
 
-// ───────────── commands the keyboard and menus share
-
-/** The project a new task next to the focused pane starts in: the one in view. */
 function projectHere(): string | undefined {
   const v = view();
   const id = v.name === "main" ? v.project : v.name === "task" ? taskById(v.id)?.project : undefined;
   return id && projectById(id)?.space === state.space ? id : undefined;
 }
-/** A new pane on the new-task screen (start another agent beside the one you watch). */
 export function splitNew(dir: L.Dir) {
   splitPane(dir, { view: MAIN, draft: { project: projectHere() }, fresh: true });
 }
-/** A job in a new pane beside the focused one (or the pane already showing it). */
 export const openInSplit = (id: string, dir: L.Dir = "right") => splitPane(dir, { view: { name: "task", id } });
 
 const inPanel = () => !!document.activeElement?.closest?.(".panel");
@@ -35,25 +28,20 @@ let closedAt = 0;
 export function closeFocused() {
   if (closePane()) closedAt = Date.now();
 }
-// A view that closes something of its own on ⌘W before its pane goes (the changes editor's tabs, while
-// its editor has the focus): true when it did.
 const ownClose = new Set<() => boolean>();
 export function claimClose(f: () => boolean) {
   ownClose.add(f);
   onCleanup(() => ownClose.delete(f));
 }
-/** the key closed something itself: the menu's ⌘W that follows it is the same press */
 export const closedHere = () => void (closedAt = Date.now());
-/** ⌘W from the app menu: the focused pane when there are several, else the panel (false: not handled here). */
 export function menuClose(): boolean {
-  if (Date.now() - closedAt < 400) return true; // the key itself already closed one
+  if (Date.now() - closedAt < 400) return true;
   for (const f of ownClose) if (f()) return closedHere(), true;
   if (!canClosePane()) return false;
   closeFocused();
   return true;
 }
 
-/** What a pane's job needs from you: an answer, a look at a failure, or a merge. */
 export function needs(id: string): "ask" | "bad" | "review" | null {
   const v = layout().panes[id]?.view;
   const x = v?.name === "task" ? taskById(v.id) : undefined;
@@ -67,7 +55,6 @@ function waitingElsewhere() {
   return x && !shownTask(x.id) ? x : undefined;
 }
 export const hasAttention = () => L.leaves(layout().root).some((id) => id !== layout().focus && !!needs(id)) || !!waitingElsewhere();
-/** 다음 내 차례 창으로: the next pane whose job needs you, or that job opened beside this one. */
 export function nextAttention() {
   const l = layout();
   const ids = L.leaves(l.root);
@@ -83,15 +70,7 @@ export function nextAttention() {
   else setPaneView(l.focus, { name: "task", id: x.id });
 }
 
-// ───────────── the pane's own controls, at the end of its view's header
-
 const [alone, setAlone] = createSignal(false);
-/** In a view's header: 확대됨, the split menu and ✕ (shown on hover, or while the pane has the focus). */
-/**
- * The panel button. One pane: at the end of its header, as always. Split: only once, at the
- * window's top right (the top-right pane's header), and it opens or closes the panel of the
- * focused pane without taking the focus from it (like a terminal's splits: one focus, one set of controls).
- */
 export function PanelButton(props: { on: boolean }) {
   const pane = usePane();
   const split = () => !!pane && paneCount() > 1;
@@ -161,16 +140,12 @@ export function PaneControls() {
   );
 }
 
-// ───────────── a sidebar job dragged onto a pane
-
 export type Zone = { pane: string; side: L.Dir | "middle" };
 const [drag, setDrag] = createSignal<{ id: string; title: string; x: number; y: number } | null>(null);
 const [zone, setZone] = createSignal<Zone | null>(null);
-/** where a drop lands, set by the pane host */
 let zoneAt: (x: number, y: number) => Zone | null = () => null;
 export const setZoneAt = (f: typeof zoneAt) => void (zoneAt = f);
 export { drag, zone, setAlone };
-/** A sidebar row pressed: past a few pixels of movement it is a drag onto the panes (a click otherwise). */
 export function startTaskDrag(e: PointerEvent, id: string) {
   if (e.button !== 0 || e.metaKey || e.altKey || e.ctrlKey || e.shiftKey) return;
   const x0 = e.clientX;
@@ -190,7 +165,6 @@ export function startTaskDrag(e: PointerEvent, id: string) {
     window.removeEventListener("pointerup", up, true);
     window.removeEventListener("pointercancel", up, true);
     if (!on) return;
-    // the click that follows the drag isn't a click on the row
     window.addEventListener("click", swallow, { capture: true, once: true });
     setTimeout(() => window.removeEventListener("click", swallow, true), 0);
     document.body.classList.remove("pane-dragging");
@@ -210,4 +184,3 @@ export function startTaskDrag(e: PointerEvent, id: string) {
   window.addEventListener("pointerup", up, true);
   window.addEventListener("pointercancel", up, true);
 }
-

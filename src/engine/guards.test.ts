@@ -96,7 +96,6 @@ describe("isSearch", () => {
       "sudo find / -name x",
       "/usr/bin/find . -type d",
       "tree -L 3",
-      // rg walks src whether or not head cuts its output: a search (a quick one stops long before the watchdog)
       "rg foo src | head",
     ])
       expect(isSearch(c), c).toBe(true);
@@ -110,7 +109,6 @@ describe("isSearch", () => {
     expect(searchCall("cd web && /usr/bin/find src -type f")).toEqual({ program: "find", arg: "src" });
     expect(searchCall("timeout 30 rg 'a b' src")).toEqual({ program: "rg", arg: "a b" });
     expect(searchCall("find ~ -name x")).toEqual({ program: "find", arg: "~" });
-    // the shell rewrites globs and variables: no argument to match on
     expect(searchCall("du -sh ~/*")).toEqual({ program: "du", arg: "-sh" });
     expect(searchCall("find $HOME -name x")).toEqual({ program: "find", arg: undefined });
   });
@@ -122,7 +120,6 @@ describe("searchStalled", () => {
   it("a search with no new output for the limit", () => {
     expect(searchStalled(find, at + SEARCH_STALL_MS - 1)).toBe(false);
     expect(searchStalled(find, at + SEARCH_STALL_MS)).toBe(true);
-    // output came in since: counted from then
     expect(searchStalled({ ...find, changedAt: at + 60_000 }, at + SEARCH_STALL_MS)).toBe(false);
     expect(searchStalled({ ...find, changedAt: at + 60_000 }, at + 60_000 + SEARCH_STALL_MS)).toBe(true);
   });
@@ -168,7 +165,6 @@ describe("waitStalled", () => {
   it("a local wait with nothing new for the limit", () => {
     expect(waitStalled(wait, at + WAIT_STALL_MS - 1)).toBe(false);
     expect(waitStalled(wait, at + WAIT_STALL_MS)).toBe(true);
-    // a loop that prints a line per page is still moving
     expect(waitStalled({ ...wait, changedAt: at + 100_000 }, at + WAIT_STALL_MS)).toBe(false);
     expect(waitStalled({ ...wait, changedAt: at + 100_000 }, at + 100_000 + WAIT_STALL_MS)).toBe(true);
   });
@@ -184,15 +180,12 @@ describe("shellArg", () => {
   it("the first line of the command, as ps shows the shell running it", () => {
     expect(shellArg('for i in $(seq 1 60); do grep -q "Ready" /tmp/dev.log && break; sleep 2; done')).toBe('for i in $(seq 1 60); do grep -q "Ready" /tmp/dev.log && break; sleep 2; done');
     expect(shellArg("cd app && python3 - <<'EOF'\nprint(1)\nEOF")).toBe("cd app && python3 - <<'EOF'");
-    // ps escapes backslashes and tabs: cut before them
     expect(shellArg("until curl -s localhost:3000; do printf '.\\n'; sleep 1; done")).toBe("until curl -s localhost:3000; do printf '.");
     expect(shellArg("sleep 5")).toBeUndefined();
-    // a parallel call that starts the same way: matched on what only this one has
     const cd = 'cd "/Users/me/Library/Application Support/dev.3xhaust.ondra/worktrees/web-tmw1" && ';
     const wait = `${cd}for i in $(seq 1 60); do grep -qE "Ready|ready in" dev.log && break; sleep 2; done`;
     expect(shellArg(wait, [`${cd}pnpm build`])).toBe(wait);
     expect(shellArg(`${cd}grep -q "a\\|Ready" dev.log; sleep 2`, [`${cd}grep -q "a`])).toBe('|Ready" dev.log; sleep 2');
-    // nothing tells them apart: no stop
     expect(shellArg(wait, [`${wait} && echo up`])).toBeUndefined();
   });
 });

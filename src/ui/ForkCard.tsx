@@ -1,5 +1,3 @@
-// A fork (or subagent) as a live card: state, what it is doing, plan
-// progress, its subagents. Used in the main conversation and inside forks.
 import { nowText } from "../engine/describe";
 import { For, Show } from "solid-js";
 import { decisionFor, kidsOf, taskById } from "../state/store";
@@ -11,7 +9,6 @@ import { Glyph, glyphOf } from "../views/Sidebar";
 import { costDetail, jobCost } from "./cost";
 import { t as tr } from "../i18n";
 
-/** A task's status glyph, the sidebar's shapes (glyphOf): review is the blue ring with a dot, never a check. */
 export function StatusIcon(props: { t: Task; size?: "sm" | "md" }) {
   const g = () => glyphOf(props.t);
   return (
@@ -30,7 +27,6 @@ export function StatusIcon(props: { t: Task; size?: "sm" | "md" }) {
   );
 }
 
-/** Status lines are for people: drop branch names, commit hashes and ids an agent may leave in. */
 export function plain(text: string): string {
   return text
     .replace(/(최종\s*)?커밋[은는:]?\s*\(?`?\b[0-9a-f]{7,40}\b`?\)?\s*(입니다|이에요|예요)?/g, "커밋까지 했어요")
@@ -57,7 +53,6 @@ export function ForkCard(props: { id: string; compact?: boolean }) {
   const kids = () => kidsOf(props.id);
   const live = () => kids().filter((k) => k.status === "running").length;
   const planDone = () => t()!.plan.filter((p) => p.state === "done").length;
-  /** how long it took and what it used, for the hover on a finished one */
   const took = (x: NonNullable<ReturnType<typeof t>>) => {
     const c = jobCost(x);
     return [c.ms ? tr("{d} 동안 작업", { d: short(c.ms) }) : "", costDetail(c)].filter(Boolean).join(" · ");
@@ -68,7 +63,6 @@ export function ForkCard(props: { id: string; compact?: boolean }) {
     if (x.status === "running") return compact(now() - (x.startedAt ?? x.createdAt));
     return tr(statusLabel[x.status]);
   };
-  /** the line under the title, unless it only says the state the right side already says ("일시정지" beside 일시정지) */
   const sub = () => {
     const x = t()!;
     const l = line(x).trim();
@@ -80,7 +74,6 @@ export function ForkCard(props: { id: string; compact?: boolean }) {
     <Show when={t()} fallback={<div class="fork-card gone">{tr("삭제된 작업")}</div>}>
       {(x) => (
         <button class="fork-card" classList={{ [x().status]: true, compact: !!props.compact, review: glyphOf(x()) === "inreview" }} onClick={() => openTask(x().id)}>
-          {/* the sidebar's glyph, so a queued subagent reads the same here as there (dashed ring) */}
           <Glyph t={x()} class="fork-glyph" />
           <span class="fork-main">
             <span class="fork-title">{taskTitle(x())}</span>
@@ -100,7 +93,6 @@ export function ForkCard(props: { id: string; compact?: boolean }) {
                 {live() ? `${live()}/${kids().length}` : kids().length}
               </span>
             </Show>
-            {/* one time per card: when it ended; how long it took is on hover */}
             <span class="fork-time" title={x().status === "done" && !x().answer ? took(x()) || undefined : undefined}>{time()}</span>
             <Icon name="chevron" size={14} class="fork-go" />
           </span>

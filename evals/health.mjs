@@ -1,16 +1,4 @@
 #!/usr/bin/env node
-// Harness health from real sessions: prompt-cache use and tool failures.
-//   node evals/health.mjs            # last 24h
-//   node evals/health.mjs 6          # last 6h
-//   node evals/health.mjs 24 --json  # machine-readable
-// Targets: cache ≥ 96%, tool failures ≤ 1%.
-//
-// Cache, two numbers per call:
-//   hit   = cacheRead / whole prompt            (what the reply-foot shows; new text always counts as a miss)
-//   reuse = cacheRead / what was already sent   (prompt of the previous call in the same session; 100% = nothing
-//                                                 that could come from the cache was paid again)
-// A session's first call reuses the shared system-prompt cache when there is one; it counts toward reuse
-// only with what it read.
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";

@@ -1,16 +1,3 @@
-// Moving a workspace to another Mac (Settings › 워크스페이스 › 다른 기기로 옮기기): everything that
-// belongs to it goes to a Mac this one works on (Settings › 연결), and it is gone from here once
-// that Mac has it all.
-//
-//   here → there  space.put [transfer, "<kind>/<name>/<file>", offset, base64]   (the bundle, then folders)
-//                 space.import [transfer]   → { space, label, missing }
-//                 space.cancel [transfer]
-//
-// What comes in waits apart (<data>/remote/moves/<transfer>) until space.import, which puts the
-// folders in place where nothing is yet and adds the workspace to that Mac's state in one go: a
-// move that fails part way leaves nothing behind there, and here keeps everything.
-// Not moved: API keys and headers of direct connections (keychain), project folders and their
-// worktrees (the code stays where it is), the browser profile, MCP keys.
 import { createSignal } from "solid-js";
 import { unwrap } from "solid-js/store";
 import { farPiece, farPut, farStat, fsFiles, pathsExist, spaceGitIdentity, spaceMoveClear, spaceMovesIn, spaceTools } from "../lib/native";
@@ -25,7 +12,6 @@ import { engine } from "./rpc";
 
 export interface SpaceBundle {
   v: 1;
-  /** the sending Mac's home and data folder: paths under them are made this Mac's */
   home: string;
   dataDir: string;
   space: Space;
@@ -44,7 +30,6 @@ export interface SpaceBundle {
   memoryConflicts: MemoryConflict[];
   memoryNow: Record<string, ProjectNow>;
   prWatch: Record<string, PrWatch>;
-  /** project notes, by project id */
   notes: Record<string, string>;
   accountPick?: string;
   sent?: string[];
@@ -53,22 +38,17 @@ export interface SpaceBundle {
   reviewers?: Reviewer[];
 }
 
-/** a folder of the app's data that goes with the workspace: <data>/<kind>/<name> */
 export interface MoveFolder { kind: "sessions" | "artifacts" | "skills" | "accounts" | "spaces"; name: string }
 const KINDS = new Set(["bundle", "sessions", "artifacts", "skills", "accounts", "spaces"]);
 
-/** what a job that is going on now would lose: it has to end (or be stopped) first */
 export const busyIn = (s: Pick<AppState, "tasks">, id: SpaceId) => s.tasks.filter((x) => x.space === id && !x.host && (x.status === "running" || x.status === "waiting" || x.status === "queued"));
 
-/** the folder name a space keeps its command-line logins and logs under (src-tauri tools.rs space_base) */
 export const spaceFolder = (id: string) => id.replace(/[^A-Za-z0-9_-]/g, "") || "home";
 
-/** a skill of the app's own folder: <data>/skills/<dir>/… → dir */
 const skillDir = (path: string, dataDir: string) => (path.startsWith(`${dataDir}/skills/`) ? path.slice(dataDir.length + 8).split("/")[0] || undefined : undefined);
 
 const inChat = (scope: string, id: SpaceId) => scope === `main:${id}` || scope.startsWith(`main:${id}~`);
 
-/** Everything of one workspace, as it is in the state (copied). */
 export function buildBundle(s: AppState, id: SpaceId, from: { home: string; dataDir: string; git?: SpaceBundle["git"]; notes?: Record<string, string> }): SpaceBundle {
   const space = s.spaces.find((x) => x.id === id);
   if (!space) throw new Error("no such space");
@@ -107,7 +87,6 @@ export function buildBundle(s: AppState, id: SpaceId, from: { home: string; data
   } satisfies SpaceBundle);
 }
 
-/** the app folders that go with a bundle */
 export function bundleFolders(b: SpaceBundle): MoveFolder[] {
   return [
     ...b.tasks.flatMap((x) => [{ kind: "sessions", name: x.id }, { kind: "artifacts", name: x.id }] as MoveFolder[]),
@@ -121,16 +100,11 @@ export interface Here {
   state: AppState;
   home: string;
   dataDir: string;
-  /** the new workspace's id */
   space: SpaceId;
-  /** the Macs this one works on (a routine or new work set to run on one it doesn't know runs here) */
   hosts: Set<string>;
-  /** skill folders already in <data>/skills */
   skillDirs: Set<string>;
 }
 
-/** What to add here for a bundle: a new workspace with everything of it whose id isn't here yet,
- *  paths under the other Mac's home made this one's; and the folders to put in place. */
 export function placeBundle(b: SpaceBundle, h: Here) {
   const sp = h.space;
   const old = b.space.id;
@@ -199,7 +173,6 @@ export function placeBundle(b: SpaceBundle, h: Here) {
 }
 export type Placed = ReturnType<typeof placeBundle>;
 
-/** Put a placed workspace into the state (the folders are already in place). */
 export function addPlaced(p: Placed) {
   setState("spaces", (l) => [...l, p.space]);
   setState("projects", (l) => [...(l ?? []), ...p.projects]);
@@ -220,12 +193,9 @@ export function addPlaced(p: Placed) {
   if (p.sent?.length) setState("sent", (m) => ({ ...(m ?? {}), [p.space.id]: p.sent! }));
   if (p.computer) setState("settings", "computers", (m) => ({ ...(m ?? {}), [p.space.id]: p.computer! }));
   if (p.reviewers) setState("settings", "reviewersBySpace", (m) => ({ ...(m ?? {}), [p.space.id]: p.reviewers! }));
-  // the jobs last: everything they point at is here
   setState("tasks", (l) => [...l, ...p.tasks]);
 }
 
-/** A workspace and everything of it leave this Mac's state (it went to another Mac). The files on
- *  disk stay where they are; the user is put in `to`. */
 export function dropSpace(id: SpaceId, to: SpaceId) {
   const gone = state.spaces.find((s) => s.id === id);
   if (!gone || id === "home") return;
@@ -234,7 +204,6 @@ export function dropSpace(id: SpaceId, to: SpaceId) {
   const keys = <T,>(o: Record<string, T> | undefined, drop: (k: string, v: T) => boolean) => Object.entries(o ?? {}).filter(([k, v]) => drop(k, v)).map(([k]) => k);
   setState("decisions", (l) => l.filter((d) => !tasks.has(d.taskId)));
   setState("tasks", (l) => l.filter((x) => !tasks.has(x.id)));
-  // another Mac's work shown in it, and its projects added here, go to 개인 (as deleting does)
   setState("tasks", (x) => x.space === id, "space", "home");
   setState("projects", (l) => (l ?? []).filter((p) => p.space !== id || !!p.host));
   setState("projects", (p) => p.space === id, "space", "home");
@@ -266,8 +235,6 @@ export function dropSpace(id: SpaceId, to: SpaceId) {
   setState("spaces", (l) => l.filter((s) => s.id !== id));
 }
 
-// ───────── this Mac sends
-
 const PIECE = 512 << 10;
 export const [moving, setMoving] = createSignal<{ space: SpaceId; host: string; done: number; total: number }>();
 
@@ -277,16 +244,11 @@ function toBase64(bytes: Uint8Array): string {
   return btoa(s);
 }
 
-/** An older Ondra there doesn't know the calls. */
 function said(e: unknown): Error {
   const m = e instanceof Error ? e.message : String(e);
   return new Error(m.startsWith("unknown: space.") ? t("그 기기의 Ondra를 업데이트해야 옮길 수 있어요") : m);
 }
 
-/**
- * Move a workspace to that Mac: send it all, have it moved in there, then drop it here.
- * Throws (and keeps everything here) when it can't.
- */
 export async function moveSpace(id: SpaceId, host: string): Promise<{ label: string; missing: string[] }> {
   if (moving()) throw new Error(t("다른 워크스페이스를 옮기는 중이에요"));
   const space = state.spaces.find((s) => s.id === id);
@@ -303,7 +265,6 @@ export async function moveSpace(id: SpaceId, host: string): Promise<{ label: str
   }
   const bundle = buildBundle(unwrap(state), id, { home: engine.info.home, dataDir: data, notes, git: tools?.git_name || tools?.git_email ? { name: tools.git_name ?? "", email: tools.git_email ?? "" } : undefined });
   const json = new TextEncoder().encode(JSON.stringify(bundle));
-  // every file of its folders, with its size (for how far along it is)
   const files: { path: string; rel: string; size: number }[] = [];
   for (const f of bundleFolders(bundle)) {
     const dir = `${data}/${f.kind}/${f.name}`;
@@ -333,7 +294,6 @@ export async function moveSpace(id: SpaceId, host: string): Promise<{ label: str
       }
     }
     const r = await askHost<{ space: string; label: string; missing: string[] }>(host, "space.import", [xid], 120_000).catch((e) => Promise.reject(said(e)));
-    // that Mac's new workspace has its tab by now (its list came before the answer): the user goes there
     const tab = hostSpaceId(host, r.space);
     dropSpace(id, state.spaces.some((s) => s.id === tab) ? tab : "home");
     return { label: r.label, missing: r.missing ?? [] };
@@ -345,9 +305,6 @@ export async function moveSpace(id: SpaceId, host: string): Promise<{ label: str
   }
 }
 
-// ───────── a Mac moves one here (engine/remote.ts routes its calls)
-
-/** transfers going on, by id: the Mac sending each */
 const transfers = new Map<string, string>();
 
 function mine(device: string, xid: unknown): string {
@@ -358,7 +315,6 @@ function mine(device: string, xid: unknown): string {
   return xid;
 }
 
-/** a piece of the bundle or of one of its folders, kept apart until space.import */
 export async function movePut(device: string, xid: unknown, rel: unknown, offset: unknown, data: unknown): Promise<null> {
   const id = mine(device, xid);
   if (typeof rel !== "string" || !KINDS.has(rel.split("/")[0]) || typeof data !== "string") throw new Error("bad request");
@@ -384,7 +340,6 @@ async function readBundle(xid: string): Promise<SpaceBundle> {
   return b;
 }
 
-/** Everything is here: put the folders in place and add the workspace. */
 export async function moveImport(device: string, xid: unknown, from: string): Promise<{ space: string; label: string; missing: string[] }> {
   const id = mine(device, xid);
   try {
@@ -394,7 +349,6 @@ export async function moveImport(device: string, xid: unknown, from: string): Pr
     const p = placeBundle(b, { state: unwrap(state), home: engine.info.home, dataDir: data, space: uid("sp"), hosts: new Set((state.settings.hosts ?? []).map((h) => h.id)), skillDirs });
     const items = p.folders.map((f) => { const [a, z = a] = f.name.split(">"); return { kind: f.kind, from: a, to: z }; });
     const went = await spaceMovesIn(id, items);
-    // a skill whose folder couldn't be put in place has nothing to read
     const lost = new Set(items.flatMap((it, i) => (it.kind === "skills" && !went[i] ? [`${data}/skills/${it.to}/`] : [])));
     p.skills = p.skills.filter((k) => ![...lost].some((d) => k.path.startsWith(d)));
     addPlaced(p);

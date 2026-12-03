@@ -15,7 +15,6 @@ const job = (over: Partial<Task> = {}): Task => ({
   worktree: { state: "open", repo: "/repo", path: "/repo/.ondra/job", branch: "fix/login", base: "abc", sub: "" },
   ...over,
 });
-/** the done's evidence block as the app left it after checking it against the session */
 const proof = (...items: object[]): Entry => ({ id: "ev", at: 4, kind: "block", block: { type: "evidence", items, unverified: [] } }) as never;
 const passed = proof({ kind: "test", ref: "pnpm test", ok: true, check: "ran" });
 
@@ -33,11 +32,9 @@ describe("a fix lands on its own", () => {
   it("only when a test or build was seen passing, nothing is unchecked, and the setting is on", () => {
     expect(fixLands({ entries: [passed] })).toBe(true);
     expect(fixLands({ entries: [proof({ kind: "build", ref: "pnpm build", ok: true, check: "ran" })] })).toBe(true);
-    // a screenshot, the job's own word, or a failed run is not a passing check
     expect(fixLands({ entries: [proof({ kind: "shot", ref: "a.png", ok: true, check: "exists" })] })).toBe(false);
     expect(fixLands({ entries: [proof({ kind: "test", ref: "pnpm test", ok: true, check: "self" })] })).toBe(false);
     expect(fixLands({ entries: [proof({ kind: "test", ref: "pnpm test", check: "failed", why: "실패" })] })).toBe(false);
-    // an earlier done's passing test doesn't vouch for the last one
     expect(fixLands({ entries: [passed, proof({ kind: "shot", ref: "a.png", check: "exists" })] })).toBe(false);
     expect(fixLands({ entries: [] })).toBe(false);
     expect(fixLands({ entries: [passed], unverified: ["로그인 화면은 못 열어 봤어요"] })).toBe(false);
@@ -89,7 +86,6 @@ describe("the same answer again and again", () => {
     expect(land()).toHaveLength(1);
     expect(land()[0]).toMatchObject({ scope: "project", project: "/repo", kind: "decision", space: "home" });
     expect(land()[0].text).toMatch(/묻지 않고 원래 폴더에 합쳐요/);
-    // the job hears it in its git note
     expect(landHabit(t)).toBe(land()[0].text);
     expect(taskPrompt(t)).toContain(land()[0].text);
   });
@@ -135,7 +131,6 @@ describe("the git note", () => {
 });
 
 describe("a folder not on GitHub", () => {
-  // the original folder's checkout: on another branch than the job started from
   const checkout = (branch: string) =>
     vi.spyOn(native, "gitChanges").mockImplementation(async (_: string, base?: string) =>
       (base ? { isRepo: true, branch: "fix/login", files: [{ path: "src/a.ts", add: 3, del: 1 }] } : { isRepo: true, branch, files: [] }) as never,

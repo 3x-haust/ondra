@@ -1,9 +1,3 @@
-// A Chrome DevTools Protocol client over one browser-level WebSocket, with flat sessions.
-//
-// `call` blocks the calling thread until the reply comes; events are delivered in order
-// on their own serial queue, so an event handler may `send` (fire and forget) but must
-// not `call`.
-
 import Foundation
 
 final class CDP: NSObject, URLSessionWebSocketDelegate {
@@ -24,7 +18,6 @@ final class CDP: NSObject, URLSessionWebSocketDelegate {
         var error: String?
     }
 
-    /// `endpoint`: a DevTools port, `host:port`, an http(s) URL or a ws(s) URL.
     init(endpoint: String) throws {
         self.endpoint = endpoint
         super.init()
@@ -34,7 +27,6 @@ final class CDP: NSObject, URLSessionWebSocketDelegate {
         task.maximumMessageSize = 512 << 20
         task.resume()
         receive()
-        // the first call proves the socket is up
         _ = try call("Browser.getVersion", timeout: 10)
     }
 
@@ -151,7 +143,6 @@ final class CDP: NSObject, URLSessionWebSocketDelegate {
         return p.result ?? [:]
     }
 
-    /// Fire and forget (for event handlers).
     func send(_ method: String, _ params: JSON = [:], session sessionId: String? = nil) {
         if closed { return }
         let (_, text) = message(method, params, sessionId)

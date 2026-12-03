@@ -1,7 +1,3 @@
-// This device's Settings › 에이전트 for a connected device's Settings (engine/remote.ts agentPage):
-// what its page reads here, put as this device has it (workspace and account ids as here), in that
-// device's language, so it draws the same page (views/FarAgentSettings.tsx). The token never: only
-// whether one is kept.
 import { discordTokenHas } from "../lib/native";
 import { state } from "../state/store";
 import { mirror } from "../state/mirror";
@@ -20,11 +16,8 @@ export interface FarAgentPage {
   status: AgentStatus;
   hub?: AgentHub;
   choices: PlaceChoice[];
-  /** the workspace the chat of every channel ("") and of each channel set apart lives in */
   homes: Record<string, string>;
-  /** the AI accounts of each workspace of this device's */
   accounts: Record<string, { id: string; label: string }[]>;
-  /** the workspaces that are another device's: their place takes no account here */
   farSpaces: string[];
 }
 
@@ -32,7 +25,6 @@ export async function agentPage(l: Lang): Promise<FarAgentPage> {
   const token = await discordTokenHas().catch(() => false);
   return inLang(l, () => {
     const cur = state.settings.agent ?? { on: false, name: "메타몽" };
-    // the bookkeeping of who holds it stays here
     const { hub: _h, claimAt: _c, ...a } = cur as AgentSettings & { hub?: unknown; claimAt?: unknown };
     const h = knownHub();
     const s = agentStatus();

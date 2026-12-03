@@ -1,8 +1,3 @@
-// A settings tab with a connected device picked (Settings' 기기): that device's own settings for the
-// tab, as it writes them (views/farPages.ts, asked over engine/remote.ts settingsPage), changed from
-// here on that device (settingsChange): each line's switch, pick or text, its ⋯ buttons, a group's
-// 추가. The answer is the tab as that device has it now; asked again when the window comes back to the
-// front, unless something is being typed.
 import { createSignal, For, Match, onCleanup, Show, Switch } from "solid-js";
 import { createStore, produce, reconcile } from "solid-js/store";
 import { askHost, hostName } from "../engine/hosts";
@@ -13,15 +8,12 @@ import { confirmAsk, ctxFor, openMenuAt, type MenuEntry } from "../ui/taskMenu";
 import type { FarAction, FarChange, FarField, FarForm, FarPage, FarRow } from "./farPages";
 import { GroupTitle, PageHead, Switch_ } from "./Settings";
 
-/** why there is no answer: an older Ondra there doesn't know the question */
 const older = (e: unknown) => (e instanceof Error ? e.message : String(e)).startsWith("unknown:");
 const ICON: Record<string, string> = { delete: "trash", drop: "trash", run: "play", reset: "refresh", scan: "refresh", import: "download" };
 
-/** a tab of the picked device's settings, its head included */
 export function FarSettingsPage(props: { host: string; tab: SettingsTab }) {
   return <FarTab host={props.host} tab={props.tab} head />;
 }
-/** the groups of a tab of that device's only (일반 puts its own rows around them) */
 export function FarGroups(props: { host: string; tab: string }) {
   return <FarTab host={props.host} tab={props.tab} />;
 }
@@ -29,20 +21,16 @@ export function FarGroups(props: { host: string; tab: string }) {
 function FarTab(props: { host: string; tab: string; head?: boolean }) {
   const name = () => hostName(props.host);
   const [st, setSt] = createStore<{ page?: FarPage; error?: unknown }>({});
-  // what is open to type in: a line's button ("<row>\n<action>"), a group's 추가 ("+<form>"), a page button ("\n<action>")
   const [open, setOpen] = createSignal<string | null>(null);
   const [draft, setDraft] = createStore<Record<string, string>>({});
   const [busy, setBusy] = createSignal(false);
-  // a line's text being typed: not taken away by an answer
   let typing = false;
 
-  /** the page as that device sent it: lines kept by id, so what is drawn stays */
   const put = (p: FarPage) => {
     setSt("error", undefined);
     setSt("page", reconcile(p, { key: "id", merge: true }));
     if (p.said) toast(p.said);
   };
-  // 도구 starts a short-lived engine there the first time: more than the usual wait
   const load = () => askHost<FarPage>(props.host, "settingsPage", [props.tab, lang()], 120_000).then(put, (e) => setSt("error", e));
   void load();
   const again = () => !open() && !typing && void load();
@@ -53,7 +41,6 @@ function FarTab(props: { host: string; tab: string; head?: boolean }) {
     const msg = e instanceof Error ? e.message : String(e);
     toast(older(e) ? t("{name}의 Ondra를 업데이트하면 바꿀 수 있어요", { name: name() }) : msg && msg !== "bad request" ? `${t("{name}의 설정을 바꾸지 못했어요", { name: name() })} · ${msg}` : t("{name}의 설정을 바꾸지 못했어요", { name: name() }), "bad");
   };
-  /** a change made there; the tab as it is now comes back (the old one again when it didn't go) */
   const change = async (c: FarChange) => {
     setBusy(true);
     try {
@@ -67,7 +54,6 @@ function FarTab(props: { host: string; tab: string; head?: boolean }) {
       setBusy(false);
     }
   };
-  /** a line's switch, pick or slider: shown at once, then sent */
   const set = (r: FarRow, v: string | boolean | number) => {
     setSt("page", produce((p) => {
       const c = p?.groups.flatMap((g) => g.rows).find((x) => x.id === r.id)?.control;
@@ -77,7 +63,6 @@ function FarTab(props: { host: string; tab: string; head?: boolean }) {
     void change({ row: r.id!, set: v });
   };
 
-  /** a button: asked first when it loses something, or opened to type in first */
   const press = async (row: string, a: FarAction, title: string) => {
     if (a.input) {
       setDraft(reconcile({ [a.input.id]: a.input.value ?? "" }));
@@ -111,12 +96,10 @@ function FarTab(props: { host: string; tab: string; head?: boolean }) {
     setDraft(reconcile(Object.fromEntries(f.fields.map((x) => [x.id, x.value ?? ""]))));
     setOpen(`+${f.id}`);
   };
-  // an older Ondra there sends lines without ids: seen here, changed there
   const seenOnly = () => {
     const p = st.page;
     return !!p && !p.note && !p.actions && p.groups.some((g) => g.rows.length) && !p.groups.some((g) => g.add || g.rows.some((r) => r.id));
   };
-  /** the action a key of `open` names, on its line or the page */
   const openAction = (row: string, a: FarAction) => open() === `${row}\n${a.id}`;
 
   return (
@@ -214,7 +197,6 @@ function FarTab(props: { host: string; tab: string; head?: boolean }) {
   );
 }
 
-/** a line's own control, as that device described it */
 function Control(props: { row: FarRow; set: (v: string | boolean | number) => void; text: (v: string) => void; typing: (on: boolean) => void }) {
   const c = () => props.row.control;
   return (
@@ -271,7 +253,6 @@ function Control(props: { row: FarRow; set: (v: string | boolean | number) => vo
   );
 }
 
-/** what a button takes first, under its line */
 function Editor(props: { field: FarField; draft: Record<string, string>; setDraft: (k: string, v: string) => void; busy: boolean; ok: string; onOk: () => void; onCancel: () => void }) {
   return (
     <div class="set-row col far-form">

@@ -1,6 +1,3 @@
-// The to-do list under a job and in its side panel: big steps in the order of the work,
-// the smaller steps of the one being worked on under it, a step the user asked for
-// while it worked marked as theirs, and their newest words until the job places them.
 import { For, Show } from "solid-js";
 import type { PlanStep, Task } from "../state/types";
 import { stepState } from "../state/progress";
@@ -29,7 +26,6 @@ function Row(props: { s: PlanStep; t: Task; sub?: boolean }) {
   );
 }
 
-/** the big step being worked on opens to its smaller steps; the others stay one line */
 const opened = (s: PlanStep) => !!s.sub?.length && s.state === "now";
 
 export function PlanList(props: { t: Task; class?: string }) {

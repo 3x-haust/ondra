@@ -1,7 +1,3 @@
-// This device's settings pages for a connected device's Settings, read and written whole (engine/remote.ts
-// settingsRead, settingsWrite): each page here draws the same for both devices (views/*), reading
-// through its source; what comes in from there is checked here as the page here would make it.
-// Names a value never leaves this device by (the secrets) stay names.
 import { askPermission } from "../lib/permissions";
 import { accountProviders, inTauri, farPiece, farPut, fsRead, hooksLoad, petImport, petList, providerCheck, providerModels, skillList, spaceGhLogin, spaceTools, toolStatus, type ProviderTarget } from "../lib/native";
 import type { Connection } from "../state/types";
@@ -18,7 +14,6 @@ const bad = () => new Error("bad request");
 function need(ok: unknown): asserts ok {
   if (!ok) throw bad();
 }
-/** a file sent from there in pieces: where it is put here, by the name it was sent with */
 const sent = new Map<string, string>();
 const spaces = () => ownSpaces().map((s) => ({ id: s.id, label: t(s.label) }));
 
@@ -33,8 +28,6 @@ async function readHooks(): Promise<Hook[]> {
   }
 }
 
-/** hooks as the page here keeps them: an event it knows, a workspace of this device's (or one it
- *  already had: gone, or a third device's), a command turned on only when there is one */
 function checkHooks(v: unknown, was: Hook[]): Hook[] {
   need(Array.isArray(v) && v.length <= 200);
   const seen = new Set<string>();
@@ -50,7 +43,6 @@ function checkHooks(v: unknown, was: Hook[]): Hook[] {
   });
 }
 
-/** each page: how it reads (what is said in words, in that device's language `l`) and how it is written */
 const PAGES: Record<string, { read: (l: Lang) => Promise<unknown>; write?: (v: unknown) => Promise<unknown> }> = {
   hooks: {
     read: async (l): Promise<FarHooks> => {
@@ -59,7 +51,6 @@ const PAGES: Record<string, { read: (l: Lang) => Promise<unknown>; write?: (v: u
     },
     write: async (v) => saveHooks(checkHooks(v, await readHooks())),
   },
-  // names, on or off and how each is: an address, a key or a command stays here
   services: {
     read: async (l) => inLang(l, () => ({ spaces: spaces() })),
     write: async (v) => {
@@ -98,7 +89,6 @@ const PAGES: Record<string, { read: (l: Lang) => Promise<unknown>; write?: (v: u
       throw bad();
     },
   },
-  // its skills as its page lists them; a skill named by its key there ("o:<name>", "i:<path>")
   skills: {
     read: async () => {
       const sk = await import("../views/SkillsTab");
@@ -157,7 +147,6 @@ const PAGES: Record<string, { read: (l: Lang) => Promise<unknown>; write?: (v: u
       throw bad();
     },
   },
-  // its pets: each with the picture it stands as (the one every Ondra has: by its id)
   pet: {
     read: async () => {
       const { BUILTIN, parseSpec } = await import("../pet/spec");
@@ -205,7 +194,6 @@ const PAGES: Record<string, { read: (l: Lang) => Promise<unknown>; write?: (v: u
           need(id !== "default");
           return removePet(id);
         }
-        // a pet file sent from there, in pieces, then taken in
         case "piece":
           need(typeof o.name === "string" && /^[\w.-]{1,120}$/.test(o.name) && typeof o.at === "number" && o.at >= 0 && o.at < 64 * 1024 * 1024 && typeof o.data === "string" && o.data.length <= 1024 * 1024);
           return void sent.set(o.name as string, await farPut("upload", `pet-${o.name}`, o.at as number, o.data as string));
@@ -219,7 +207,6 @@ const PAGES: Record<string, { read: (l: Lang) => Promise<unknown>; write?: (v: u
       throw bad();
     },
   },
-  // the tools its jobs get, each with whether it is on, from a short-lived engine here
   "agent-tools": {
     read: async () => null,
     write: async (v) => {
@@ -237,7 +224,6 @@ const PAGES: Record<string, { read: (l: Lang) => Promise<unknown>; write?: (v: u
       return tools.turnTool(r, o.on as boolean);
     },
   },
-  // macOS 권한: whether it has them; asking opens System Settings here, for someone at this Mac
   tools: {
     read: async () => {
       if (!/Macintosh/.test(navigator.userAgent)) return { mac: false };
@@ -250,7 +236,6 @@ const PAGES: Record<string, { read: (l: Lang) => Promise<unknown>; write?: (v: u
       return askPermission(o.kind as "accessibility" | "screen");
     },
   },
-  // what its other AI tools have, taken in here; their sessions, continued here
   import: {
     read: async (l) => {
       const imp = await import("./importer");
@@ -267,7 +252,6 @@ const PAGES: Record<string, { read: (l: Lang) => Promise<unknown>; write?: (v: u
       const o = (v ?? {}) as Record<string, unknown>;
       const imp = await import("./importer");
       if (o.op === "scan") return void (await imp.scan());
-      // into the workspace on its screen, as here (one of its own)
       const space = ownSpaces().find((s) => s.id === state.space)?.id ?? ownSpaces()[0]?.id;
       need(space);
       if (o.op === "run") return imp.importFrom(imp.sources().filter((s) => s.found), { rules: o.rules === true, skills: o.skills === true, memories: o.memories === true }, space);
@@ -277,7 +261,6 @@ const PAGES: Record<string, { read: (l: Lang) => Promise<unknown>; write?: (v: u
       return imp.continueSession(s, space, s.sourceName);
     },
   },
-  // its keys: the rows as its keyboard and commands have them, and the ones changed
   shortcuts: {
     read: async (l) => {
       const { keyRows } = await import("../views/Settings");
@@ -293,7 +276,6 @@ const PAGES: Record<string, { read: (l: Lang) => Promise<unknown>; write?: (v: u
       setState("settings", { keybindings: next });
     },
   },
-  // its connections: the devices it uses and that use it, as its 연결 page has them
   remote: {
     read: async (l) => {
       const { remoteView } = await import("../views/RemoteSettings");
@@ -353,14 +335,12 @@ const PAGES: Record<string, { read: (l: Lang) => Promise<unknown>; write?: (v: u
       throw bad();
     },
   },
-  // its workspaces and their accounts; a sign-in is the login page below
   accounts: {
     read: async (l) => {
       const { accountsView } = await import("../views/AccountsPage");
       const { loadEmail, refreshLimits } = await import("../state/limits");
       const mine = state.accounts.filter((a) => ownSpaces().some((s) => s.id === a.space));
       for (const a of mine) {
-        // outside the app there is no login to read (as on its own page)
         const providers = inTauri ? await accountProviders(a.id).catch(() => a.providers) : a.providers;
         if (providers.join() !== a.providers.join()) updateAccount(a.id, (x) => (x.providers = providers));
         await loadEmail(a.id).catch(() => {});
@@ -370,17 +350,14 @@ const PAGES: Record<string, { read: (l: Lang) => Promise<unknown>; write?: (v: u
     },
     write: (v) => accountsOp(v),
   },
-  // 일반's rows the shared settings don't carry (engine/generalPage.ts)
   general: {
     read: async (l) => (await import("./generalPage")).generalRead(l),
     write: async (v) => (await import("./generalPage")).generalWrite(v),
   },
-  // signing in to a model service here, from there (engine/farLogin.ts)
   login: {
     read: async () => null,
     write: async (v) => (await import("./farLogin")).farLoginOp(v),
   },
-  // names only: a value comes in once, into this keychain, and never goes back
   secrets: {
     read: async (l) => {
       const now = await secretsNow();
@@ -460,7 +437,6 @@ async function checkConnection(v: unknown, provider?: string): Promise<Connectio
   return { provider: c.provider as string, preset: c.preset as string, baseUrl: c.baseUrl as string, api: c.api as Connection["api"], headers: c.headers as string[], hasKey: c.hasKey as boolean, models };
 }
 
-/** a ProviderFail is a value: an error over the wire would carry its message only */
 const caught = <R,>(p: Promise<R>) => p.then((ok) => ({ ok }), (fail) => ({ fail }));
 
 async function accountsOp(v: unknown): Promise<unknown> {
@@ -528,7 +504,6 @@ async function accountsOp(v: unknown): Promise<unknown> {
       const { busyIn, moveSpace, moving } = await import("./spaceMove");
       if (moving()) throw new Error(t("다른 워크스페이스를 옮기는 중이에요"));
       if (busyIn(state, o.id as string).length) throw new Error(t("진행 중인 작업 {n}개가 끝나야 옮길 수 있어요", { n: busyIn(state, o.id as string).length }));
-      // it goes on here, its progress read with the page; its end said here too
       void moveSpace(o.id as string, o.host as string).catch(() => {});
       return;
     }

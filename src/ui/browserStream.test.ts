@@ -40,13 +40,10 @@ describe("the browser stream in a pane", () => {
     s.fit(400, 600);
     FakeSocket.last.open();
     expect(JSON.parse(FakeSocket.last.sent[0])).toEqual({ type: "viewport", width: 400, height: 600 });
-    // the last frame kept from before, at the desktop width: not shown yet
     FakeSocket.last.frame("old", 1280);
     expect(s.frame()).toBeNull();
-    // the page laid out at the pane's width: shown
     FakeSocket.last.frame("fit", 400);
     expect(s.frame()).toBe("data:image/jpeg;base64,fit");
-    // a page that never refits is still shown, a moment later
     vi.useFakeTimers();
     s.fit(700, 600);
     FakeSocket.last.frame("wide", 1280);

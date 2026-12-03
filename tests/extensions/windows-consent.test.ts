@@ -22,7 +22,6 @@ describe("Windows consent gate", () => {
     gate.bind("Notepad", 10);
     expect(() => gate.check("Notepad", 10)).not.toThrow();
     expect(() => gate.check("Notepad", 11)).toThrow(/APPROVAL_REQUIRED/);
-    // asked once: the grant is reused within the session
     await gate.ensure("notepad");
     expect(verify).toHaveBeenCalledTimes(1);
   });
@@ -62,7 +61,6 @@ describe("Windows consent gate", () => {
 
     await gate.ensure("Notepad");
     gate.bind("Notepad", 1);
-    // in use all along, it still ends at its maximum age
     const step = GRANT_IDLE_MS / 2;
     for (let elapsed = step; elapsed <= GRANT_MAX_MS; elapsed += step) { advance(step); gate.check("Notepad", 1); }
     advance(1);

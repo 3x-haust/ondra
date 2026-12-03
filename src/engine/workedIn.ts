@@ -1,10 +1,6 @@
-// Where a job really did its git work: the repo it committed or pushed in and the
-// branch, read from its commands. A job may make its own worktree or work in
-// another repo than the one it was started in; main should know which.
 import type { Task } from "../state/types";
 
 const unquote = (s: string) => s.replace(/^["']|["']$/g, "");
-/** a plain path (no variables or globs) */
 const plain = (p?: string) => (p && !/[$*`]/.test(p) ? unquote(p) : undefined);
 
 export function workedIn(t: Pick<Task, "entries">): { repo?: string; branch?: string } {

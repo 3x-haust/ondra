@@ -1,9 +1,3 @@
-// The space's jobs as tools, running or past, so an agent can find one by name and talk to it:
-//   jobs_search → jobs by words or meaning (title, ask, topic, project, summary, branch, PR)
-//   job_read    → one job in depth (ask, plan, latest messages, result, evidence, PR, children)
-//   job_tell    → a message to a job (jobs only; main routes an "append" instead)
-// They reach the app through its local door (ONDRA_BRIDGE + token), as the job (APP_WORKER_ID)
-// or as main (captain:<chat>); each sees only its own space. Without the app they aren't registered.
 import { Type } from "typebox";
 
 const URL_ = process.env.ONDRA_BRIDGE;
@@ -24,7 +18,6 @@ const out = (v: unknown) => ({ content: [{ type: "text", text: typeof v === "str
 
 export default function (pi: any) {
   if (!URL_ || !TOKEN || !WORKER) return;
-  // reached through use, in main as in a job: not declared up front
   const exposure = "deferred";
 
   pi.registerTool({
@@ -63,7 +56,6 @@ export default function (pi: any) {
     },
   });
 
-  // main hands work to a job with an "append" route, so routing and the reply stay one thing
   if (MAIN) return;
   pi.registerTool({
     name: "job_tell",

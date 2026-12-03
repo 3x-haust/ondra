@@ -29,9 +29,7 @@ describe("routeLink", () => {
     expect(why("https://github.com/login/oauth/authorize?client_id=a")).toBe("sign-in");
     expect(why("https://auth.openai.com/oauth/authorize?client_id=a&redirect_uri=http%3A%2F%2Flocalhost%3A1455")).toBe("sign-in");
     expect(why("https://slack.com/oauth/v2/authorize?client_id=a&response_type=code")).toBe("sign-in");
-    // a page that only mentions a client id isn't a sign-in
     expect(why("https://example.com/docs?client_id=a")).toBe("web");
-    // the setting can't pull a sign-in inside
     expect(to("https://appleid.apple.com/auth", { setting: "inside" })).toBe("outside");
   });
 
@@ -56,7 +54,6 @@ describe("routeLink", () => {
     expect(to("/Users/me/Downloads/report.pdf")).toBe("file");
     expect(to("~/notes")).toBe("file");
     expect(to("file:///Users/me/a.png")).toBe("file");
-    // even with ⌘ held (ui/links reveals it in Finder then) or the setting outside
     expect(to("/tmp/x", { outsideKey: true, setting: "outside" })).toBe("file");
   });
 });

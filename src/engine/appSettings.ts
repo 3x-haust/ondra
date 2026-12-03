@@ -1,7 +1,3 @@
-// The settings an agent may read and change for the user (the `ondra` skill's `ondra_settings`
-// tool, extensions/ondra.ts → bridge settings_read / settings_write): what the user would switch
-// in Settings themselves, by name. Nothing else of the app's state is reachable this way, and no
-// secret value ever passes through: the Discord token is moved natively from a saved secret.
 import { agentHome } from "./agentPlaces";
 import { discordTokenFromSecret, discordTokenHas, discordTokenSet } from "../lib/native";
 import { setState, state } from "../state/store";
@@ -10,19 +6,16 @@ import { reviewersFor } from "./crosscheck";
 
 type Kind = { type: "bool" } | { type: "int"; min: number; max: number } | { type: "enum"; of: string[] } | { type: "text"; max: number } | { type: "list"; max: number };
 interface Entry {
-  /** where it is in Settings, as the user sees it */
   where: string;
   kind: Kind;
   get: () => unknown;
   set: (v: never) => void | Promise<void>;
-  /** a value it has when the user never set it */
   missing?: unknown;
 }
 
 const agent = () => state.settings.agent ?? { on: false, name: "메타몽" };
 const setAgent = async (patch: Record<string, unknown>) => {
   const { setAgent: put, stopAgent } = await import("./discord");
-  // turned on: taken from the device holding it, if one does (engine/agentHub.ts)
   if (patch.on === true) return (await import("./agentHub")).takeHere();
   put(patch);
   if ("on" in patch) void stopAgent();
@@ -38,7 +31,6 @@ export const SETTINGS: Record<string, Entry> = {
       const list = (v ?? []).map((m) => String(m).trim()).filter(Boolean);
       const out = list.map((model) => {
         const provider = model.split("/")[0];
-        // this workspace's own accounts: another workspace's login isn't used for its work
         const acct = state.accounts.find((a) => a.space === state.space && a.providers.includes(provider));
         if (!acct) throw new Error(`no account logged in to ${provider} in this workspace`);
         return { account: acct.id, model };
@@ -80,12 +72,9 @@ export const SETTINGS: Record<string, Entry> = {
   "agent.voice": { where: "에이전트 › 말투와 성격 (empty = the default voice)", kind: { type: "text", max: 4000 }, get: () => agent().voice ?? "", set: (v: string) => setAgent({ voice: v }) },
 };
 
-/** the settings of 일반 another connected device may see and change here (Settings › 일반 with that device picked) */
 export const SHARED_SETTINGS = ["theme", "language", "links", "permission", "isolate", "githubWrite", "autoMergeFixes", "appCheck", "learn", "ruleChecks", "skillReflect", "browserPip", "jobSound", "jobSoundVolume", "instructions", "telemetry"] as const;
 export type SharedSetting = (typeof SHARED_SETTINGS)[number];
-/** their values now */
 export const sharedSettings = (): Record<string, unknown> => Object.fromEntries(SHARED_SETTINGS.map((k) => [k, SETTINGS[k].get()]));
-/** one changed from another device: checked as the agent's are; the value it has now */
 export async function setShared(key: string, v: unknown): Promise<unknown> {
   if (!(SHARED_SETTINGS as readonly string[]).includes(key)) throw new Error(`no setting ${key}`);
   const c = checked(key, v);
@@ -94,11 +83,7 @@ export async function setShared(key: string, v: unknown): Promise<unknown> {
   return SETTINGS[key].get();
 }
 
-/** the Discord agent's settings another device's 에이전트 tab changes (sent to it with the agent, not in SHARED_SETTINGS) */
 export const AGENT_SHARED = ["agent.on", "agent.name", "agent.ownerId", "agent.others", "agent.voice", "agent.space", "agent.account", "agent.channels", "agent.token", "agent.tokenValue", "agent.places"] as const;
-/** one changed from there: checked as the agent's are; a new place picks its account again, as the tab here does;
- *  the token by the name of a secret saved here, or typed there (agent.tokenValue: it comes in once, into this
- *  keychain, and never goes back); the channels set apart as the tab here keeps them (agent.places) */
 export async function setAgentShared(key: string, v: unknown): Promise<unknown> {
   if (!(AGENT_SHARED as readonly string[]).includes(key)) throw new Error(`no setting ${key}`);
   if (key === "agent.tokenValue") {
@@ -125,8 +110,6 @@ export async function setAgentShared(key: string, v: unknown): Promise<unknown> 
   return SETTINGS[key].get();
 }
 
-/** the channels set apart, as another device's 에이전트 tab sends them: each a channel once, its place a
- *  workspace of this device or a connected one (or none) and an account of this device's */
 export function checkedPlaces(v: unknown): AgentPlace[] {
   if (!Array.isArray(v) || v.length > 50) throw new Error("bad request");
   const seen = new Set<string>();
@@ -145,13 +128,10 @@ export function checkedPlaces(v: unknown): AgentPlace[] {
   });
 }
 
-/** the places, for agent.space: none, or a workspace of this device or a connected one */
 const spaceIds = () => ["none", ...state.spaces.map((s) => s.id)];
-/** the accounts of the workspace its chat lives in, for agent.account */
 const agentAccountIds = () => ["auto", ...state.accounts.filter((a) => a.space === agentHome(agent())).map((a) => a.id)];
 const kindOf = (key: string, e: Entry): Kind => (key === "agent.space" ? { type: "enum", of: spaceIds() } : key === "agent.account" ? { type: "enum", of: agentAccountIds() } : e.kind);
 
-/** Every setting with its value, where it is, and what it takes. */
 export async function readSettings(): Promise<Record<string, unknown>> {
   const out: Record<string, unknown> = {};
   for (const [key, e] of Object.entries(SETTINGS)) {
@@ -162,7 +142,6 @@ export async function readSettings(): Promise<Record<string, unknown>> {
   return out;
 }
 
-/** Check a value against what the setting takes; the value to store, or why not. */
 export function checked(key: string, v: unknown): { ok: true; value: unknown } | { ok: false; why: string } {
   const e = SETTINGS[key];
   if (!e) return { ok: false, why: `no setting ${key}` };
@@ -186,7 +165,6 @@ export function checked(key: string, v: unknown): { ok: true; value: unknown } |
   }
 }
 
-/** Change settings: each key's old and new value, or why it wasn't changed. */
 export async function writeSettings(changes: Record<string, unknown>): Promise<Record<string, unknown>> {
   const out: Record<string, unknown> = {};
   for (const [key, v] of Object.entries(changes)) {
@@ -195,7 +173,6 @@ export async function writeSettings(changes: Record<string, unknown>): Promise<R
       try {
         await discordTokenFromSecret(name);
         out[key] = { changed: true, now: `the bot token from secret ${name}` };
-        // already on: connect again with the new token
         if (state.settings.agent?.on) void import("./discord").then((m) => m.startAgent());
       } catch (e) {
         out[key] = { changed: false, why: e instanceof Error ? e.message : String(e) };

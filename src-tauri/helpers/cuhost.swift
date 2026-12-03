@@ -1,51 +1,3 @@
-// ondra-cuhost — background host computer use for the user's own Mac.
-//
-// Drives one target app entirely in the background, using only public macOS APIs:
-//   - Accessibility (AXUIElement*) for the UI tree and for actions.
-//   - pid-targeted CGEvent (CGEventPostToPid) for keys/text/drag/coordinate clicks —
-//     only as a fallback when an AX action is unavailable. Pointer events are built
-//     with the public NSEvent initializer so they carry the target window; drags are
-//     eased down/dragged/up sequences. Scrolling uses the AX scroll bar instead.
-//   - ScreenCaptureKit (SCShareableContent + SCScreenshotManager) for window-only
-//     captures of the target app's own windows, even hidden or occluded.
-//
-// Background contract, enforced here, not papered over:
-//   - never activates an app, never brings a window to front;
-//   - never warps the real cursor, never posts to the global session (events go
-//     to the target pid only); where it points is shown with its own small pointer
-//     drawn just above the target window;
-//   - opens an app the job starts on an off-screen display it holds (a background-only
-//     copy, spawned suspended and assigned there before its first window): no Dock tile,
-//     no flash, focus never taken, and its login keychain kept; apps that can't be copied
-//     that way fall back to the real app launched hidden (not one the user already runs);
-//   - records the frontmost app, its front window id and mouse position BEFORE and
-//     AFTER every action and reports them, so the caller can verify nothing moved;
-//   - refuses event input while the user is working in the target app; passwords
-//     are AX replacements from saved secrets only after an in-app confirmation.
-// When an app ignores an AX action, the helper clicks the element with pointer
-// events addressed to its window; when an app brings itself forward on a click, the
-// helper hands the front straight back to the user's app. It never falls back to
-// foreground. It never activates an app and then suppresses or forges focus events.
-//
-// Build: src-tauri/helpers/build.sh (→ src-tauri/binaries/ondra-cuhost-<triple>).
-// Signed with cuhost.entitlements. Needs Accessibility and (for `capture`/`look`)
-// Screen Recording granted to the HOST APP that runs this helper.
-//
-// Protocol: newline-delimited JSON. Read one request object per line from stdin,
-// write one response object per line to stdout. version 1. Diagnostics: stderr.
-//   {"op":"frontmost"}                      → environment snapshot
-//   {"op":"apps"}                           → running, non-background apps
-//   {"op":"launch","app":"TextEdit"}        → open in the background (off-screen copy),
-//                                             or a hidden real-app fallback; never activated
-//   {"op":"observe","pid":123,"full":bool}  → compact AX tree (full) or diff
-//   {"op":"look","pid":123}                 → window-only PNG (base64) of the key window,
-//                                             plus its frame; coordinates are image pixels
-//   {"op":"act","pid":123,"action":{…}}     → one action, settle, then re-observe
-//   {"op":"release","pid":123}              → hide again anything shown for a capture or events
-//   {"op":"selfcheck","pid":123}            → invariants + a no-op timing probe
-// Every response carries "env" (frontmost/key window/mouse) so callers can assert
-// the background invariant themselves.
-
 import AppKit
 import ApplicationServices
 import Carbon
@@ -54,15 +6,11 @@ import CoreGraphics
 import Foundation
 import ScreenCaptureKit
 
-// ───────────────────────── JSON helpers ─────────────────────────
-
 func jsonLine(_ obj: [String: Any]) -> String {
     let data = try! JSONSerialization.data(withJSONObject: obj, options: [.sortedKeys])
     return String(data: data, encoding: .utf8)!
 }
 let hostAppPID = ProcessInfo.processInfo.environment["ONDRA_COMPUTER_HOST_APP_PID"].flatMap(Int32.init)
-/// The saved secrets it may fill and must hide, by name: from its start, and those saved since
-/// (request "secrets"), so a password saved while a window waits fills it without a restart.
 var secrets: [String: String] = {
     let env = ProcessInfo.processInfo.environment
     var out: [String: String] = [:]
@@ -76,15 +24,12 @@ func secretRegex(_ values: [String]) -> NSRegularExpression?? {
     guard !sorted.isEmpty else { return .some(nil) }
     return try? NSRegularExpression(pattern: sorted.map(NSRegularExpression.escapedPattern).joined(separator: "|"))
 }
-// no observation may leave a helper whose redaction could not start
 var secretPattern: NSRegularExpression? = { guard let p = secretRegex(Array(secrets.values)) else { exit(1) }; return p }()
 let secretMissing = "no saved secret by that name: ask the user with an ask block that has a secret field of that name (they can answer it from Discord or another device); once answered it reaches this session, so fill again"
 func redacted(_ text: String) -> String {
     secretPattern?.stringByReplacingMatches(in: text, range: NSRange(text.startIndex..., in: text), withTemplate: "[redacted]") ?? text
 }
 func privateOutput(_ value: Any, key: String = "") -> Any {
-    // These are generated protocol identifiers, not app text. Keep refs resolvable even
-    // for a one-character password; all human-readable fields go through redaction.
     if let text = value as? String {
         return ["id", "ref", "approval", "role", "subrole", "kind", "via", "code", "mimeType", "data"].contains(key) ? text : redacted(text)
     }
@@ -106,10 +51,6 @@ func fail(_ id: Any?, _ code: String, _ message: String) -> [String: Any] {
 
 func nowMs() -> Double { Double(DispatchTime.now().uptimeNanoseconds) / 1_000_000.0 }
 
-/// The caller closed its end, or cancelled the request being handled: waits stop early (cleanup,
-/// like closing a menu, still gets its short budget) and the answer goes out at once. A request is
-/// cancelled with {"op":"cancel","target":<its id>}, read while it runs; a closed stdin ends the
-/// helper once the request in hand is answered.
 let callerLock = NSLock()
 var callerClosed = false
 var handlingId = ""
@@ -119,27 +60,18 @@ func callerGone() -> Bool {
     return callerClosed || (!handlingId.isEmpty && cancelledId == handlingId)
 }
 
-/// Every AX call of a read is bounded by the read's deadline: one element's messaging timeout is
-/// what is left of it (at most the global 1.5 s), so an app that hangs mid-read costs the read at
-/// most its deadline, never 1.5 s for each of a thousand elements.
 var axDeadline: Double?
-/// Elements given a shorter timeout near a read's end: put back on the global one after it (an
-/// action on them later must not fail for a timeout that was only the read's).
 var shortened: [AXUIElement] = []
 func bounded(_ el: AXUIElement) {
     guard let d = axDeadline else { return }
     let left = (d - nowMs()) / 1000
-    guard left < 1.5 else { return } // the global 1.5 s ends sooner anyway
+    guard left < 1.5 else { return }
     AXUIElementSetMessagingTimeout(el, Float(max(0.05, left)))
     shortened.append(el)
 }
 func pastDeadline() -> Bool { axDeadline.map { nowMs() >= $0 } ?? false }
 
-// ───────────────────────── environment snapshot ─────────────────────────
-// The three things that must never change in the background.
-
 func mouseLocationGlobal() -> [String: Double] {
-    // CGEvent location is top-left origin, which is what window coords use too.
     let p = CGEvent(source: nil)?.location ?? .zero
     return ["x": Double(p.x), "y": Double(p.y)]
 }
@@ -147,7 +79,6 @@ func mouseLocationGlobal() -> [String: Double] {
 func keyWindowTitle(forPid pid: pid_t) -> String? {
     let app = AXUIElementCreateApplication(pid)
     var win: CFTypeRef?
-    // kAXFocusedWindow is the app's key window; fall back to main window.
     for attr in [kAXFocusedWindowAttribute, kAXMainWindowAttribute] {
         if AXUIElementCopyAttributeValue(app, attr as CFString, &win) == .success, let w = win {
             var title: CFTypeRef?
@@ -160,8 +91,6 @@ func keyWindowTitle(forPid pid: pid_t) -> String? {
     return nil
 }
 
-/// The frontmost app's front window by CGWindowID (on-screen list is front-to-back).
-/// Identity, not title: a title can change on its own (a terminal's spinner).
 func frontWindowId(pid: pid_t) -> Int? {
     guard let info = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else { return nil }
     return info.first { ($0[kCGWindowOwnerPID as String] as? Int32) == pid && ($0[kCGWindowLayer as String] as? Int) == 0 }?[kCGWindowNumber as String] as? Int
@@ -182,36 +111,14 @@ func environment() -> [String: Any] {
     return env
 }
 
-// ───────────────────────── AX tree ─────────────────────────
-// A compact tree with per-session stable ids. An element keeps its id for as long as it lives:
-// the same AXUIElement (CFEqual) seen again gets the id it had, so a row inserted above a list
-// shifts nothing (an id never moves to another element because the element's place changed).
-// A new element gets a short hash of its structural key (its parent's id + role + AXIdentifier +
-// child index); a key whose id another element still holds gets a suffixed id instead. Apps that
-// hand out a new object for the same element on each read are noticed, and for them an id passes
-// to the element in the same place that looks the same (role and name), never to another one.
-//
-// Attributes are read in one AXUIElementCopyMultipleAttributeValues call per element
-// (one IPC round trip instead of ~10), and children scrolled out of their scroll
-// area are left out (counted in "offscreen") so long lists cost only their visible rows.
-
 final class AXMap {
-    /// this read's elements by id: what an action's ref may name
     private var current: [String: AXUIElement] = [:]
-    /// every id handed out this session: its element and how it looked (role and name)
     private var owners: [String: (el: AXUIElement, look: String)] = [:]
-    /// the same by element, so a live element keeps its id from read to read
     private var byElement: [CFHashCode: [(el: AXUIElement, id: String)]] = [:]
-    /// the app answers each read with new objects: ids follow place and look instead
     private(set) var placeMatched = false
-    /// this read: elements that kept their id, and new ones whose place a live look-alike holds
     private var kept = 0, lookalikes = 0, made = 0
-    /// A new read: the last read's refs end, ids stay with their elements.
     func begin() { current.removeAll(); kept = 0; lookalikes = 0; made = 0 }
-    /// A new target: everything is forgotten.
     func clear() { begin(); owners.removeAll(); byElement.removeAll(); placeMatched = false }
-    /// After a read that matched nothing by identity although most new elements had a live
-    /// look-alike in their place: the app makes new objects each read. True when that was just learnt.
     func learnPlaceMatching() -> Bool {
         guard !placeMatched, kept == 0, made >= 8, lookalikes * 2 >= made else { return false }
         placeMatched = true
@@ -222,9 +129,8 @@ final class AXMap {
         for b in key.utf8 { h = (h ^ UInt32(b)) &* 16777619 }
         return "e" + String(h, radix: 36)
     }
-    /// The id for `el` at structural `key`, looking like `look`.
     func id(for el: AXUIElement, key: String, look: String) -> String {
-        if owners.count > 40_000 { clear() } // a very long session: start the numbering again
+        if owners.count > 40_000 { clear() }
         let h = CFHash(el)
         if let hit = byElement[h]?.first(where: { CFEqual($0.el, el) }), current[hit.id] == nil {
             owners[hit.id] = (el, look)
@@ -236,8 +142,6 @@ final class AXMap {
         let base = AXMap.hashId(key)
         var id = base, n = 1
         while let owner = owners[id] {
-            // an id passes on only from an element that is gone (or, in an app that makes new
-            // objects each read, not in this read), to one in its place that looks the same
             if current[id] == nil, owner.look == look {
                 if placeMatched || !axAlive(owner.el) { break }
                 if n == 1 { lookalikes += 1 }
@@ -251,30 +155,24 @@ final class AXMap {
         return id
     }
     func element(_ id: String) -> AXUIElement? { current[id] }
-    /// An element seen in any read this session (a window the model saw before another came up).
     func known(_ id: String) -> AXUIElement? { owners[id]?.el }
 }
 
-/// The element still exists (a destroyed one answers invalidUIElement; a busy one counts as there).
 func axAlive(_ el: AXUIElement) -> Bool {
     var v: CFTypeRef?
     return AXUIElementCopyAttributeValue(el, kAXRoleAttribute as CFString, &v) != .invalidUIElement
 }
 
-/// Text as the caller compares it: one space for any run of spaces, composed (NFC).
 func plain(_ s: String) -> String {
     s.components(separatedBy: .whitespacesAndNewlines).filter { !$0.isEmpty }.joined(separator: " ").precomposedStringWithCanonicalMapping
 }
 
-/// How an element looks for keeping its id: its role and own name.
 func lookOf(_ a: Attrs) -> String {
     let name = [a.title, a.desc, a.placeholder, a.role == kAXStaticTextRole ? a.value as? String : nil]
         .compactMap { $0 }.first { !$0.isEmpty } ?? ""
     return a.role + "|" + plain(String(redacted(name).prefix(200)))
 }
 
-/// The element's own name and the texts inside it (a row's cells), for checking that a ref
-/// still names what the caller saw.
 func liveTexts(_ el: AXUIElement, limit: Int = 24) -> [String] {
     var out: [String] = []
     func add(_ e: AXUIElement, depth: Int) {
@@ -290,8 +188,6 @@ func liveTexts(_ el: AXUIElement, limit: Int = 24) -> [String] {
     return out
 }
 
-/// A ref names the element the caller saw: same role, and the name it saw is its own or one of
-/// the texts inside it (a reused table row now showing another row's text fails this).
 func checkExpected(_ spec: [String: Any], map: AXMap) throws {
     guard let ref = spec["ref"] as? String, let expect = spec["expect"] as? [String: Any], let el = map.element(ref) else { return }
     let role = axString(el, kAXRoleAttribute) ?? ""
@@ -329,8 +225,6 @@ func axElements(_ el: AXUIElement, _ attr: String) -> [AXUIElement]? {
     return v as? [AXUIElement]
 }
 
-/// Several attributes in one round trip, each with its own result: the value, or why it failed
-/// (.noValue for an empty one). Nil when the app doesn't answer the batched call at all.
 func axMany(_ el: AXUIElement, _ attrs: [String]) -> [(value: CFTypeRef?, error: AXError)]? {
     bounded(el)
     var raw: CFArray?
@@ -348,10 +242,6 @@ func axMany(_ el: AXUIElement, _ attrs: [String]) -> [(value: CFTypeRef?, error:
     }
 }
 
-/// A table or outline lists all its rows as children, also the hundreds scrolled out of view,
-/// and some apps answer for each of those slowly (KakaoTalk's chat list: half a minute for one
-/// read). Its visible rows say which are on screen: the others are only counted, never read.
-/// Each child keeps its index among all children (element keys stay the same).
 func visibleChildren(_ el: AXUIElement, role: String, children: [AXUIElement]) -> (kids: [(Int, AXUIElement)], hidden: Int) {
     let all = Array(children.enumerated())
     guard role == "AXTable" || role == "AXOutline", children.count > 20,
@@ -377,7 +267,6 @@ func axSettable(_ el: AXUIElement, _ attr: String) -> Bool {
     var settable: DarwinBoolean = false
     return AXUIElementIsAttributeSettable(el, attr as CFString, &settable) == .success && settable.boolValue
 }
-/// Global, top-left-origin frame from AXPosition + AXSize.
 func axFrame(_ el: AXUIElement) -> CGRect? {
     var p: CFTypeRef?, z: CFTypeRef?
     guard AXUIElementCopyAttributeValue(el, kAXPositionAttribute as CFString, &p) == .success,
@@ -394,7 +283,6 @@ func isSecure(role: String, subrole: String?) -> Bool {
     role == "AXSecureTextField" || subrole == "AXSecureTextField"
 }
 
-// One batched read per element. Order matters: indexes below.
 let kBatch: [String] = [
     kAXRoleAttribute, kAXSubroleAttribute, kAXTitleAttribute, kAXDescriptionAttribute,
     kAXPlaceholderValueAttribute, kAXValueAttribute, kAXEnabledAttribute, kAXFocusedAttribute,
@@ -408,20 +296,17 @@ struct Attrs {
     var role = "AXUnknown", subrole: String?, title: String?, desc: String?, placeholder: String?
     var value: CFTypeRef?, enabled: Bool?, focused: Bool?, ident: String?
     var children: [AXUIElement] = [], frame: CGRect?, selection: String?
-    /// the element's tooltip (AXHelp): what hovering it would show, read without a pointer
     var help: String?
 }
 
 func readAttrs(_ el: AXUIElement) -> Attrs {
     bounded(el)
     var out = Attrs()
-    // Determine the role before the batch: secure values and selections never leave AX.
     let secure = elementIsSecure(el) || wasSecureField(el)
     let batch = secure ? kBatch.map { [kAXValueAttribute, kAXSelectedTextAttribute].contains($0) ? kAXRoleAttribute : $0 } : kBatch
     var raw: CFArray?
     guard AXUIElementCopyMultipleAttributeValues(el, batch as CFArray, AXCopyMultipleAttributeOptions(rawValue: 0), &raw) == .success,
           let vals = raw as? [AnyObject], vals.count == kBatch.count else {
-        // Fall back to single reads (some apps do not implement the batched call).
         out.role = axString(el, kAXRoleAttribute) ?? "AXUnknown"
         out.subrole = axString(el, kAXSubroleAttribute); out.title = axString(el, kAXTitleAttribute)
         out.desc = axString(el, kAXDescriptionAttribute); out.placeholder = axString(el, kAXPlaceholderValueAttribute)
@@ -432,7 +317,6 @@ func readAttrs(_ el: AXUIElement) -> Attrs {
         out.help = axString(el, kAXHelpAttribute)
         return out
     }
-    // A failed attribute comes back as an AXValue of type kAXValueAXErrorType.
     func get(_ i: Int) -> CFTypeRef? {
         let v = vals[i] as CFTypeRef
         if CFGetTypeID(v) == AXValueGetTypeID(), AXValueGetType(v as! AXValue) == .axError { return nil }
@@ -455,7 +339,6 @@ func elementNode(_ el: AXUIElement, key parentKey: String, map: AXMap, depth: In
     if count >= limit { return nil }
     count += 1
     let a = pre ?? readAttrs(el)
-    // out of time (an app that answers slowly): this element is shown, what is under it is not
     let late = pastDeadline()
     let id = map.id(for: el, key: "\(parentKey)/\(a.role)#\(a.ident ?? "")", look: lookOf(a))
     var node: [String: Any] = ["id": id, "role": a.role]
@@ -467,7 +350,7 @@ func elementNode(_ el: AXUIElement, key parentKey: String, map: AXMap, depth: In
     if let d = a.desc, !d.isEmpty { node["desc"] = redacted(d) }
     if let ph = a.placeholder, !ph.isEmpty { node["placeholder"] = redacted(ph) }
     if secure {
-        node["secure"] = true // never read or return a password value
+        node["secure"] = true
     } else if let v = a.value {
         if let raw = v as? String {
             if redacted(raw) != raw { capturesRestricted = true }
@@ -480,7 +363,6 @@ func elementNode(_ el: AXUIElement, key parentKey: String, map: AXMap, depth: In
         let sel = redacted(raw)
         node["selection"] = sel.count > 200 ? String(sel.prefix(200)) + "…" : sel
     }
-    // a tooltip that says more than the element's own name (an icon button's only words)
     if let h = a.help.map({ plain(redacted($0)) }), !h.isEmpty, ![a.title, a.desc].contains(where: { $0.map(plain) == h }) {
         node["help"] = h.count > 200 ? String(h.prefix(200)) + "…" : h
     }
@@ -489,7 +371,6 @@ func elementNode(_ el: AXUIElement, key parentKey: String, map: AXMap, depth: In
     let actions = axActions(el).filter { $0 != kAXShowMenuAction }
     if !actions.isEmpty { node["actions"] = actions }
     if !secure, a.value != nil || kTextRoles.contains(a.role), axSettable(el, kAXValueAttribute) { node["settable"] = true }
-    // Children are clipped to the nearest scroll area / list that contains them.
     var childClip = clip
     if kClipRoles.contains(a.role), let f = a.frame, f.width > 0, f.height > 0 { childClip = clip.intersection(f) }
     if depth < maxDepth && !secure && !late {
@@ -500,14 +381,13 @@ func elementNode(_ el: AXUIElement, key parentKey: String, map: AXMap, depth: In
             if count >= limit || pastDeadline() { node["truncated"] = true; break }
             let ca = readAttrs(child)
             if let f = ca.frame, f.width > 0, f.height > 0, !f.intersects(childClip) { offscreen += 1; continue }
-            // a child's key starts from its parent's id, so it moves with its parent, not its index
             if let c = elementNode(child, key: "\(id)[\(i)]", map: map, depth: depth + 1, maxDepth: maxDepth,
                                    clip: childClip, count: &count, limit: limit, pre: ca) {
                 kids.append(c)
             }
         }
         if !kids.isEmpty { node["children"] = kids }
-        if offscreen > 0 { node["offscreen"] = offscreen } // scroll to reveal them
+        if offscreen > 0 { node["offscreen"] = offscreen }
     } else if !a.children.isEmpty {
         node["truncated"] = true
     }
@@ -529,7 +409,6 @@ func appKeyWindow(_ pid: pid_t) -> AXUIElement? {
             return (w as! AXUIElement)
         }
     }
-    // Fall back to the first window.
     var wins: CFTypeRef?
     if AXUIElementCopyAttributeValue(app, kAXWindowsAttribute as CFString, &wins) == .success,
        let list = wins as? [AXUIElement], let first = list.first {
@@ -538,21 +417,17 @@ func appKeyWindow(_ pid: pid_t) -> AXUIElement? {
     return nil
 }
 
-/// Chromium and Electron build their web content's accessibility only once an assistive app
-/// asks for it; AXManualAccessibility is their own switch for that (no other effect). Once per pid.
 var webAXAsked = Set<pid_t>()
 func askForWebAccessibility(_ pid: pid_t) {
     guard !webAXAsked.contains(pid) else { return }
     webAXAsked.insert(pid)
     guard let url = NSRunningApplication(processIdentifier: pid)?.bundleURL, hasRendererHelper(url) else { return }
     let app = AXUIElementCreateApplication(pid)
-    // Electron's switch; Chrome-family browsers listen to the one screen readers set
     let electron = AXUIElementSetAttributeValue(app, "AXManualAccessibility" as CFString, kCFBooleanTrue) == .success
     if !electron { _ = AXUIElementSetAttributeValue(app, "AXEnhancedUserInterface" as CFString, kCFBooleanTrue) }
-    usleep(200_000) // the first build of the tree
+    usleep(200_000)
 }
 
-/// How long one read of a window may take before what is left is cut off (marked truncated).
 let readBudgetMs = 6000.0
 
 func observeTree(pid: pid_t, map: AXMap) -> [String: Any]? {
@@ -560,7 +435,6 @@ func observeTree(pid: pid_t, map: AXMap) -> [String: Any]? {
     axDeadline = nowMs() + readBudgetMs
     defer {
         axDeadline = outer
-        // 0: the element uses the global timeout again
         for el in shortened { AXUIElementSetMessagingTimeout(el, 0) }
         shortened.removeAll()
     }
@@ -577,15 +451,9 @@ func observeTree(pid: pid_t, map: AXMap) -> [String: Any]? {
         return tree
     }
     var tree = build()
-    // the app answered with all-new objects that look like the last ones: read again matching by place
     if map.learnPlaceMatching() { tree = build() }
-    // A web view (WebKit, Electron) fills in its page only after the first request reaches its
-    // content process: a large container with nothing in it is asked again, a few times at most.
-    // (a pane that stays empty, like a canvas, costs this wait only for the first few reads)
     while emptyPaneWaits[pid, default: 0] < 8, !callerGone(), !pastDeadline(), tree.map({ hasEmptyPane($0, map) }) == true {
         emptyPaneWaits[pid, default: 0] += 1
-        // still empty after a wait: WebKit builds a page's tree once an assistive app says it is
-        // there, which is what this attribute (set by screen readers) does
         if emptyPaneWaits[pid] == 2 {
             _ = AXUIElementSetAttributeValue(AXUIElementCreateApplication(pid), "AXEnhancedUserInterface" as CFString, kCFBooleanTrue)
         }
@@ -597,7 +465,6 @@ func observeTree(pid: pid_t, map: AXMap) -> [String: Any]? {
 
 var emptyPaneWaits: [pid_t: Int] = [:]
 
-/// A big group or scroll area with no children at all: a page that has not been read yet.
 func hasEmptyPane(_ node: [String: Any], _ map: AXMap) -> Bool {
     let role = node["role"] as? String ?? ""
     let kids = node["children"] as? [[String: Any]] ?? []
@@ -605,14 +472,6 @@ func hasEmptyPane(_ node: [String: Any], _ map: AXMap) -> Bool {
        let id = node["id"] as? String, let el = map.element(id), let f = axFrame(el), f.width >= 200, f.height >= 150 { return true }
     return kids.contains { hasEmptyPane($0, map) }
 }
-
-// ───────────────────────── window capture ─────────────────────────
-// The captured window is the one the AX tree describes (matched by frame), so look
-// pixels and tree ids refer to the same window. Its frame and CGWindowID are kept:
-// coordinate actions use image pixels of the latest look, and are refused if the
-// window has moved or resized since (the pixels would no longer line up).
-// Under Stage Manager, ScreenCaptureKit reports a strip thumbnail's frame for a
-// background window, so the AX frame (the one the app maps events with) is used.
 
 struct LookFrame { let frame: CGRect; let windowID: CGWindowID; let width: Int; let height: Int }
 var lastLook: [pid_t: LookFrame] = [:]
@@ -628,7 +487,6 @@ func captureKeyWindowPNG(pid: pid_t, window: AXUIElement, completion: @escaping 
     Task {
         do {
             let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false)
-            // The target app's own windows only; never the whole screen.
             let windows = content.windows.filter { $0.owningApplication?.processID == pid && $0.windowLayer == 0 }
             let framed = windows.filter { nearlySame($0.frame, axFrameNow) }
             let candidates = framed.isEmpty ? windows.filter { title?.isEmpty == false && $0.title == title } : framed
@@ -643,8 +501,6 @@ func captureKeyWindowPNG(pid: pid_t, window: AXUIElement, completion: @escaping 
             let cg = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: cfg)
             let rep = NSBitmapImageRep(cgImage: cg)
             guard let png = rep.representation(using: .png, properties: [:]) else { completion(nil, nil); return }
-            // Stage Manager: a window parked in the strip is composited as a small, skewed
-            // thumbnail, and that is what gets captured. Its pixels are not to scale.
             let staged = !nearlySame(target.frame, f, 4)
             completion(png, ["width": cg.width, "height": cg.height, "windowTitle": target.title ?? "",
                              "windowID": Int(target.windowID), "matchedTree": true, "staged": staged,
@@ -656,8 +512,6 @@ func captureKeyWindowPNG(pid: pid_t, window: AXUIElement, completion: @escaping 
     }
 }
 
-/// CGWindowID of the target's window with this frame or title (public CGWindowList;
-/// numbers, owners and bounds need no Screen Recording permission).
 func cgWindowID(pid: pid_t, frame: CGRect, title: String?) -> CGWindowID? {
     guard let info = CGWindowListCopyWindowInfo([.optionAll, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else { return nil }
     let mine = info.filter { ($0[kCGWindowOwnerPID as String] as? Int32) == pid && ($0[kCGWindowLayer as String] as? Int) == 0 }
@@ -669,18 +523,11 @@ func cgWindowID(pid: pid_t, frame: CGRect, title: String?) -> CGWindowID? {
     return nil
 }
 
-/// A window's current bounds by its number (public CGWindowList; no Screen Recording needed).
 func cgWindowBounds(_ wid: CGWindowID) -> CGRect? {
     guard let info = CGWindowListCopyWindowInfo([.optionIncludingWindow], wid) as? [[String: Any]],
           let b = info.first?[kCGWindowBounds as String] as? NSDictionary else { return nil }
     return CGRect(dictionaryRepresentation: b)
 }
-
-// ───────────────────────── input (background, pid-targeted) ─────────────────────────
-// We never post to the global session and never move the cursor. CGEventPostToPid
-// delivers directly to the target process's event queue. Mouse events also carry
-// the target CGWindowID in the public kCGMouseEventWindowUnderMousePointer fields,
-// so the app routes them to that window even though the real pointer is elsewhere.
 
 func pressModifiersFlags(_ mods: [String]) -> CGEventFlags {
     var flags: CGEventFlags = []
@@ -696,7 +543,6 @@ func pressModifiersFlags(_ mods: [String]) -> CGEventFlags {
     return flags
 }
 
-/// A modifier's own name, whatever it was called (⌘, command, option, …).
 func modifierName(_ m: String) -> String? {
     switch m.lowercased().trimmingCharacters(in: .whitespaces) {
     case "cmd", "command", "meta", "super", "⌘": return "cmd"
@@ -707,19 +553,14 @@ func modifierName(_ m: String) -> String? {
     }
 }
 
-/// Other names for keys (web and X11 spellings).
 let keyAliases: [String: String] = [
     "pgup": "pageup", "pgdn": "pagedown", "page_up": "pageup", "page_down": "pagedown", "prior": "pageup", "next": "pagedown",
     "del": "forwarddelete", "back_space": "backspace", "kp_enter": "enter", "spacebar": "space", " ": "space",
     "arrow_left": "left", "arrow_right": "right", "arrow_up": "up", "arrow_down": "down", "return_key": "return",
 ]
 
-/// Which key types `ch` on the user's current ASCII-capable layout, and whether it needs Shift or
-/// Option there (a "z" is not on the same key on a German layout, a "+" needs Shift on a US one).
-/// Built once per layout from the layout's own key table.
 var layoutKeys: (id: String, map: [String: (CGKeyCode, shift: Bool, option: Bool)])?
 func layoutKey(_ ch: String) -> (CGKeyCode, shift: Bool, option: Bool)? {
-    // the input source calls belong on the main thread
     let build = { () -> (String, [String: (CGKeyCode, shift: Bool, option: Bool)])? in
         guard let src = TISCopyCurrentASCIICapableKeyboardLayoutInputSource()?.takeRetainedValue(),
               let raw = TISGetInputSourceProperty(src, kTISPropertyUnicodeKeyLayoutData) else { return nil }
@@ -729,7 +570,6 @@ func layoutKey(_ ch: String) -> (CGKeyCode, shift: Bool, option: Bool)? {
         guard let bytes = CFDataGetBytePtr(data) else { return nil }
         var map: [String: (CGKeyCode, shift: Bool, option: Bool)] = [:]
         bytes.withMemoryRebound(to: UCKeyboardLayout.self, capacity: 1) { layout in
-            // plain first, then Shift, Option, both: the first key that types a character wins
             for (state, shift, option) in [(UInt32(0), false, false), (UInt32(shiftKey >> 8), true, false),
                                            (UInt32(optionKey >> 8), false, true), (UInt32((shiftKey | optionKey) >> 8), true, true)] {
                 for code in 0..<128 {
@@ -752,11 +592,9 @@ func layoutKey(_ ch: String) -> (CGKeyCode, shift: Bool, option: Bool)? {
     return map[ch]
 }
 
-/// A key by name or character: its key code and the modifiers the layout needs for it.
 func resolveKey(_ key: String) -> (CGKeyCode, extra: [String])? {
     var name = key.trimmingCharacters(in: .whitespaces).isEmpty && !key.isEmpty ? " " : key.trimmingCharacters(in: .whitespaces)
     name = keyAliases[name.lowercased()] ?? name
-    // named keys (return, tab, arrows, F-keys) sit at the same place on every layout
     if name.count > 1, let code = keyCodes[name.lowercased()] { return (code, []) }
     guard name.count == 1 else { return nil }
     let ch = name.first!.isLetter ? name.lowercased() : name
@@ -764,21 +602,18 @@ func resolveKey(_ key: String) -> (CGKeyCode, extra: [String])? {
     return keyCodes[ch].map { ($0, []) }
 }
 
-/// System shortcuts: they switch apps, open Spotlight, take screenshots, log out. Never sent.
 func systemChord(_ key: String, _ mods: Set<String>) -> Bool {
     let k = key.lowercased()
     let cmd = mods.contains("cmd"), ctrl = mods.contains("ctrl"), alt = mods.contains("alt"), shift = mods.contains("shift")
-    if cmd && ["tab", "space", "`"].contains(k) { return true }                    // app switcher, Spotlight, window cycling
-    if ctrl && ["space", "left", "right", "up", "down"].contains(k) { return true } // input source, Spaces, Mission Control
-    if cmd && alt && ["d", "escape", "esc", "space"].contains(k) { return true }   // Dock, Force Quit, Finder search
-    if cmd && ctrl && ["q", "space", "f"].contains(k) { return true }              // lock screen, emoji, full screen of the system
-    if cmd && shift && ["q", "3", "4", "5", "6"].contains(k) { return true }       // log out, screenshots
-    if cmd && alt && k == "h" { return true }                                      // hides every other app: the user's
+    if cmd && ["tab", "space", "`"].contains(k) { return true }
+    if ctrl && ["space", "left", "right", "up", "down"].contains(k) { return true }
+    if cmd && alt && ["d", "escape", "esc", "space"].contains(k) { return true }
+    if cmd && ctrl && ["q", "space", "f"].contains(k) { return true }
+    if cmd && shift && ["q", "3", "4", "5", "6"].contains(k) { return true }
+    if cmd && alt && k == "h" { return true }
     return false
 }
 
-/// Shortcuts the app's menus answer to, so a ⌘ chord runs as its menu item: a background app often
-/// ignores a posted ⌘S but presses its own Save item. Kept a short while per app.
 struct MenuShortcut { let char: String; let virtualKey: Int?; let mods: Int; let item: AXUIElement; let title: String }
 var shortcutIndex: (pid: pid_t, at: Double, items: [MenuShortcut])?
 func menuShortcuts(_ pid: pid_t) -> [MenuShortcut] {
@@ -801,7 +636,6 @@ func menuShortcuts(_ pid: pid_t) -> [MenuShortcut] {
             out.append(MenuShortcut(char: char, virtualKey: vkey, mods: (v[3].value as? NSNumber)?.intValue ?? 0, item: item, title: title))
         }
     }
-    // the Apple menu's shortcuts are the system's (Force Quit, Lock Screen): left out
     for top in axChildren(b as! AXUIElement).dropFirst() {
         if let menu = axChildren(top).first(where: { axString($0, kAXRoleAttribute) == kAXMenuRole }) { walk(menu, depth: 1) }
     }
@@ -809,22 +643,16 @@ func menuShortcuts(_ pid: pid_t) -> [MenuShortcut] {
     return out
 }
 
-/// The menu item a ⌘ chord stands for. Not for the editing chords (cut, copy, paste, select all,
-/// undo, redo): those act on the focused text, and go as keys.
 func shortcutItem(_ pid: pid_t, key: String, code: CGKeyCode, mods: Set<String>) -> MenuShortcut? {
     guard mods.contains("cmd") else { return nil }
     let k = key.count == 1 ? key.lowercased() : ""
     if ["x", "c", "v", "a", "z"].contains(k) && !mods.contains("alt") && !mods.contains("ctrl") { return nil }
-    // AXMenuItemCmdModifiers: 1 shift, 2 option, 4 control, 8 no command
     let want = (mods.contains("shift") ? 1 : 0) | (mods.contains("alt") ? 2 : 0) | (mods.contains("ctrl") ? 4 : 0)
     return menuShortcuts(pid).first { s in
         s.mods & 8 == 0 && s.mods & 7 == want && (!k.isEmpty ? s.char == k : s.virtualKey == Int(code))
     }
 }
 
-/// A menu command acts on the app's key window (else its main one). With the window the caller was
-/// looking at (its id), refuse when the command would land on another: ⌘W must close the window
-/// the caller means. No key or main window: the command is the app's own (New, Quit).
 func checkMenuAim(_ pid: pid_t, _ action: [String: Any], map: AXMap) throws {
     guard let wid = action["window"] as? String, let aimed = map.known(wid), axAlive(aimed) else { return }
     let app = AXUIElementCreateApplication(pid)
@@ -834,7 +662,6 @@ func checkMenuAim(_ pid: pid_t, _ action: [String: Any], map: AXMap) throws {
         if AXUIElementCopyAttributeValue(app, attr as CFString, &v) == .success, let w = v, CFGetTypeID(w) == AXUIElementGetTypeID() { target = (w as! AXUIElement) }
     }
     guard let t = target, !CFEqual(t, aimed) else { return }
-    // a sheet on the window the caller looks at is still that window's
     if axChildren(t).contains(where: { CFEqual($0, aimed) }) || axParent(aimed).map({ CFEqual($0, t) }) == true { return }
     let now = axString(t, kAXTitleAttribute).map { "“\(redacted($0))”" } ?? "another window"
     throw ActError.message("MENU_AIM", "a menu command here acts on the app's front window, \(now), not the window you were looking at; observe (it shows that window) and decide there")
@@ -858,12 +685,9 @@ let keyCodes: [String: CGKeyCode] = [
 ]
 
 func postKey(pid: pid_t, keyCode: CGKeyCode, flags: CGEventFlags) {
-    // Return in a background Chromium app goes over the private pipe (its page drops key events)
     if keyCode == 36, flags.isEmpty, let app = bgApp(pid), app.kind == .chromium, cdpEnter(app) { return }
     ensureDrawn(pid)
     let src = CGEventSource(stateID: .privateState)
-    // the modifiers are pressed as keys around the key, as a hand does: apps that track modifier
-    // keys (rather than the flags on the key) see the chord
     let modifierKeys: [(CGEventFlags, CGKeyCode)] = [(.maskCommand, 55), (.maskControl, 59), (.maskAlternate, 58), (.maskShift, 56)]
     var held: CGEventFlags = []
     for (flag, code) in modifierKeys where flags.contains(flag) {
@@ -887,11 +711,9 @@ func postKey(pid: pid_t, keyCode: CGKeyCode, flags: CGEventFlags) {
 }
 
 func typeText(pid: pid_t, text: String) {
-    // A background Chromium app's page is never key: commit the text over the private pipe
     if let app = bgApp(pid), app.kind == .chromium, cdpInsertText(app, text) { return }
     ensureDrawn(pid)
     let src = CGEventSource(stateID: .privateState)
-    // Unit = one event carrying the UTF-16 for a chunk; keep chunks small.
     for scalarChunk in text.unicodeScalars.chunked(into: 20) {
         var utf16: [UniChar] = []
         for s in scalarChunk { utf16.append(contentsOf: Array(String(s).utf16)) }
@@ -906,23 +728,13 @@ func typeText(pid: pid_t, text: String) {
     }
 }
 
-/// The window a pointer event is addressed to: its CGWindowID and global frame.
 struct EventWindow { let id: CGWindowID; let frame: CGRect }
 
-/// A pid-targeted mouse event. When the target window is known, the event is built
-/// with the public NSEvent mouse-event initializer, which carries the window number
-/// and window-local location; without it, AppKit in a background app has no window
-/// to deliver the event to (the WindowServer hit-test that normally fills it in only
-/// happens for events at the real cursor). The public
-/// kCGMouseEventWindowUnderMousePointer fields are set as well.
-/// One number per press: AppKit ties a press's down, dragged and up events together by it.
 var eventNumber = 0
 func mouseEvent(_ src: CGEventSource?, _ type: CGEventType, _ at: CGPoint, _ button: CGMouseButton,
                 window: EventWindow?, clickState: Int64 = 1) -> CGEvent? {
     var e: CGEvent?
     if let w = window, let nsType = NSEvent.EventType(rawValue: UInt(type.rawValue)) {
-        // NSEvent→CGEvent conversion stores the location y-flipped by the primary
-        // display height, and AppKit reads it back as a top-left window-local point.
         let primaryHeight = CGDisplayBounds(CGMainDisplayID()).height
         let local = NSPoint(x: at.x - w.frame.minX, y: primaryHeight - (at.y - w.frame.minY))
         e = NSEvent.mouseEvent(with: nsType, location: local, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
@@ -931,7 +743,6 @@ func mouseEvent(_ src: CGEventSource?, _ type: CGEventType, _ at: CGPoint, _ but
     }
     if e == nil { e = CGEvent(mouseEventSource: src, mouseType: type, mouseCursorPosition: at, mouseButton: button) }
     e?.setIntegerValueField(.mouseEventClickState, value: clickState)
-    // ondra-bgguard.dylib knows Ondra's events by this mark, to carry their drags out in the app
     e?.setIntegerValueField(.eventSourceUserData, value: 0x4F4E4452)
     if let w = window {
         e?.setIntegerValueField(.mouseEventWindowUnderMousePointer, value: Int64(w.id))
@@ -952,11 +763,8 @@ func postClick(pid: pid_t, at: CGPoint, button: CGMouseButton, count: Int, windo
     }
 }
 
-/// Minimum-jerk easing: starts and ends at rest, like a hand-made drag.
 func minJerk(_ t: Double) -> Double { t * t * t * (10 - 15 * t + 6 * t * t) }
 
-/// Press at `from`, move through eased intermediate points, release at `to` — all
-/// posted to the target pid; the real cursor never moves. Returns the step count.
 func postDrag(pid: pid_t, from: CGPoint, to: CGPoint, window: EventWindow?) -> Int {
     ensureDrawn(pid)
     let src = CGEventSource(stateID: .privateState)
@@ -965,12 +773,12 @@ func postDrag(pid: pid_t, from: CGPoint, to: CGPoint, window: EventWindow?) -> I
     mouseEvent(src, .mouseMoved, from, .left, window: window, clickState: 0)?.postToPid(pid)
     eventNumber += 1
     mouseEvent(src, .leftMouseDown, from, .left, window: window)?.postToPid(pid)
-    usleep(16_000) // let the app enter its mouse-tracking loop
+    usleep(16_000)
     for i in 1...steps {
         let k = minJerk(Double(i) / Double(steps))
         let p = CGPoint(x: from.x + (to.x - from.x) * k, y: from.y + (to.y - from.y) * k)
         mouseEvent(src, .leftMouseDragged, p, .left, window: window)?.postToPid(pid)
-        usleep(8_000) // ~120 Hz
+        usleep(8_000)
     }
     mouseEvent(src, .leftMouseUp, to, .left, window: window)?.postToPid(pid)
     return steps
@@ -987,12 +795,8 @@ extension Collection {
     }
 }
 
-// ───────────────────────── actions ─────────────────────────
-
 enum ActError: Error { case message(String, String) }
 
-/// True if the user is working in the target app right now: it is frontmost and
-/// there was hardware input in the last second. Synthetic input would mix with theirs.
 func userActive(in pid: pid_t) -> Bool {
     guard NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else { return false }
     let types: [CGEventType] = [.keyDown, .leftMouseDown, .rightMouseDown, .mouseMoved, .leftMouseDragged, .scrollWheel]
@@ -1007,7 +811,6 @@ func focusedElement(pid: pid_t) -> AXUIElement? {
     return (f as! AXUIElement)
 }
 
-/// The focused element is `el` or inside it (a field editor, a web text node, …).
 func focusIsOn(_ el: AXUIElement, pid: pid_t) -> Bool {
     guard var cur = focusedElement(pid: pid) else { return false }
     for _ in 0..<6 {
@@ -1020,7 +823,6 @@ func focusIsOn(_ el: AXUIElement, pid: pid_t) -> Bool {
     return false
 }
 
-/// The element's frame clipped to its enclosing scroll areas and the window.
 func visibleFrame(of el: AXUIElement, within window: CGRect?) -> CGRect? {
     guard var r = axFrame(el) else { return nil }
     if let w = window { r = r.intersection(w) }
@@ -1042,7 +844,6 @@ func axParent(_ el: AXUIElement) -> AXUIElement? {
     return (p as! AXUIElement)
 }
 
-/// The scroll area that is (or contains) `start`; else the smallest one under `point`.
 func scrollArea(from start: AXUIElement?, containing point: CGPoint, pid: pid_t) -> AXUIElement? {
     var cur = start
     for _ in 0..<16 {
@@ -1063,8 +864,6 @@ func scrollArea(from start: AXUIElement?, containing point: CGPoint, pid: pid_t)
     return best?.0
 }
 
-/// Move a scroll area by about `lines` × 24 pt through its settable AX scroll bar,
-/// falling back to its page-scroll actions.
 func scrollAX(_ area: AXUIElement, direction: String, lines: Int) throws -> [String: Any] {
     let vertical = direction == "up" || direction == "down"
     let forward = direction == "down" || direction == "right"
@@ -1085,8 +884,6 @@ func scrollAX(_ area: AXUIElement, direction: String, lines: Int) throws -> [Str
             let range = max(1, content - (vertical ? view.height : view.width))
             let delta = Double(lines) * 24 / Double(range)
             let next = min(1, max(0, current + (forward ? delta : -delta)))
-            // a web page's own bar can be set and still move nothing (the page doesn't scroll; the
-            // list inside it does, like a chat thread): only a bar that moved counts
             if abs(next - current) > 1e-6, AXUIElementSetAttributeValue(bar, kAXValueAttribute as CFString, NSNumber(value: next)) == .success {
                 usleep(30_000)
                 var after: CFTypeRef?
@@ -1109,19 +906,14 @@ func scrollAX(_ area: AXUIElement, direction: String, lines: Int) throws -> [Str
     throw ActError.message("SCROLL_UNAVAILABLE", "this scroll area exposes no settable scroll bar or page action")
 }
 
-/// Where the area's content sits now (its first child's origin), to tell whether a page action moved it.
 func contentOrigin(_ area: AXUIElement) -> CGPoint? {
     guard let first = axChildren(area).first, let f = axFrame(first) else { return nil }
     return f.origin
 }
 
-/// Web views (Safari web apps, WebKit chats) often expose no scroll bar. Bring the element just
-/// past the visible edge into view instead (AXScrollToVisible): the area moves by about `lines`
-/// rows, and a chat that loads older messages when scrolled up loads them.
 func scrollByReveal(_ area: AXUIElement, direction: String, lines: Int) -> [String: Any]? {
     guard let view = axFrame(area), view.width > 0, view.height > 0 else { return nil }
     let step = CGFloat(max(1, lines)) * 24
-    // where the element should end up beyond the edge, and how far an element is from it
     func distance(_ f: CGRect) -> CGFloat? {
         switch direction {
         case "down":  return f.maxY > view.maxY + 1 ? abs(f.maxY - (view.maxY + step)) : nil
@@ -1136,25 +928,19 @@ func scrollByReveal(_ area: AXUIElement, direction: String, lines: Int) -> [Stri
     var stack = axChildren(area), visited = 0
     while let el = stack.popLast(), visited < 4000 {
         visited += 1
-        // small elements (a row, a message) give even steps; whole containers would jump
         let f = axFrame(el)
         let small = f.map { $0.width > 0 && $0.height > 0 && (vertical ? $0.height : $0.width) < (vertical ? view.height : view.width) * 0.6 } ?? false
         if small, let f, let d = distance(f), best == nil || d < best!.1 { best = (el, d) }
-        // what is inside a small element out of view is out of view too, and no nearer the edge
         if small, let f, !f.intersects(view) { continue }
         stack.append(contentsOf: axChildren(el))
     }
     guard let (el, _) = best, let before = axFrame(el) else { return nil }
     guard AXUIElementPerformAction(el, "AXScrollToVisible" as CFString) == .success else { return nil }
     usleep(60_000)
-    // it moved if the element's frame did (the page scrolled under it)
     if let after = axFrame(el), abs(after.minY - before.minY) < 1, abs(after.minX - before.minX) < 1 { return nil }
     return ["scrolledBy": "reveal"]
 }
 
-/// Scroll the box that holds the target when no AX scroll area does: from the element at the
-/// target up through its ancestors, bring the element just past each one's edge into view;
-/// then a wheel event addressed to the window. Only a move of the content counts.
 func scrollInside(start: AXUIElement?, point: CGPoint, pid: pid_t, direction: String, lines: Int, window: EventWindow?) -> [String: Any]? {
     var hit: AXUIElement?
     if start == nil {
@@ -1167,14 +953,12 @@ func scrollInside(start: AXUIElement?, point: CGPoint, pid: pid_t, direction: St
         guard let c = cur else { break }
         let role = axString(c, kAXRoleAttribute) ?? ""
         if role == kAXWindowRole || role == kAXApplicationRole { break }
-        // the same box again (a wrapper of the same size) would find the same nothing
         if let f = axFrame(c), f != lastFrame {
             lastFrame = f
             if let moved = scrollByReveal(c, direction: direction, lines: lines) { return moved }
         }
         cur = axParent(c)
     }
-    // the wheel, addressed to the window like our clicks (the real cursor stays)
     guard let w = window else { return nil }
     let probe = first.flatMap(axFrame)
     let vertical = direction == "up" || direction == "down"
@@ -1193,8 +977,6 @@ func scrollInside(start: AXUIElement?, point: CGPoint, pid: pid_t, direction: St
     return nil
 }
 
-/// The app's own menu bar titles (not the Apple menu or the app-name menu), for the caller to know
-/// what the menu action can reach.
 func menuBarTitles(_ pid: pid_t) -> [String] {
     var bar: CFTypeRef?
     guard AXUIElementCopyAttributeValue(AXUIElementCreateApplication(pid), kAXMenuBarAttribute as CFString, &bar) == .success,
@@ -1203,9 +985,6 @@ func menuBarTitles(_ pid: pid_t) -> [String] {
     return Array(titles.dropFirst(2).prefix(14))
 }
 
-/// A menu bar command by its titles ("Sheet", "Navigate", "To Next Sheet"), pressed with
-/// AXPress on the item itself: the menu never opens and the app is not activated. A path that
-/// stops at a menu, or names no item there, lists what that menu offers instead.
 func pressMenuPath(pid: pid_t, path: [String]) throws -> [String: Any] {
     var bar: CFTypeRef?
     guard AXUIElementCopyAttributeValue(AXUIElementCreateApplication(pid), kAXMenuBarAttribute as CFString, &bar) == .success,
@@ -1215,7 +994,6 @@ func pressMenuPath(pid: pid_t, path: [String]) throws -> [String: Any] {
             .trimmingCharacters(in: .whitespaces)
     }
     func items(_ el: AXUIElement) -> [AXUIElement] {
-        // a bar item or menu item holds one AXMenu whose children are the items
         let kids = axChildren(el)
         if let menu = kids.first(where: { axString($0, kAXRoleAttribute) == kAXMenuRole }) { return axChildren(menu) }
         return kids
@@ -1243,8 +1021,6 @@ func pressMenuPath(pid: pid_t, path: [String]) throws -> [String: Any] {
             if !sub.isEmpty || axString(hit, kAXRoleAttribute) == kAXMenuBarItemRole {
                 throw ActError.message("MENU_LEVEL", "\(walked.map { "“\($0)”" }.joined(separator: " › ")) is a menu; it offers: \(offered(sub)). Add one of them to the path")
             }
-            // A background app has no key window, so it reports items that act on the window
-            // as disabled until asked: press anyway, and let the screen tell.
             let r = AXUIElementPerformAction(hit, kAXPressAction as CFString)
             guard r == .success else {
                 throw ActError.message(axBool(hit, kAXEnabledAttribute) == false ? "DISABLED" : "MENU_FAILED",
@@ -1264,9 +1040,6 @@ func elementIsSecure(_ el: AXUIElement) -> Bool {
     return isSecure(role: axString(el, kAXRoleAttribute) ?? "", subrole: axString(el, kAXSubroleAttribute))
 }
 
-/// A point to send pointer events to, plus the window to route them to.
-/// {ref}: the element's centre (global). {x,y}: pixels of the latest look of this
-/// pid's window, refused if there was no look or the window moved since.
 func resolvePoint(_ spec: [String: Any], pid: pid_t, map: AXMap) throws -> (CGPoint, EventWindow?) {
     if let ref = spec["ref"] as? String {
         guard let el = map.element(ref) else { throw ActError.message("STALE_REF", "unknown or stale element ref") }
@@ -1276,8 +1049,6 @@ func resolvePoint(_ spec: [String: Any], pid: pid_t, map: AXMap) throws -> (CGPo
         if let wf = win.flatMap(axFrame), let wid = cgWindowID(pid: pid, frame: wf, title: win.flatMap { axString($0, kAXTitleAttribute) }) {
             window = EventWindow(id: wid, frame: wf)
         }
-        // Aim at the part of the element that is actually visible (a table's frame can
-        // extend far past its scroll view).
         let visible = visibleFrame(of: el, within: window?.frame) ?? f
         return (CGPoint(x: visible.midX, y: visible.midY), window)
     }
@@ -1285,9 +1056,6 @@ func resolvePoint(_ spec: [String: Any], pid: pid_t, map: AXMap) throws -> (CGPo
         throw ActError.message("BAD_ACTION", "missing coordinates")
     }
     guard let look = lastLook[pid] else { throw ActError.message("NEEDS_LOOK", "coordinates are pixels of a look; look first") }
-    // The pixels still line up while the captured window itself is where the look found it.
-    // AX can name another window as key, or none (a hidden app), while that one has not moved;
-    // checking AX alone refused clicks right after a look, again and again.
     let axNow = keyWindowElement(forPid: pid).flatMap(axFrame)
     let cgNow = cgWindowBounds(look.windowID)
     guard axNow.map({ nearlySame($0, look.frame) }) == true || cgNow.map({ nearlySame($0, look.frame) }) == true else {
@@ -1302,10 +1070,6 @@ func resolvePoint(_ spec: [String: Any], pid: pid_t, map: AXMap) throws -> (CGPo
             EventWindow(id: look.windowID, frame: look.frame))
 }
 
-// ───────────────────────── text that lands, checked ─────────────────────────
-// Typing is judged by what the field holds afterwards, not by the keys having gone out.
-
-/// LibreOffice crashes on accessibility text writes: it only ever gets keys.
 func takesNoAXText(_ pid: pid_t) -> Bool {
     (NSRunningApplication(processIdentifier: pid)?.bundleIdentifier ?? "").lowercased().hasPrefix("org.libreoffice")
 }
@@ -1317,7 +1081,6 @@ func axRange(_ el: AXUIElement, _ attr: String = kAXSelectedTextRangeAttribute) 
     return AXValueGetValue(r as! AXValue, .cfRange, &range) ? range : nil
 }
 
-/// A field's text, caret and length, to tell afterwards what typing did.
 struct FieldState: Equatable {
     var value: String?, caret: CFRange?, count: Int?
     static func == (a: FieldState, b: FieldState) -> Bool {
@@ -1331,16 +1094,12 @@ func fieldState(_ el: AXUIElement) -> FieldState {
     return FieldState(value: value, caret: axRange(el), count: count)
 }
 
-/// `value` with its UTF-16 `range` replaced by `text`: what the field holds once the text replaces the selection.
 func replacing(_ value: String, _ range: CFRange, with text: String) -> String? {
     let u = Array(value.utf16)
     guard range.location >= 0, range.length >= 0, range.location + range.length <= u.count else { return nil }
     return String(decoding: u[..<range.location] + Array(text.utf16) + u[(range.location + range.length)...], as: UTF16.self)
 }
 
-/// What typing `text` did to a field, judged from before and after:
-/// complete — the field holds exactly what the text over the selection makes (or the caret moved on by the
-/// text's length, or the length adds up); changed — it changed, but not into that; unchanged.
 func typedOutcome(_ text: String, before: FieldState, after: FieldState) -> String {
     let n = text.utf16.count
     if let v0 = before.value, let r0 = before.caret, let want = replacing(v0, r0, with: text), after.value == want { return "complete" }
@@ -1352,7 +1111,6 @@ func typedOutcome(_ text: String, before: FieldState, after: FieldState) -> Stri
     return "changed"
 }
 
-/// Waits (polling, up to `ms`) for the field to show the outcome of typing; web fields report a frame or more late.
 func awaitTyped(_ el: AXUIElement, _ text: String, before: FieldState, ms: Double = 525) -> (String, FieldState) {
     let t0 = nowMs()
     var after = fieldState(el), outcome = typedOutcome(text, before: before, after: after)
@@ -1363,29 +1121,19 @@ func awaitTyped(_ el: AXUIElement, _ text: String, before: FieldState, ms: Doubl
     return (outcome, after)
 }
 
-/// Insert `text` at the field's caret (over its selection) through AXSelectedText: no keys, so no
-/// focus has to be won and no input method composes it. Nil: this field takes no such insert, or it
-/// did not land (the caller types instead).
 func insertAtCaret(_ el: AXUIElement, _ text: String) -> [String: Any]? {
     let role = axString(el, kAXRoleAttribute) ?? ""
-    // a line break in a one-line field is a key (Return submits); a tab moves on: both go as keys
     guard !text.contains("\t"), !text.contains("\n") || role == kAXTextAreaRole, axSettable(el, kAXSelectedTextAttribute) else { return nil }
     let before = fieldState(el)
-    // nothing to judge it by: keys instead (their arrival can't be judged either, but they go where the caret is)
     guard before.value != nil, before.caret != nil else { return nil }
-    // that very text is already there, selected: writing it again changes nothing, and that is done
     if let v0 = before.value, let r0 = before.caret, replacing(v0, r0, with: text) == v0 { return ["via": "ax-insert", "typed": "complete"] }
     guard AXUIElementSetAttributeValue(el, kAXSelectedTextAttribute as CFString, text as CFTypeRef) == .success else { return nil }
     var (outcome, _) = awaitTyped(el, text, before: before)
-    // the app said yes but shows nothing yet: give a slow (web) field a little longer before typing it again
     if outcome == "unchanged" { (outcome, _) = awaitTyped(el, text, before: before, ms: 500) }
     if outcome == "unchanged" { return nil }
     return ["via": "ax-insert", "typed": outcome]
 }
 
-/// Type `text` as key events to the app: Unicode text for the words, the real Return and Tab keys for
-/// line breaks and tabs (an app may ignore them as text). With a field, focus is checked before each
-/// piece, and a field that loses it stops the typing, saying how much went in.
 func typeKeys(pid: pid_t, _ text: String, field: AXUIElement?) throws -> [String: Any] {
     let before = field.map(fieldState)
     var sent = 0, keys: [String] = []
@@ -1419,26 +1167,16 @@ func typeKeys(pid: pid_t, _ text: String, field: AXUIElement?) throws -> [String
     try flush()
     var out: [String: Any] = ["via": "keys"]
     if !keys.isEmpty { out["keys"] = keys }
-    // a Return or Tab moves on (or sends): what the field holds then says nothing about the text
     if let f = field, let b = before, keys.isEmpty, b.value != nil { out["typed"] = awaitTyped(f, text, before: b).0 }
     return out
 }
 
-// ───────────────────────── paste through the clipboard ─────────────────────────
-// For a field that takes neither the text inserted nor typed (a self-drawn input, an input method
-// in the way), the text can be pasted: the user's clipboard is saved whole first, the text written
-// only if they have not copied anything since, and their clipboard put back afterwards, unless they
-// copied something newer meanwhile (then theirs stays).
-
-/// Every item of the pasteboard with the data of each of its types (promised data is fetched now,
-/// while its owner is there). Nil if the pasteboard changed while it was read.
 func savePasteboard(_ pb: NSPasteboard) -> (items: [[(NSPasteboard.PasteboardType, Data)]], count: Int)? {
     let count = pb.changeCount
     let items = (pb.pasteboardItems ?? []).map { item in item.types.compactMap { t in item.data(forType: t).map { (t, $0) } } }
     return pb.changeCount == count ? (items, count) : nil
 }
 
-/// Put saved items back, only if nothing was copied since `expected` (the count after our write).
 func restorePasteboard(_ pb: NSPasteboard, _ items: [[(NSPasteboard.PasteboardType, Data)]], expected: Int) -> Bool {
     guard pb.changeCount == expected else { return false }
     pb.clearContents()
@@ -1450,15 +1188,12 @@ func restorePasteboard(_ pb: NSPasteboard, _ items: [[(NSPasteboard.PasteboardTy
     return objects.isEmpty || pb.writeObjects(objects)
 }
 
-/// Write `text` to the pasteboard, run `paste` (which pastes it and says what the field did), then
-/// put the user's clipboard back. Refused when the clipboard changes under it before the paste.
 func throughClipboard(_ text: String, pasteboard pb: NSPasteboard, paste: () throws -> String) throws -> (typed: String, restored: Bool) {
     guard let saved = savePasteboard(pb) else { throw ActError.message("CLIPBOARD_BUSY", "the clipboard changed while it was saved; nothing was pasted") }
     guard pb.changeCount == saved.count else { throw ActError.message("CLIPBOARD_BUSY", "the user copied something just now; nothing was pasted") }
     pb.clearContents()
     let claimed = pb.changeCount
     guard pb.setString(text, forType: .string), pb.changeCount == claimed else {
-        // something else wrote between: theirs stays, nothing is pasted
         throw ActError.message("CLIPBOARD_BUSY", "the clipboard was taken while the text was written; nothing was pasted")
     }
     let written = pb.changeCount
@@ -1470,15 +1205,12 @@ func throughClipboard(_ text: String, pasteboard pb: NSPasteboard, paste: () thr
     return (typed, restorePasteboard(pb, saved.items, expected: written))
 }
 
-/// Paste `text` into `field` (which has the keyboard): through its app's Paste menu item when it has
-/// one (a background app may ignore a posted ⌘V), else ⌘V, then judged by what the field holds.
 func pasteText(pid: pid_t, _ text: String, into field: AXUIElement) throws -> [String: Any] {
     let before = fieldState(field)
     let (typed, restored) = try throughClipboard(text, pasteboard: .general) {
         let pastedByMenu = menuShortcuts(pid).first(where: { $0.char == "v" && $0.mods & 15 == 0 })
             .map { AXUIElementPerformAction($0.item, kAXPressAction as CFString) == .success } ?? false
         if !pastedByMenu, let (code, _) = resolveKey("v") { postKey(pid: pid, keyCode: code, flags: .maskCommand) }
-        // the app reads the clipboard when it handles the paste: it is put back only after that shows
         var (outcome, _) = awaitTyped(field, text, before: before, ms: 800)
         if outcome == "unchanged", before.value == nil { usleep(300_000); outcome = "unverified" }
         return outcome
@@ -1486,7 +1218,6 @@ func pasteText(pid: pid_t, _ text: String, into field: AXUIElement) throws -> [S
     return ["via": "paste", "typed": typed, "clipboardRestored": restored]
 }
 
-/// What a value write did, read back: the field may format it ("1000" → "1,000") or report late.
 func valueMatches(_ now: String?, _ want: String) -> Bool {
     guard let now = now else { return false }
     if plain(now) == plain(want) { return true }
@@ -1502,7 +1233,6 @@ func performAction(pid: pid_t, action: [String: Any], map: AXMap, approved: Bool
     if window == nil && (selectedTarget != nil || kind != "menu" || !appWindows(pid).isEmpty) {
         throw ActError.message("NO_WINDOW", "target has no accessible window")
     }
-    // the ref still names what the caller saw there (a list that moved under it does not retarget it)
     try checkExpected(action, map: map)
     for end in ["from", "to"] { if let spec = action[end] as? [String: Any] { try checkExpected(spec, map: map) } }
     let sensitivity = window.map { windowSensitivity(pid: pid, window: $0) } ?? .ordinary
@@ -1558,25 +1288,20 @@ func performAction(pid: pid_t, action: [String: Any], map: AXMap, approved: Bool
         }
         return el
     }
-    // Event-posting actions must not mix with the user's own typing or pointing.
     if ["type", "press", "click-at", "drag"].contains(kind), userActive(in: pid) {
         throw ActError.message("USER_ACTIVE", "the user is working in this app; nothing was sent")
     }
     switch kind {
-    case "press-action": // AX action by name, no events at all (preferred)
+    case "press-action":
         let el = try elementFor()
         let name = (action["action"] as? String) ?? kAXPressAction
-        // raising lifts the target window over the user's: never, whoever asks
         if name == kAXRaiseAction { throw ActError.message("RAISE_REFUSED", "AXRaise would bring the window in front of the user's; act on it where it is") }
         let count = max(1, min(2, (action["count"] as? Int) ?? 1))
         let right = (action["button"] as? String) == "right"
         let forcePointer = (action["pointer"] as? Bool) ?? false
         if right || name == kAXShowMenuAction || opensMenu(el) { try refuseMenuInBackground(pid) }
         let spot = try? resolvePoint(["ref": action["ref"] ?? ""], pid: pid, map: map)
-        // the arrow gets there first, so the press lands where the user sees it point
         VirtualCursor.shared.lead(spot)
-        // an item of an open menu: the menu closes and applies the choice after the press
-        // returns, so wait for that before the next step reads or acts on the result
         let menuOwner = axString(el, kAXRoleAttribute) == kAXMenuItemRole ? axParent(el).flatMap(axParent) : nil
         if count == 1 && !right && !forcePointer && AXUIElementPerformAction(el, name as CFString) == .success {
             VirtualCursor.shared.press()
@@ -1588,14 +1313,10 @@ func performAction(pid: pid_t, action: [String: Any], map: AXMap, approved: Bool
             VirtualCursor.shared.press()
             return ["via": "ax-menu"]
         }
-        // A row's text or cell has no press: select its row the accessibility way (no events,
-        // so the window is never lifted the way a pointer click lifts it)
         if count == 1 && !right && !forcePointer, let row = selectableRow(el), selectRow(row) {
             VirtualCursor.shared.press()
             return ["via": "ax-select"]
         }
-        // The view ignores accessibility actions (custom rows, profile cards, …): click it
-        // with pointer events addressed to its window, still without moving the real cursor.
         guard (action["fallbackClick"] as? Bool) ?? false else {
             throw ActError.message("AX_ACTION_FAILED", "AX action \(name) failed")
         }
@@ -1614,8 +1335,6 @@ func performAction(pid: pid_t, action: [String: Any], map: AXMap, approved: Bool
             guard [kAXPopUpButtonRole, kAXMenuButtonRole, kAXComboBoxRole].contains(role) else {
                 throw ActError.message("NOT_SETTABLE", "value is not settable")
             }
-            // chosen without opening the menu where that can be done (it already shows it, its items
-            // were seen before, a web select takes the title typed): no menu takes the keyboard
             if let (via, picked) = try chooseWithoutMenu(el, value, pid: pid) {
                 if let (p, w) = try? resolvePoint(["ref": action["ref"] ?? ""], pid: pid, map: map) { VirtualCursor.shared.show(at: p, window: w, click: true) }
                 return ["via": via, "picked": picked]
@@ -1626,7 +1345,6 @@ func performAction(pid: pid_t, action: [String: Any], map: AXMap, approved: Bool
             return ["via": "menu", "picked": picked]
         }
         let set = AXUIElementSetAttributeValue(el, kAXValueAttribute as CFString, value as CFTypeRef)
-        // judged by the value read back: a web field reports late, and some refuse a write they took
         let t0 = nowMs()
         var now = axString(el, kAXValueAttribute)
         while !valueMatches(now, value), nowMs() - t0 < (set == .success ? 600 : 2000), !callerGone() {
@@ -1639,7 +1357,7 @@ func performAction(pid: pid_t, action: [String: Any], map: AXMap, approved: Bool
         var out: [String: Any] = ["via": "ax", "verified": matched]
         if !matched, let n = now { out["valueNow"] = n.count > 200 ? String(n.prefix(200)) + "…" : n }
         return out
-    case "focus": // make a field key without activating the app
+    case "focus":
         let el = try elementFor()
         _ = AXUIElementSetAttributeValue(el, kAXFocusedAttribute as CFString, kCFBooleanTrue)
     case "menu":
@@ -1648,9 +1366,6 @@ func performAction(pid: pid_t, action: [String: Any], map: AXMap, approved: Bool
         return try pressMenuPath(pid: pid, path: path)
     case "type":
         guard let text = action["text"] as? String else { throw ActError.message("BAD_ACTION", "missing text") }
-        // A background Chromium app's page is never key, so AX focus can't be verified and its
-        // editor drops key events; commit over the private pipe. Click the target first (if given)
-        // to place the caret, then insert into whatever the page has focused.
         if let bg = bgApp(pid), bg.kind == .chromium {
             if let _ = action["ref"] {
                 let el = try elementFor()
@@ -1665,7 +1380,6 @@ func performAction(pid: pid_t, action: [String: Any], map: AXMap, approved: Bool
             return ["via": "cdp"]
         }
         let axText = !takesNoAXText(pid)
-        // pasted, when asked: into the field that has the keyboard only, never a password field
         if action["paste"] as? Bool == true {
             var field = focusedElement(pid: pid)
             if action["ref"] != nil {
@@ -1684,29 +1398,22 @@ func performAction(pid: pid_t, action: [String: Any], map: AXMap, approved: Bool
             if elementIsSecure(el) { throw ActError.message("SECURE_FIELD", "password fields are left to the user") }
             _ = AXUIElementSetAttributeValue(el, kAXFocusedAttribute as CFString, kCFBooleanTrue)
             let spot = try? resolvePoint(["ref": action["ref"] ?? ""], pid: pid, map: map)
-            // inserted at the caret, with no keys: where the field has the keyboard, or keeps its caret
-            // without it (a text view), or is empty (then there is only one place for the text)
             if axText, focusIsOn(el, pid: pid) || axString(el, kAXRoleAttribute) == kAXTextAreaRole || (axString(el, kAXValueAttribute) ?? "").isEmpty,
                let done = insertAtCaret(el, text) {
                 if let (p, w) = spot { VirtualCursor.shared.show(at: p, window: w, click: false) }
                 return done
             }
-            // In the background a pointer click lifts most apps' windows over the user's: a field
-            // that takes its value directly gets it that way (below) without any click.
             let background = NSWorkspace.shared.frontmostApplication?.processIdentifier != pid
             if !focusIsOn(el, pid: pid), !(background && axSettable(el, kAXValueAttribute)),
                let (p, w) = spot, (try? refusePointerIfItRaises(pid)) != nil {
-                // some fields only take focus from a click: one addressed to the window, cursor untouched
                 VirtualCursor.shared.lead((p, w))
                 VirtualCursor.shared.press()
                 postClick(pid: pid, at: p, button: .left, count: 1, window: w)
                 usleep(80_000)
             }
             if let (p, w) = spot { VirtualCursor.shared.show(at: p, window: w, click: false) }
-            // Keys go to whatever has focus; only send them if focus really landed on the target.
             if !focusIsOn(el, pid: pid) {
                 if axText, axSettable(el, kAXValueAttribute) {
-                    // added at the end, unless the field changed under it meanwhile
                     let current = axString(el, kAXValueAttribute) ?? ""
                     if AXUIElementSetAttributeValue(el, kAXValueAttribute as CFString, (current + text) as CFTypeRef) == .success {
                         let t0 = nowMs()
@@ -1720,8 +1427,6 @@ func performAction(pid: pid_t, action: [String: Any], map: AXMap, approved: Bool
             if axText, let done = insertAtCaret(el, text) { return done }
             return try typeKeys(pid: pid, text, field: el)
         } else {
-            // Some apps (LibreOffice, GTK apps) report no AX focus although they take keys, as
-            // press shows: type into wherever the app's own caret is, as press would
             if let f = focusedElement(pid: pid) {
                 if elementIsSecure(f) { throw ActError.message("SECURE_FIELD", "password fields are left to the user") }
                 if axText, let done = insertAtCaret(f, text) { return done }
@@ -1743,13 +1448,12 @@ func performAction(pid: pid_t, action: [String: Any], map: AXMap, approved: Bool
         if systemChord(keyAliases[key.lowercased()] ?? key, mods) {
             throw ActError.message("SYSTEM_SHORTCUT", "that is a system shortcut (switching apps, Spotlight, Spaces, screenshots, log out): it is not sent")
         }
-        // a ⌘ chord runs as the menu item it stands for, on the window the caller is looking at
         if let shortcut = shortcutItem(pid, key: keyAliases[key.lowercased()] ?? key, code: code, mods: mods) {
             try checkMenuAim(pid, action, map: map)
             if AXUIElementPerformAction(shortcut.item, kAXPressAction as CFString) == .success {
                 return ["via": "menu-shortcut", "menuItem": redacted(shortcut.title)]
             }
-            shortcutIndex = nil // the menus changed: read them again next time
+            shortcutIndex = nil
         }
         postKey(pid: pid, keyCode: code, flags: pressModifiersFlags(Array(mods)))
         if mods.isEmpty, code == 36 { return ["keys": ["return"]] }
@@ -1763,9 +1467,6 @@ func performAction(pid: pid_t, action: [String: Any], map: AXMap, approved: Bool
         VirtualCursor.shared.press()
         postClick(pid: pid, at: p, button: button, count: count, window: w)
     case "scroll":
-        // Scroll wheel events posted to a background app carry no window and are
-        // dropped by AppKit, so scroll through the scroll area's AX scroll bar (or its
-        // page actions) instead: no events, nothing visible to the user.
         let (p, w) = try resolvePoint(action, pid: pid, map: map)
         let start = (action["ref"] as? String).flatMap { map.element($0) }
         let dir = (action["direction"] as? String) ?? "down"
@@ -1774,8 +1475,6 @@ func performAction(pid: pid_t, action: [String: Any], map: AXMap, approved: Bool
         if let area = scrollArea(from: start, containing: p, pid: pid) {
             do { return try scrollAX(area, direction: dir, lines: amount) } catch { failure = error }
         }
-        // a page that scrolls inside one of its own boxes (a web app's message pane) has no AX
-        // scroll area for it: scroll whatever box holds the target, then try the wheel
         if let moved = scrollInside(start: start, point: p, pid: pid, direction: dir, lines: amount, window: w) { return moved }
         throw failure
     case "drag":
@@ -1788,11 +1487,9 @@ func performAction(pid: pid_t, action: [String: Any], map: AXMap, approved: Bool
         VirtualCursor.shared.lead((a, w))
         VirtualCursor.shared.press()
         let t0 = nowMs()
-        // the arrow carries the drag across while the events go to the app
         VirtualCursor.shared.show(at: b, window: w, click: false)
         let steps = postDrag(pid: pid, from: a, to: b, window: w)
         VirtualCursor.shared.press()
-        // a drop lands only in an app that carries ondra-bgguard.dylib, which runs the drag inside the app
         return ["dragSteps": steps, "dragMs": nowMs() - t0, "dropInApp": bgApp(pid)?.guarded == true]
     default:
         throw ActError.message("BAD_ACTION", "unsupported kind \(kind)")
@@ -1800,12 +1497,10 @@ func performAction(pid: pid_t, action: [String: Any], map: AXMap, approved: Bool
     return [:]
 }
 
-/// The open menu a pop-up, menu button or combo box shows as its child, if any.
 func openMenu(of el: AXUIElement) -> AXUIElement? {
     axChildren(el).first { [kAXMenuRole, kAXListRole].contains(axString($0, kAXRoleAttribute) ?? "") }
 }
 
-/// Wait (up to a second) until `owner` no longer shows an open menu.
 func waitForMenuClosed(_ owner: AXUIElement) -> Bool {
     for _ in 0..<40 {
         if openMenu(of: owner) == nil { usleep(30_000); return true }
@@ -1814,11 +1509,6 @@ func waitForMenuClosed(_ owner: AXUIElement) -> Bool {
     return false
 }
 
-/// Choose `value` in a pop-up (or menu button, combo box) through its own menu, by
-/// accessibility actions only: open it, pick the item whose title matches (exactly, else
-/// by prefix, case aside), then wait until the menu closed and the control shows it.
-/// Returns the item's title. No match: the menu is closed and the error lists the items.
-/// The table or outline row an element sits in (itself or up to four parents), if it can be selected.
 func selectableRow(_ el: AXUIElement) -> AXUIElement? {
     var cur: AXUIElement? = el
     for _ in 0..<5 {
@@ -1831,7 +1521,6 @@ func selectableRow(_ el: AXUIElement) -> AXUIElement? {
     return nil
 }
 
-/// Select a row as a click would: through its own AXSelected, else its table's AXSelectedRows.
 func selectRow(_ row: AXUIElement) -> Bool {
     if axBool(row, kAXSelectedAttribute) == true { return true }
     _ = AXUIElementSetAttributeValue(row, kAXSelectedAttribute as CFString, kCFBooleanTrue)
@@ -1844,19 +1533,12 @@ func selectRow(_ row: AXUIElement) -> Bool {
     return axBool(row, kAXSelectedAttribute) == true
 }
 
-/// A control whose press opens a menu: a pop-up, a menu button, a list-only combo box.
 func opensMenu(_ el: AXUIElement) -> Bool {
     let role = axString(el, kAXRoleAttribute) ?? ""
     if role == kAXPopUpButtonRole || role == kAXMenuButtonRole { return true }
     return role == kAXComboBoxRole && !axSettable(el, kAXValueAttribute)
 }
 
-/// A menu that opens takes the keyboard from the user's front window (it resigns key) and
-/// orders its app's window over theirs, even when the app stays in the background. So while
-/// the target is not the front app, nothing that opens a menu is done.
-/// Apps seen lifting their window over the user's when a pointer click reached them (Chromium,
-/// Electron). Put back at once, but a lift is still a moment over the user's window: while the
-/// app is in the background, no more pointer events go to it.
 var raisesOnPointer = Set<pid_t>()
 func refusePointerIfItRaises(_ pid: pid_t) throws {
     guard raisesOnPointer.contains(pid), NSWorkspace.shared.frontmostApplication?.processIdentifier != pid else { return }
@@ -1868,13 +1550,6 @@ func refuseMenuInBackground(_ pid: pid_t) throws {
     throw ActError.message("NEEDS_FOREGROUND", "this opens a menu, and an open menu takes the keyboard from the user's app, so it is not done in the background. Use the app's menu bar (menu action) or keys if they offer the same choice; otherwise finish the rest and tell the user which choice is left for them")
 }
 
-// ───────────────────────── pop-up choices without a menu ─────────────────────────
-// Opening a pop-up's menu takes the keyboard from the user's app, so in the background a choice is
-// made without it where possible: the items of a menu seen once keep answering AXPress with the menu
-// closed (AppKit), a closed web select lists its options as menu items, and a focused web select
-// takes its option's title typed. Each is checked by what the control shows afterwards.
-
-/// The items of pop-ups whose menu was read once: control → (title, item), at most 64 controls.
 var keptChoices: [(control: AXUIElement, items: [(String, AXUIElement)])] = []
 
 func keepChoices(_ control: AXUIElement, _ items: [(String, AXUIElement)]) {
@@ -1883,19 +1558,16 @@ func keepChoices(_ control: AXUIElement, _ items: [(String, AXUIElement)]) {
     if keptChoices.count > 64 { keptChoices.removeFirst(keptChoices.count - 64) }
 }
 
-/// What the pop-up shows as its choice.
 func shownChoice(_ control: AXUIElement) -> String {
     plain(axString(control, kAXValueAttribute) ?? axString(control, kAXTitleAttribute) ?? "")
 }
 
-/// The item for `want` among titled items: the exact title (case aside), else the one that starts with it.
 func matchChoice(_ items: [(String, AXUIElement)], _ want: String) -> (String, AXUIElement)? {
     let w = plain(want).lowercased()
     guard !w.isEmpty else { return nil }
     return items.first { plain($0.0).lowercased() == w } ?? items.first { plain($0.0).lowercased().hasPrefix(w) }
 }
 
-/// The control sits in a web page (a <select>).
 func inWebArea(_ el: AXUIElement) -> Bool {
     var cur = axParent(el)
     for _ in 0..<40 {
@@ -1906,7 +1578,6 @@ func inWebArea(_ el: AXUIElement) -> Bool {
     return false
 }
 
-/// Waits (up to `ms`) for the control to show `title`.
 func awaitChoice(_ control: AXUIElement, _ title: String, ms: Double = 600) -> Bool {
     let t0 = nowMs(), want = plain(title).lowercased()
     while nowMs() - t0 < ms, !callerGone() {
@@ -1918,11 +1589,9 @@ func awaitChoice(_ control: AXUIElement, _ title: String, ms: Double = 600) -> B
 
 var lastTypeToChoose = 0.0
 
-/// Choose `value` in a pop-up without opening its menu: (how, the item's title), or nil when it can't be.
 func chooseWithoutMenu(_ control: AXUIElement, _ value: String, pid: pid_t) throws -> (String, String)? {
     let want = plain(value).lowercased()
     if shownChoice(control).lowercased() == want { return ("unchanged", value) }
-    // items it has now (a closed web select lists its options), else the ones kept from a menu read before
     var items: [(String, AXUIElement)] = []
     if let menu = openMenu(of: control) {
         items = axChildren(menu).compactMap { i in
@@ -1934,18 +1603,14 @@ func chooseWithoutMenu(_ control: AXUIElement, _ value: String, pid: pid_t) thro
     if let (title, item) = matchChoice(items, value),
        AXUIElementPerformAction(item, kAXPressAction as CFString) == .success || AXUIElementPerformAction(item, "AXPick" as CFString) == .success,
        awaitChoice(control, title) {
-        // a menu the press opened after all (an app that shows it on any item press) is closed again
         if let m = openMenu(of: control) { _ = AXUIElementPerformAction(m, kAXCancelAction as CFString); _ = waitForMenuClosed(control) }
         return ("kept-choice", title)
     }
-    // a web select: focused, it takes the first letters of an option typed, as a person would
     guard inWebArea(control), bgApp(pid)?.kind != .chromium, !value.contains("\n") else { return nil }
     let before = shownChoice(control)
     _ = AXUIElementSetAttributeValue(control, kAXFocusedAttribute as CFString, kCFBooleanTrue)
-    // a page in the background reports no focused element of the app, but the select says it has focus
     guard focusIsOn(control, pid: pid) || axBool(control, kAXFocusedAttribute) == true else { return nil }
     if userActive(in: pid) { throw ActError.message("USER_ACTIVE", "the user is working in this app; nothing was sent") }
-    // letters typed within a second of the last ones continue that search: start a new one
     let since = nowMs() - lastTypeToChoose
     if since < 1100 { usleep(UInt32((1100 - since) * 1000)) }
     typeText(pid: pid, text: value)
@@ -1976,7 +1641,6 @@ func pickFromMenu(_ control: AXUIElement, _ value: String) throws -> String {
     let items = axChildren(m).filter { [kAXMenuItemRole, kAXStaticTextRole, "AXRow"].contains(axString($0, kAXRoleAttribute) ?? "") }
     let title = { (i: AXUIElement) -> String in axString(i, kAXTitleAttribute) ?? axString(i, kAXValueAttribute) ?? "" }
     let titles = items.map(title)
-    // its items keep answering with the menu closed: the next choice here needs no menu
     keepChoices(control, zip(titles, items).filter { !$0.0.isEmpty }.map { ($0.0, $0.1) })
     guard let k = titles.firstIndex(where: { $0.lowercased() == want }) ?? titles.firstIndex(where: { $0.lowercased().hasPrefix(want) }),
           axBool(items[k], kAXEnabledAttribute) != false else {
@@ -1998,35 +1662,26 @@ func pickFromMenu(_ control: AXUIElement, _ value: String) throws -> String {
     return titles[k]
 }
 
-/// Hardware input (the user's own mouse or keys) within the last `seconds`.
 func userInputSince(seconds: Double) -> Bool {
     let types: [CGEventType] = [.mouseMoved, .leftMouseDown, .rightMouseDown, .leftMouseDragged, .keyDown, .flagsChanged, .scrollWheel]
     let idle = types.map { CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: $0) }.min() ?? .infinity
     return idle <= seconds + 0.05
 }
 
-/// The user's own switch to another app within the last `seconds`: a click, or ⌘ held (⌘-Tab).
-/// Typing is no switch: keys go to the app in front, they don't pick it. An app that came
-/// forward while the user typed was brought by the action, and goes back.
 func userSwitchedSince(seconds: Double) -> Bool {
     let clicks: [CGEventType] = [.leftMouseDown, .rightMouseDown, .otherMouseDown]
     let idle = clicks.map { CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: $0) }.min() ?? .infinity
     return idle <= seconds + 0.05 || CGEventSource.flagsState(.hidSystemState).contains(.maskCommand)
 }
 
-/// Make `pid` frontmost again after `from` activated itself, and give `window` (the user's window
-/// that had the keys) its keys back: an app back in front with no key window shows its menu bar
-/// but its window dimmed, and what the user types goes nowhere until they click it.
 func giveFrontBack(to pid: pid_t, from target: pid_t, window: AXUIElement? = nil) -> Bool {
     guard let prev = NSRunningApplication(processIdentifier: pid) else { return false }
-    // asked through AX, the user's app activates itself: macOS takes that from a helper in the background
     _ = AXUIElementSetAttributeValue(AXUIElementCreateApplication(pid), kAXFrontmostAttribute as CFString, kCFBooleanTrue)
     if #available(macOS 14.0, *), NSWorkspace.shared.frontmostApplication?.processIdentifier != pid,
        let source = NSRunningApplication(processIdentifier: target) {
         _ = prev.activate(from: source, options: [])
     }
     if NSWorkspace.shared.frontmostApplication?.processIdentifier != pid { _ = prev.activate(options: []) }
-    // the user's window, already on top of their screen, becomes the key one again
     if let w = window { _ = AXUIElementSetAttributeValue(w, kAXMainAttribute as CFString, kCFBooleanTrue) }
     let back = { () -> Bool in
         guard NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else { return false }
@@ -2040,17 +1695,8 @@ func giveFrontBack(to pid: pid_t, from target: pid_t, window: AXUIElement? = nil
     return back()
 }
 
-// ───────────────────────── virtual cursor ─────────────────────────
-// Shows where the agent points without touching the real cursor: Ondra's own pointer, drawn
-// on a click-through overlay ordered just above the target window, so the user's windows in
-// front still cover it and the user's cursor and focus stay where they are. It glides to
-// each point along a slight arc, arrives before the action lands, presses on a click, and
-// fades a few seconds after the last action. Never key, never activates.
-
-/// Ondra's pointer: a rounded arrowhead in Ondra's blue, a white rim, a soft shadow.
 final class PointerLayer: CALayer {
     static let box = CGSize(width: 32, height: 32)
-    /// the tip, in the box's bottom-left coordinates
     static let tip = CGPoint(x: 6, y: 26)
     private let body = CAGradientLayer()
     private let rim = CAShapeLayer()
@@ -2062,7 +1708,6 @@ final class PointerLayer: CALayer {
         anchorPoint = CGPoint(x: Self.tip.x / Self.box.width, y: Self.tip.y / Self.box.height)
         contentsScale = NSScreen.main?.backingScaleFactor ?? 2
         let path = Self.arrow()
-        // the press: a soft ring that opens under the tip
         let r: CGFloat = 15
         ripple.path = CGPath(ellipseIn: CGRect(x: -r, y: -r, width: 2 * r, height: 2 * r), transform: nil)
         ripple.position = Self.tip
@@ -2076,7 +1721,6 @@ final class PointerLayer: CALayer {
         shadowOpacity = 0.32
         shadowRadius = 3.5
         shadowOffset = CGSize(width: 0, height: -1.5)
-        // Ondra's accent (#1f6fd8), a touch lighter at the top so it reads on dark and light
         body.frame = bounds
         body.colors = [NSColor(srgbRed: 0.42, green: 0.71, blue: 0.97, alpha: 1).cgColor, NSColor(srgbRed: 0.12, green: 0.44, blue: 0.85, alpha: 1).cgColor]
         body.startPoint = CGPoint(x: 0.3, y: 1)
@@ -2096,7 +1740,6 @@ final class PointerLayer: CALayer {
     override init(layer: Any) { super.init(layer: layer) }
     required init?(coder: NSCoder) { nil }
 
-    /// A navigation arrow pointing up-left: tip, a right wing, a notch, a lower wing; corners rounded.
     static func arrow() -> CGPath {
         let t = tip
         let pts: [(CGPoint, CGFloat)] = [
@@ -2114,7 +1757,6 @@ final class PointerLayer: CALayer {
         return p
     }
 
-    /// The press: the arrow dips and springs back while the ring opens and fades.
     func press(after delay: CFTimeInterval = 0) {
         let at = convertTime(CACurrentMediaTime(), from: nil) + delay
         let dip = CAKeyframeAnimation(keyPath: "transform.scale")
@@ -2139,21 +1781,16 @@ final class PointerLayer: CALayer {
 
 final class VirtualCursor {
     static let shared = VirtualCursor()
-    /// room around the window so the arrow and its ring can sit at the window's edge
     private let margin: CGFloat = 40
     private var panel: NSPanel?
     private var pointer: PointerLayer?
     private var hide: DispatchWorkItem?
-    /// where the tip is headed (global top-left coordinates) and over which window; read from
-    /// the action thread to time the glide, written on main
     private let lock = NSLock()
     private var lastAt: CGPoint?
     private var lastWindow: CGWindowID?
     private var lastFrame: CGRect = .zero
     private var shown = false
 
-    /// Glide to `point` over `window`, pressing on arrival when `click`. Returns the glide's
-    /// length in seconds (0 when nothing is drawn: the window is hidden, minimized or covered).
     @discardableResult
     func show(at point: CGPoint, window: EventWindow?, click: Bool) -> TimeInterval {
         guard let w = window, shownAsIs(w), visible(w.id, at: point) else { return 0 }
@@ -2168,28 +1805,23 @@ final class VirtualCursor {
         return travel
     }
 
-    /// Glide there first and wait (briefly) until the arrow arrives, so the action lands
-    /// where the user sees it point. Used right before a click or a press.
     func lead(_ spot: (CGPoint, EventWindow?)?) {
         guard let (p, w) = spot else { return }
         let t = show(at: p, window: w, click: false)
         if t > 0 { usleep(UInt32(min(t, 0.32) * 1_000_000)) }
     }
 
-    /// The press where the arrow is now.
     func press() {
         lock.lock(); let on = shown; lock.unlock()
         guard on else { return }
         DispatchQueue.main.async { self.pointer?.press(); self.keepAlive() }
     }
 
-    /// Longer moves take a little longer, like a hand (Fitts): about 0.15 s to 0.5 s.
     static func travel(from a: CGPoint, to b: CGPoint) -> TimeInterval {
         let d = hypot(b.x - a.x, b.y - a.y)
         return d < 2 ? 0 : min(0.5, 0.14 + 0.075 * log2(1 + d / 24))
     }
 
-    /// On screen at its real size: not hidden, minimized or a Stage Manager thumbnail.
     private func shownAsIs(_ w: EventWindow) -> Bool {
         guard let info = CGWindowListCopyWindowInfo([.optionIncludingWindow], w.id) as? [[String: Any]], let d = info.first,
               (d[kCGWindowIsOnscreen as String] as? Bool) == true,
@@ -2197,8 +1829,6 @@ final class VirtualCursor {
         return nearlySame(r, w.frame, 4)
     }
 
-    /// The window is the one the user sees at the point: a window over it (the user's own,
-    /// while the app works behind) gets no pointer drawn on top.
     private func visible(_ id: CGWindowID, at point: CGPoint) -> Bool {
         let me = getpid()
         let infos = (CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]]) ?? []
@@ -2231,13 +1861,11 @@ final class VirtualCursor {
         return p
     }
 
-    /// AppKit frame of the overlay for a window (global top-left coordinates in).
     private func overlayFrame(_ r: CGRect) -> NSRect {
         let primary = NSScreen.screens.first?.frame.height ?? CGDisplayBounds(CGMainDisplayID()).height
         return NSRect(x: r.minX - margin, y: primary - r.maxY - margin, width: r.width + 2 * margin, height: r.height + 2 * margin)
     }
 
-    /// A global top-left point in the overlay's layer (bottom-left) coordinates.
     private func local(_ g: CGPoint, in r: CGRect) -> CGPoint {
         CGPoint(x: g.x - r.minX + margin, y: r.maxY + margin - g.y)
     }
@@ -2257,7 +1885,6 @@ final class VirtualCursor {
         let to = local(point, in: w.frame)
         CATransaction.begin(); CATransaction.setDisableActions(true)
         if ptr.opacity < 0.5 || from == nil {
-            // appear: drift in from a little below-right of the point and settle
             ptr.removeAllAnimations()
             ptr.position = to
             ptr.opacity = 1
@@ -2278,7 +1905,6 @@ final class VirtualCursor {
             keepAlive()
             return
         }
-        // glide along a slight arc (a hand never moves in a ruler-straight line)
         let start = (ptr.presentation() ?? ptr).position
         ptr.position = to
         ptr.removeAnimation(forKey: "appear")
@@ -2302,7 +1928,6 @@ final class VirtualCursor {
         keepAlive()
     }
 
-    /// Fade out a few seconds after the last action.
     private func keepAlive() {
         hide?.cancel()
         let work = DispatchWorkItem { [weak self] in
@@ -2319,10 +1944,6 @@ final class VirtualCursor {
         DispatchQueue.main.asyncAfter(deadline: .now() + 3.0, execute: work)
     }
 }
-
-// ───────────────────────── settle ─────────────────────────
-// After an action, wait for the app's own AX notifications to go quiet instead of a
-// fixed sleep: no-op actions return quickly, slow redraws are waited for (bounded).
 
 var axNotifications = 0
 var settleObserver: (pid: pid_t, observer: AXObserver)?
@@ -2341,7 +1962,6 @@ func observer(for pid: pid_t) -> AXObserver? {
               kAXWindowCreatedNotification, kAXSelectedChildrenChangedNotification, kAXSelectedRowsChangedNotification,
               kAXRowCountChangedNotification, kAXMenuOpenedNotification, kAXLayoutChangedNotification,
               kAXFocusedWindowChangedNotification, kAXSheetCreatedNotification, kAXMenuClosedNotification,
-              // web content's own: a live region spoke, a section opened, a page finished loading
               "AXLiveRegionChanged", "AXExpandedChanged", "AXLoadComplete", "AXElementBusyChanged"] {
         _ = AXObserverAddNotification(o, app, n as CFString, nil)
     }
@@ -2350,9 +1970,6 @@ func observer(for pid: pid_t) -> AXObserver? {
     return o
 }
 
-/// What the user would see change after an action, in a few reads: the app's key window and
-/// focused element, how many windows it has, the key window's title and child count, and the
-/// focused element's value. Some changes post no notification; this still moves.
 func settleFingerprint(_ pid: pid_t) -> [String] {
     let app = AXUIElementCreateApplication(pid)
     guard let v = axMany(app, [kAXFocusedWindowAttribute, kAXFocusedUIElementAttribute, kAXWindowsAttribute]) else { return [] }
@@ -2366,9 +1983,6 @@ func settleFingerprint(_ pid: pid_t) -> [String] {
     return out
 }
 
-/// Returns how long it waited. Settled = no notification for 30 ms and nothing the user would see
-/// (settleFingerprint) changed for 60 ms; never longer than 800 ms. `long`: after Return or a menu
-/// command (a form sends, a dialog comes up): up to 2 s, and at least 300 ms if the app said nothing.
 func settle(pid: pid_t, long: Bool = false) -> Double {
     let t0 = nowMs()
     guard observer(for: pid) != nil else { usleep(long ? 300_000 : 60_000); return nowMs() - t0 }
@@ -2391,16 +2005,10 @@ func settle(pid: pid_t, long: Bool = false) -> Double {
     return nowMs() - t0
 }
 
-// ───────────────────────── windows an action opened ─────────────────────────
-// A dialog, sheet or panel that came up in answer to an action is named with its buttons, so the
-// caller can answer it at once instead of reading the screen again to find out.
-
-/// The app's windows and the sheets on them.
 func windowsAndSheets(_ pid: pid_t) -> [AXUIElement] {
     appWindows(pid).flatMap { w in [w] + axChildren(w).filter { axString($0, kAXRoleAttribute) == "AXSheet" } }
 }
 
-/// Up to `limit` names of the plain buttons in a window (not its close/minimise/zoom buttons).
 func buttonNames(_ root: AXUIElement, limit: Int = 8) -> [String] {
     var out: [String] = []
     var stack = [(root, 0)], seen = 0
@@ -2417,7 +2025,6 @@ func buttonNames(_ root: AXUIElement, limit: Int = 8) -> [String] {
     return out
 }
 
-/// The windows and sheets in `now` that were not in `before`, each with its title, kind and buttons.
 func openedWindows(_ pid: pid_t, before: [AXUIElement]) -> [[String: Any]] {
     windowsAndSheets(pid).filter { w in !before.contains { CFEqual($0, w) } }.prefix(4).compactMap { w in
         let role = axString(w, kAXRoleAttribute) ?? ""
@@ -2432,9 +2039,6 @@ func openedWindows(_ pid: pid_t, before: [AXUIElement]) -> [[String: Any]] {
     }
 }
 
-/// Waits for the app to change (any of its AX notifications), then for it to go quiet; at most
-/// `ms`. A wait for something to come up reads the screen when the app says it changed, not on a
-/// clock. Some changes post nothing, so the caller reads again after a timeout too.
 func awaitChange(pid: pid_t, ms: Double) -> Bool {
     let t0 = nowMs()
     guard observer(for: pid) != nil else { usleep(UInt32(min(ms, 120) * 1000)); return false }
@@ -2445,11 +2049,8 @@ func awaitChange(pid: pid_t, ms: Double) -> Bool {
     return true
 }
 
-// ───────────────────────── launch (hidden, no activation) ─────────────────────────
-
 func appURL(_ name: String) -> URL? {
     let ws = NSWorkspace.shared
-    // a bundle by its path (a test build in a scratch folder): only if it is there
     if name.contains("/") || name.hasSuffix(".app") {
         let url = URL(fileURLWithPath: (name as NSString).expandingTildeInPath).standardizedFileURL
         if name.contains("/") || FileManager.default.fileExists(atPath: url.path) {
@@ -2457,14 +2058,10 @@ func appURL(_ name: String) -> URL? {
         }
     }
     if let u = ws.urlForApplication(withBundleIdentifier: name) { return u }
-    // an app already open, wherever it was opened from (Downloads, a build folder)
     if let u = runningAppByName(name) { return u }
-    // locate by name (never some other app: a name that matches nothing is "not found")
     return findAppByName(name)
 }
 
-/// A running app the name or bundle id names, any case: its bundle, for an app open from
-/// outside the usual app folders.
 func runningAppByName(_ name: String) -> URL? {
     let want = name.lowercased().replacingOccurrences(of: ".app", with: "")
     return NSWorkspace.shared.runningApplications.first { app in
@@ -2478,10 +2075,8 @@ func launchHidden(_ name: String, hide: Bool, completion: @escaping (pid_t?, Str
     let ws = NSWorkspace.shared
     guard let appURL = appURL(name) else { completion(nil, "app not found"); return }
     let cfg = NSWorkspace.OpenConfiguration()
-    cfg.activates = false          // never bring it to the front (keeps the user's focus)
+    cfg.activates = false
     cfg.addsToRecentItems = false
-    // Hidden: nothing on the user's screen. The AX tree and actions work on a hidden app;
-    // captures and events show it for a moment (ensureDrawn), behind the user's windows.
     cfg.hides = hide
     ws.openApplication(at: appURL, configuration: cfg) { app, err in
         if let app = app { completion(app.processIdentifier, nil) }
@@ -2489,7 +2084,6 @@ func launchHidden(_ name: String, hide: Bool, completion: @escaping (pid_t?, Str
     }
 }
 
-/// The frontmost app's focused window and where it is.
 struct HeldFrame { let window: AXUIElement; let origin: CGPoint; let size: CGSize; let id: CGWindowID }
 
 func axPoint(_ el: AXUIElement, _ attr: String) -> CGPoint? {
@@ -2505,16 +2099,12 @@ func axSize(_ el: AXUIElement) -> CGSize? {
     return AXValueGetValue(val as! AXValue, .cgSize, &s) ? s : nil
 }
 
-/// The on-screen bounds the window server shows for a window: under Stage Manager a window
-/// in the side strip shows as a small thumbnail there, while AX still reports its real frame.
 func cgBounds(_ id: CGWindowID) -> CGRect? {
     guard let info = (CGWindowListCopyWindowInfo([.optionIncludingWindow], id) as? [[String: Any]])?.first,
           let b = info[kCGWindowBounds as String] as? NSDictionary else { return nil }
     return CGRect(dictionaryRepresentation: b)
 }
 
-/// The front app's focused window, held only while it is on stage at its real size (its window
-/// server bounds match its AX frame): a frame read off a Stage Manager thumbnail is never held.
 func frontWindowFrame() -> HeldFrame? {
     guard let front = NSWorkspace.shared.frontmostApplication else { return nil }
     let app = AXUIElementCreateApplication(front.processIdentifier)
@@ -2526,10 +2116,6 @@ func frontWindowFrame() -> HeldFrame? {
     return HeldFrame(window: el, origin: o, size: s, id: id)
 }
 
-/// Watch the held window for a moment after a launch; if it was moved or resized, put it back.
-/// If Stage Manager took it into the strip (its window server bounds are a thumbnail now), its
-/// AX frame is not touched: resizing a window in the strip fights Stage Manager and leaves it
-/// half out. That is a stage switch, and restoreUserStage brings the user's stage back.
 func keepFrame(_ h: HeldFrame) {
     let moved = { () -> Bool in
         guard let o = axPoint(h.window, kAXPositionAttribute), let s = axSize(h.window) else { return false }
@@ -2543,7 +2129,6 @@ func keepFrame(_ h: HeldFrame) {
         usleep(100_000)
         if staged() { return }
         if moved() {
-            // let the arrangement finish, then restore size first (a smaller window can always move)
             usleep(250_000)
             if staged() { return }
             var size = h.size, origin = h.origin
@@ -2555,16 +2140,12 @@ func keepFrame(_ h: HeldFrame) {
     }
 }
 
-/// An app by the name the user knows it by: its file name, bundle name or display name, in
-/// the user's languages too ("카카오톡" as well as "KakaoTalk"), any case, in the usual app
-/// folders and the user's own (where Safari and Chrome put web apps the user made).
 func findAppByName(_ name: String) -> URL? {
     let fm = FileManager.default
     let want = name.lowercased().replacingOccurrences(of: ".app", with: "")
     let home = fm.homeDirectoryForCurrentUser.path
     var dirs = ["/System/Applications", "/Applications", "/System/Applications/Utilities", "/Applications/Utilities",
                 "\(home)/Applications"]
-    // one level of folders inside the user's app folders ("Chrome Apps.localized", a vendor folder)
     for base in ["/Applications", "\(home)/Applications"] {
         for sub in (try? fm.contentsOfDirectory(atPath: base)) ?? [] where !sub.hasSuffix(".app") && !sub.hasPrefix(".") {
             var isDir: ObjCBool = false
@@ -2573,7 +2154,6 @@ func findAppByName(_ name: String) -> URL? {
     }
     let apps = dirs.flatMap { dir in ((try? fm.contentsOfDirectory(atPath: dir)) ?? []).filter { $0.hasSuffix(".app") }
         .map { URL(fileURLWithPath: dir).appendingPathComponent($0) } }
-    // the file name first (as it is spelled on disk), then any name the app goes by
     if let hit = apps.first(where: { $0.deletingPathExtension().lastPathComponent.lowercased() == want }) { return hit }
     return apps.first { url in
         let info = infoPlist(url)
@@ -2582,7 +2162,6 @@ func findAppByName(_ name: String) -> URL? {
     }
 }
 
-/// The app's names in the user's languages, from its InfoPlist.strings or InfoPlist.loctable.
 func localizedAppNames(_ app: URL) -> [String?] {
     let res = app.appendingPathComponent("Contents/Resources")
     var langs: [String] = []
@@ -2597,30 +2176,6 @@ func localizedAppNames(_ app: URL) -> [String?] {
     return tables.flatMap { [$0["CFBundleDisplayName"] as? String, $0["CFBundleName"] as? String] }
 }
 
-// ───────────────────────── background launch (off-screen display) ─────────────────────────
-// The job's apps run on an off-screen display: nothing on the user's screen, nothing in
-// the Dock, focus never taken. An app the user already has open is theirs and is never
-// touched; this path is only for apps the job opens itself.
-//
-//   - One off-screen CGVirtualDisplay (Backdrop) is held for the helper's whole life.
-//     Adding or removing it flickers the Dock once, so it is made once and kept.
-//   - A new process is spawned suspended, assigned to that display's desktop, then
-//     resumed, so its first window opens off-screen — never a flash on the real screen.
-//   - It runs from a copy of the app whose Info.plist is background-only (no Dock tile).
-//     The copy is shaped by the app's kind so the login keychain keeps working:
-//       native   — Info.plist is a copy; everything else, the executable included, is a
-//                  symlink to the real app, so the kernel validates the real signature.
-//       chromium — an APFS clone with the real executable hard-linked and the real
-//                  Info.plist swapped back in the instant the app checks in (a modified
-//                  plist in place during a keychain read is what securityd rejects).
-//       sandboxed— the clone starts with the real plist (so sandbox init validates),
-//                  the background plist is swapped in once the sandbox is on, and the
-//                  real plist swapped back at check-in.
-//     Catalyst / iOS-on-Mac / System apps can't be copied this way: they fall back to
-//     the real app, launched hidden (the earlier launchHidden path), Dock tile and all.
-//   - An app that tries to make itself a Dock app and come forward (some Electron, tao)
-//     is held back by ondra-bgguard.dylib, injected when the app can't enforce it away.
-
 func dbgLog(_ m: String) {
     if ProcessInfo.processInfo.environment["ONDRA_CU_DEBUG"] != nil { FileHandle.standardError.write(redacted("cu: \(m)\n").data(using: .utf8)!) }
 }
@@ -2633,13 +2188,10 @@ func onlineDisplays() -> [CGDirectDisplayID] {
     return Array(ids.prefix(Int(n)))
 }
 
-/// The off-screen display: the one the app holds while it runs, else one made once and held
-/// for the helper's life.
 final class Backdrop {
     static let shared = Backdrop()
     static let queue = DispatchQueue(label: "ondra.backdrop")
     static let serialBase: UInt32 = 0x4f440000
-    /// the display the app holds (`--hold-display`), outside the per-helper slots
     static let heldSerial: UInt32 = serialBase + 0xff
     private var display: CGVirtualDisplay?
     private(set) var displayID: CGDirectDisplayID = 0
@@ -2654,13 +2206,8 @@ final class Backdrop {
         assignFn = unsafeBitCast(dlsym(sky, "SLSProcessAssignToSpace"), to: (@convention(c) (Int32, pid_t, UInt64) -> Int32).self)
     }
 
-    /// Make the display if it isn't up yet. Returns false if it could not be created.
     @discardableResult func ensure(hold: Bool = false) -> Bool {
         if display != nil { return true }
-        // The display the app holds while it runs is shared by every job, so starting or ending
-        // one attaches or drops no display. Either makes macOS leave and re-enter Stage Manager,
-        // and a user's window it remembers elsewhere jumps there and back (it shrinks for a
-        // moment); nothing done to the window beforehand stops that.
         if !hold {
             if displayID != 0, onlineDisplays().contains(displayID) { return true }
             displayID = 0
@@ -2672,26 +2219,17 @@ final class Backdrop {
                 return true
             }
         }
-        // Without it (no app holding one), each helper holds its own display, in a numbered
-        // slot with a fixed serial. The system remembers where a display it has seen goes, so from the
-        // second time on a slot comes up straight in its corner. A display it hasn't seen lands
-        // beside the main one first, and a Dock on that side jumps onto it for a moment (the
-        // Dock flicker users saw when every helper made a new one).
-        // The user's screens' modes before it comes up. macOS brings a display back in the
-        // arrangement it saved for this set of screens, and a saved mirror puts a screen of the
-        // user's in a mirror of this one, at this one's 1920x1200 at 1x (a large monitor blurs).
         let userModes = onlineDisplays().filter { !Backdrop.isOurs($0) }.compactMap { d in CGDisplayCopyDisplayMode(d).map { (d, $0) } }
         let taken = Set(onlineDisplays().filter(Backdrop.isOurs).map { CGDisplaySerialNumber($0) })
         var made: CGVirtualDisplay?
         let serials = hold ? [Backdrop.heldSerial] : (UInt32(0)..<8).map { Backdrop.serialBase + $0 }
         for serial in serials where !taken.contains(serial) {
             let d = CGVirtualDisplayDescriptor()
-            // its own queue: the main thread is often busy with a request
             d.queue = Backdrop.queue; d.name = "Ondra"
             d.maxPixelsWide = 1920; d.maxPixelsHigh = 1200
             d.sizeInMillimeters = CGSize(width: 480, height: 300)
             d.productID = 0x4f44; d.vendorID = 0x1234; d.serialNum = serial
-            guard let v = CGVirtualDisplay(descriptor: d) else { continue } // another helper took it just now
+            guard let v = CGVirtualDisplay(descriptor: d) else { continue }
             let st = CGVirtualDisplaySettings(); st.hiDPI = 0
             st.modes = [CGVirtualDisplayMode(width: 1920, height: 1200, refreshRate: 30)]
             if v.apply(st) { made = v; break }
@@ -2710,11 +2248,6 @@ final class Backdrop {
             CGCompleteDisplayConfiguration(cfg, .permanently)
             dbgLog("display \(v.displayID) came up mirrored or changed a screen's mode; put back")
         }
-        // Its place: above and right of every screen of the user's, touching them only at a
-        // corner; past another job's display if one is there. A window's top never goes above
-        // its screen's menu bar, so no window the user drags or the app moves can reach it (one
-        // dragged off the bottom-right corner lands on a display there). Saved for this set of
-        // displays, so it's already there next time.
         let screens = userDisplayBounds()
         var corner = CGPoint(x: screens.map(\.maxX).max()!, y: screens.map(\.minY).min()! - CGDisplayBounds(v.displayID).height)
         for other in onlineDisplays() where other != v.displayID && Backdrop.isOurs(other) && CGDisplayBounds(other).maxY <= corner.y + CGDisplayBounds(v.displayID).height {
@@ -2727,15 +2260,12 @@ final class Backdrop {
             CGCompleteDisplayConfiguration(cfg, .permanently)
         }
         display = v; displayID = v.displayID
-        // its desktop (space) comes up a moment after the display; nothing can be put on it before
         let t0 = nowMs()
         while spaceID == 0, nowMs() - t0 < 3000 { usleep(20_000) }
         dbgLog("display \(displayID) up, space \(spaceID) after \(Int(nowMs() - t0))ms")
         return true
     }
 
-    /// The current-space id of the off-screen display (recomputed each call: the space id
-    /// changes when displays are reconfigured).
     var spaceID: UInt64 {
         guard displayID != 0, let uuidRef = CGDisplayCreateUUIDFromDisplayID(displayID)?.takeRetainedValue(),
               let uuid = CFUUIDCreateString(nil, uuidRef) as String? else { return 0 }
@@ -2749,14 +2279,11 @@ final class Backdrop {
 
     static func isOurs(_ id: CGDirectDisplayID) -> Bool { CGDisplayVendorNumber(id) == 0x1234 && CGDisplayModelNumber(id) == 0x4f44 }
 
-    /// Is this window frame on the off-screen display?
     func contains(_ frame: CGRect) -> Bool {
         guard displayID != 0 else { return false }
         return CGDisplayBounds(displayID).intersects(frame)
     }
 }
-
-// ───────────────────────── app kind, copies, signing ─────────────────────────
 
 func infoPlist(_ app: URL) -> [String: Any] {
     guard let d = try? Data(contentsOf: app.appendingPathComponent("Contents/Info.plist")),
@@ -2767,7 +2294,6 @@ func infoPlist(_ app: URL) -> [String: Any] {
 func runCapturing(_ path: String, _ args: [String]) -> (out: Data, err: Data, status: Int32) {
     let p = Process(); p.executableURL = URL(fileURLWithPath: path); p.arguments = args
     let o = Pipe(), e = Pipe(); p.standardOutput = o; p.standardError = e
-    // read before wait so a full pipe cannot deadlock
     do { try p.run() } catch { return (Data(), Data(), -1) }
     let od = o.fileHandleForReading.readDataToEndOfFile()
     let ed = e.fileHandleForReading.readDataToEndOfFile()
@@ -2780,8 +2306,6 @@ struct SignFacts { var hardened = false, sandbox = false, disableLibVal = false,
 func signFacts(_ app: URL) -> SignFacts {
     var f = SignFacts()
     let flags = runCapturing("/usr/bin/codesign", ["--display", "--verbose=2", app.path])
-    // codesign prints e.g. "CodeDirectory v=… flags=0x10002(adhoc,runtime) hashes=…" to stderr;
-    // the hardened runtime shows as "runtime" inside the flags=0x…( ) parenthesis.
     if let s = String(data: flags.err, encoding: .utf8), let r = s.range(of: "flags=0x") {
         let after = s[r.upperBound...]
         if let open = after.firstIndex(of: "("), let close = after[open...].firstIndex(of: ")") {
@@ -2804,7 +2328,6 @@ func hasRendererHelper(_ app: URL) -> Bool {
     return false
 }
 
-/// The app a template bundle (a Safari web app) runs under: the system Web App.
 func templateApp(_ app: URL) -> URL? {
     guard let params = infoPlist(app)["LSTemplateApplicationParameters"] as? [String: Any],
           let bid = params["CFBundleIdentifier"] as? String,
@@ -2816,11 +2339,7 @@ func templateApp(_ app: URL) -> URL? {
 func detectKind(_ app: URL) -> AppKind {
     if app.path.hasPrefix("/System/") { return .fallback }
     let info = infoPlist(app)
-    // Catalyst and iOS-on-Mac apps crash libsecinit on a swapped plist and take their type
-    // from LaunchServices; they can't be background-copied.
     if info["UIDeviceFamily"] != nil || (info["LSRequiresIPhoneOS"] as? Bool) == true { return .fallback }
-    // A Safari web app has no program of its own: the system Web App runs it, as a regular app
-    // only (a changed copy of either bundle is refused as damaged, with an alert).
     if (info["LSTemplateApplication"] as? Bool) == true { return .fallback }
     let s = signFacts(app)
     if s.sandbox { return .sandboxed }
@@ -2828,14 +2347,11 @@ func detectKind(_ app: URL) -> AppKind {
     return .native
 }
 
-/// Non-hardened apps honor DYLD_INSERT_LIBRARIES; hardened apps only with both the
-/// dyld-environment and library-validation exceptions. Otherwise the guard can't load.
 func guardEligible(_ app: URL) -> Bool {
     let f = signFacts(app)
     return f.hardened ? (f.allowDyldEnv && f.disableLibVal) : true
 }
 
-/// The injected guard dylib: a path the app passes in, else a file next to this helper.
 func guardDylibPath() -> String? {
     if let p = ProcessInfo.processInfo.environment["ONDRA_COMPUTER_HOST_GUARD"], FileManager.default.fileExists(atPath: p) { return p }
     let beside = URL(fileURLWithPath: CommandLine.arguments[0]).deletingLastPathComponent().appendingPathComponent("ondra-bgguard.dylib")
@@ -2844,8 +2360,6 @@ func guardDylibPath() -> String? {
 
 struct Copy { let url: URL; let exe: String; let plist: String; let origPlist: String }
 
-/// Where background copies live. ONDRA_CU_CACHE_DIR moves it (tests, so their orphan sweep
-/// never meets a real job's copies).
 func cacheAppsDir() -> URL {
     let override = ProcessInfo.processInfo.environment["ONDRA_CU_CACHE_DIR"].flatMap { $0.hasPrefix("/") ? $0 : nil }
     let base = override.map { URL(fileURLWithPath: $0, isDirectory: true) } ?? URL(fileURLWithPath: NSHomeDirectory())
@@ -2880,7 +2394,6 @@ func buildCopy(_ app: URL, kind: AppKind) throws -> Copy {
         }
         try fm.copyItem(at: contents.appendingPathComponent("Info.plist"), to: copyContents.appendingPathComponent("Info.plist"))
     } else {
-        // APFS clone, then hard-link the real executable over the cloned one
         let cp = runCapturing("/bin/cp", ["-c", "-R", app.path, cacheAppsDir().path])
         if cp.status != 0 { throw ActError.message("COPY_FAILED", "could not clone the app") }
         let realExe = contents.appendingPathComponent("MacOS/\(exeName)").path
@@ -2890,29 +2403,20 @@ func buildCopy(_ app: URL, kind: AppKind) throws -> Copy {
     }
     let plist = copyContents.appendingPathComponent("Info.plist").path
     let origPlist = contents.appendingPathComponent("Info.plist").path
-    // native: the background plist stays (the real signature is validated via the symlink).
-    // chromium: start background, swap the real one back at check-in.
-    // sandboxed: start real, swap background in once sandboxed, real back at check-in.
     if kind == .native || kind == .chromium { setBackgroundOnly(plist) }
     return Copy(url: copy, exe: copyContents.appendingPathComponent("MacOS/\(exeName)").path, plist: plist, origPlist: origPlist)
 }
-
-// ───────────────────────── spawn, swap, assign ─────────────────────────
 
 private let csLib = dlopen("/System/Library/Frameworks/CoreServices.framework/CoreServices", RTLD_NOW)
 private let asnForPid = unsafeBitCast(dlsym(csLib, "_LSASNCreateWithPid"), to: (@convention(c) (CFAllocator?, pid_t) -> Unmanaged<CFTypeRef>?).self)
 private let lsInfoItem = unsafeBitCast(dlsym(csLib, "_LSCopyApplicationInformationItem"), to: (@convention(c) (Int32, CFTypeRef, CFString) -> Unmanaged<CFTypeRef>?).self)
 private let sbCheck = unsafeBitCast(dlsym(UnsafeMutableRawPointer(bitPattern: -2), "sandbox_check"), to: (@convention(c) (pid_t, UnsafePointer<CChar>?, Int32) -> Int32).self)
 
-/// The app has registered with LaunchServices (its NSApplication is up): the moment it
-/// is safe to swap the real Info.plist back, well before it reads the keychain.
 func checkedInType(_ pid: pid_t) -> String? {
     guard let asn = asnForPid(nil, pid)?.takeRetainedValue() else { return nil }
     return lsInfoItem(-2, asn, "ApplicationType" as CFString)?.takeRetainedValue() as? String
 }
 
-/// A background app the helper is driving. Holds the copy to clean up and, for Chromium,
-/// the private DevTools pipe used for text the page's own editor would otherwise drop.
 final class BgApp {
     let pid: pid_t
     let realURL: URL
@@ -2936,16 +2440,12 @@ func isLaunchedReal(_ pid: pid_t) -> Bool { bgLock.lock(); defer { bgLock.unlock
 func isOffscreenApp(_ pid: pid_t) -> Bool { bgLock.lock(); defer { bgLock.unlock() }; return offscreenApps.contains(pid) }
 func bgApp(_ pid: pid_t) -> BgApp? { bgLock.lock(); defer { bgLock.unlock() }; return bgApps[pid] }
 
-/// Spawn the copy suspended, assign it to the off-screen desktop, resume it, and run the
-/// plist swap for its kind until it has checked in and a window is up (or a timeout).
 func launchBackground(real: URL, copy: Copy, kind: AppKind, guardDylib: String?) -> BgApp? {
     let bd = Backdrop.shared
     guard bd.ensure() else { return nil }
-    // a copy an earlier helper left running (it crashed, or an old bug) goes first
     reapOrphanCopies()
     var env = ["HOME=\(NSHomeDirectory())", "USER=\(NSUserName())", "PATH=/usr/bin:/bin:/usr/sbin:/sbin", "TMPDIR=\(NSTemporaryDirectory())"]
     let guarded = guardDylib != nil
-    // the guard keeps every window of the app (floating panels too) on this display
     if let g = guardDylib { env.append("DYLD_INSERT_LIBRARIES=\(g)"); env.append("ONDRA_CU_BACKDROP=\(bd.displayID)") }
 
     let disclaim = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "responsibility_spawnattrs_setdisclaim").map {
@@ -2961,7 +2461,6 @@ func launchBackground(real: URL, copy: Copy, kind: AppKind, guardDylib: String?)
     posix_spawn_file_actions_addopen(&fa, 1, appErr, O_WRONLY | O_CREAT | O_TRUNC, 0o644)
     posix_spawn_file_actions_adddup2(&fa, 1, 2)
 
-    // Chromium apps get a private DevTools pipe (fd 3 in, fd 4 out) for text the page drops.
     var toApp: [Int32] = [-1, -1], fromApp: [Int32] = [-1, -1]
     var argv: [UnsafeMutablePointer<CChar>?] = [strdup(copy.exe)]
     if kind == .chromium {
@@ -2973,8 +2472,6 @@ func launchBackground(real: URL, copy: Copy, kind: AppKind, guardDylib: String?)
     argv.append(nil)
     let envp: [UnsafeMutablePointer<CChar>?] = env.map { strdup($0) } + [nil]
 
-    // sandboxed: begin with the real plist; stage both the background plist and a fresh
-    // copy of the real one to swap at the right moments.
     let bgStage = copy.plist + ".bg", origStage = copy.plist + ".orig"
     let reverseSwap = kind == .sandboxed
     if reverseSwap {
@@ -3014,7 +2511,6 @@ func launchBackground(real: URL, copy: Copy, kind: AppKind, guardDylib: String?)
             return nil
         }
         bd.assign(pid, to: space)
-        // give it a moment after check-in for its first window to open on the off-screen desktop
         if restored, onScreenWindows(pid) > 0, nowMs() - t0 - checkinMs > 400 { break }
         usleep(restored ? 20_000 : (swappedIn ? 200 : 20))
     }
@@ -3026,11 +2522,6 @@ func launchBackground(real: URL, copy: Copy, kind: AppKind, guardDylib: String?)
     return app
 }
 
-// ───────────────────────── private DevTools pipe (Chromium text input) ─────────────────────────
-// The off-screen window is never key, so its page is unfocused and editors like Slate drop
-// key events, and the user's input method can leave half-composed text. Committed text and
-// Return go straight to the page over the private pipe instead.
-
 func cdpSend(_ app: BgApp, _ method: String, _ params: [String: Any], session: Bool = true) -> [String: Any]? {
     guard app.cdpIn >= 0 else { return nil }
     app.cdpSeq += 1
@@ -3040,7 +2531,6 @@ func cdpSend(_ app: BgApp, _ method: String, _ params: [String: Any], session: B
     guard var data = try? JSONSerialization.data(withJSONObject: msg) else { return nil }
     data.append(0)
     _ = data.withUnsafeBytes { write(app.cdpIn, $0.baseAddress, data.count) }
-    // read NUL-delimited replies until the matching id (skipping events), with a deadline
     let deadline = nowMs() + 3000
     var tmp = [UInt8](repeating: 0, count: 65536)
     while nowMs() < deadline {
@@ -3059,7 +2549,6 @@ func cdpSend(_ app: BgApp, _ method: String, _ params: [String: Any], session: B
     return nil
 }
 
-/// Attach to the app's page and turn on focus emulation, once.
 func cdpEnsureAttached(_ app: BgApp) -> Bool {
     if app.cdpSession != nil { return true }
     guard let targets = cdpSend(app, "Target.getTargets", [:], session: false),
@@ -3075,7 +2564,6 @@ func cdpEnsureAttached(_ app: BgApp) -> Bool {
     return true
 }
 
-/// Commit text into whatever the page has focused (the model clicked the field first).
 func cdpInsertText(_ app: BgApp, _ text: String) -> Bool {
     guard cdpEnsureAttached(app) else { return false }
     return cdpSend(app, "Input.insertText", ["text": text]) != nil
@@ -3088,9 +2576,6 @@ func cdpEnter(_ app: BgApp) -> Bool {
     return cdpSend(app, "Input.dispatchKeyEvent", down) != nil && cdpSend(app, "Input.dispatchKeyEvent", up) != nil
 }
 
-// ───────────────────────── cleanup ─────────────────────────
-
-/// Unregister a copy and its nested helper .app bundles from LaunchServices, then delete it.
 func teardownCopy(_ copy: URL) {
     let lsregister = "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
     var bundles = [copy]
@@ -3101,14 +2586,8 @@ func teardownCopy(_ copy: URL) {
     try? FileManager.default.removeItem(at: copy)
 }
 
-/// How long a background copy gets to quit on its own before it is killed. Some apps ignore
-/// SIGTERM and refuse to quit (an unsaved-changes prompt); the copy is the job's, so it goes.
 let quitGraceMs = 1200.0
 
-/// End processes: ask each to quit (a quit Apple event and SIGTERM), all at once; after the
-/// grace, SIGKILL whatever is left and wait for it to go. `alive` says whether a pid is still
-/// the process meant (and reaps it when it is a child of ours), so a pid reused by another
-/// process is never signalled.
 func endProcesses(_ pids: [pid_t], alive: (pid_t) -> Bool) {
     var left = pids.filter(alive)
     guard !left.isEmpty else { return }
@@ -3122,19 +2601,13 @@ func endProcesses(_ pids: [pid_t], alive: (pid_t) -> Bool) {
     while !left.isEmpty, nowMs() - t1 < 2000 { usleep(20_000); left = left.filter(alive) }
 }
 
-/// A process this helper spawned is still running (a zombie is reaped here, and counts as gone;
-/// one already reaped elsewhere is no longer ours).
 func childAlive(_ pid: pid_t) -> Bool {
     var st: Int32 = 0
     return waitpid(pid, &st, WNOHANG) == 0
 }
 
-/// Terminate a background app the job opened, and clean up its copy.
 func releaseBackground(_ pid: pid_t) { releaseBackgrounds([pid]) }
 
-/// Several at once. Each stays in bgApps until it is really gone, so if the helper is told to
-/// stop while one is still being waited for, its exit path (releaseAllBackground) still sees
-/// it and kills it, instead of exiting and leaving it running on the user's screen.
 func releaseBackgrounds(_ pids: [pid_t]) {
     bgLock.lock()
     let apps = pids.compactMap { bgApps[$0] }
@@ -3157,20 +2630,9 @@ func releaseBackgrounds(_ pids: [pid_t]) {
 func releaseAllBackground() {
     bgLock.lock(); let pids = Array(bgApps.keys); let real = Array(launchedApps.union(offscreenApps)); bgLock.unlock()
     releaseBackgrounds(pids)
-    // a real app the job opened is quit before the display goes away
     DispatchQueue.concurrentPerform(iterations: real.count) { releaseReal(real[$0]) }
 }
 
-// ───────────────────────── orphaned copies ─────────────────────────
-// A copy runs as this helper's child, so when a helper is gone (it crashed, was killed, or an
-// older build exited while a copy was still quitting) its copies are reparented to launchd and
-// nobody will ever stop them: they stay on the user's screen once the off-screen display goes.
-// Found by the program they run (a path inside the copies folder, never a name) and their
-// parent (launchd), so a copy another live helper is driving, and the user's real apps, are
-// never touched.
-
-/// The path the process was started with (exec path from KERN_PROCARGS2). For a copy this is
-/// the path inside the copies folder even when its executable is a symlink to the real app's.
 func execPath(_ pid: pid_t) -> String? {
     var mib: [Int32] = [CTL_KERN, KERN_PROCARGS2, pid]
     var size = 0
@@ -3182,13 +2644,11 @@ func execPath(_ pid: pid_t) -> String? {
     return i > 4 ? String(decoding: buf[4..<i], as: UTF8.self) : nil
 }
 
-/// The folder background copies run from, as the path a process's executable shows (both spellings).
 func copyDirs() -> [String] {
     let dir = cacheAppsDir()
     return Array(Set([dir.path, dir.resolvingSymlinksInPath().path].map { $0.hasSuffix("/") ? $0 : $0 + "/" }))
 }
 
-/// A background copy a job runs, whichever helper started it.
 func isJobCopy(_ pid: pid_t) -> Bool {
     guard let exe = execPath(pid) else { return false }
     return copyDirs().contains { exe.hasPrefix($0) }
@@ -3202,7 +2662,6 @@ func isOrphanCopy(_ pid: pid_t, under dirs: [String]) -> Bool {
     return dirs.contains { exe.hasPrefix($0) }
 }
 
-/// Kill every orphaned copy. Returns how many there were.
 @discardableResult func reapOrphanCopies() -> Int {
     let dirs = copyDirs()
     let me = getpid()
@@ -3213,9 +2672,6 @@ func isOrphanCopy(_ pid: pid_t, under dirs: [String]) -> Bool {
     return orphans.count
 }
 
-/// A real app the job opened: quit it, so its Dock tile stops showing it running. If the user
-/// has since brought it to the front it is theirs and stays; if it doesn't quit (a question
-/// about unsaved work), it is hidden instead.
 func releaseReal(_ pid: pid_t) {
     bgLock.lock(); let launched = launchedApps.remove(pid) != nil; offscreenApps.remove(pid); bgLock.unlock()
     guard let app = NSRunningApplication(processIdentifier: pid), !app.isTerminated else { return }
@@ -3229,16 +2685,7 @@ func releaseReal(_ pid: pid_t) {
     app.hide()
 }
 
-// ───────────────────────── real app, off-screen ─────────────────────────
-// Apps that can't run from a background copy (Safari web apps, Catalyst, App Store, system
-// apps) run as the real app: a regular app, so its Dock tile shows it running. It is still kept
-// off the user's screen: launched hidden, caught the moment its process exists and put on the
-// off-screen desktop before its first window, then shown there, so its windows are drawn at
-// full size (not a Stage Manager thumbnail) and pointer and key events reach them.
-
-/// real apps the job showed on the off-screen display
 var offscreenApps: Set<pid_t> = []
-/// real apps the job opened (not ones the user already had open): quit on release
 var launchedApps: Set<pid_t> = []
 
 func allPids() -> [pid_t] {
@@ -3253,7 +2700,6 @@ func pidPath(_ pid: pid_t) -> String? {
     return proc_pidpath(pid, &b, UInt32(b.count)) > 0 ? String(cString: b) : nil
 }
 
-/// The arguments a process was started with (KERN_PROCARGS2).
 func processArgs(_ pid: pid_t) -> [String] {
     var mib: [Int32] = [CTL_KERN, KERN_PROCARGS2, pid]
     var size = 0
@@ -3262,8 +2708,8 @@ func processArgs(_ pid: pid_t) -> [String] {
     guard sysctl(&mib, 3, &buf, &size, nil, 0) == 0 else { return [] }
     let argc = Int(buf.withUnsafeBytes { $0.load(as: Int32.self) })
     var i = 4
-    while i < size, buf[i] != 0 { i += 1 }        // the executable path
-    while i < size, buf[i] == 0 { i += 1 }        // padding
+    while i < size, buf[i] != 0 { i += 1 }
+    while i < size, buf[i] == 0 { i += 1 }
     var args: [String] = []
     while args.count < argc, i < size {
         let start = i
@@ -3273,7 +2719,6 @@ func processArgs(_ pid: pid_t) -> [String] {
     return args
 }
 
-/// The program an app runs as: its own executable, or the system Web App for a Safari web app.
 func runningExecutable(_ app: URL) -> String? {
     let exe = (infoPlist(app)["LSTemplateApplication"] as? Bool) == true
         ? templateApp(app).flatMap { Bundle(url: $0)?.executablePath }
@@ -3281,8 +2726,6 @@ func runningExecutable(_ app: URL) -> String? {
     return exe.map { URL(fileURLWithPath: $0).resolvingSymlinksInPath().path }
 }
 
-/// Watches for the process LaunchServices starts for `exe` and, the moment it exists, stops it,
-/// assigns it to the off-screen desktop and lets it go on; keeps it there while it starts.
 final class LaunchCatcher {
     private let lock = NSLock()
     private var _caught: pid_t = 0
@@ -3298,8 +2741,6 @@ final class LaunchCatcher {
                 lock.lock(); let stop = stopped; lock.unlock()
                 if stop { return }
                 for p in allPids() where !seen.contains(p) {
-                    // launchd forks, then xpcproxy, then the app's program replaces it (same pid):
-                    // keep looking at a pid until it is something else
                     guard let path = pidPath(p) else { continue }
                     if path == "/sbin/launchd" || path == "/usr/libexec/xpcproxy" { continue }
                     seen.insert(p)
@@ -3308,7 +2749,6 @@ final class LaunchCatcher {
                     kill(p, SIGSTOP); Backdrop.shared.assign(p, to: space); kill(p, SIGCONT)
                     lock.lock(); _caught = p; lock.unlock()
                     dbgLog("catcher: \(p) after \(Int(nowMs() - t0))ms, space \(space), windows \(layer0Windows(p).count)")
-                    // keep it there while it starts (its first windows)
                     let c0 = nowMs()
                     while nowMs() - c0 < 3000, kill(p, 0) == 0 {
                         Backdrop.shared.assign(p, to: space)
@@ -3324,7 +2764,6 @@ final class LaunchCatcher {
     func stop() { lock.lock(); stopped = true; lock.unlock() }
 }
 
-/// The app's normal windows (hidden ones too) and where they are.
 func layer0Windows(_ pid: pid_t) -> [CGRect] {
     ((CGWindowListCopyWindowInfo([.optionAll], kCGNullWindowID) as? [[String: Any]]) ?? []).compactMap { w in
         guard (w[kCGWindowOwnerPID as String] as? Int32) == pid, (w[kCGWindowLayer as String] as? Int) == 0,
@@ -3334,9 +2773,7 @@ func layer0Windows(_ pid: pid_t) -> [CGRect] {
     }
 }
 
-/// Show a hidden real app the catcher put off-screen, only once every window of it is there.
 func showOffscreen(_ pid: pid_t) -> Bool {
-    // its windows open where it last left them and move to the off-screen desktop a moment later
     let t0 = nowMs()
     var wins = layer0Windows(pid)
     while wins.isEmpty || !wins.allSatisfy({ Backdrop.shared.contains($0) }), nowMs() - t0 < 3000 {
@@ -3350,9 +2787,6 @@ func showOffscreen(_ pid: pid_t) -> Bool {
     return true
 }
 
-/// A window the user's own app left on the off-screen display (apps remember their frame):
-/// move it back onto the main display so the user can see it. Never touches a background app
-/// the job is running.
 func rescueStrayWindows() {
     let main = CGDisplayBounds(CGMainDisplayID())
     let infos = (CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]]) ?? []
@@ -3360,8 +2794,6 @@ func rescueStrayWindows() {
     for w in infos {
         guard (w[kCGWindowLayer as String] as? Int) == 0,
               let owner = w[kCGWindowOwnerPID as String] as? pid_t, !seen.contains(owner),
-              // never the helper's own pointer window: setting its frame over AX from this thread
-              // is AppKit off the main thread, and the helper crashes (leaving its copies behind)
               owner != getpid(),
               bgApp(owner) == nil, !isOffscreenApp(owner),
               let b = w[kCGWindowBounds as String] as? [String: CGFloat],
@@ -3381,14 +2813,6 @@ func rescueStrayWindows() {
     }
 }
 
-// ───────────────────────── out of sight ─────────────────────────
-// An app the job opens is launched hidden: no window on the user's screen, no Stage Manager
-// switch, nothing in its strip. Accessibility reads and acts on a hidden app all the same. Only
-// what needs the window drawn shows it, without activating it: a capture (`look`) and pointer or
-// key events. It is hidden again right after, and stays hidden when the job is done; the user
-// brings it up from the Dock or ⌘Tab, which shows it as usual.
-
-/// apps shown for a capture or events, to hide again after
 var shownFor: Set<pid_t> = []
 let shownLock = NSLock()
 
@@ -3397,16 +2821,14 @@ func onScreenWindows(_ pid: pid_t) -> Int {
         .filter { ($0[kCGWindowOwnerPID as String] as? Int32) == pid && ($0[kCGWindowLayer as String] as? Int) == 0 }.count
 }
 
-/// Draw a hidden app's windows (behind the user's, never activated) for what needs them drawn.
 func ensureDrawn(_ pid: pid_t) {
     guard let app = NSRunningApplication(processIdentifier: pid), app.isHidden else { return }
     shownLock.lock(); shownFor.insert(pid); shownLock.unlock()
     app.unhide()
     for _ in 0..<40 where onScreenWindows(pid) == 0 { usleep(25_000) }
-    usleep(120_000) // its first frame
+    usleep(120_000)
 }
 
-/// Hide again what ensureDrawn showed (not an app the user brought up meanwhile: that one is theirs).
 func hideAgain(_ pid: pid_t) {
     shownLock.lock(); let was = shownFor.remove(pid) != nil; shownLock.unlock()
     guard was, let app = NSRunningApplication(processIdentifier: pid), !app.isActive else { return }
@@ -3417,8 +2839,6 @@ func hideAllAgain() {
     shownLock.lock(); let pids = shownFor; shownLock.unlock()
     for pid in pids { hideAgain(pid) }
 }
-
-// ───────────────────────── request handling ─────────────────────────
 
 let map = AXMap()
 
@@ -3437,8 +2857,6 @@ struct PendingApproval {
 var selectedTarget: ApprovalTarget?
 var targetChoices: [String: ApprovalTarget] = [:]
 var pendingApproval: PendingApproval?
-// A reveal toggle can put a password anywhere in the window. Once a sensitive
-// screen is observed, this helper returns no more pixels, including after resume.
 var capturesRestricted = false
 
 func appWindows(_ pid: pid_t) -> [AXUIElement] {
@@ -3454,8 +2872,6 @@ func targetIsLive(_ target: ApprovalTarget) -> Bool {
     appWindows(target.pid).contains { CFEqual($0, target.window) } && containsElement(target.window, target.root)
 }
 func securityProcess(_ pid: pid_t) -> Bool {
-    // Non-regular agents with windows must be explicitly confirmed, even when
-    // started through the ordinary app path rather than selected as an approval.
     if bgApp(pid) != nil { return false }
     return NSRunningApplication(processIdentifier: pid)?.activationPolicy != .regular
 }
@@ -3486,15 +2902,12 @@ func wasSecureField(_ el: AXUIElement, pid: pid_t? = nil) -> Bool {
     }
 }
 
-// Safety does not use the clipped, depth-limited tree sent to the model. An
-// unreadable or oversized AX subtree cannot establish that a window is ordinary.
 func windowSensitivity(pid: pid_t, window: AXUIElement) -> WindowSensitivity {
     secureWindows.removeAll { !targetIsLive($0) }
     secureFields.removeAll { !targetIsLive($0.target) }
     let remembered = secureWindows.contains(where: { $0.pid == pid && CFEqual($0.window, window) })
     var remaining = 20000
     func scan(_ el: AXUIElement, depth: Int) -> WindowSensitivity {
-        // role, subrole, modal and children in one round trip (single reads where the app has no batch)
         let many = axMany(el, [kAXRoleAttribute, kAXSubroleAttribute, kAXModalAttribute, kAXChildrenAttribute])
         guard remaining > 0, depth < 200, let role = many.map({ $0[0].value as? String }) ?? axString(el, kAXRoleAttribute) else { return .unknown }
         remaining -= 1
@@ -3519,8 +2932,6 @@ func windowSensitivity(pid: pid_t, window: AXUIElement) -> WindowSensitivity {
         if let m = many { children = m[3].value; error = m[3].error } else { error = AXUIElementCopyAttributeValue(el, kAXChildrenAttribute as CFString, &children) }
         guard error == .success || error == .noValue || error == .attributeUnsupported else { return .unknown }
         if error == .success, children != nil, !(children is [AXUIElement]) { return .unknown }
-        // rows scrolled out of a table's view are neither on screen nor in the tree: they are
-        // scanned once scrolled in, by the read that follows the scroll and comes before any look
         for (_, child) in visibleChildren(el, role: role, children: (children as? [AXUIElement]) ?? []).kids {
             let next = scan(child, depth: depth + 1)
             if next.rawValue > result.rawValue { result = next }
@@ -3531,8 +2942,6 @@ func windowSensitivity(pid: pid_t, window: AXUIElement) -> WindowSensitivity {
     return result == .unknown ? .unknown : remembered ? .secure : result
 }
 
-// Focus can change while the user answers a card. It is checked separately for
-// keyboard input; it is not part of an AX control's confirmation identity.
 func confirmationTree(_ tree: [String: Any]) -> [String: Any] {
     var result = tree
     result.removeValue(forKey: "focused")
@@ -3557,8 +2966,6 @@ func approvalSnapshot(_ target: ApprovalTarget, _ element: AXUIElement, _ action
         }
         return jsonLine(confirmationTree(subtree(tree) ?? tree))
     }
-    // A password replacement is tied to its field and ancestor labels, not an
-    // unrelated clock or spinner elsewhere in the login window.
     var path: [[String: Any]] = []
     var current: AXUIElement? = element
     for _ in 0..<200 {
@@ -3576,9 +2983,7 @@ func handle(_ req: [String: Any]) -> [String: Any] {
     let id = req["id"]
     guard let op = req["op"] as? String else { return fail(id, "BAD_REQUEST", "missing op") }
     if !["commit-approval", "prepare"].contains(op) { pendingApproval = nil }
-    // release answers without it: reading the user's app over AX can be slow when it is busy
     let before: [String: Any] = op == "release" ? ["frontmostPid": NSWorkspace.shared.frontmostApplication.map { Int($0.processIdentifier) } ?? -1] : environment()
-    // the user's window that has the keys: if an app the job drives takes the front, they go back to it
     let userWindow = ["act", "commit-approval", "launch"].contains(op)
         ? (before["frontmostPid"] as? Int).flatMap { $0 > 0 ? appKeyWindow(pid_t($0)) : nil } : nil
 
@@ -3596,19 +3001,14 @@ func handle(_ req: [String: Any]) -> [String: Any] {
         if let host = hostAppPID, NSRunningApplication(processIdentifier: host)?.bundleURL?.standardizedFileURL == target.standardizedFileURL {
             return fail(id, "HOST_APP_REFUSED", "the app that owns the confirmation cannot be controlled")
         }
-        // an app the user already has open is theirs; we never make a second background copy of it
         let running = Set(NSWorkspace.shared.runningApplications.compactMap { $0.bundleURL?.standardizedFileURL })
         let alreadyOpen = running.contains(target.standardizedFileURL)
         let aboveAtLaunch = pidsAboveFront()
-        // Stage Manager makes room for a window that opens behind: the user's own front window
-        // is pushed aside and shrunk. Its frame is noted now and put back once the launch settles.
         let held = frontWindowFrame()
         let t0 = nowMs()
         var pid: pid_t?
         var mode = "hidden"
         var launchErr: String?
-        // Off-screen background copy: no Dock tile, no window on the user's screen, keychain kept.
-        // Catalyst/iOS/System apps, and an app the user already runs, fall back to the real app.
         let kind = alreadyOpen ? AppKind.fallback : detectKind(target)
         if kind != .fallback {
             do {
@@ -3622,16 +3022,12 @@ func handle(_ req: [String: Any]) -> [String: Any] {
             } catch ActError.message(_, let m) { launchErr = m } catch { launchErr = "\(error)" }
         }
         if pid == nil {
-            // the real app, hidden and never activated (its Dock tile may show)
             let hide = !alreadyOpen && ((req["hide"] as? Bool) ?? true)
-            // catch its process as it starts and put it on the off-screen desktop
             var catcher: LaunchCatcher?
             if hide, Backdrop.shared.ensure(), let exe = runningExecutable(target) {
                 let web = (infoPlist(target)["LSTemplateApplication"] as? Bool) == true
                 catcher = LaunchCatcher(exe: exe, mentioning: web ? target.path : nil, space: Backdrop.shared.spaceID)
             }
-            // an app already open is only attached to: opening it again would reopen it, and
-            // macOS brings its windows up over the user's
             if alreadyOpen, let app = NSWorkspace.shared.runningApplications.first(where: {
                 $0.bundleURL?.standardizedFileURL == target.standardizedFileURL }) {
                 pid = app.processIdentifier
@@ -3646,29 +3042,21 @@ func handle(_ req: [String: Any]) -> [String: Any] {
             if let c = catcher {
                 for _ in 0..<40 where c.caught == 0 { usleep(25_000) }
                 c.stop()
-                // its windows opened off-screen: show them there (full size, never on the user's screen)
                 if let p = pid, c.caught == p, showOffscreen(p) { mode = "offscreen" }
             }
             if !alreadyOpen, let p = pid { bgLock.lock(); launchedApps.insert(p); bgLock.unlock() }
         }
         if let held = held { keepFrame(held) }
-        // turning on an app's accessibility (Chromium) or showing its windows can order one up
         if let p = pid {
             askForWebAccessibility(p)
             _ = keepUserWindowOnTop(p, aboveAtLaunch)
-            // a panel the copy put up on the user's display at launch goes off-screen with the rest
             if bgApp(p) != nil { keepOffUserScreen(p) }
         }
-        // an app the user opened themselves may have come up off-screen (apps remember their
-        // frame): put any such window back where the user can see it
         rescueStrayWindows()
-        // the app it started coming to the front (a stage switch under Stage Manager) is undone:
-        // the user's app and its stage come back to the front
         let stageRestored = restoreUserStage(before["frontmostPid"] as? Int, since: t0, window: userWindow)
         let after = environment()
         if let pid = pid {
             let preserved = backgroundPreserved(before, after)
-            // the user's own mouse or keys while the app was starting are theirs, not the launch's
             var result: [String: Any] = ["pid": Int(pid), "path": target.path, "mode": mode, "kind": kind.rawValue, "env": after, "envBefore": before, "backgroundPreserved": preserved]
             if let r = stageRestored { result["stageRestored"] = r }
             let menus = menuBarTitles(pid)
@@ -3688,7 +3076,6 @@ func handle(_ req: [String: Any]) -> [String: Any] {
         guard app.processIdentifier != hostAppPID else { return fail(id, "HOST_APP_REFUSED", "the app that owns the confirmation cannot be controlled") }
         var choices: [[String: Any]] = []
         for window in appWindows(app.processIdentifier) {
-            // Sheets are selected as their own AX root; every operation uses that root.
             let sheets = axChildren(window).filter { axString($0, kAXRoleAttribute) == "AXSheet" }
             for root in sheets.isEmpty ? [window] : sheets {
                 let ref = UUID().uuidString
@@ -3759,7 +3146,6 @@ func handle(_ req: [String: Any]) -> [String: Any] {
         pendingApproval = nil
         return ok(id, ["cancelled": true])
     case "secrets":
-        // saved since it started: hidden from then on, and only then fillable
         var next = secrets
         for (name, value) in req["values"] as? [String: String] ?? [:] where !value.isEmpty { next[name] = value }
         guard let pattern = secretRegex(Array(next.values)) else { return fail(id, "SECRET_UNAVAILABLE", "the new secret could not be hidden; nothing changed") }
@@ -3828,7 +3214,7 @@ func handle(_ req: [String: Any]) -> [String: Any] {
             return fail(id, "BAD_REQUEST", "missing pid or action")
         }
         let t0 = nowMs()
-        _ = observer(for: pid_t(pidN)) // register before acting so no notification is missed
+        _ = observer(for: pid_t(pidN))
         CFRunLoopRunInMode(.defaultMode, 0, true)
         axNotifications = 0
         var info: [String: Any] = [:]
@@ -3839,8 +3225,6 @@ func handle(_ req: [String: Any]) -> [String: Any] {
         catch ActError.message(let code, let msg) { _ = watch.stop(); _ = keepUserWindowOnTop(pid_t(pidN), aboveBefore); return fail(id, code, msg) }
         catch { _ = watch.stop(); return fail(id, "ACT_FAILED", "\(error)") }
         var raised = keepUserWindowOnTop(pid_t(pidN), aboveBefore)
-        // settle on the app's own notifications, then re-observe in the same round trip; a Return
-        // or a menu command may send a form or bring a dialog up, which takes longer
         let kind = action["kind"] as? String ?? ""
         let key = (action["key"] as? String ?? "").lowercased()
         let long = kind == "menu" || (kind == "press" && ["return", "enter"].contains(key)) ||
@@ -3854,7 +3238,6 @@ func handle(_ req: [String: Any]) -> [String: Any] {
             info["raisedOverUser"] = true; info["orderRestored"] = r
             raisesOnPointer.insert(pid_t(pidN))
         }
-        // a panel the action made the copy show (a drop panel during a drag) goes off-screen
         if bgApp(pid_t(pidN)) != nil, keepOffUserScreen(pid_t(pidN)) > 0 { info["panelKeptOffScreen"] = true }
 
         let actMs = nowMs() - t0
@@ -3862,19 +3245,15 @@ func handle(_ req: [String: Any]) -> [String: Any] {
         hideAgain(pid_t(pidN))
         var after = environment()
         var extra: [String: Any] = [:]
-        // Some apps bring themselves forward when clicked. Hand the front back to what
-        // the user had, right away, instead of failing an action that already happened.
         if let was = before["frontmostPid"] as? Int, was != pidN, (after["frontmostPid"] as? Int) == pidN,
            !userSwitchedSince(seconds: (nowMs() - t0) / 1000) {
             extra["selfActivated"] = true
             extra["restored"] = giveFrontBack(to: pid_t(was), from: pid_t(pidN), window: userWindow)
             after = environment()
         } else if let r = restoreUserStage(before["frontmostPid"] as? Int, since: t0, window: userWindow) {
-            // another app came forward (a Stage Manager switch): the user's stage comes back
             extra["stageRestored"] = r
             after = environment()
         }
-        // The user's own mouse or keys during the action are theirs, not a broken contract.
         if !backgroundPreserved(before, after), userInputSince(seconds: (nowMs() - t0) / 1000) { extra["userInput"] = true }
         var result: [String: Any] = ["actionMs": actMs, "settleMs": settleMs, "env": after, "envBefore": before,
                                       "backgroundPreserved": backgroundPreserved(before, after)]
@@ -3886,8 +3265,6 @@ func handle(_ req: [String: Any]) -> [String: Any] {
     case "release":
         guard let pidN = req["pid"] as? Int else { return fail(id, "BAD_REQUEST", "missing pid") }
         let t0 = nowMs()
-        // a background copy the job opened is terminated and cleaned up; a real app it opened is
-        // quit; the user's own app is hidden again if it was shown
         if bgApp(pid_t(pidN)) != nil { releaseBackground(pid_t(pidN)) }
         else if isLaunchedReal(pid_t(pidN)) { releaseReal(pid_t(pidN)) }
         else { hideAgain(pid_t(pidN)) }
@@ -3921,13 +3298,6 @@ func countNodes(_ node: [String: Any]) -> Int {
     return n
 }
 
-/// A background copy's window that came up on the user's screen — a floating panel the app put
-/// on the main display or at the pointer (orderFrontRegardless at a floating or status level,
-/// which no raise of the user's window can cover), a tooltip, a window an unguarded app moved —
-/// goes onto the off-screen display with the rest of the app, at the same place relative to its
-/// display, so it stays drawn, capturable and reachable by AX. The guard does this inside the app
-/// before the window is ever shown; this is the backstop for apps without it. Menu bar items are
-/// left alone. Returns how many windows were moved.
 @discardableResult func keepOffUserScreen(_ pid: pid_t) -> Int {
     let bd = Backdrop.shared
     guard bd.displayID != 0 else { return 0 }
@@ -3959,15 +3329,11 @@ func countNodes(_ node: [String: Any]) -> Int {
     return moved
 }
 
-/// The user's screens: every online display but the off-screen ones.
 func userDisplayBounds() -> [CGRect] {
     let own = onlineDisplays().filter { !Backdrop.isOurs($0) }.map { CGDisplayBounds($0) }
     return own.isEmpty ? [CGDisplayBounds(CGMainDisplayID())] : own
 }
 
-/// Where the pointer goes back to when where it just was isn't known (it was put there, not
-/// moved): the nearest point on the user's screens where the arrow shows whole. The arrow is drawn right of and below its tip, so the screen's very edge (where the
-/// off-screen display touches it, a corner) left it all but gone: it looked lost on that display.
 let arrowRoom = CGSize(width: 24, height: 32)
 func nearestUserPoint(_ p: CGPoint, in screens: [CGRect]) -> CGPoint {
     screens.map { s in
@@ -3977,17 +3343,11 @@ func nearestUserPoint(_ p: CGPoint, in screens: [CGRect]) -> CGPoint {
     .min { hypot($0.x - p.x, $0.y - p.y) < hypot($1.x - p.x, $1.y - p.y) } ?? p
 }
 
-/// Where the user's pointer that moved onto the off-screen display goes: it stops at the edge of
-/// the screen it was on (`last`, where it just was), as at any screen's edge, so a quick push
-/// into the corner the display touches reaches the corner (a hot corner fires there). Back
-/// where it just was, it stopped short of it; inside the corner, it jumped under the user's hand.
 func putBack(_ p: CGPoint, last: CGPoint?, screens: [CGRect]) -> CGPoint {
     guard let last, let s = screens.first(where: { $0.contains(last) }) else { return nearestUserPoint(p, in: screens) }
     return CGPoint(x: min(max(p.x, s.minX), s.maxX - 1), y: min(max(p.y, s.minY), s.maxY - 1))
 }
 
-/// Where a window that reaches onto an off-screen display goes: moved the least way (left or
-/// up) that clears it, kept on the user's screen it is mostly on. nil when it is clear already.
 func clearedOrigin(_ f: CGRect, off: [CGRect], screen: CGRect) -> CGPoint? {
     guard off.contains(where: { $0.intersects(f) }) else { return nil }
     var o = f.origin
@@ -4000,14 +3360,6 @@ func clearedOrigin(_ f: CGRect, off: [CGRect], screen: CGRect) -> CGPoint? {
     return o
 }
 
-/// The off-screen display is for jobs only. macOS always places a display touching another (it
-/// moves one set apart back against it), so the pointer can cross onto it at the corner it
-/// touches. While the app holds the display, a pointer event that lands there is moved back
-/// onto the user's screen before any app gets it, and the pointer with it. No window reaches
-/// the display where it sits (see Backdrop.ensure); one moved onto it another way (a
-/// window-manager tool, a menu command) is put back: a window of the app in front (the
-/// user's: a job's app is never brought to the front) that reaches onto it is moved back onto
-/// the user's screen when a drag ends, and checked each second otherwise, never during a drag.
 func keepUserOffBackdrop() -> Never {
     let mask = [CGEventType.mouseMoved, .leftMouseDragged, .rightMouseDragged, .otherMouseDragged, .leftMouseUp]
         .reduce(CGEventMask(0)) { $0 | (1 << $1.rawValue) }
@@ -4022,20 +3374,11 @@ func keepUserOffBackdrop() -> Never {
         if off.contains(where: { $0.contains(p) }) {
             let fresh = keeperLast.flatMap { now - $0.at < 1000 ? $0.p : nil }
             let back = putBack(p, last: fresh, screens: userDisplayBounds())
-            // the event goes on from the user's screen, so no app sees the pointer there
             event.location = back
-            // macOS has the pointer where the last event left it, often `back` already (the step
-            // before was put back there too), and a warp to where it has it does nothing: the arrow
-            // stayed on this display, out of sight, while the hand kept pushing. A warp one point
-            // beside `back` first makes the one back a real move. Not to `p`: an app that reads
-            // the pointer between the two warps (Orbit's hot corners) saw it leave the corner and
-            // fired the corner again, so Notification Center opened and closed at once.
             CGWarpMouseCursorPosition(CGPoint(x: back.x - 1, y: back.y))
             CGWarpMouseCursorPosition(back)
-            // pushed on for over a second, it is still where it just was
             keeperLast = (back, now)
             dbgLog("keeper: pointer \(Int(p.x)),\(Int(p.y)) put back at \(Int(back.x)),\(Int(back.y))")
-            // a warp holds the pointer still for a moment; the user's mouse keeps moving it
             CGAssociateMouseAndMouseCursorPosition(1)
         } else {
             keeperLast = (p, now)
@@ -4066,14 +3409,8 @@ func keepUserOffBackdrop() -> Never {
     exit(0)
 }
 var keeperTap: CFMachPort?
-/// where the user's pointer last was off the off-screen display, and when (ms)
 var keeperLast: (p: CGPoint, at: Double)?
 
-/// Move the app's windows that reach onto an off-screen display back onto the user's screen.
-/// Never a job's background copy: its windows belong there, and the job's helper puts them back
-/// (keepOffUserScreen) as soon as they are pulled out. A copy at the front for a moment (a pointer
-/// click it lifted itself on) had its window pulled onto the user's screen and pushed off again
-/// each second, flickering there and failing the job's captures.
 func pullBackWindows(of pid: pid_t) {
     guard !isJobCopy(pid) else { return }
     let off = onlineDisplays().filter(Backdrop.isOurs).map { CGDisplayBounds($0) }
@@ -4092,8 +3429,6 @@ func pullBackWindows(of pid: pid_t) {
 
 extension CGRect { var area: CGFloat { isNull ? 0 : width * height } }
 
-/// Watches the background copies while the helper runs: a copy can put a panel up at any time
-/// (a global drag monitor, a timer), not only during an action.
 func startWindowKeeper() {
     Thread.detachNewThread {
         var tick = 0
@@ -4101,25 +3436,14 @@ func startWindowKeeper() {
             usleep(250_000)
             bgLock.lock(); let pids = Array(bgApps.keys); let real = launchedApps.union(offscreenApps); bgLock.unlock()
             for p in pids { keepOffUserScreen(p) }
-            // a new audio client (a helper the app starts to play) is caught within a second
             tick += 1
             if tick % 4 == 0 { JobSound.keepQuiet(Set(pids).union(real)) }
         }
     }
 }
 
-// ───────────────────────── the job apps' sound ─────────────────────────
-/// The apps a job runs make no sound on the user's Mac: an on-screen keyboard's clicks in a
-/// remote PC, a chime, a video. Each audio client that is a job's app or one of its processes
-/// (Chromium plays from a helper it starts) gets a private, muted process tap (macOS 14.2+), put
-/// in a private aggregate device of its own: a muted tap silences its process only while a device
-/// holds it (a tap alone left the sound playing; with the device it stopped, checked by ear, and
-/// nothing asked for a permission). Nothing reads the tap, so nothing is recorded. Both go when the
-/// app is no longer the job's, and with this helper.
 enum JobSound {
-    /// audio process object → its tap and the device holding it
     static var taps: [AudioObjectID: (tap: AudioObjectID, device: AudioObjectID)] = [:]
-    /// clients a tap failed for (one that just quit), and failures in a row: three is a refusal
     static var failed = Set<AudioObjectID>()
     static var failures = 0
     static var refused: Bool { failures >= 3 }
@@ -4160,7 +3484,6 @@ enum JobSound {
         }
     }
 
-    /// Every process Core Audio knows as a client, with its pid.
     static func audioClients() -> [(object: AudioObjectID, pid: pid_t)] {
         var address = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyProcessObjectList,
                                                  mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
@@ -4176,7 +3499,6 @@ enum JobSound {
         }
     }
 
-    /// `pid` is one of `apps` or a process one of them started.
     static func descends(_ pid: pid_t, from apps: Set<pid_t>) -> Bool {
         var p = pid
         for _ in 0..<16 {
@@ -4192,12 +3514,6 @@ enum JobSound {
     }
 }
 
-/// Stage Manager: an app the job runs coming to the front (the app starting, a window of it
-/// ordering itself in) switches stages, and the user's windows shrink into the side strip. If an
-/// app of this helper's took the front and the user did not switch to it (a click, ⌘-Tab), the user's
-/// app is brought back to the front, and with it their stage. Only then: a front change to any
-/// other app can't be told from the user's or another program's doing (other tools activate their
-/// own windows too), so it is left alone. nil: nothing to restore; else whether it came back.
 func restoreUserStage(_ wasFront: Int?, since t0: Double, window: AXUIElement? = nil) -> Bool? {
     guard let was = wasFront, was > 0,
           let now = NSWorkspace.shared.frontmostApplication?.processIdentifier, Int(now) != was,
@@ -4208,7 +3524,6 @@ func restoreUserStage(_ wasFront: Int?, since t0: Double, window: AXUIElement? =
     return giveFrontBack(to: pid_t(was), from: now, window: window)
 }
 
-/// Apps with a normal window in front of the front app's front window, front to back.
 func pidsAboveFront() -> Set<Int32> {
     guard let front = NSWorkspace.shared.frontmostApplication?.processIdentifier,
           let info = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else { return [] }
@@ -4221,10 +3536,6 @@ func pidsAboveFront() -> Set<Int32> {
     return above
 }
 
-/// Some apps (Electron, LibreOffice) order their window to the top when a click reaches
-/// them, even in the background and without activating. When `target` newly sits in front
-/// of the user's front window, raise the user's window back over it (the front app stays
-/// active, so focus is untouched). nil: nothing was raised; else whether order came back.
 func keepUserWindowOnTop(_ target: pid_t, _ before: Set<Int32>) -> Bool? {
     guard !before.contains(target), pidsAboveFront().contains(target),
           let front = NSWorkspace.shared.frontmostApplication?.processIdentifier, front != target else { return nil }
@@ -4242,9 +3553,6 @@ func keepUserWindowOnTop(_ target: pid_t, _ before: Set<Int32>) -> Bool? {
     return false
 }
 
-/// While an action and its settle run, the user's window goes back over the target's the moment the
-/// target's comes above it (polled every few ms on its own thread), not only once the action is
-/// over: an app that lifts its window on a click shows over the user's for a few ms at most.
 final class TopWatch {
     private let lock = NSLock()
     private var running = true
@@ -4262,7 +3570,6 @@ final class TopWatch {
     }
     private func isRunning() -> Bool { lock.lock(); defer { lock.unlock() }; return running }
     private func note(_ restored: Bool) { lock.lock(); raised = (raised ?? true) && restored; lock.unlock() }
-    /// Stops watching (waits for a raise in progress); nil: nothing came over the user's window.
     func stop() -> Bool? {
         lock.lock(); running = false; lock.unlock()
         _ = done.wait(timeout: .now() + 0.3)
@@ -4274,7 +3581,6 @@ final class TopWatch {
 func backgroundPreserved(_ a: [String: Any], _ b: [String: Any]) -> Bool {
     func s(_ d: [String: Any], _ k: String) -> String { String(describing: d[k] ?? "") }
     let frontSame = s(a, "frontmostPid") == s(b, "frontmostPid")
-    // Compare the key window by id when both snapshots have one; titles can animate.
     let keySame = a["frontmostWindowId"] != nil && b["frontmostWindowId"] != nil
         ? s(a, "frontmostWindowId") == s(b, "frontmostWindowId")
         : s(a, "frontmostKeyWindow") == s(b, "frontmostKeyWindow")
@@ -4283,14 +3589,6 @@ func backgroundPreserved(_ a: [String: Any], _ b: [String: Any]) -> Bool {
     return frontSame && keySame && mouseSame
 }
 
-// ───────────────────────── permission guide ─────────────────────────
-// `--guide accessibility|screen --app <Ondra.app> --title <t> --sub <s>`: a small panel laid
-// over the bottom of System Settings while it shows the privacy list, holding Ondra's tile to
-// drag into the list ("Ondra를 손쉬운 사용 목록에 끌어다 놓으세요 · 그다음 켜세요"). It shows only while
-// System Settings is in front and quits once the permission is on (checked for the process that
-// launched it: Ondra), when System Settings goes away, or after ten minutes.
-
-/// The app's tile: drag it out and the list gets the app's file.
 final class DragTile: NSView, NSDraggingSource {
     let url: URL
     init(url: URL, name: String) {
@@ -4343,7 +3641,6 @@ func runGuide(_ args: [String]) -> Never {
     let name = (Bundle(url: url)?.infoDictionary?["CFBundleName"] as? String) ?? url.deletingPathExtension().lastPathComponent
     let title = arg("--title") ?? "Drag \(name) into the list", sub = arg("--sub") ?? "Then turn it on."
     let granted = { pane == "screen" ? CGPreflightScreenCaptureAccess() : AXIsProcessTrusted() }
-    // a frame to sit on instead of System Settings' window (tests)
     let testFrame = ProcessInfo.processInfo.environment["ONDRA_GUIDE_FRAME"].map { s -> CGRect in
         let n = s.split(separator: ",").compactMap { Double($0) }; return CGRect(x: n[0], y: n[1], width: n[2], height: n[3])
     }
@@ -4401,14 +3698,11 @@ func runGuide(_ args: [String]) -> Never {
         let front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
         guard let win = settingsWindow() else {
             panel.orderOut(nil)
-            // System Settings closed (a moment's grace while it opens)
             if Date().timeIntervalSince(settingsSeen) > 4 { exit(0) }
             return
         }
         settingsSeen = Date()
         guard testFrame != nil || front == "com.apple.systempreferences" else { panel.orderOut(nil); return }
-        // over the bottom of the list column, edge to edge with its cards: they start 269pt in from
-        // the window's left (past the sidebar) and stop 21pt short of its right (the scroller)
         let left: CGFloat = 269, right: CGFloat = 21, bottom: CGFloat = 20
         let w = max(W, win.width - left - right)
         let x = win.width - left - right >= W ? win.minX + left : win.midX - W / 2
@@ -4423,8 +3717,6 @@ func runGuide(_ args: [String]) -> Never {
     exit(0)
 }
 
-// ───────────────────────── main loop ─────────────────────────
-
 if CommandLine.arguments.contains("--guide") { runGuide(CommandLine.arguments) }
 
 if CommandLine.arguments.contains("--version") {
@@ -4432,17 +3724,11 @@ if CommandLine.arguments.contains("--version") {
     exit(0)
 }
 
-// --reap: end the background copies whose helper is gone, then exit. The app runs it at start:
-// a helper only reaps when it starts, so copies a killed one left ran on until a job used the
-// computer again (16 were found running, up to 18 hours old).
 if CommandLine.arguments.contains("--reap") {
     print("{\"reaped\":\(reapOrphanCopies())}")
     exit(0)
 }
 
-// --hold-display: the app keeps the off-screen display up while it runs, for every job to share
-// (see Backdrop.ensure), and keeps the user off it. It goes when the app closes this helper's
-// stdin or stops it. Another copy of the app already holding it: nothing to do.
 if CommandLine.arguments.contains("--hold-display") {
     guard Backdrop.shared.ensure(hold: true) else { exit(0) }
     AXUIElementSetMessagingTimeout(AXUIElementCreateSystemWide(), 1.5)
@@ -4450,11 +3736,6 @@ if CommandLine.arguments.contains("--hold-display") {
     keepUserOffBackdrop()
 }
 
-// One-shot queries for scripts (skills/computer-use/shot-check.sh), one JSON line each:
-//   --windows <App>  → {"windows":[{"title","bounds":{x,y,width,height},"accessible":true}]}
-//                      the app's windows as Accessibility sees them (real size, not a
-//                      Stage Manager thumbnail); empty when the app is not running
-//   --displays       → {"displays":[{"width","height","scale","main"}]} in points
 if let i = CommandLine.arguments.firstIndex(of: "--windows") {
     let name = i + 1 < CommandLine.arguments.count ? CommandLine.arguments[i + 1].lowercased() : ""
     AXUIElementSetMessagingTimeout(AXUIElementCreateSystemWide(), 1.5)
@@ -4489,10 +3770,6 @@ if CommandLine.arguments.contains("--displays") {
     exit(0)
 }
 
-/// The helper's last act, once, whichever way it is stopped: end every app the job opened (all
-/// at once, each killed if it won't quit) before the off-screen display goes with the process.
-/// A window still on that display would land on the user's screen, and under Stage Manager that
-/// switches the user's stage. A second stop while this runs waits on the lock until exit(0).
 let shutdownLock = NSLock()
 func shutdown() -> Never {
     shutdownLock.lock()
@@ -4504,20 +3781,15 @@ func shutdown() -> Never {
 }
 
 setbuf(stdout, nil)
-// Bound every AX call, so a hung target app cannot hang the helper (global timeout).
 AXUIElementSetMessagingTimeout(AXUIElementCreateSystemWide(), 1.5)
-// Requests run on their own thread; the main thread only draws the virtual cursor.
-// stdin is read on its own thread, so a cancel or the caller going away is seen while a request
-// runs; requests are handled one at a time on the worker, in order.
 let inbox = DispatchSemaphore(value: 0)
-var queued: [[String: Any]?] = []  // nil: a line that did not parse
+var queued: [[String: Any]?] = []
 let reader = Thread {
     while let line = readLine(strippingNewline: true) {
         if line.isEmpty { continue }
         let obj = line.data(using: .utf8).flatMap { (try? JSONSerialization.jsonObject(with: $0)) as? [String: Any] }
         callerLock.lock()
         if let o = obj, o["op"] as? String == "cancel" {
-            // answered by the cancelled request's own (early) reply, not by one of its own
             cancelledId = (o["target"]).map { "\($0)" } ?? ""
             callerLock.unlock()
             continue
@@ -4546,10 +3818,8 @@ let worker = Thread {
 }
 worker.stackSize = 8 << 20
 worker.start()
-// a copy an earlier helper left running (it crashed or was killed) goes now, not at the next launch
 DispatchQueue.global(qos: .utility).async { reapOrphanCopies() }
 startWindowKeeper()
-// Stopped (stdin closed, or SIGTERM/SIGHUP/SIGINT): everything the job opened goes first.
 var signalSources: [DispatchSourceSignal] = []
 for sig in [SIGTERM, SIGHUP, SIGINT] {
     signal(sig, SIG_IGN)
@@ -4558,6 +3828,5 @@ for sig in [SIGTERM, SIGHUP, SIGINT] {
     source.resume()
     signalSources.append(source)
 }
-// No Dock icon, no menu bar, never activated: windows only for the pointer overlay.
 NSApplication.shared.setActivationPolicy(.accessory)
 NSApplication.shared.run()

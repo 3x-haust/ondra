@@ -9,7 +9,6 @@ import { WindowsConsentGate, type LocalVerifier } from "../../extensions/lib/win
 
 const FAKE = fileURLToPath(new URL("../fixtures/fake-cua-driver.mjs", import.meta.url));
 
-/** A session over the fake driver process, with a gate whose verifier says `verdict`. */
 function rig(env: Record<string, string> = {}, verdict: "verified" | "denied" = "verified") {
   const log = join(mkdtempSync(join(tmpdir(), "fake-cua-")), "calls.jsonl");
   writeFileSync(log, "");
@@ -48,7 +47,6 @@ describe("cua-driver adapter (fake driver process)", () => {
     expect(text).toContain('"Ln 1, Col 1"');
     const names = r.calls().map((c) => c.name);
     expect(names.indexOf("launch_app")).toBeGreaterThan(-1);
-    // nothing touched the desktop before the approval: the driver did not even exist yet
     expect(r.calls()[0].name).toBe("list_windows");
   });
 
@@ -109,7 +107,6 @@ describe("cua-driver adapter (fake driver process)", () => {
   });
 
   it("scales a point from a downscaled look into the picture taken just before the click", async () => {
-    // the model saw 640×480; the window's picture now comes at 1280×960
     const r = open({ FAKE_CUA_SHOTS: "640x480,1280x960" });
     await r.session.start("Notepad");
     const img = await r.session.look();
@@ -171,7 +168,6 @@ describe("pure rules", () => {
     expect(mapPoint({ x: 10, y: 20 }, { width: 800, height: 600 }, { width: 800, height: 600 })).toEqual({ x: 10, y: 20 });
     expect(mapPoint({ x: 10, y: 20 }, { width: 798, height: 598 }, { width: 800, height: 600 })).toEqual({ x: 11, y: 21 });
     expect(mapPoint({ x: 10, y: 20 }, { width: 800, height: 600 }, { width: 798, height: 598 })).toEqual({ x: 9, y: 19 });
-    // 1920×1020 window delivered at 1280×680, seen at 1280: unchanged; seen at 640×340: scaled at the pixel's centre
     expect(mapPoint({ x: 0, y: 0 }, { width: 640, height: 340 }, { width: 1280, height: 680 })).toEqual({ x: 1, y: 1 });
     expect(mapPoint({ x: 639, y: 339 }, { width: 640, height: 340 }, { width: 1280, height: 680 })).toEqual({ x: 1279, y: 679 });
     expect(mapPoint({ x: 100, y: 100 }, { width: 1568, height: 832 }, { width: 1280, height: 679 })).toEqual({ x: 82, y: 82 });

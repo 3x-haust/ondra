@@ -1,8 +1,3 @@
-// A right-click anywhere in the app: Ondra's own menu for what is under the pointer
-// (a picture: copy or save it; picked text: copy it; a web link: its link menu), and
-// none where there is nothing to do. The web view's own menu (새로 고침, 뒤로) never shows:
-// it acts on the app's page, not on what was clicked. Text fields keep the system's
-// editing menu, and a part of the app with its own menu (a task, a file) handles it first.
 import { revealPath, saveDownload, revealLabel } from "../lib/native";
 import { toast } from "../state/ui";
 import { t } from "../i18n";
@@ -10,7 +5,6 @@ import { linkMenuItems } from "./links";
 import { chordLabel, primaryChord } from "../lib/shortcuts";
 import { openMenuAt, type MenuEntry } from "./taskMenu";
 
-/** What the menu offers for a right-click on `target`, with `picked` the text selected then. */
 type MenuTarget = { kind: "image"; src: string; name: string } | { kind: "text"; text: string } | { kind: "link"; url: string } | { kind: "field" } | { kind: "none" };
 
 export function menuTarget(target: Element | null, picked: string): MenuTarget {
@@ -28,7 +22,6 @@ export function menuTarget(target: Element | null, picked: string): MenuTarget {
   return { kind: "none" };
 }
 
-/** a file name for a picture: its own name in the address, else its description, else "image" */
 export function imageName(src: string, alt = ""): string {
   let last = "";
   if (!src.startsWith("data:") && !src.startsWith("blob:")) {
@@ -50,7 +43,6 @@ async function fetchImage(src: string): Promise<Blob> {
   return res.blob();
 }
 
-/** the clipboard takes PNG: anything else is drawn once at its own size */
 async function asPng(b: Blob): Promise<Blob> {
   if (b.type === "image/png") return b;
   const url = URL.createObjectURL(b);
@@ -70,7 +62,6 @@ async function asPng(b: Blob): Promise<Blob> {
 
 export async function copyImage(src: string) {
   try {
-    // the promise form keeps the click's permission while the picture loads
     await navigator.clipboard.write([new ClipboardItem({ "image/png": fetchImage(src).then(asPng) })]);
     toast(t("이미지를 복사했어요"));
   } catch (e) {
@@ -109,9 +100,7 @@ export function menuItems(m: MenuTarget): MenuEntry[] {
 }
 
 function onContextMenu(e: MouseEvent) {
-  // a part of the app with its own menu already answered
   if (e.defaultPrevented) return;
-  // while building the app, ⌥ right-click still opens the web view's menu (Inspect Element)
   if (import.meta.env.DEV && e.altKey) return;
   const m = menuTarget(e.target instanceof Element ? e.target : null, window.getSelection()?.toString() ?? "");
   if (m.kind === "field") return;
@@ -120,7 +109,6 @@ function onContextMenu(e: MouseEvent) {
   if (items.length) openMenuAt(`app:${m.kind}`, () => items, e);
 }
 
-/** Mounted once (App). */
 export function installAppMenu(): () => void {
   window.addEventListener("contextmenu", onContextMenu);
   return () => window.removeEventListener("contextmenu", onContextMenu);

@@ -1,9 +1,5 @@
-// A project's badge: one or two letters on a tint picked from its name, so
-// projects can be told apart at a glance (sidebar, job header, results).
-
 const HUES = 8;
 
-/** The badge's letters: the first word's first letter, then a digit in it, the last word's first letter, or its own last letter. Hangul keeps one syllable. */
 export function projectLetters(name: string): string {
   const words = name.normalize("NFKC").trim().match(/[\p{L}\p{N}]+/gu) ?? [];
   const first = words[0];
@@ -14,7 +10,6 @@ export function projectLetters(name: string): string {
   return `${glyphs[0]}${second ?? ""}`.toUpperCase();
 }
 
-/** A stable tint for a name, 0…7. */
 export function projectHue(name: string): number {
   let n = 0;
   for (const g of name.normalize("NFKC").trim().toLowerCase()) n = (n * 31 + (g.codePointAt(0) ?? 0)) % 9973;

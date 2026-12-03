@@ -1,5 +1,3 @@
-// Paper tables and formulas: the results table, typeset equations and scaling plots.
-//   results · equation · scaling
 import { line } from "d3-shape";
 import { createMemo, createResource, For, onCleanup, Show } from "solid-js";
 import { defineViz } from "../registry";
@@ -7,8 +5,6 @@ import { arr, col, fix, Nearest, Plot, SM, str, tw } from "./common";
 import { isNum, logDomain, placeLabels, powerFit, ranks, toNum } from "./math";
 import { pointsOf } from "./rel";
 import { t } from "../../../i18n";
-
-// ───────────── results table
 
 type Cell = number | [number, number] | string | null;
 interface ResCol { label: string; better?: "up" | "down"; digits?: number }
@@ -94,10 +90,7 @@ defineViz<ResB>({
   ],
 });
 
-// ───────────── equation (KaTeX, fonts bundled; loaded on first use)
-
 const katexMod = () => Promise.all([import("katex"), import("katex/dist/katex.min.css")]).then(([k]) => k.default);
-/** a wide formula steps down in size to fit its column (to 70%), then scrolls */
 function fitEq(el: HTMLDivElement) {
   const fit = () => {
     el.style.fontSize = "";
@@ -158,8 +151,6 @@ defineViz<EqB>({
     { label: "로지스틱 회귀의 손실", lines: ["\\mathcal{L}(\\theta) = -\\frac{1}{n}\\sum_{i=1}^{n}\\big[y_i\\log \\hat{p}_i + (1-y_i)\\log(1-\\hat{p}_i)\\big] + \\lambda\\lVert\\theta\\rVert_2^2", "\\hat{p}_i = \\sigma(\\theta^{\\top}x_i) = \\frac{1}{1+e^{-\\theta^{\\top}x_i}}"], number: "(2)" },
   ],
 });
-
-// ───────────── log-scale benchmark / scaling plot
 
 interface ScaleB { label?: string; x?: string; y?: string; logx?: boolean; logy?: boolean; fit?: boolean; connect?: boolean; series?: { label: string; points: unknown[] }[]; points?: unknown[] }
 function Scaling(b: ScaleB) {

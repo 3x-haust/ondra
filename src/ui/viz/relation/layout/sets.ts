@@ -1,11 +1,8 @@
-// Sets: circle-overlap geometry for area-proportional Venn/Euler diagrams, region
-// label points, and the UpSet aggregation.
 import { arr, isObj, rng, toNum, toStr } from "./text";
 
 interface SetItem { sets: string[]; value: number; em?: boolean }
 export interface Circle { x: number; y: number; r: number }
 
-/** items `{sets: ["A","B"], value}`; single-set items are set sizes. Unknown/empty skipped. */
 export function cleanSets(raw: unknown): { names: string[]; items: SetItem[] } {
   const names: string[] = [];
   const m = new Map<string, SetItem>();
@@ -21,7 +18,6 @@ export function cleanSets(raw: unknown): { names: string[]; items: SetItem[] } {
   return { names, items: [...m.values()] };
 }
 
-/** area of the lens where two circles of radius r1, r2 at distance d overlap */
 export function lens(r1: number, r2: number, d: number): number {
   if (d >= r1 + r2) return 0;
   if (d <= Math.abs(r1 - r2)) return Math.PI * Math.min(r1, r2) ** 2;
@@ -31,7 +27,6 @@ export function lens(r1: number, r2: number, d: number): number {
   return a + b - c;
 }
 
-/** the distance at which two circles overlap by `area` (bisection; lens area falls as d grows) */
 export function distFor(r1: number, r2: number, area: number): number {
   if (area <= 0) return r1 + r2;
   if (area >= Math.PI * Math.min(r1, r2) ** 2) return Math.abs(r1 - r2);
@@ -45,7 +40,6 @@ export function distFor(r1: number, r2: number, area: number): number {
   return (lo + hi) / 2;
 }
 
-/** set sizes and pairwise intersections (inclusive) from the items */
 export function sizes(names: string[], items: SetItem[]) {
   const key = (ss: string[]) => [...ss].sort().join("\u0000");
   const val = new Map(items.map((i) => [key(i.sets), i.value]));
@@ -54,11 +48,6 @@ export function sizes(names: string[], items: SetItem[]) {
   return { size, pair, val, key };
 }
 
-/**
- * Circles for 2–5 sets whose areas match the set sizes and whose pairwise overlaps
- * match as closely as the plane allows. Missing sizes → equal circles; a missing
- * pair → a moderate overlap (unless `disjointUnknown`). Returns unit-free coordinates.
- */
 export function layoutCircles(names: string[], items: SetItem[], opt: { disjointUnknown?: boolean } = {}): Circle[] {
   const { size, pair } = sizes(names, items);
   const n = names.length;
@@ -66,7 +55,6 @@ export function layoutCircles(names: string[], items: SetItem[], opt: { disjoint
   const known = size.every((s) => s !== undefined && s > 0);
   const r = names.map((_, i) => (known ? Math.sqrt(size[i]! / Math.PI) : 1));
   if (!known && !opt.disjointUnknown) {
-    // symmetric classic Venn
     if (n === 1) return [{ x: 0, y: 0, r: 1 }];
     return names.map((_, i) => {
       const a = -Math.PI / 2 + (i / n) * Math.PI * 2 + (n === 2 ? Math.PI / 2 : 0);
@@ -74,7 +62,6 @@ export function layoutCircles(names: string[], items: SetItem[], opt: { disjoint
       return { x: Math.cos(a) * d, y: Math.sin(a) * d, r: 1 };
     });
   }
-  // target distances with their kind: exact, at least (disjoint), at most (subset)
   type T = { d: number; kind: "eq" | "min" | "max" };
   const tgt: T[][] = names.map(() => names.map(() => ({ d: 0, kind: "eq" as const })));
   for (let i = 0; i < n; i++)
@@ -110,7 +97,6 @@ export function layoutCircles(names: string[], items: SetItem[], opt: { disjoint
       const a = (i / n) * Math.PI * 2 + start;
       return { x: Math.cos(a) * scale * (0.5 + rand()), y: Math.sin(a) * scale * (0.5 + rand()), r: ri };
     });
-    // gradient descent on the pairwise distance errors
     let step = 0.1 * scale;
     let l = loss(c);
     for (let it = 0; it < 600 && step > 1e-5 * scale; it++) {
@@ -134,7 +120,6 @@ export function layoutCircles(names: string[], items: SetItem[], opt: { disjoint
     }
     if (l < bestL) (bestL = l), (best = c);
   }
-  // put the largest circle left, so the same data always reads the same way
   return orient(best);
 }
 
@@ -151,7 +136,6 @@ function orient(c: Circle[]): Circle[] {
   return c.map((p) => ({ r: p.r, x: (p.x - cx) * cos - (p.y - cy) * sin, y: (p.x - cx) * sin + (p.y - cy) * cos }));
 }
 
-/** the bounding box of the circles */
 export function bounds(c: Circle[]) {
   const x0 = Math.min(...c.map((p) => p.x - p.r));
   const x1 = Math.max(...c.map((p) => p.x + p.r));
@@ -160,10 +144,6 @@ export function bounds(c: Circle[]) {
   return { x0, x1, y0, y1, w: x1 - x0, h: y1 - y0 };
 }
 
-/**
- * A label point for each region that exists (a bitmask of the circles a point is in):
- * the sampled point deepest inside that region, with its clearance and sampled area.
- */
 export function regions(c: Circle[], res = 90): Map<number, { x: number; y: number; clear: number; area: number }> {
   const out = new Map<number, { x: number; y: number; clear: number; area: number }>();
   if (!c.length) return out;
@@ -189,12 +169,6 @@ export function regions(c: Circle[], res = 90): Map<number, { x: number; y: numb
   return out;
 }
 
-/**
- * Exclusive region values (only these sets) from inclusive intersections, by
- * inclusion–exclusion. A missing higher-order intersection is inferred when it can
- * be (a subset pair: A ⊆ B makes A∩B∩C = A∩C; a disjoint pair makes it 0); a region
- * that needs one that can't be inferred stays undefined (drawn without a number).
- */
 export function exclusive(names: string[], items: SetItem[]): Map<number, number | undefined> {
   const { val, key } = sizes(names, items);
   const n = names.length;
@@ -219,7 +193,6 @@ export function exclusive(names: string[], items: SetItem[]): Map<number, number
   const out = new Map<number, number | undefined>();
   const full = (1 << n) - 1;
   for (let m = 1; m <= full; m++) {
-    // exclusive(m) = Σ over supersets s ⊇ m of (-1)^{|s|-|m|} inc(s)
     let s = 0;
     let ok = true;
     for (let sup = m; ; sup = (sup + 1) | m) {
@@ -236,10 +209,6 @@ export const bits = (m: number) => { let c = 0; for (let x = m; x; x &= x - 1) c
 
 interface UpsetCombo { sets: string[]; mask: number; value: number; em?: boolean }
 
-/**
- * UpSet: each item is an exclusive combination (`value` = only these sets). Set totals
- * are summed from the combinations unless given as `sets: [{label, value}]`.
- */
 export function upset(b: { items?: unknown; sets?: unknown }, maxCombos = 16): { names: string[]; totals: number[]; combos: UpsetCombo[]; more: number } {
   const names: string[] = [];
   const given = new Map<string, number>();

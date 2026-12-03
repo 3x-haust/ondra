@@ -1,7 +1,3 @@
-// The bar engine the comparison charts share: categories along a band, bars
-// (grouped slots or stacked segments) growing from one baseline, optional lines
-// on the same value axis, value labels that only appear where they fit, and a
-// per-category tooltip. Vertical or horizontal.
 import { For, Show, type JSX } from "solid-js";
 import { line } from "d3-shape";
 import { useTip } from "../kit";
@@ -11,14 +7,11 @@ import { scaleLinear } from "d3-scale";
 
 export interface Seg {
   cat: number;
-  /** grouped slot (0 for stacked) */
   slot: number;
   v0: number;
   v1: number;
   color: string;
-  /** label printed inside the segment when it fits */
   inside?: string;
-  /** is this segment the end of its bar (gets the rounded end) */
   end?: boolean;
 }
 interface BandLine { label: string; values: (number | null)[]; color: string; dash?: boolean }
@@ -31,19 +24,15 @@ export function BandPlot(props: {
   slots: number;
   orient: "v" | "h";
   legend?: { label: string; color: string; dash?: boolean }[];
-  /** value labels at bar ends: one per (cat, slot) */
   ends?: { cat: number; slot: number; text: string; at: number; below?: boolean }[];
   lines?: BandLine[];
-  /** a second scale on the right drawn 0–100% (pareto only) */
   right?: { values: (number | null)[]; color: string; label: string; rule?: number };
   domain?: [number, number];
   fmt?: (v: number) => string;
   unit?: string;
-  /** a reference rule across the plot */
   rule?: { value: number; label: string };
   connectors?: boolean;
   tip: (cat: number) => { title?: string; rows: TipRow[]; foot?: string };
-  /** bar thickness cap */
   thick?: number;
 }) {
   const tip = useTip();
@@ -54,13 +43,11 @@ export function BandPlot(props: {
     return valueDomain(ext, "always");
   };
   const endRoom = () => (props.ends?.length ? Math.max(...props.ends.map((e) => tw(e.text))) + 8 : 0);
-  // ── vertical
   const vLayout = (w: number) => {
     const approxX0 = 46, approxX1 = w - (props.right ? 42 : 10);
     const step = (approxX1 - approxX0) / Math.max(1, n());
     return bandLabels(props.cats, step, 110, approxX0 + step / 2);
   };
-  // ── horizontal
   const hCat = (w: number) => Math.min(Math.max(0, ...props.cats.map((c) => tw(c))), w * (w < 480 ? 0.3 : 0.26)) + 10;
   const thick = () => props.thick ?? (props.slots > 1 ? 12 : 18);
   const rowH = () => props.slots * thick() + (props.slots - 1) * 2 + 12;
@@ -106,7 +93,7 @@ export function BandPlot(props: {
                         const ya = y.s(s.v0), yb = y.s(s.v1);
                         const up = s.v1 >= s.v0;
                         const yTop = Math.min(ya, yb), hh = Math.abs(ya - yb);
-                        const gap = s.end ? 0 : Math.min(2, hh / 2); // the 2px surface gap between stacked parts
+                        const gap = s.end ? 0 : Math.min(2, hh / 2);
                         const x = sx(c(), s.slot);
                         return (
                           <>
@@ -166,7 +153,6 @@ export function BandPlot(props: {
             </>
           );
         }
-        // ── horizontal: categories down the left, values across
         const lw = hCat(w);
         const negRoom = props.ends?.some((e) => e.below ?? e.at < 0) ? endRoom() : 0;
         const x0 = lw + 4 + negRoom;
@@ -241,7 +227,6 @@ export function BandPlot(props: {
   );
 }
 
-/** vertical unless labels are long or there are many bars */
 export function autoOrient(dir: unknown, cats: string[], slots: number): "v" | "h" {
   if (dir === "h" || dir === "horizontal") return "h";
   if (dir === "v" || dir === "vertical") return "v";

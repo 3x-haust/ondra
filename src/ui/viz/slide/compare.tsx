@@ -1,14 +1,9 @@
-// Comparison and status: feature table, pros and cons, Harvey balls,
-// scorecard, pricing tiers, persona, a big quote or number, agenda, section
-// divider, team grid, key points and an equation (A + B = C).
 import { For, Index, Show } from "solid-js";
 import { num, withUnit } from "../kit";
 import { t } from "../../../i18n";
 import { defineViz } from "../registry";
 import { Card, Harvey, Mark, StatusMark, initials } from "./common";
 import { arr, cell, item, items, quarters, statusOf, statusWord, str, texts, toNum, type Status } from "./util";
-
-/* ───────────── feature comparison ───────────── */
 
 interface FeatB { label?: string; cols?: unknown[]; rows?: unknown[]; em?: unknown }
 defineViz<FeatB>({
@@ -68,8 +63,6 @@ defineViz<FeatB>({
   ],
 });
 
-/* ───────────── pros and cons ───────────── */
-
 interface PCB { label?: string; pros?: unknown[]; cons?: unknown[]; verdict?: string }
 defineViz<PCB>({
   type: "prosCons",
@@ -121,8 +114,6 @@ defineViz<PCB>({
   ],
 });
 
-/* ───────────── Harvey balls ───────────── */
-
 interface HarveyB { label?: string; cols?: unknown[]; rows?: unknown[] }
 defineViz<HarveyB>({
   type: "harvey",
@@ -164,8 +155,6 @@ defineViz<HarveyB>({
     },
   ],
 });
-
-/* ───────────── scorecard ───────────── */
 
 interface ScoreB { label?: string; unit?: string; items?: unknown[] }
 defineViz<ScoreB>({
@@ -225,8 +214,6 @@ defineViz<ScoreB>({
   ],
 });
 
-/* ───────────── pricing tiers ───────────── */
-
 interface PriceB { label?: string; unit?: string; items?: unknown[] }
 defineViz<PriceB>({
   type: "pricing",
@@ -271,8 +258,6 @@ defineViz<PriceB>({
     },
   ],
 });
-
-/* ───────────── persona ───────────── */
 
 interface PersonaB { label?: string; name?: string; role?: string; quote?: string; tags?: unknown[]; goals?: unknown[]; pains?: unknown[]; traits?: unknown[] }
 defineViz<PersonaB>({
@@ -329,8 +314,6 @@ defineViz<PersonaB>({
   ],
 });
 
-/* ───────────── big quote / callout ───────────── */
-
 interface QuoteB { label?: string; text?: string; by?: string; role?: string; value?: string }
 defineViz<QuoteB>({
   type: "quote",
@@ -350,8 +333,6 @@ defineViz<QuoteB>({
     { label: "이번 분기 핵심 숫자", value: "38%", text: "체험 사용자 중 첫 주에 팀원을 초대한 비율, 전 분기보다 11%p 올랐다" },
   ],
 });
-
-/* ───────────── agenda / section divider ───────────── */
 
 interface AgendaB { label?: string; items?: unknown[]; now?: number }
 defineViz<AgendaB>({
@@ -403,8 +384,6 @@ defineViz<SectionB>({
   examples: [{ no: 2, title: "원인 분석", note: "결제 실패가 몰린 시간과 경로" }],
 });
 
-/* ───────────── team grid ───────────── */
-
 interface TeamB { label?: string; items?: unknown[] }
 defineViz<TeamB>({
   type: "team",
@@ -442,8 +421,6 @@ defineViz<TeamB>({
   ],
 });
 
-/* ───────────── key points (block list) ───────────── */
-
 interface PointsB { label?: string; items?: unknown[]; cols?: number }
 defineViz<PointsB>({
   type: "points",
@@ -479,8 +456,6 @@ defineViz<PointsB>({
     },
   ],
 });
-
-/* ───────────── equation: A + B = C ───────────── */
 
 interface EqB { label?: string; items?: unknown[]; op?: string; result?: unknown }
 defineViz<EqB>({

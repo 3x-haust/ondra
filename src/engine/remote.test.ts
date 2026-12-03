@@ -7,7 +7,6 @@ import { onPeer } from "./hosts";
 import { mirror, setMirror } from "../state/mirror";
 import { seeChannels } from "./discordPeople";
 
-// the helper, as engine/remote.ts hears it: events in, commands out
 let hear: (ev: Record<string, unknown>) => void = () => {};
 const sent: Record<string, unknown>[] = [];
 const forgot: string[] = [];
@@ -25,9 +24,7 @@ vi.mock("../lib/native", async (orig) => ({
   },
   remoteHostName: async () => "Test Mac",
 }));
-// a picker (UI): only its names are used here
 vi.mock("../ui/AccountPicker", () => ({ accountName: (a: { id: string }) => a.id, service: (p: string) => p }));
-// the settings pages (UI helpers): the tab and the language asked for
 vi.mock("../views/farPages", () => ({
   farPage: async (tab: string, l: string) => ({ groups: [{ rows: [{ title: `${tab} ${l}` }] }] }),
   farChange: async (tab: string, c: { row: string; set: unknown }, l: string) => ({ groups: [{ rows: [{ id: c.row, title: `${tab} ${l}`, control: { kind: "switch", on: c.set } }] }] }),
@@ -42,7 +39,6 @@ const job = (id: string, extra: Partial<Task> = {}): Task => ({
 });
 const flush = () => new Promise((r) => setTimeout(r, 0));
 let seq = 0;
-/** a call from that device; its answer */
 async function call(fn: string, args: unknown[]) {
   const n = ++seq;
   hear({ ev: "msg", conn: 1, data: { t: "call", seq: n, fn, args } });
@@ -82,13 +78,11 @@ describe("Windows projects mirrored to a Mac", () => {
       onPeer({ ev: "peer-msg", peer: DEV, data: projects });
       await vi.waitFor(() => expect(packets().some((m) => m?.t === "info")).toBe(true));
       onPeer({ ev: "peer-msg", peer: DEV, data: packets().find((m) => m?.t === "info")! });
-      // in that device's own 회사 tab here, not this device's
       expect(state.settings.hostProjects).toContainEqual({ host: DEV, id: "app", space: `h:${DEV}:work`, name: "그림", folder: "/@drive/D/Work/그림" });
       await vi.waitFor(() => expect(packets().some((m) => m?.t === "patch" && m.tasks?.some((j) => j.head?.cwd === "/@drive/D/Work/그림"))).toBe(true));
       for (const m of packets().filter((m) => m?.t === "patch")) onPeer({ ev: "peer-msg", peer: DEV, data: m });
       expect(mirror.hosts[DEV].tasks[0].entries).toMatchObject([{ block: { path: "/@drive/D/Work/그림/index.html" } }, { text: "![shot](/@drive/C/Shots/밖.png)" }]);
       expect(await call("far.read", ["/@drive/D/Work/그림/img/a.png"])).toHaveProperty("value.text");
-      // The host keeps its actual path, not the mirror's spelling.
       expect(taskById("inApp")!.cwd).toBe(dir);
     } finally {
       win.mockRestore();
@@ -115,7 +109,6 @@ describe("calls from a Mac allowed in", () => {
     setDeviceSpaces(DEV, ["home"]);
     expect((await call("renameTask", ["inPayroll", "again"]))?.error).toBeTruthy();
     expect(taskById("inPayroll")?.title).toBe("mine now");
-    // a new job or project there is refused too; here it's fine
     expect((await call("create", [{ id: "n1", title: "n", ask: "do", project: "payroll" }]))?.error).toBeTruthy();
     const before = state.projects!.map((p) => p.id);
     expect((await call("addProject", ["/tmp/new"]))?.error).toBeTruthy();
@@ -211,7 +204,6 @@ describe("this device's Discord agent, for a device that shows it", () => {
     watchWith({ agent: true });
     await vi.waitFor(() => expect(ofKind("agent")).toHaveLength(1));
     expect((ofKind("agent")[0].agent as { settings: unknown }).settings).toEqual({
-      // every channel: none (not set); the workspaces its places name, by their names here
       token: false, ownerId: "42", voice: "짧게", others: false,
       places: [{ channel: "c1", label: "#orbit · 서버", space: "work" }], spaces: { work: { label: "회사" } }, channels: ["c1", "c9"], rooms: { c1: "#orbit" },
     });
@@ -254,7 +246,6 @@ describe("this device's Discord agent, for a device that shows it", () => {
     watchWith({});
     expect((await call("agentPage", ["en"]))?.error).toBeTruthy();
     watchWith({ agent: true });
-    // the page is read by a module loaded when first asked: its answer may take more than a few ticks
     const n = seq + 1;
     void call("agentPage", ["en"]);
     const r = await vi.waitFor(() => {
@@ -295,7 +286,6 @@ describe("a connection goes both ways", () => {
     hear({ ev: "close", conn: 2 });
   });
   it("an older Ondra coming in (one way only) isn't dialed", () => {
-    // the one in beforeEach says nothing of both
     expect(state.settings.hosts ?? []).toEqual([]);
   });
   it("a device removed here and not told yet stays removed when it comes in", () => {

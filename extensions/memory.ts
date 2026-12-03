@@ -1,12 +1,3 @@
-// Ondra's memory as tools, so a job can look things up the moment it needs them
-// (not only what was recalled when it started) and keep what it learns:
-//   memory_search  → past rules, facts, procedures, lessons for this job (words + meaning)
-//   memory_save    → keep one piece for future jobs
-//   memory_forget  → retire a piece that turned out wrong
-//   (no tool)      → when a read/edit/write touches a file, the path rules for it
-//                    (pieces saved with "paths") are added under that tool's result
-// They reach the app through its local door (ONDRA_BRIDGE + token); the job only
-// sees its own space/project memory. Without the app (plain pi) they aren't registered.
 import { Type } from "typebox";
 
 const URL_ = process.env.ONDRA_BRIDGE;
@@ -28,7 +19,6 @@ const KIND = Type.Union([Type.Literal("rule"), Type.Literal("preference"), Type.
 
 export default function (pi: any) {
   if (!URL_ || !TOKEN) return;
-  // per session: what was searched and shown, so repeats are answered at once
   const asked = new Set<string>();
   const shown = new Set<string>();
   let empties = 0;
@@ -44,7 +34,6 @@ export default function (pi: any) {
       limit: Type.Optional(Type.Number({ description: "max results (default 8)" })),
     }),
     async execute(_id: string, p: any, signal?: AbortSignal) {
-      // the same search again gives the same answer: say so instead of spending a turn
       const q = String(p.query ?? "").toLowerCase().replace(/\s+/g, " ").trim();
       if (asked.has(q)) return out("You already ran this search in this session; its results haven't changed. Use them, or decide from the code, docs or the web.");
       asked.add(q);
@@ -105,7 +94,6 @@ export default function (pi: any) {
     },
   });
 
-  // path rules: a file touched → the rules saved for it, once per job, under the result
   pi.on("tool_result", async (e: any) => {
     if (e.isError || !["read", "edit", "write"].includes(e.toolName)) return;
     const path = String(e.input?.path ?? e.input?.file_path ?? "");

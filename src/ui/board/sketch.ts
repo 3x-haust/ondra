@@ -1,11 +1,7 @@
-// The pen's strokes: clean, even lines, each drawn as one continuous path so it
-// can be revealed from its start to its end the way a pen moves.
-
 export type Pt = [number, number];
 
 const r1 = (n: number) => Math.round(n * 10) / 10;
 
-/** a smooth path through points (Catmull-Rom as cubic Béziers) */
 export function smooth(pts: Pt[]): string {
   if (pts.length < 2) return "";
   if (pts.length === 2) return `M${r1(pts[0][0])} ${r1(pts[0][1])}L${r1(pts[1][0])} ${r1(pts[1][1])}`;
@@ -20,7 +16,6 @@ export function smooth(pts: Pt[]): string {
   return d;
 }
 
-/** a stroke through several points: straight legs with softly rounded bends, or one smooth curve */
 export function polyline(pts: Pt[], curved = false): string {
   if (pts.length < 2) return "";
   if (curved) return smooth(pts);
@@ -32,7 +27,6 @@ export function polyline(pts: Pt[], curved = false): string {
       d += `L${r1(px)} ${r1(py)}`;
       break;
     }
-    // round the bend a little: stop short of it, then curve through it
     const back = Math.min(12, Math.hypot(px - pts[i - 1][0], py - pts[i - 1][1]) / 3);
     const fwd = Math.min(12, Math.hypot(next[0] - px, next[1] - py) / 3);
     const toward = (a: Pt, b: Pt, k: number): Pt => {
@@ -45,18 +39,15 @@ export function polyline(pts: Pt[], curved = false): string {
   return d;
 }
 
-/** a rounded box as one stroke going round from its top-left corner */
 export function box(x: number, y: number, w: number, h: number): string {
   const r = Math.min(8, w / 4, h / 4);
   return `M${r1(x + r)} ${r1(y)}H${r1(x + w - r)}A${r} ${r} 0 0 1 ${r1(x + w)} ${r1(y + r)}V${r1(y + h - r)}A${r} ${r} 0 0 1 ${r1(x + w - r)} ${r1(y + h)}H${r1(x + r)}A${r} ${r} 0 0 1 ${r1(x)} ${r1(y + h - r)}V${r1(y + r)}A${r} ${r} 0 0 1 ${r1(x + r)} ${r1(y)}Z`;
 }
 
-/** a circle as one stroke, starting at its top */
 export function ring(cx: number, cy: number, r: number): string {
   return `M${r1(cx)} ${r1(cy - r)}A${r} ${r} 0 1 1 ${r1(cx - 0.01)} ${r1(cy - r)}Z`;
 }
 
-/** an open arrowhead at the end of a stroke */
 export function head(from: Pt, to: Pt, size = 10): string {
   const a = Math.atan2(to[1] - from[1], to[0] - from[0]);
   const at = (s: number): Pt => [to[0] + Math.cos(a + Math.PI + s * 0.5) * size, to[1] + Math.sin(a + Math.PI + s * 0.5) * size];
@@ -64,7 +55,6 @@ export function head(from: Pt, to: Pt, size = 10): string {
   return `M${r1(l[0])} ${r1(l[1])}L${r1(to[0])} ${r1(to[1])}L${r1(rr[0])} ${r1(rr[1])}`;
 }
 
-/** a highlighter swipe across a box: one wide soft stroke */
 export function swipe(x: number, y: number, w: number, h: number): string {
   return `M${r1(x - 2)} ${r1(y + h / 2)}L${r1(x + w + 2)} ${r1(y + h / 2)}`;
 }

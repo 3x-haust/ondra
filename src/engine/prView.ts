@@ -1,6 +1,3 @@
-// A pull request as the PR view shows it: header, checks, the conversation
-// (comments, reviews, line threads in time order) and the changed files.
-// Pure; the raw JSON comes from gh_pr_view.
 import type { PrNote } from "./prWatch";
 
 type CheckState = "ok" | "bad" | "run" | "skip";
@@ -44,7 +41,6 @@ function checkOf(c: Record<string, string>): PrCheck {
   return { name: c.name || c.context || "check", state, url: c.detailsUrl || c.targetUrl || undefined };
 }
 
-/** line comments into threads: a reply joins its root */
 function threadsOf(lines: PrLine[]): PrThread[] {
   const byId = new Map<number, PrThread>();
   const out: PrThread[] = [];
@@ -79,7 +75,6 @@ export function parsePrView(raw: string): PrView {
   const threads = threadsOf(lines);
   const items: PrItem[] = [
     ...(pr.comments ?? []).map((c: Record<string, any>) => ({ kind: "comment" as const, id: String(c.id), who: c.author?.login ?? "", body: c.body ?? "", at: Date.parse(c.createdAt) || 0 })),
-    // a review without words that only carries line comments shows as those threads
     ...(pr.reviews ?? [])
       .filter((r: Record<string, any>) => (r.body ?? "").trim() || r.state === "APPROVED" || r.state === "CHANGES_REQUESTED")
       .map((r: Record<string, any>) => ({ kind: "review" as const, id: String(r.id), who: r.author?.login ?? "", body: r.body ?? "", at: Date.parse(r.submittedAt) || 0, state: r.state ?? "COMMENTED" })),
@@ -108,7 +103,6 @@ export function parsePrView(raw: string): PrView {
   };
 }
 
-/** a thread or comment from the view, in the shape the watch hands to a job */
 export function noteOf(x: PrItem): PrNote[] {
   if (x.kind === "thread") {
     const t = x.thread;
@@ -119,7 +113,6 @@ export function noteOf(x: PrItem): PrNote[] {
   return [{ id: x.id, kind: x.kind, who: x.who, bot: false, body: x.body, at: x.at, state: x.kind === "review" ? x.state : undefined }];
 }
 
-/** GitHub writes pictures as <img> tags; the app's markdown drops raw HTML, so turn them into markdown images */
 export function githubBody(body: string): string {
   return body
     .replace(/<!--[\s\S]*?-->/g, "")

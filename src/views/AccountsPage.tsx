@@ -1,9 +1,3 @@
-// Settings › 계정과 워크스페이스: each workspace with its model sources (plan logins, API keys, local
-// models), and its own setup (name, folder, terminal command, CLI home, GitHub, commit author,
-// instructions). Drawn the same for this device and for a connected one (FarAccounts): there it is
-// read (accountsView) and changed (accountsOp, engine/farSettingsHost.ts), a sign-in runs on that
-// device's engine with its links opened here (views/Login.tsx farLogin), and folders are picked from its
-// folders (FolderWalk).
 import { createEffect, createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import { LogIn } from "lucide-solid";
 import { accountProviders, accountRemove, fsDirs, pickFolder, spaceGhLogin, spaceGitIdentity, spaceTools, inTauri, type FoundModel } from "../lib/native";
@@ -34,33 +28,24 @@ import { GroupTitle, PageHead } from "./Settings";
 
 const folderName = (f: string | undefined) => (!f || f === "~" ? t("홈 폴더") : f);
 
-// ───────────────── what the page shows
 const providerName = (p: string) =>
   /anthropic|claude/.test(p) ? "Claude" : /codex|chatgpt|openai/.test(p) ? "ChatGPT" : /gemini|google/.test(p) ? "Gemini" : /copilot/.test(p) ? "Copilot" : p;
 const servicesOf = (a: Account) => (a.connection ? [] : [...new Set(a.providers.map(providerName))]);
-/** the name the person gave an account; "" when it still has a made-up one ("기본", "회사", "회사 2") */
 const ownLabel = (a: Account) => {
   const made = ["기본", "계정", ...state.spaces.map((s) => s.label)].flatMap((l) => [l, t(l)]);
   return a.label && !made.some((l) => a.label === l || a.label.startsWith(`${l} `)) ? a.label : "";
 };
-/** signed in = the account has a provider login (the same test the account chip uses) */
 const signedIn = (a: Account) => (a.providers.length > 0 && !a.signedOut) || !!a.connection;
-/** what the per-account sign-in button says (signed in: another service for this account); its sheet carries the same title */
 const loginWord = (a: Account) => (signedIn(a) ? "서비스 추가" : "로그인");
-/** what kind of model source a row is: a plan login, an API key, or a model on that device */
 const kindOf = (a: Account) => (!a.connection ? t("구독") : presetOf(a.connection.preset).local || /localhost|127\.0\.0\.1|0\.0\.0\.0|\.local\b/.test(a.connection.baseUrl) ? t("로컬") : t("API"));
-/** an account's name before the person names it: its services, its connection, else its workspace's ("회사 2") */
 const madeName = (a: Account) => state.spaces.find((s) => s.id === a.space)?.label ?? "계정";
 const autoName = (a: Account) => servicesOf(a).join(" · ") || (a.connection ? t(presetOf(a.connection.preset).name) : "") || accountName({ ...a, label: madeName(a) });
 
-/** the person's name for an account; cleared (or the made-up one typed): back to that */
 export const renameAccount = (id: string, v: string) => updateAccount(id, (x) => (x.label = v.trim() && v.trim() !== autoName(x) ? v.trim() : madeName(x)));
-/** an account and its login gone (an older version's 기본 signs in through the user's own ~/.pi/agent: that folder stays) */
 export const removeAccount = (id: string) => {
   accountRemove(id);
   setState("accounts", (l) => l.filter((x) => x.id !== id));
 };
-/** a workspace's name as typed; its default name shown in either language keeps the stored one */
 const keptLabel = (stored: string, typed: string) => ([inLang("ko", () => t(stored)), inLang("en", () => t(stored))].includes(typed) ? stored : typed);
 export const renameSpace = (id: SpaceId, typed: string) => {
   const cur = state.spaces.find((x) => x.id === id);
@@ -71,7 +56,6 @@ export const renameSpace = (id: SpaceId, typed: string) => {
 export interface AccountView {
   id: string;
   space: string;
-  /** the person's name for it ("" while it has a made-up one) */
   own: string;
   auto: string;
   title: string;
@@ -87,7 +71,6 @@ export interface AccountView {
 }
 export interface SpaceView {
   id: string;
-  /** as stored ("개인"), and as shown */
   label: string;
   shown: string;
   folder: string;
@@ -95,15 +78,12 @@ export interface SpaceView {
   command?: string;
   cliHome?: string;
   tasks: number;
-  /** jobs and projects that go to 개인 when it is deleted */
   held: number;
-  /** jobs under way (it can't move while they run) */
   busy: number;
 }
 export interface AccountsView {
   spaces: SpaceView[];
   accounts: AccountView[];
-  /** the devices it may move a workspace to: connected now */
   hosts: { id: string; name: string }[];
   moving?: { space: string; done: number; total: number };
   home: string;
@@ -133,7 +113,6 @@ export function accountView(a: Account, at = Date.now()): AccountView {
   };
 }
 
-/** this device's workspaces and their accounts, in the language it is called in */
 export function accountsView(): AccountsView {
   const m = moving();
   return {
@@ -156,8 +135,6 @@ export function accountsView(): AccountsView {
   };
 }
 
-// ───────────────── what it does here (also asked for from a connected device)
-/** 계정 추가: the account exists once its sign-in went through; else nothing is left behind */
 export async function finishAdd(id: string, space: SpaceId) {
   const providers = await accountProviders(id).catch(() => [] as string[]);
   if (!providers.length) return void accountRemove(id).catch(() => {});
@@ -171,22 +148,18 @@ export async function finishAdd(id: string, space: SpaceId) {
 }
 
 export interface SpaceSave {
-  /** none: a new one */
   id?: SpaceId;
   label: string;
   folder: string;
   rules: string;
   command: string;
-  /** the commit author, when changed */
   git?: { name: string; email: string };
 }
 
-/** what a workspace saved says: its terminal command made (and whether ~/.local/bin is on PATH), or what went wrong */
 export type SpaceSaid = { bad?: string; command?: string; offPath?: boolean };
 export const spaceSaid = (r: SpaceSaid) =>
   r.bad ? r.bad : r.command ? (r.offPath ? t("~/.local/bin을 PATH에 넣으면 터미널에서 {cmd}로 들어가요", { cmd: r.command }) : t("터미널에서 {cmd}를 치면 이 워크스페이스로 들어가요", { cmd: r.command })) : "";
 
-/** a workspace made or changed, with its terminal command */
 export async function saveSpace(o: SpaceSave): Promise<SpaceSaid> {
   const cur = o.id ? state.spaces.find((x) => x.id === o.id) : undefined;
   const l = o.label.trim();
@@ -196,7 +169,6 @@ export async function saveSpace(o: SpaceSave): Promise<SpaceSaid> {
     setState("spaces", (x) => x.id === cur.id, { label: keptLabel(cur.label, l), folder: o.folder, rules: o.rules });
     if (o.git) void spaceGitIdentity(cur, o.git.name, o.git.email);
   } else setState("spaces", (list) => [...list, { id, label: l, folder: o.folder, rules: o.rules }]);
-  // its terminal command, made with it (or renamed, or brought in step with its folder)
   const made = state.spaces.find((x) => x.id === id);
   const typed = o.command.trim();
   if (!made || made.id === "home" || (!typed && made.cliHome?.trim())) return {};
@@ -205,12 +177,10 @@ export async function saveSpace(o: SpaceSave): Promise<SpaceSaid> {
   return r.command && r.command !== cur?.command ? { command: r.command, offPath: !!r.offPath } : {};
 }
 
-/** Removing a space keeps its work: jobs, projects, accounts and memory move to 개인. */
 export function deleteSpace(id: SpaceId) {
   const to = "home";
   setState("tasks", (x) => x.space === id, "space", to);
   setState("projects", (p) => p.space === id, "space", to);
-  // another device's projects added here move too, and their jobs with them
   setState("settings", "hostProjects", (l) => (l ?? []).map((p) => (p.space === id ? { ...p, space: to } : p)));
   for (const h of Object.keys(mirror.hosts)) setMirror("hosts", h, "tasks", (x) => x.space === id, "space", to);
   setState("accounts", (a) => a.space === id, "space", to);
@@ -224,24 +194,18 @@ export function deleteSpace(id: SpaceId) {
 
 type Tools = Awaited<ReturnType<typeof spaceTools>>;
 
-/** what the page reads and does: this device's (localAccounts), or a connected device's (FarAccounts) */
 export interface AccountsSource {
   view: () => AccountsView | undefined;
-  /** whose page: none for this device's own */
   device?: string;
   rename: (id: string, v: string) => void;
   move: (id: string, space: string) => void;
   remove: (id: string) => void;
-  /** signing in for one of its accounts (none: this device's engine) */
   login?: (accountId: string) => LoginDriver;
   added: (id: string, space: SpaceId) => Promise<void>;
-  /** an API key or local model connection (none: this device's) */
   conn?: (editing?: string) => ConnOps;
-  /** an account shown: its plan numbers kept fresh */
   seen?: (id: string) => void;
   tools: (space: SpaceId) => Promise<Tools>;
   saveSpace: (o: SpaceSave) => Promise<SpaceSaid>;
-  /** a folder of that device, or none */
   pickFolder: (title: string, at: string) => Promise<string | null>;
   cliHome: (space: SpaceId, path: string) => void;
   ghLogin: (space: SpaceId) => void;
@@ -250,7 +214,6 @@ export interface AccountsSource {
 }
 
 async function refreshProviders() {
-  // outside the app there is no login to read: keep what the account chip shows
   if (!inTauri) return;
   for (const a of state.accounts) {
     const providers = await accountProviders(a.id);
@@ -292,10 +255,7 @@ const localAccounts = (): AccountsSource => ({
   },
 });
 
-// ───────────────── the page
-/** a 계정 추가 asked for from outside Settings, waiting for the 계정 tab to pick it up */
 const [addFor, setAddFor] = createSignal<SpaceId | null>(null);
-/** Opens Settings › 계정 and starts 계정 추가 for this workspace (e.g. from a no-account card). */
 export function openAddAccount(space: SpaceId = state.space) {
   setAddFor(space);
   setView({ name: "settings", tab: "accounts" });
@@ -312,17 +272,13 @@ export function Accounts() {
   return <AccountsPage src={localAccounts()} />;
 }
 
-/** Settings › 계정과 워크스페이스 of a connected device: its workspaces and accounts on this same page */
 export function FarAccounts(props: { host: string }) {
   const far = farData<AccountsView>(props.host, "accounts");
-  // its plan numbers and a workspace on the move change by themselves
   const timer = setInterval(() => !document.hidden && void far.load(), 15_000);
   onCleanup(() => clearInterval(timer));
   const ask = <R,>(o: Record<string, unknown>) => far.ask<R>(o);
-  // an account being changed: as that device has it (its connection, for the sheet)
   const [editingAcc, setEditingAcc] = createSignal<Account>();
   const op = (o: Record<string, unknown>) => void far.write(o);
-  /** an RPC error carries a message only: a ProviderFail comes back as a value and is thrown here as itself */
   const failing = async <R,>(o: Record<string, unknown>): Promise<R> => {
     const r = await ask<{ ok?: R; fail?: unknown }>(o);
     if ("fail" in r) throw r.fail;
@@ -381,16 +337,13 @@ export function FarAccounts(props: { host: string }) {
 function AccountsPage(props: { src: AccountsSource; beforeEdit?: (id: string) => Promise<void> }) {
   const src = props.src;
   const v = () => src.view();
-  /** the sign-in sheet open now, and the words on the button that opened it */
   const [login, setLogin] = createSignal<{ id: string; title: string } | null>(null);
-  /** 계정 추가: an account that exists only once its sign-in goes through */
   const [pending, setPending] = createSignal<{ id: string; space: SpaceId } | null>(null);
   const add = (space: SpaceId) => {
     const id = uid("acc");
     setPending({ id, space });
     setLogin({ id, title: "계정 추가" });
   };
-  // a request from outside (openAddAccount): start it once this tab is up (this device's own page)
   createEffect(() => {
     const s = addFor();
     if (!s || src.device) return;
@@ -403,9 +356,7 @@ function AccountsPage(props: { src: AccountsSource; beforeEdit?: (id: string) =>
     setPending(null);
     if (p) await src.added(p.id, p.space);
   };
-  // each workspace with its own accounts: its name, folder and instructions are set here too
   const [editing, setEditing] = createSignal<SpaceId | "new" | null>(null);
-  /** 직접 연결: a new one in a workspace, or an existing one to edit */
   const [conn, setConn] = createSignal<{ space: SpaceId; accountId?: string } | null>(null);
   const edit = async (space: SpaceId, accountId: string) => {
     await props.beforeEdit?.(accountId).catch(() => {});
@@ -416,7 +367,6 @@ function AccountsPage(props: { src: AccountsSource; beforeEdit?: (id: string) =>
       <PageHead tab="accounts">
         <button class="btn sm" onClick={() => setEditing("new")}><Icon name="plus" size={14} />{t("워크스페이스 추가")}</button>
       </PageHead>
-      {/* that device's own workspaces (another device's are set up on it) */}
       <For each={v()?.spaces ?? []}>
         {(s) => (
           <>
@@ -426,7 +376,6 @@ function AccountsPage(props: { src: AccountsSource; beforeEdit?: (id: string) =>
                 {t("워크스페이스 설정")}
               </button>
             </GroupTitle>
-            {/* every model source of this workspace in one list: plan logins, API keys and local models alike */}
             <div class="set-group prov-list">
               <For each={(v()?.accounts ?? []).filter((a) => a.space === s.id)}>
                 {(a) => <AccountRow a={a} src={src} spaces={v()?.spaces ?? []} onLogin={() => setLogin({ id: a.id, title: a.loginWord })} onEdit={() => void edit(a.space, a.id)} />}
@@ -462,15 +411,10 @@ function AccountsPage(props: { src: AccountsSource; beforeEdit?: (id: string) =>
   );
 }
 
-/**
- * One model source in a workspace's list: its logo, its name with its kind and who it is under,
- * plan use on the right, and the rest (sign in again, edit, move, delete) in its ⋯ menu.
- */
 function AccountRow(props: { a: AccountView; src: AccountsSource; spaces: SpaceView[]; onLogin: () => void; onEdit: () => void }) {
   const a = () => props.a;
   const [typed, setTyped] = createSignal<string>();
   let nameEl!: HTMLInputElement;
-  // the plan windows the composer shows (5시간 / 주간), only while signed in; a direct connection has none
   onMount(() => props.src.seen?.(a().id));
   const menu = (): MenuEntry[] => [
     a().conn ? { id: "edit", label: t("편집"), icon: "pencil", run: props.onEdit } : { id: "login", label: t(a().loginWord), icon: "key", run: props.onLogin },
@@ -523,15 +467,12 @@ function SpaceSheet(props: { id: SpaceId | "new"; src: AccountsSource; onClose: 
   const [label, setLabel] = createSignal(cur?.shown ?? "");
   const [folder, setFolder] = createSignal(cur?.folder ?? "~");
   const [rules, setRules] = createSignal(cur?.rules ?? "");
-  // its terminal command ("work"): Ondra makes it; the user may rename it
   const [command, setCommand] = createSignal(cur?.command ?? "");
-  // this space's own GitHub login and git name/email (jobs here push and commit with them)
   const [tools, setTools] = createSignal<Tools>(null);
   const [gitName, setGitName] = createSignal<string>();
   const [gitEmail, setGitEmail] = createSignal<string>();
   const loadTools = () => cur && void src.tools(cur.id).then(setTools);
   loadTools();
-  // gh login happens in a terminal and the browser: check again when Ondra is back in front
   window.addEventListener("focus", loadTools);
   onCleanup(() => window.removeEventListener("focus", loadTools));
   let name!: HTMLInputElement;
@@ -658,7 +599,6 @@ function SpaceSheet(props: { id: SpaceId | "new"; src: AccountsSource; onClose: 
   );
 }
 
-/** Removing a space keeps its work: jobs, projects, accounts and memory move to 개인. */
 function SpaceDelete(props: { s: SpaceView; src: AccountsSource; onDone?: () => void }) {
   const [sure, setSure] = createSignal(false);
   const home = () => props.src.view()?.home ?? t("개인");
@@ -676,7 +616,6 @@ function SpaceDelete(props: { s: SpaceView; src: AccountsSource; onDone?: () => 
   );
 }
 
-/** Moving a space to a device this one works on: everything of it goes there and is gone from here. */
 function SpaceMove(props: { s: SpaceView; src: AccountsSource; onDone?: () => void }) {
   const src = props.src;
   const go = async (host: string) => {
@@ -711,10 +650,8 @@ function SpaceMove(props: { s: SpaceView; src: AccountsSource; onDone?: () => vo
   );
 }
 
-// ───────────────── a folder of a connected device
 const [walking, setWalking] = createSignal<{ title: string; at: string; dirs: string[]; list: (path: string) => Promise<{ path: string; dirs: string[] }>; done: (p: string | null) => void }>();
 
-/** picks a folder by walking that device's folders from `at` (its home and below) */
 function walkFolder(title: string, at: string, list: (path: string) => Promise<{ path: string; dirs: string[] }>): Promise<string | null> {
   return new Promise((done) => {
     void list(at)
@@ -724,7 +661,6 @@ function walkFolder(title: string, at: string, list: (path: string) => Promise<{
   });
 }
 
-/** the folders right in a folder of this device, for a connected device walking them: under its home */
 export async function dirsAt(path: string): Promise<{ path: string; dirs: string[] }> {
   const home = engine.info.home.replace(/\/+$/, "");
   const parts: string[] = [];

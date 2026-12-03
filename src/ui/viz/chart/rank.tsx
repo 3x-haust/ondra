@@ -1,5 +1,3 @@
-// Comparison by position: lollipop, Cleveland dot plot, dumbbell, range bars,
-// bullet; and rank / change between points in time: slope and bump charts.
 import { For, Show, type JSX } from "solid-js";
 import { scaleLinear } from "d3-scale";
 import { line, curveMonotoneX } from "d3-shape";
@@ -11,10 +9,6 @@ import { t } from "../../../i18n";
 
 const unitOf = (b: any) => str(b.unit) || undefined;
 
-/**
- * Rows of categories with a shared horizontal value axis: the label column at
- * the left, an optional value column at the right, one row drawer per category.
- */
 function Rows(props: {
   label?: string;
   class?: string;
@@ -26,7 +20,6 @@ function Rows(props: {
   fmt?: (v: number) => string;
   draw: (c: number, xs: (v: number) => number, yMid: number) => JSX.Element;
   tip: (c: number) => { title?: string; rows: TipRow[]; foot?: string };
-  /** a sub label under the category name */
   sub?: (c: number) => string;
 }) {
   const tip = useTip();
@@ -276,8 +269,6 @@ defineViz({
   ],
 });
 
-// ───────────── bullet
-
 defineViz({
   type: "bullet",
   family: "chart",
@@ -337,8 +328,6 @@ defineViz({
     },
   ],
 });
-
-// ───────────── slope
 
 defineViz({
   type: "slope",
@@ -412,8 +401,6 @@ defineViz({
     },
   ],
 });
-
-// ───────────── bump
 
 defineViz({
   type: "bump",

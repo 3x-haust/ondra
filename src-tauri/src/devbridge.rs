@@ -1,8 +1,3 @@
-//! Debug builds only: a localhost door for driving the real app in tests
-//! (no keystrokes, no screen reading). POST /eval with a JS expression; it runs
-//! in the main window and the (awaited) value comes back as JSON.
-//! Needs the token written to <data dir>/devbridge.token.
-
 use std::{
     collections::HashMap,
     io::{BufRead, BufReader, Read, Write},
@@ -75,7 +70,6 @@ pub fn start(app: AppHandle) {
                     let wrapped = format!(
                         "(async()=>{{let v;try{{v=await (async()=>{{ {js} }})();v=JSON.stringify(v===undefined?null:v)}}catch(e){{v=JSON.stringify('ERR '+(e&&e.stack||e))}}window.__TAURI_INTERNALS__.invoke('dev_report',{{id:{id},value:v}})}})()"
                     );
-                    // the app's page (the window also holds the in-app browser, so it is no plain webview window)
                     match app.get_webview("main") {
                         Some(w) if w.eval(&wrapped).is_ok() => rx.recv_timeout(Duration::from_secs(120)).unwrap_or_else(|_| "\"timeout\"".into()),
                         _ => "\"no window\"".into(),

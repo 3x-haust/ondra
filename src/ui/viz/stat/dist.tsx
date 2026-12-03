@@ -1,5 +1,3 @@
-// Distributions: how values spread, per group.
-//   histogram · density · ridgeline · box · violin · strip · beeswarm · raincloud · ecdf · qq
 import { area, curveBasis, curveStepAfter, line } from "d3-shape";
 import { createMemo, For, Show, type JSX } from "solid-js";
 import { defineViz } from "../registry";
@@ -13,8 +11,6 @@ import { t } from "../../../i18n";
 type G = { label: string; values: number[]; em?: boolean };
 const legendOf = (gs: G[]) => gs.map((g, i) => ({ label: g.label, color: col(i) }));
 const title = (b: any): string | undefined => str(b.x) || str(b.y) || str(b.axis) || undefined;
-
-// ───────────── histogram
 
 interface HistB { label?: string; unit?: string; x?: string; y?: string; values?: number[]; series?: { label: string; values: number[] }[]; bins?: number | { x0: number; x1: number; n: number }[]; density?: boolean; refs?: { x: number; label?: string }[] }
 function Histogram(b: HistB) {
@@ -67,7 +63,6 @@ function Histogram(b: HistB) {
     </Show>
   );
 }
-/** a stepped outline over bins [x0, x1, y] (closed to the baseline when `fill`) */
 function stepPath(bins: [number, number, number][], base: number, fill: boolean): string {
   if (!bins.length) return "";
   let d = `M${bins[0][0]},${base}`;
@@ -87,8 +82,6 @@ defineViz<HistB>({
     { label: "배포 전후 응답 시간", unit: "ms", x: "응답 시간 (ms)", series: [{ label: "배포 전", values: rnorm(300, 240, 45, 3, 0) }, { label: "배포 후", values: rnorm(300, 185, 35, 4, 0) }] },
   ],
 });
-
-// ───────────── density
 
 interface DensB { label?: string; unit?: string; x?: string; values?: number[]; series?: { label: string; values: number[] }[]; bw?: number; rug?: boolean; refs?: { x: number; label?: string }[] }
 function Density(b: DensB) {
@@ -138,8 +131,6 @@ defineViz<DensB>({
     { label: "모델별 예측 오차", x: "오차 (원)", series: [{ label: "선형 회귀", values: rnorm(250, 0, 1200, 11, 0) }, { label: "그래디언트 부스팅", values: rnorm(250, 150, 650, 12, 0) }, { label: "신경망", values: rnorm(250, -80, 820, 13, 0) }] },
   ],
 });
-
-// ───────────── ridgeline
 
 interface RidgeB { label?: string; unit?: string; x?: string; series?: { label: string; values: number[]; em?: boolean }[]; bw?: number }
 function Ridgeline(b: RidgeB) {
@@ -196,12 +187,9 @@ defineViz<RidgeB>({
   ],
 });
 
-// ───────────── group plots: box · violin · strip · beeswarm
-
 type Geo = { horiz: boolean; pv: (v: number) => number; pc: (i: number) => number; band: number; xy: (pv: number, pc: number) => [number, number]; c: Ctx };
 type GroupIn = { label: string; values: number[]; stats?: BoxStats; em?: boolean; note?: string };
 
-/** groups from raw values or from given quartiles (box only) */
 function groupsWithStats(b: any): GroupIn[] {
   const src = arr<any>(b.series).length ? arr<any>(b.series) : arr<any>(b.groups).length ? arr<any>(b.groups) : arr<any>(b.items);
   const raw = src.length ? src : nums(b.values).length ? [{ label: "", values: b.values }] : [];
@@ -220,7 +208,6 @@ function horizOf(b: any, labels: string[]): boolean {
   if (b.dir === "v" || b.horizontal === false) return false;
   return labels.length > 6 || labels.some((l) => tw(l) > 80);
 }
-/** frames groups along one axis and values along the other */
 function Groups(props: { b: any; gs: GroupIn[]; domain: [number, number]; rowH?: number; colH?: (w: number) => number; children: (g: Geo) => JSX.Element; legend?: { label: string; color: string }[] }) {
   const labels = () => props.gs.map((g) => g.label);
   const horiz = () => horizOf(props.b, labels());
@@ -255,7 +242,6 @@ const boxTip = (g: GroupIn, unit?: string) => {
   return `${g.label}\n${t("중앙값 {v}", { v: withU(fix(s.median), unit) })}\nQ1–Q3 ${fix(s.q1)}–${fix(s.q3)}\n${t("수염 {v}", { v: `${fix(s.lo)}–${fix(s.hi)}` })}${Number.isFinite(s.mean) ? `\n${t("평균 {v}", { v: fix(s.mean) })}` : ""}${s.n ? `\nn = ${s.n}` : ""}${s.outliers.length ? `\n${t("이상치 {n}개", { n: s.outliers.length })}` : ""}`;
 };
 
-/** one box: whiskers, IQR box, median, outliers */
 function BoxMark(p: { g: Geo; i: number; s: BoxStats; color: string; half: number; tip: string; mean?: boolean; outliers?: boolean }) {
   const c = () => p.g.pc(p.i);
   return (
@@ -327,8 +313,6 @@ defineViz<BoxB>({
   ],
 });
 
-// violin
-
 interface ViolinB { label?: string; unit?: string; y?: string; dir?: "h" | "v"; bw?: number; series?: { label: string; values: number[]; em?: boolean }[] }
 function Violin(b: ViolinB) {
   const gs = () => groupsWithStats(b).filter((g) => g.values.length > 2);
@@ -336,7 +320,6 @@ function Violin(b: ViolinB) {
     const curves = gs().map((g) => {
       const [lo, hi] = kdeRange(g.values, b.bw);
       const [mn, mx] = extent(g.values);
-      // a violin stops a little past the data instead of trailing off into the axis
       return kde(g.values, Math.max(lo, mn - (mx - mn) * 0.05), Math.min(hi, mx + (mx - mn) * 0.05), b.bw, 70);
     });
     const dom = extent(curves.flat().map((p) => p[0]), 0.02);
@@ -384,8 +367,6 @@ defineViz<ViolinB>({
     { label: "실험군별 반응 시간", unit: "ms", y: "반응 시간 (ms)", series: [{ label: "대조군", values: rnorm(140, 420, 60, 31, 0) }, { label: "카페인", values: rnorm(140, 375, 48, 32, 0) }, { label: "수면 부족", values: [...rnorm(80, 470, 45, 33, 0), ...rnorm(60, 600, 50, 34, 0)] }] },
   ],
 });
-
-// strip and beeswarm
 
 interface DotsB { label?: string; unit?: string; y?: string; dir?: "h" | "v"; mean?: boolean; series?: { label: string; values: number[]; em?: boolean }[] }
 function DotGroups(b: DotsB & { swarm?: boolean }) {
@@ -459,8 +440,6 @@ defineViz<DotsB>({
   ],
 });
 
-// ───────────── raincloud (always horizontal: cloud above, box on the line, rain below)
-
 interface RainB { label?: string; unit?: string; x?: string; bw?: number; series?: { label: string; values: number[]; em?: boolean }[] }
 function Raincloud(b: RainB) {
   const gs = () => groupsWithStats(b).filter((g) => g.values.length > 2).slice(0, 8);
@@ -512,8 +491,6 @@ defineViz<RainB>({
   ],
 });
 
-// ───────────── ECDF
-
 interface EcdfB { label?: string; unit?: string; x?: string; series?: { label: string; values: number[] }[]; values?: number[]; refs?: { x?: number; y?: number; label?: string }[] }
 function Ecdf(b: EcdfB) {
   const gs = () => groupsOf(b).filter((g) => g.values.length).slice(0, 6);
@@ -552,8 +529,6 @@ defineViz<EcdfB>({
     { label: "버전별 페이지 로드 시간", unit: "ms", x: "로드 시간 (ms)", series: [{ label: "v2.3", values: rlognorm(300, Math.log(900), 0.4, 71) }, { label: "v2.4", values: rlognorm(300, Math.log(720), 0.33, 72) }], refs: [{ y: 0.95, label: "p95" }] },
   ],
 });
-
-// ───────────── QQ plot
 
 interface QqB { label?: string; unit?: string; values?: number[]; series?: { label: string; values: number[] }[] }
 function Qq(b: QqB) {

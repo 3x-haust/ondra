@@ -1,5 +1,3 @@
-// Settings › 도구: everything an agent can use, read from a short-lived engine
-// started with what every job gets (built-in tools, Ondra's extensions, skills, MCP).
 import { createMemo, createResource, createSignal, For, Show } from "solid-js";
 import { kept } from "../state/viewState";
 import { setState, state } from "../state/store";
@@ -14,7 +12,6 @@ import { t } from "../i18n";
 import { loadWorkerTools, type EngineContext } from "./contextData";
 import { canSwitchOff, enabledToolTokens, enabledTools, firstSentence, isKorean, isOff, skillSource, skillTokens, toolLine, toolMore, toolSource } from "../engine/agentTools";
 
-// the lines and counts live in engine/agentTools (the context sheet reads them too)
 export { firstSentence, isKorean, skillSource, skillTokens, toolLine, toolMore, toolSource } from "../engine/agentTools";
 
 const hasHangul = (s: string) => /[가-힣]/.test(s);
@@ -28,11 +25,8 @@ export interface Row {
   size: number;
   off?: boolean;
   found?: boolean;
-  /** a tool jobs don't get by default: a switch in Settings adds it (state.settings.extraTools) */
   optional?: boolean;
-  /** an MCP tool every job gets: a switch in Settings leaves it out ("-name" in extraTools) */
   mcp?: boolean;
-  /** a tool (a switch when optional or MCP, else a lock); skills have neither */
   tool?: boolean;
   full: string;
 }
@@ -51,10 +45,8 @@ export function groupsOf(c: EngineContext): Group[] {
   const order = ["기본 도구", "Ondra 확장", "다른 확장"];
   for (const x of [...c.tools].sort((a, b) => Number(b.active) - Number(a.active) || a.name.localeCompare(b.name))) {
     const s = toolSource(x);
-    // deferred tools sit behind use: never declared, called by name when needed
     const found = !x.active && (x.exposure === "deferred" || x.exposure === "codemode");
     const optional = !x.active && !found;
-    // a tool jobs don't get unless switched on, and not switched on: not listed (only on, so it can go off)
     if (optional && !(state.settings.extraTools ?? []).includes(x.name)) continue;
     add(s.group, { key: `t:${x.name}`, name: x.name, line: toolLine(x), ko: isKorean(x), source: s.label, size: x.schemaTokens, off: optional, found, optional, mcp: !optional && canSwitchOff(x.name), tool: true, full: toolMore(x) });
   }
@@ -68,26 +60,21 @@ export function groupsOf(c: EngineContext): Group[] {
   });
 }
 
-/** whether jobs get it: an optional tool when switched on, an MCP tool unless switched off, the rest always */
 export const toolOn = (r: Row) => {
   const extra = state.settings.extraTools ?? [];
   return r.optional ? extra.includes(r.name) : r.mcp ? !isOff(r.name, extra) : true;
 };
 
-/** switch a tool on or off for jobs: an optional tool is listed by name when on; an MCP tool by "-name" when off */
 export const turnTool = (r: Pick<Row, "name" | "mcp">, on: boolean) => {
   const entry = r.mcp ? `-${r.name}` : r.name;
   const add = r.mcp ? !on : on;
   setState("settings", "extraTools", (l) => (add ? [...new Set([...(l ?? []), entry])] : (l ?? []).filter((n) => n !== entry)));
 };
 
-/** what the page reads and changes: this device's tools, or a connected device's (FarTools) */
 export interface ToolSource {
-  /** the groups, with how many tools are on and their tokens */
   data: () => { groups: Group[]; n: number; tok: number } | undefined;
   loading: () => boolean;
   error: () => unknown;
-  /** read again from a new engine */
   refresh: () => void;
   on: (r: Row) => boolean;
   turn: (r: Row, on: boolean) => void;
@@ -107,10 +94,8 @@ export function ToolsTab() {
   return <ToolsPage src={localTools()} />;
 }
 
-/** what a connected device's 도구 page reads there: its groups, each row with whether it is on */
 export interface FarToolsRead { groups: (Group & { rows: (Row & { on: boolean })[] })[]; n: number; tok: number }
 
-/** Settings › 도구 of a connected device: its tools on this same page, switched there */
 export function FarTools(props: { host: string }) {
   const [st, setSt] = createStore<{ v?: FarToolsRead; loading: boolean; error?: unknown }>({ loading: true });
   const load = (force = false) => {
@@ -143,7 +128,6 @@ function ToolsPage(props: { src: ToolSource }) {
   const src = props.src;
   const data = () => src.data();
   const [q, setQ] = createSignal("");
-  // the row opened is still open when the tab is shown again
   const [open, setOpen] = kept<string | null>("settings.tools.open", null);
   const groups = createMemo(() => {
     const c = data();
@@ -154,7 +138,6 @@ function ToolsPage(props: { src: ToolSource }) {
       .filter((g) => g.rows.length);
   });
   const toggle = (key: string) => {
-    // selecting text in an open row doesn't fold it
     if (window.getSelection()?.toString()) return;
     setOpen(open() === key ? null : key);
   };
@@ -189,14 +172,12 @@ function ToolsPage(props: { src: ToolSource }) {
                   <For each={g.rows}>
                     {(r) => (
                       <div class="tl-row" classList={{ off: !src.on(r), open: open() === r.key, still: r.tool }}>
-                        {/* a tool's row does nothing on a click; a skill's opens to its whole description */}
                         <div class="tl-head" onClick={() => !r.tool && toggle(r.key)}>
                           <Show when={!r.tool} fallback={<span class="tl-open"><span class="tl-name">{r.name}</span></span>}>
                             <button class="tl-open" aria-expanded={open() === r.key} onClick={(e) => (e.stopPropagation(), setOpen(open() === r.key ? null : r.key))}>
                               <span class="tl-name">{r.name}</span>
                             </button>
                           </Show>
-                          {/* the one line, or the whole description when open: never both */}
                           <div class="tl-desc">
                             <div class="tl-fold tl-short"><span class="tl-line" classList={{ en: !r.ko }}>{r.line}</span></div>
                             <div class="tl-fold tl-more"><p class="selectable">{r.full}</p></div>

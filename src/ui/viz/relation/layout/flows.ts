@@ -1,12 +1,9 @@
-// Flow layouts: sankey / alluvial input clean-up (no cycles, merged duplicates),
-// the sankey and alluvial geometry, chord matrices and arc-diagram ordering.
 import { sankey, sankeyLinkHorizontal, type SankeyGraph } from "d3-sankey";
 import { arr, isObj, toNum, toStr } from "./text";
 
 interface FNode { id: string; label: string; em?: boolean; group?: string; stage?: number; cat?: number }
 interface FLink { from: string; to: string; value: number; em?: boolean; note?: string }
 
-/** links from {from,to,value} or {source,target,value}; duplicates merged, self-links dropped */
 export function cleanLinks(raw: unknown): FLink[] {
   const m = new Map<string, FLink>();
   for (const l of arr(raw)) {
@@ -23,7 +20,6 @@ export function cleanLinks(raw: unknown): FLink[] {
   return [...m.values()];
 }
 
-/** drop the links that would close a cycle (smallest first loses), so a DAG remains */
 export function acyclic(links: FLink[]): FLink[] {
   const out: FLink[] = [];
   const adj = new Map<string, Set<string>>();
@@ -50,7 +46,6 @@ export function acyclic(links: FLink[]): FLink[] {
   return out;
 }
 
-/** node list: given nodes first (for labels/order), then any id only seen in links */
 export function cleanNodes(raw: unknown, links: { from: string; to: string }[]): FNode[] {
   const out = new Map<string, FNode>();
   for (const n of arr(raw)) {
@@ -65,11 +60,6 @@ export function cleanNodes(raw: unknown, links: { from: string; to: string }[]):
 export interface SNode extends FNode { x0: number; x1: number; y0: number; y1: number; value: number; depth: number; color: number }
 interface SLink { from: SNode; to: SNode; value: number; width: number; path: string; em: boolean; color: number; note?: string; y0: number; y1: number; cat?: number }
 
-/**
- * Sankey geometry inside w×h. `path` (a list of node ids) marks the highlighted route.
- * Colours: each first-column node gets a slot; every other node takes the slot of its
- * largest inflow, links take their source's slot.
- */
 export function sankeyLayout(nodes: FNode[], links: (FLink & { cat?: number })[], w: number, h: number, opt: { path?: string[]; nodeWidth?: number; pad?: number; align?: (n: any) => number; sort?: (a: any, b: any) => number } = {}): { nodes: SNode[]; links: SLink[]; em: boolean } {
   const used = new Set(links.flatMap((l) => [l.from, l.to]));
   const ns = nodes.filter((n) => used.has(n.id)).map((n) => ({ ...n }));
@@ -85,12 +75,10 @@ export function sankeyLayout(nodes: FNode[], links: (FLink & { cat?: number })[]
     .extent([[0, 0], [Math.max(10, w), Math.max(10, h)]]);
   if (opt.align) gen.nodeAlign(opt.align);
   if (opt.sort) gen.nodeSort(opt.sort);
-  // keep the padding from squeezing nodes to nothing when there are many per column
   const g: SankeyGraph<any, any> = gen({ nodes: ns, links: ls });
   const pathGen = sankeyLinkHorizontal();
   const out = g.nodes as any[];
   const emAny = ls.some((l) => l.em) || pathPairs.size > 0 || ns.some((n) => n.em);
-  // colours: first column by order, the rest from the largest inflow
   let slot = 0;
   for (const n of [...out].sort((a, b) => a.depth - b.depth || a.y0 - b.y0)) {
     if (!n.targetLinks?.length) n.color = slot++;
@@ -114,10 +102,6 @@ export function sankeyLayout(nodes: FNode[], links: (FLink & { cat?: number })[]
   return { nodes: out as SNode[], links: sl, em: emAny };
 }
 
-/**
- * Alluvial input: `stages` (column names) and `items: {path: [category per stage], value}`.
- * Becomes a sankey whose node ids are "stage␀category", ordered the same way in every column.
- */
 export function alluvialGraph(stagesRaw: unknown, itemsRaw: unknown): { stages: string[]; cats: string[]; nodes: FNode[]; links: (FLink & { cat: number })[] } {
   const items = arr(itemsRaw)
     .filter(isObj)
@@ -152,7 +136,6 @@ export function alluvialGraph(stagesRaw: unknown, itemsRaw: unknown): { stages: 
   return { stages, cats, nodes, links: [...m.values()] };
 }
 
-/** a square matrix from links (or a given matrix), with names in a stable order */
 export function chordMatrix(b: { names?: unknown; matrix?: unknown; links?: unknown; items?: unknown }): { names: string[]; matrix: number[][] } {
   const names = arr(b.names ?? (Array.isArray(b.matrix) ? b.items : undefined)).map((x) => (isObj(x) ? toStr(x.label ?? x.id) : toStr(x))).filter(Boolean) as string[];
   if (Array.isArray(b.matrix) && b.matrix.length) {
@@ -169,7 +152,6 @@ export function chordMatrix(b: { names?: unknown; matrix?: unknown; links?: unkn
   return { names: nm, matrix: mat };
 }
 
-/** arc-diagram order: grouped (first-seen group order), then by the given order */
 export function arcOrder(nodes: FNode[]): FNode[] {
   const groups: (string | undefined)[] = [];
   for (const n of nodes) if (!groups.includes(n.group)) groups.push(n.group);

@@ -7,15 +7,12 @@ import { bindPdfGestures, MAX_PDF_SCALE, MIN_PDF_SCALE, pdfScale } from "./lib/p
 import { lang, t } from "./i18n";
 import { setState } from "./state/store";
 
-// The viewer sits in an iframe of the app: use the app's language (its <html lang>), else the Mac's.
 try {
   const l = window.parent !== window ? window.parent.document.documentElement.lang : "";
   if (l === "ko" || l === "en") setState("settings", "language", l);
 } catch {
-  // another origin: keep the Mac's language
 }
 document.documentElement.lang = lang();
-// pdf.html's own labels (written in Korean) in the app's language
 for (const el of document.querySelectorAll<HTMLElement>("[title], [aria-label]")) {
   for (const a of ["title", "aria-label"]) {
     const v = el.getAttribute(a);
@@ -28,7 +25,6 @@ for (const el of document.querySelectorAll<HTMLElement>("option, #password-form 
 document.querySelector("#status")!.textContent = t("불러오는 중…");
 
 GlobalWorkerOptions.workerSrc = workerUrl;
-// Vite emits these with their original names: PDF.js requests them by name.
 const assets = import.meta.glob<string>("../node_modules/pdfjs-dist/{cmaps,standard_fonts,wasm}/*", {
   query: "?url", import: "default", eager: true,
 });
@@ -63,9 +59,7 @@ const zoom = (factor: number, origin: [number, number]) => {
   const x = (origin[0] - before.left) / before.width;
   const y = (origin[1] - before.top) / before.height;
   viewer.updateScale({ scaleFactor: scale / viewer.currentScale, drawingDelay: 150 });
-  // Retain sub-percent deltas that PDF.js rounds away when updating the scale.
   targetScale = scale;
-  // Anchor document content, excluding the fixed page border and margins.
   const after = contentBounds();
   container.scrollLeft += after.left + x * after.width - origin[0];
   container.scrollTop += after.top + y * after.height - origin[1];
@@ -115,7 +109,6 @@ const resize = new ResizeObserver(() => {
   viewer.update();
 });
 resize.observe(container);
-// The iframe keeps document keys out of the surrounding app's shortcuts.
 container.addEventListener("keydown", (e) => {
   if ((e.target as HTMLElement).closest("input, textarea, select, [contenteditable=true]")) return;
   if ((e.ctrlKey || e.metaKey) && ["+", "=", "-", "0"].includes(e.key)) {

@@ -38,7 +38,6 @@ describe("fences", () => {
     const raw = `끝났어요.\n\`\`\`checklist\n${list}\n\`\`\`\n알아 둘 점이 세 가지 있어요.`;
     expect(readFences(raw, "blocks").items).toEqual([JSON.parse(list)]);
     expect(prose(raw)).toBe("끝났어요.\n\n알아 둘 점이 세 가지 있어요.");
-    // a json fence, or a fence whose object names another type, is for the reader
     for (const code of ['```json\n{"type":"checklist"}\n```', '```checklist\n- [x] a\n```', '```table\n{"type":"checklist","items":[]}\n```']) {
       expect(readFences(code, "blocks").items, code).toEqual([]);
       expect(prose(code), code).toBe(code);

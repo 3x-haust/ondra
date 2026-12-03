@@ -1,6 +1,3 @@
-// The card that shows when the pointer rests on a web link in agent prose: the site, the page's
-// title and what it is about, so a source can be judged without opening it. The page's own
-// <head> is read by the app (link_card), once per address; the card can be pointed at and clicked.
 import { linkCard, type LinkCardInfo } from "../lib/native";
 import { openLink } from "./links";
 import { shortUrl } from "../lib/links";
@@ -10,7 +7,6 @@ const HIDE_AFTER = 120;
 const GAP = 6;
 
 const known = new Map<string, Promise<LinkCardInfo | null>>();
-/** what a page says about itself, asked once per address (the hover card, link chips, site icons) */
 export const cardOf = (url: string) => {
   let p = known.get(url);
   if (!p) {
@@ -107,11 +103,9 @@ const linkOf = (t: EventTarget | null) => {
 };
 
 let wired = false;
-/** cards for the web links inside `root` (one listener pair per prose block) */
 export function linkCards(root: HTMLElement) {
   if (!wired) {
     wired = true;
-    // it belongs to where the link was: scrolling, a click or a key puts it away
     window.addEventListener("scroll", (e) => card?.contains(e.target as Node) || hide(), true);
     window.addEventListener("pointerdown", (e) => card?.contains(e.target as Node) || hide(), true);
     window.addEventListener("keydown", hide, true);

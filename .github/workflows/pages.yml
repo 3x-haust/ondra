@@ -1,6 +1,5 @@
 name: Pages
 
-# Publishes site/ (the landing page) to GitHub Pages.
 on:
   push:
     branches: [main]

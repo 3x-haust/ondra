@@ -1,4 +1,3 @@
-// Result blocks the agents send (see skills/visual-report): drawn, not read.
 import { createSignal, ErrorBoundary, For, Match, Show, Switch } from "solid-js";
 import type { Block, Evidence, Task } from "../state/types";
 import { homeDir } from "../state/store";
@@ -17,7 +16,6 @@ import { vizOf } from "./viz";
 import { t } from "../i18n";
 
 type Of<T extends Block["type"]> = Extract<Block, { type: T }>;
-/** an evidence block with the checklist the job ended with folded in (see Transcript) */
 export type ProofBlock = Of<"evidence"> & { checks?: { label: string; done: boolean }[] };
 
 function openRef(ref: string, e?: MouseEvent) {
@@ -62,7 +60,6 @@ function Spark(props: { values: number[] }) {
 }
 
 function Shot(props: { path?: string; caption: string }) {
-  // a job of another device: its picture is fetched from there
   const host = useHost();
   return (
     <figure class="shot">
@@ -103,7 +100,6 @@ function Compare(props: { b: Of<"compare"> }) {
 const EVIDENCE_LABEL: Record<string, string> = { test: "테스트", build: "빌드", run: "실행", shot: "화면", file: "파일|proof", link: "링크" };
 const RUNS = new Set(["test", "build", "run"]);
 const MISMATCH = new Set(["no-run", "failed", "stale", "missing", "unread"]);
-/** how much a row proves: checked against the session, a file that is there, the job's word, or only the record */
 type Mark = "ok" | "exists" | "self" | "none" | "bad";
 const markOf = (e: Evidence): Mark =>
   (e.check && MISMATCH.has(e.check)) || e.ok === false
@@ -117,7 +113,6 @@ const markOf = (e: Evidence): Mark =>
           : "none";
 const MARK_LABEL: Record<Exclude<Mark, "bad">, string> = { ok: "확인됨", exists: "파일 있음", self: "작업이 한 말", none: "기록만 있음" };
 
-/** words to match a to-do line against a proof ("스크린샷은" meets "스크린샷") */
 const words = (s: string) => s.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((w) => w.length >= 2);
 const near = (a: string, b: string) => {
   const B = words(b);
@@ -125,14 +120,12 @@ const near = (a: string, b: string) => {
 };
 const sameLine = (s: string) => s.trim().replace(/[.。!]+$/, "").replace(/\s+/g, " ").toLowerCase();
 
-/** "/Users/me/ondra-wt/src/a.ts" → "src/a.ts": inside the project, else "~/…" */
 function relPath(ref: string, task?: Task): string {
   const clean = ref.replace(/\/+$/, "");
   if (!/^[/~]/.test(clean)) return clean;
   const abs = expand(clean);
   const home = expand("~");
   const roots = task ? [task.worktree?.path, homeDir(task), expand(task.cwd)].filter((r): r is string => !!r && r.length > 1 && r !== home) : [];
-  // where the job worked: the folder all the files it touched share
   if (task) {
     const dirs = task.entries.flatMap((e) => (e.kind === "tool" && /^\//.test(e.tool.detail ?? "") && e.tool.kind !== "bash" ? [e.tool.detail!.split("\n")[0].split("/").slice(0, -1)] : []));
     if (dirs.length > 1) {
@@ -150,7 +143,6 @@ function relPath(ref: string, task?: Task): string {
   return tilde(abs);
 }
 
-/** a command as one short line: the part doing the work */
 const shortCmd = (ref: string) => {
   const c = mainCommand(ref).replace(/\s+/g, " ");
   return c.length > 60 ? `${c.slice(0, 59)}…` : c;
@@ -158,12 +150,6 @@ const shortCmd = (ref: string) => {
 
 type Row = { e: Evidence; title?: string };
 
-/**
- * What the job proved, one list right under its answer: what doesn't hold first (in the attention colour,
- * with why), the screenshots as pictures, each run with its command and its real result line, then what
- * it could not check, once each. A to-do checklist the job ended with folds in: a done line takes the
- * proof that backs it (or reads as the job's word), an open line joins what wasn't checked.
- */
 function ProofView(props: { items: Evidence[]; unverified?: string[]; checks?: { label: string; done: boolean }[]; task?: Task }) {
   const host = useHost();
   const [allShots, setAllShots] = createSignal(false);
@@ -185,7 +171,6 @@ function ProofView(props: { items: Evidence[]; unverified?: string[]; checks?: {
     const bad = rows.filter((r) => markOf(r.e) === "bad");
     const shots = rows.filter((r) => r.e.kind === "shot" && markOf(r.e) !== "bad");
     const rest = [...rows.filter((r) => r.e.kind !== "shot" && markOf(r.e) !== "bad"), ...extra];
-    // what it couldn't check, each once: an open to-do line that the job's own reason covers goes
     const why = props.unverified ?? [];
     const left = [...open.filter((o) => !why.some((u) => near(o, u))), ...why];
     const seen = new Set<string>();
@@ -207,7 +192,6 @@ function ProofView(props: { items: Evidence[]; unverified?: string[]; checks?: {
     const e = r.e;
     const m = markOf(e);
     const runs = RUNS.has(e.kind);
-    // a claim in words (not a command, path or link) is its own title
     const prose = !runs && !clickable(e) && !EVIDENCE_LABEL[e.kind];
     const title = r.title ?? (runs ? undefined : e.note) ?? (prose ? e.ref : EVIDENCE_LABEL[e.kind] ? t(EVIDENCE_LABEL[e.kind]) : e.kind);
     return (
@@ -276,16 +260,12 @@ function ProofView(props: { items: Evidence[]; unverified?: string[]; checks?: {
   );
 }
 
-/** A block, and under it the one line the agent wrote to say what it shows. */
 export function BlockView(props: { block: Block; task?: Task }) {
-  // the takeaway goes under the picture as plain text; older diff / options
-  // blocks carried it as note / why
   const say = () => {
     const b = props.block as Block & { say?: unknown; note?: unknown; why?: unknown };
     const t = typeof b.say === "string" ? b.say : b.type === "diff" ? b.note : b.type === "options" ? b.why : "";
     return typeof t === "string" ? t.trim() : "";
   };
-  // a block an agent got wrong is left out; it never takes the rest of the app down with it
   return (
     <ErrorBoundary fallback={() => null}>
       <Show when={say()} fallback={<BlockBody block={props.block} task={props.task} />}>
@@ -373,7 +353,6 @@ function BlockBody(props: { block: Block; task?: Task }) {
       </Match>
       <Match when={as("files")}>
         {(f) => {
-          // agents also send { items: [{ path, note }] } instead of counted lines
           const list = () => {
             const b = f() as Of<"files"> & { items?: { path?: string; note?: string; add?: number; del?: number }[] };
             const raw = Array.isArray(b.files) ? b.files : Array.isArray(b.items) ? b.items : [];
@@ -467,7 +446,6 @@ function BlockBody(props: { block: Block; task?: Task }) {
       <Match when={as("trace")}>{(x) => <Trace label={x().label} unit={x().unit} spans={x().spans ?? []} />}</Match>
       <Match when={as("git")}>{(x) => <Git label={x().label} commits={x().commits ?? []} />}</Match>
       <Match when={as("arch")}>{(x) => <Arch label={x().label} dir={x().dir} zones={x().zones} nodes={x().nodes ?? []} edges={x().edges} />}</Match>
-      {/* the older "diagram" block draws with the flow layout: lines routed around boxes, labels kept apart */}
       <Match when={as("diagram")}>{(x) => <Flow label={x().label} nodes={(x().nodes ?? []).map((n, _, all) => ({ id: n.id, label: n.label, note: n.note, ref: n.ref, kind: "step" as const, state: all.every((m) => m.state === n.state) ? undefined : n.state }))} edges={x().edges} />}</Match>
       <Match when={as("scope")}>{(x) => <Scope label={x().label} in={x().in} out={x().out} />}</Match>
       <Match when={as("bars")}>{(x) => <Bars label={x().label} unit={x().unit} total={x().total} items={x().items ?? []} />}</Match>

@@ -40,7 +40,6 @@ function reset(memory: Memory[] = [], tasks: Task[] = []) {
   setState("journal", tasks.map((t) => ({ id: `j-${t.id}`, taskId: t.id, at: t.finishedAt!, space: t.space, title: t.title, ask: t.ask, outcome: "done", text: "" }) as JournalEntry));
 }
 
-/** what one call was given: `fresh` jobs are new, `learn` may be learned from */
 const seenOf = (tasks: Task[], fresh: string[], learn: string[] = []) => {
   const f = new Set(fresh), l = new Set(learn);
   const g = jobsShown(tasks, f, l);

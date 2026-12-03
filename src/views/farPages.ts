@@ -1,9 +1,3 @@
-// A settings tab of this device as another device's Settings shows it, when that device picked this
-// one (engine/remote.ts settingsPage, settingsChange): read here, written in that device's language,
-// seen there and changed from there through the same helpers this device's own tabs use. Each line
-// says how it may be changed (a switch, a pick, a text, buttons); a change names the line by its id
-// and is checked here against what this device has now. Names only where a value is kept away (the
-// secrets, the services' keys): a secret's value comes in once and never goes back.
 import { fsRead, hooksLoad, petList, secretDelete, secretList, secretSet, skillList, toolStatus, type SkillFile } from "../lib/native";
 import { ownSpaces, setState, state, updateAccount } from "../state/store";
 import type { Routine, SpaceId } from "../state/types";
@@ -39,30 +33,20 @@ import { keyRows, removeAccount, renameAccount, renameSpace, writeBindings } fro
 import { keyText } from "./ShortcutSheet";
 
 export interface FarOption { id: string; label: string }
-/** how a line is changed there: shown at once, sent when it changes (a text when it is left) */
 export type FarControl =
   | { kind: "switch"; on: boolean }
   | { kind: "pick"; value: string; options: FarOption[] }
   | { kind: "text"; value: string; placeholder?: string; long?: boolean }
   | { kind: "range"; value: number; min: number; max: number; step: number };
-/** a value a button or a form takes first; `load`: its starting value is read when it opens (a skill's text) */
 export interface FarField { id: string; label: string; kind: "text" | "long" | "secret" | "pick"; value?: string; options?: FarOption[]; placeholder?: string; load?: true }
-/** a button on a line or a page: asks first when `danger`; with `input`, takes that value first */
 export interface FarAction { id: string; label: string; danger?: boolean; input?: FarField }
-/** one line of the page: its name, a line under it, what it is set to at the right; dimmed when off.
- *  `id` names it in a change */
 export interface FarRow { id?: string; title: string; sub?: string; value?: string; off?: boolean; control?: FarControl; actions?: FarAction[] }
-/** a group's 추가: the fields of a new one */
 export interface FarForm { id: string; label: string; fields: FarField[] }
 export interface FarGroup { title?: string; rows: FarRow[]; add?: FarForm }
-/** a tab as another device shows it: its groups, or the one line said when there is nothing to show;
- *  `note`: why it is only seen there; `said`: what the last change did, said once */
 export interface FarPage { groups: FarGroup[]; empty?: string; note?: string; actions?: FarAction[]; said?: string }
-/** a change asked from there: a line's value, a button (a page's: row ""), a group's new one, or a value to start a field with */
 export type FarChange = { row: string; set: unknown } | { row: string; do: string; input?: unknown } | { add: string; values: Record<string, unknown> } | { row: string; read: string };
 
 const bad = () => new Error("bad request");
-/** what the change asks: a check that fails is a bad request */
 function need(ok: unknown): asserts ok {
   if (!ok) throw bad();
 }
@@ -72,7 +56,6 @@ const oneOf = (v: unknown, of: FarOption[]) => (need(of.some((o) => o.id === v))
 const spaceLabel = (id: string) => t(ownSpaces().find((s) => s.id === id)?.label ?? id);
 const spaceOptions = () => ownSpaces().map((s) => ({ id: s.id, label: t(s.label) }));
 const del = (label = t("삭제")): FarAction => ({ id: "delete", label, danger: true });
-/** per workspace of this device's own, the ones with rows (or a form); one workspace: no titles */
 const bySpace = (group: (space: SpaceId) => FarGroup): FarGroup[] => {
   const out = ownSpaces().map((s) => ({ ...group(s.id), title: t(s.label) })).filter((g) => g.rows.length || g.add);
   return ownSpaces().length > 1 ? out : out.map(({ title: _, ...g }) => g);
@@ -80,14 +63,9 @@ const bySpace = (group: (space: SpaceId) => FarGroup): FarGroup[] => {
 const page = (groups: FarGroup[], empty: string): FarPage => (groups.some((g) => g.rows.length) ? { groups } : { groups: groups.filter((g) => g.add).map((g) => ({ ...g, title: undefined })), empty });
 const row = (c: FarChange) => ("row" in c ? c.row : undefined);
 
-/** what each tab reads (`load`, may wait), how it reads as lines (`rows`, in that device's language),
- *  and how a change asked from there is made (`change`; what it did, if it says, as a key of t() and its
- *  values, or the starting value a field asked for) */
 interface Builder<D> { load: () => Promise<D>; rows: (d: D) => FarPage; change?: (d: D, c: FarChange) => unknown }
 const builder = <D,>(b: Builder<D>) => b as Builder<unknown>;
 const none = async () => undefined;
-
-// ───────── 일반: what 일반 shows of this device only through these lines (its other rows are shared settings)
 
 const signedIn = () => state.accounts.filter((a) => a.providers.length > 0);
 const modelOptions = (id: string, now?: string): FarOption[] => {
@@ -312,7 +290,6 @@ const PAGES: Record<string, Builder<unknown>> = {
 
   services: builder({
     load: async () => Object.fromEntries(await Promise.all(ownSpaces().map(async (s) => [s.id, await readServers(s.id)] as const))),
-    // the name and whether it is on: its address, keys and command stay here
     rows: (all: Record<string, Record<string, Server>>) =>
       page(
         bySpace((space) => ({
@@ -504,7 +481,6 @@ const PAGES: Record<string, Builder<unknown>> = {
     },
   }),
 
-  // names only: a value never leaves this device
   secrets: builder({
     load: () => secretList(),
     rows: (s: Awaited<ReturnType<typeof secretList>>) => {
@@ -536,7 +512,6 @@ const PAGES: Record<string, Builder<unknown>> = {
         const value = str(c.values.value);
         const scope = str(c.values.scope ?? "");
         need(name && value);
-        // a project's goes through the same way as for a device asking about one project (its .env left as it is)
         if (scope) return void (await secretCalls.secretSet({ project: scope, name, value }));
         return void noteSecrets(await secretSet({ name, value }), state.projects ?? []);
       }
@@ -580,7 +555,6 @@ const PAGES: Record<string, Builder<unknown>> = {
     },
   }),
 
-  // the keys changed from the default, as this device's keyboard writes them
   shortcuts: builder({
     load: none,
     rows: () => {
@@ -597,7 +571,6 @@ const PAGES: Record<string, Builder<unknown>> = {
   }),
 };
 
-/** a tab of this device's settings, for another device, in its language `l` */
 export async function farPage(tab: string, l: Lang): Promise<FarPage> {
   const b = PAGES[tab];
   if (!b) throw bad();
@@ -605,15 +578,12 @@ export async function farPage(tab: string, l: Lang): Promise<FarPage> {
   return inLang(l, () => b.rows(data));
 }
 
-/** a change asked from another device's Settings: made here, then the tab as it is now (with what it
- *  did, said in its language), or the starting value a field asked for */
 export async function farChange(tab: string, c: FarChange, l: Lang): Promise<FarPage | string> {
   const b = PAGES[tab];
   if (!b?.change || !c || typeof c !== "object" || ("row" in c && typeof c.row !== "string") || ("add" in c && (typeof c.add !== "string" || !c.values || typeof c.values !== "object"))) throw bad();
   const out = await b.change(await b.load(), c);
   if ("read" in c) return str(out);
   const now = await farPage(tab, l);
-  // what it did, in that device's words (said as a key and its values, put in words here)
   const said = typeof out === "string" ? inLang(l, () => t(out)) : Array.isArray(out) ? inLang(l, () => t(out[0], out[1])) : undefined;
   return said ? { ...now, said } : now;
 }

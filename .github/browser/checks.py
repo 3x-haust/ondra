@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Behaviour checks for one ondra-browser build on the local pages in checks/: each page is a
+__doc__ = """Behaviour checks for one ondra-browser build on the local pages in checks/: each page is a
 way the tool once went wrong (a press that landed on something else, a value the field did not
 keep, a batch that went on after a step it should have stopped at). Both builds (the Swift one
 macOS ships, the Rust one for Windows and Linux) must pass the same checks.
@@ -43,12 +43,10 @@ class Pages(SimpleHTTPRequestHandler):
     def do_GET(self):
         u = urlparse(self.path)
         if u.path == "/chl-cookie":
-            # a bot check that passes (it sets its cookie) but never loads the site by itself
             if "passed=1" in (self.headers.get("Cookie") or ""):
                 return self.reply(200, "text/html", REAL)
             return self.reply(200, "text/html", CHECK, [("Set-Cookie", "passed=1; Path=/")])
         if u.path == "/slow":
-            # a request that takes a while (what a page waits for before it changes)
             time.sleep(int(parse_qs(u.query).get("ms", ["300"])[0]) / 1000)
             return self.reply(200, "text/plain", "ok")
         super().do_GET()
@@ -99,7 +97,7 @@ class Run:
         try:
             subprocess.run([self.tool, "close"], env=self.env, capture_output=True, timeout=30)
         except subprocess.TimeoutExpired:
-            pass  # a daemon stuck on the page goes when its browser does
+            pass
         self.chrome.terminate()
         try:
             self.chrome.wait(10)
@@ -109,7 +107,6 @@ class Run:
         shutil.rmtree(self.tmp, ignore_errors=True)
 
     def ab(self, *args, timeout=90):
-        """One command: (ok, data or error text, text)."""
         p = subprocess.run([self.tool, "--json", *args], env=self.env, capture_output=True, text=True, timeout=timeout)
         try:
             r = json.loads(p.stdout)
@@ -122,7 +119,6 @@ class Run:
         return json.loads(p.stdout)
 
     def browse(self, *args):
-        """`browse` over this tool: (exit code, what it printed)."""
         p = subprocess.run([self.browse_bin, *args], env=self.env, capture_output=True, text=True, timeout=120)
         return p.returncode, p.stdout + p.stderr
 
@@ -157,8 +153,6 @@ def expect(cond, what):
     if not cond:
         raise AssertionError(what)
 
-
-# ───────────── A: where a click lands ─────────────
 
 
 @check
@@ -293,8 +287,6 @@ def click_with_a_ref_from_before_a_navigation_is_stale(b):
     expect(not ok and "stale" in out and b.ev("hits.next") == 0, f"{ok} {out}")
 
 
-# ───────────── D: loading ─────────────
-
 
 @check
 def open_waits_out_a_bot_check_that_moves_on(b):
@@ -313,8 +305,6 @@ def open_says_when_a_bot_check_never_clears(b):
     data = b.open("chl-stuck.html")
     expect("has not passed" in str(data.get("note")), data)
 
-
-# ───────────── C: native lists ─────────────
 
 
 @check
@@ -375,8 +365,6 @@ def click_on_a_disabled_option_says_so(b):
     ok, out, _ = b.ab("click", option_ref(b, "Express"))
     expect(not ok and "disabled" in out, f"{ok} {out}")
 
-
-# ───────────── B: typing ─────────────
 
 
 def fill(b, field, text):
@@ -442,8 +430,6 @@ def fill_custom_element_through_its_own_setter(b):
     expect(ok and b.ev("amount.value") == "42", out)
 
 
-# ───────────── G: batches stop and settle ─────────────
-
 
 def ran(rows):
     return [" ".join(r["command"][:2]) for r in rows]
@@ -487,8 +473,6 @@ def batch_waits_for_the_page_between_steps(b):
         rows = b.batch(["click", button], ["fill", field, "1234"])
         expect(all(r["success"] for r in rows) and b.ev(f"document.querySelector('{field}').value") == "1234", rows)
 
-
-# ───────────── J: dialogs and popups ─────────────
 
 
 @check

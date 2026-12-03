@@ -1,5 +1,3 @@
-// Watching the pull requests jobs opened: what is new since the job last
-// heard, and the message that hands it over. Pure; tasks.ts does the polling.
 import type { PrWatch } from "../state/types";
 
 export interface PrNote {
@@ -33,7 +31,6 @@ const BAD = new Set(["FAILURE", "TIMED_OUT", "STARTUP_FAILURE", "ACTION_REQUIRED
 const PENDING = new Set(["PENDING", "QUEUED", "IN_PROGRESS", "WAITING", "REQUESTED", "EXPECTED"]);
 const isBot = (login: string) => /\[bot\]$|^(github-actions|vercel|netlify|codecov|changeset-bot|dependabot|renovate)/i.test(login);
 
-/** The JSON gh_pr_state returns, made plain. */
 export function parseSnap(raw: string): PrSnap {
   const j = JSON.parse(raw);
   const pr = j.pr ?? {};
@@ -51,12 +48,10 @@ export function parseSnap(raw: string): PrSnap {
   return { state: pr.state ?? "", mergeable: pr.mergeable ?? "", head: pr.headRefOid ?? "", me: j.me ?? "", checks, notes };
 }
 
-/** What a job should hear about now: new reviews and comments from others, failed checks once everything has run, a new conflict. */
 export function prNews(w: PrWatch, s: PrSnap): PrNews {
   const notes = s.notes.filter((n) => {
     if (w.seen.includes(n.id) || n.at < w.since) return false;
     if (s.me && n.who === s.me) return false;
-    // deploy previews and coverage bots talk in plain comments; review bots leave reviews and line comments
     if (n.bot && n.kind === "comment") return false;
     if (n.kind === "review") return n.state === "CHANGES_REQUESTED" || !!n.body.trim();
     return !!n.body.trim();
@@ -68,7 +63,6 @@ export function prNews(w: PrWatch, s: PrSnap): PrNews {
 
 export const hasNews = (n: PrNews) => n.notes.length > 0 || n.failed.length > 0 || n.conflict;
 
-/** At most this many wake-ups a day for one PR, so a push that fails again can't keep a job looping. */
 export const WAKES_PER_DAY = 6;
 export const canWake = (w: PrWatch, now = Date.now()) => w.wakes.filter((t) => now - t < 86_400_000).length < WAKES_PER_DAY;
 
@@ -77,7 +71,6 @@ const clip = (s: string, n = 1500) => {
   return t.length > n ? `${t.slice(0, n)}…` : t;
 };
 
-/** The message the job gets. */
 export function wakeText(url: string, n: PrNews): string {
   const repo = url.replace(/^https:\/\/github\.com\//, "").replace(/\/pull\/\d+.*$/, "");
   const num = url.match(/\/pull\/(\d+)/)?.[1] ?? "";

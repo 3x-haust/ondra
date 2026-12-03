@@ -1,6 +1,3 @@
-// The computer tool on Windows: an app is opened to the agent only by the person at that PC.
-// Windows Hello is faked here (no Windows machine in these tests); the driver is the fake
-// cua-driver process in tests/fixtures.
 import { mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -44,7 +41,6 @@ function load() {
   const session = (id: string) => hooks.get("session_start")!({}, { sessionManager: { getSessionId: () => id } });
   session("s1");
   const confirm = vi.fn(async () => true);
-  // a project UI that would say yes to anything (it may be a paired Mac)
   const ctx = { hasUI: true, ui: { confirm }, model: { provider: "fixture", id: "vision", input: ["text", "image"] } };
   return { tool, hooks, session, confirm, call: (input: unknown) => tool.execute("call", input, undefined, undefined, ctx) };
 }
@@ -112,7 +108,6 @@ describe("computer tool on Windows", () => {
     expect(calls().find((c) => c.name === "hotkey")!.args).toMatchObject({ keys: ["ctrl", "s"], delivery_mode: "background" });
     expect(t.confirm).not.toHaveBeenCalled();
     await t.call({ action: "stop" });
-    // stop took the approval back: the next start asks at the PC again
     await t.call({ action: "start", app: "Notepad" });
     expect(fake.hello).toHaveBeenCalledTimes(2);
   });

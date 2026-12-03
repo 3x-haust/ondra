@@ -2,9 +2,6 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-// A chat list in some apps (KakaoTalk) answers each row slowly: reading every row of the list,
-// also the hundreds out of view, made one look at the screen take a minute. The tree and the
-// password check read a table's visible rows only, and the check asks one round trip a element.
 const SOURCE = readFileSync(join(__dirname, "../../src-tauri/helpers/cuhost.swift"), "utf8");
 const body = (fn: string) => {
   const at = SOURCE.indexOf(`func ${fn}(`);

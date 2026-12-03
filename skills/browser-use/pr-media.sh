@@ -1,25 +1,4 @@
 #!/bin/bash
-# Put pictures and videos into a PR description's screenshots section: the one the
-# repo's PR template already has ("## Screenshots", "## 화면" …), else a new one in
-# the description's language ("## 화면" when it is Korean, "## Screenshots" otherwise).
-# The files go up through the PR page's comment box in a browser signed in to
-# GitHub; the comment is never sent. GitHub hands back user-attachments links,
-# and gh writes them into the description. No AI in between.
-# The browser: Ondra's shared browser (your own tab). Sign in to GitHub in
-# the browser panel before uploading.
-#
-#   pr-media.sh <PR number|URL> file...       # inside the repo folder a number is enough
-#   pr-media.sh <PR> --dir <folder>           # every png/jpg/gif/webp/mp4/mov in the folder
-#   pr-media.sh --print <PR> file...          # upload, print the block, leave the description
-#   --comment "text" <PR> file...             # post them as a PR comment under that text instead
-#   --reply <comment id> "text" <PR> file...  # reply in a review thread (an inline comment's id)
-#   --at <path:line> "text" <PR> file...      # a new review comment on that line of the PR's head
-#   --via browser                            # Ondra's shared browser (the default)
-#   --heading "## Demo"                       # the section to use or add (default: as above)
-#
-# Running it again adds to the block it put in (<!-- pr-media --> … <!-- /pr-media -->): earlier
-# pictures stay, a file with the same name replaces its old picture. --replace starts the block over.
-# Pictures sit side by side at 300px; each video gets its own player.
 set -euo pipefail
 
 PRINT=0; PR=""; FILES=(); VIA=browser; REPLACE=0; MODE=body; TEXT=""; REPLY=""; AT=""
@@ -60,23 +39,17 @@ URL=$(gh pr view "$PR" --json url -q .url)
 echo "PR: $URL / ${#ABS[@]} file(s)"
 
 ab() { ondra-browser "$@"; }
-# eval prints its result as JSON: a string comes back as plain text, anything else as JSON
-# a failed eval prints nothing instead of ending the script
 js() { local o; o=$(ab eval "$1" 2>/dev/null) || o=""; printf '%s\n' "$o" | tail -1 | python3 -c 'import json,sys
 t = sys.stdin.read().strip()
 try: v = json.loads(t)
 except Exception: v = t
 print(v if isinstance(v, str) else json.dumps(v))'; }
 
-# Ondra's shared browser: your own tab, the login the user made in the browser panel.
 via_browser() {
 
-  # your tab may be gone (closed, or the browser restarted): then a new one
   ab open "$URL" --wait-until domcontentloaded >/dev/null 2>&1 || ab tab new "$URL" >/dev/null
-  # GitHub never goes network-idle: wait for the comment box (or the sign-in link) instead
   ab wait --fn "!!(document.querySelector('textarea') || document.querySelector('a[href*=\"/login\"]'))" >/dev/null 2>&1 || true
 
-  # Find the comment box and its file input, whatever GitHub calls them today, and mark them.
   FOUND=$(js "(() => {
     const box = document.querySelector('#new_comment_field') || document.querySelector('textarea[name=\"comment[body]\"]') || [...document.querySelectorAll('textarea')].find(t => /comment/i.test(t.placeholder || t.getAttribute('aria-label') || ''));
     if (!box) return document.querySelector('a[href*=\"/login\"]') ? 'signed-out' : 'no-box';
@@ -104,7 +77,6 @@ via_browser() {
     sleep 1
   done
   LINKS=$(js "JSON.stringify(document.querySelector('[data-ondra-box]').value.match(/https:\\/\\/github\\.com\\/user-attachments\\/[^\\s\"<>)]+/g) || [])")
-  # leave the box empty: nothing gets posted
   js "(() => { const b = document.querySelector('[data-ondra-box]'); b.value = ''; b.dispatchEvent(new Event('input', { bubbles: true })); return 1; })()" >/dev/null
 }
 
@@ -137,7 +109,6 @@ EOF
 
 if ((PRINT)); then printf '%s\n' "$BLOCK"; exit 0; fi
 
-# a comment, a reply in a review thread, or a comment on one line: the text, then the pictures
 if [[ $MODE != body ]]; then
   MSG=$(printf '%s\n\n%s\n' "$TEXT" "$BLOCK")
   BASE_REPO=$(sed -E 's#https://github.com/([^/]+/[^/]+)/pull/.*#\1#' <<<"$URL")

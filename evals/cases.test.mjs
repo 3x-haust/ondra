@@ -1,5 +1,3 @@
-// The case files follow the rules in main-cases.mjs and job-cases.mjs, and the run counting
-// in tally.mjs adds up.
 import { describe, expect, it } from "vitest";
 import { META, caseProblems as mainCaseProblems, loadCases as loadMainCases } from "./main-cases.mjs";
 import { jobCaseProblems, loadJobCases, vmOnly } from "./job-cases.mjs";

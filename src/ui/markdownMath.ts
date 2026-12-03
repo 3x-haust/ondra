@@ -1,21 +1,14 @@
-// Math in agent prose: $…$, \(…\) inline and $$…$$, \[…\] on their own lines, drawn with KaTeX.
-// KaTeX loads the first time a reply has math; until then the TeX shows as it was written.
-// A lone "$" stays money: "$5 and $10" is not math (the closing $ may not follow a space or
-// come before a digit), the way pandoc reads it.
 import type { TokenizerAndRendererExtension, Tokens } from "marked";
 
 type Katex = typeof import("katex").default;
 let lib: Katex | undefined;
 let loading: Promise<Katex> | undefined;
-/** KaTeX and its stylesheet, loaded once */
 const loadKatex = () =>
   (loading ??= Promise.all([import("katex"), import("katex/dist/katex.min.css")]).then(([k]) => (lib = k.default)));
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
-// the same formula comes back on every streamed update: drawn once
 const drawn = new Map<string, string>();
-/** the formula as HTML, or undefined while KaTeX isn't loaded */
 function mathHtml(tex: string, display: boolean): string | undefined {
   if (!lib) return undefined;
   const key = `${display ? "D" : "I"}${tex}`;
@@ -37,7 +30,6 @@ const place = (tex: string, display: boolean, src: string) => {
     : `<${tag} class="${cls} on">${html}</${tag}>`;
 };
 
-/** a single-$ formula: "$" then no space, up to a "$" with no space before it and no digit after */
 export function inlineDollar(src: string): { raw: string; tex: string } | undefined {
   if (src[0] !== "$" || src[1] === "$" || !src[1] || /\s/.test(src[1])) return undefined;
   for (let i = 1; i < src.length; i++) {
@@ -62,7 +54,6 @@ interface MathToken extends Tokens.Generic {
 const blockMath: TokenizerAndRendererExtension = {
   name: "mathBlock",
   level: "block",
-  // only where a line starts with $$ or \[, so a paragraph ends there
   start: (src) => {
     const m = /(^|\n)[ \t]*(\$\$|\\\[)/.exec(src);
     return m ? m.index + m[1]!.length : undefined;
@@ -96,7 +87,6 @@ const inlineMath: TokenizerAndRendererExtension = {
 
 export const mathExtensions = [blockMath, inlineMath];
 
-/** draw the formulas still shown as TeX (KaTeX wasn't loaded when the HTML was made) */
 export function drawMath(root: HTMLElement) {
   const waiting = root.querySelectorAll<HTMLElement>(".md-math[data-tex]");
   if (!waiting.length) return;

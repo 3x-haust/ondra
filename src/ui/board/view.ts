@@ -1,11 +1,3 @@
-// A board on screen: an explanation that builds up step by step. Each step's things
-// appear at once (a short fade), what earlier steps drew steps back, and the only
-// motion is what means something: a request travelling its way, a number counting,
-// a ring around what this step is about. The steps can be paged through (click one,
-// ← →, or play them from the start); with none picked the whole board shows.
-// A 3D model is built part by part instead (three-view.ts).
-// Plain DOM (no Solid) so a reply that is still streaming can move the same board
-// into its re-rendered text and keep going where it was.
 import { headings, labelSize, parseBoard, type Board, type Mark, type Tone } from "./parse";
 import { completePart, engineReady, isProgram, loadEngine, runProgram } from "./program";
 import { iconNode, iconsReady, loadIcons } from "./icons";
@@ -19,24 +11,19 @@ const INK: Record<Tone, string> = {
   ink: "var(--ink)", quiet: "var(--ink-3)", accent: "var(--accent)", ok: "var(--ok)", warn: "var(--warn)",
   bad: "var(--bad)", live: "var(--live)", violet: "var(--merged)",
 };
-/** lines in plain ink are drawn a shade lighter than text */
 const LINE: Record<Tone, string> = { ...INK, ink: "var(--ink-2)" };
 const soft = (tone: Tone, pct = 12, color?: string) => `color-mix(in srgb, ${color ?? INK[tone]} ${pct}%, transparent)`;
 
-// 3D parts come in over a step's couple of seconds; steps follow each other at reading pace
 const GAP = 70;
 const STEP_GAP = 450;
-/** easing in and out */
 const ease = (p: number) => 0.5 - Math.cos(Math.PI * p) / 2;
-/** how long a step stays when the board plays itself: time to read it and watch what moves */
 const dwell = (text: string, moving: boolean) => Math.max(moving ? 3200 : 2200, Math.min(7000, 900 + text.length * 75));
 
-// boards already drawn once: shown whole when they come back (scrolling, reopening the job)
 const SEEN_KEY = "ondra.boards.seen";
 const seen = new Set<string>((() => { try { return JSON.parse(localStorage.getItem(SEEN_KEY) ?? "[]") as string[]; } catch { return []; } })());
 const remember = (h: string) => {
   seen.add(h);
-  try { localStorage.setItem(SEEN_KEY, JSON.stringify([...seen].slice(-400))); } catch { /* private mode */ }
+  try { localStorage.setItem(SEEN_KEY, JSON.stringify([...seen].slice(-400))); } catch {  }
 };
 const hashOf = (s: string) => { let h = 2166136261; for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619); return (h >>> 0).toString(36); };
 
@@ -49,19 +36,16 @@ function el<K extends keyof SVGElementTagNameMap>(tag: K, attrs: Record<string, 
 }
 
 type Built = { g: SVGGElement; under?: SVGElement; motion?: Motion };
-/** what moves while a mark's step is on */
 type Motion =
   | { kind: "travel"; way: SVGPathElement; token: SVGGElement }
   | { kind: "count"; text: SVGTextElement; from: number; to: number; unit: string }
   | { kind: "pulse"; e: SVGElement };
 
-/** a number as it reads: whole numbers with separators, else the decimals the values have */
 function figure(v: number, from: number, to: number): string {
   const places = Math.min(3, Math.max(...[from, to].map((n) => (String(n).split(".")[1] ?? "").length)));
   return v.toLocaleString(undefined, { minimumFractionDigits: places, maximumFractionDigits: places });
 }
 
-/** an icon's elements into a group (drawn on a 24 grid, scaled to its size) */
 function fillIcon(g: SVGGElement, name: string): boolean {
   const node = iconNode(name);
   if (!node) return false;
@@ -74,7 +58,6 @@ function fillIcon(g: SVGGElement, name: string): boolean {
   return true;
 }
 
-/** what one mark draws, as it finally looks */
 function build(m: Mark): Built {
   const g = el("g", { class: "bd-mark" });
   const line = (d: string, width = "width" in m && m.width ? m.width : 1.8) => {
@@ -86,7 +69,6 @@ function build(m: Mark): Built {
   const words = (x: number, y: number, s: string, size: number, opts: { anchor?: string; bold?: boolean; tone?: Tone; color?: string; free?: boolean } = {}) => {
     const tx = el("text", { x, y, "font-size": size, "text-anchor": opts.anchor ?? "start", "dominant-baseline": "middle",
       fill: opts.color ?? INK[opts.tone ?? (m.tone === "ink" ? "ink" : m.tone)], "font-weight": opts.bold ? 600 : 500 });
-    // words standing on the paper (not inside a shape) keep a little paper around them, so a line under them doesn't cut them
     if (opts.free) tx.setAttribute("class", "bd-free");
     tx.textContent = s;
     g.appendChild(tx);
@@ -135,18 +117,15 @@ function build(m: Mark): Built {
       g.appendChild(el("circle", { cx: m.x, cy: m.y, r: m.r, fill: m.color ?? INK[m.tone] }));
       break;
     case "icon": {
-      // the picture on a soft tile, its name under it
       const k = m.size / 24;
       const tile = el("rect", { x: m.x - 6, y: m.y - 6, width: m.size + 12, height: m.size + 12, rx: Math.min(14, m.size / 4), fill: soft(m.tone, m.tone === "ink" && !m.color ? 5 : 12, m.color) });
       const pic = el("g", { transform: `translate(${m.x} ${m.y}) scale(${k})`, fill: "none", stroke: m.color ?? INK[m.tone], "stroke-width": 1.75, "stroke-linecap": "round", "stroke-linejoin": "round", "data-icon": m.name });
       g.append(tile, pic);
-      // unknown (or not loaded yet): a plain tile with the name in it until the pictures come
       if (!fillIcon(pic, m.name)) pic.appendChild(el("rect", { x: 3, y: 3, width: 18, height: 18, rx: 4, "stroke-dasharray": "2 2", "stroke-width": 1 }));
       if (m.label) words(m.x + m.size / 2, m.y + m.size + 20, m.label, 14, { anchor: "middle", tone: "ink", free: true });
       break;
     }
     case "travel": {
-      // the way it goes is drawn by connect(); here only what goes along it
       const way = el("path", { d: polyline(m.pts as Pt[], !!m.curve), fill: "none", stroke: "none" });
       const token = el("g", { class: "bd-token" });
       token.appendChild(el("circle", { r: m.r + 5, fill: soft(m.tone, 22, m.color) }));
@@ -172,7 +151,6 @@ function build(m: Mark): Built {
   return { g };
 }
 
-/** the part of the board a mark covers, labels included (text width is a guess) */
 function extent(m: Mark): [number, number, number, number] {
   const tw = (s: string, size: number) => s.length * size * 0.62;
   switch (m.kind) {
@@ -191,7 +169,6 @@ function extent(m: Mark): [number, number, number, number] {
       return [x0, m.y - m.size, x0 + w, m.y + m.size];
     }
     case "path": {
-      // the points the pen goes to (an arc's end, not its radii and flags)
       const xs: number[] = [], ys: number[] = [];
       for (const [, cmd, args] of m.d.matchAll(/([MLCSQTAHV])([^MLCSQTAHVZmlcsqtahvz]*)/g)) {
         const n = (args.match(/-?\d*\.?\d+(?:e[-+]?\d+)?/gi) ?? []).map(Number);
@@ -217,7 +194,6 @@ export class BoardView {
   readonly root: HTMLDivElement;
   private src = "";
   private board?: Board;
-  /** the program text last run */
   private ran = "";
   private hash = "";
   private instant = false;
@@ -230,9 +206,7 @@ export class BoardView {
   private svg?: SVGSVGElement;
   private ink?: SVGGElement;
   private underLayer?: SVGGElement;
-  /** the step being looked at; null: the whole board */
   private focus: number | null = null;
-  /** while it streams in, the newest step is shown, until the user picks one */
   private live = true;
   private playing = 0;
   private motionRaf = 0;
@@ -287,14 +261,11 @@ export class BoardView {
     return b;
   }
 
-  /** the source drawn so far */
   get source(): string {
     return this.src;
   }
 
-  /** the board's source as it stands; what is new appears after what is already there */
   update(src: string, done = false): void {
-    // the chat may have moved this board into a new spot, which WebKit leaves blank until drawn again
     this.three?.wake();
     if (src === this.src && !done) return;
     const first = !this.src;
@@ -303,16 +274,11 @@ export class BoardView {
     this.draw(done);
   }
 
-  /** draw the source as it stands (update decides whether there is anything new) */
   private draw(done: boolean): void {
     const src = this.src;
-    // the last line may still be arriving: wait for it to settle before drawing it
     clearTimeout(this.settle);
     const whole = done || this.instant;
     if (isProgram(src)) {
-      // a program runs up to its last complete statement; the interpreter loads on the first one.
-      // Once it has, draw what is there now: going through update would see the same source and
-      // skip it, leaving a board that arrived whole (a reopened chat) blank
       if (!engineReady()) {
         void loadEngine().then(() => !this.disposed && this.draw(done));
         return;
@@ -321,7 +287,6 @@ export class BoardView {
       if (ready !== this.ran) {
         this.ran = ready;
         const out = runProgram(ready);
-        // a statement that doesn't parse yet (the settle came mid-line): keep what was drawn
         if (out && !(out.broken && this.board)) this.render(out.board);
       }
     } else {
@@ -331,7 +296,6 @@ export class BoardView {
     if (!done && !this.instant) this.settle = window.setTimeout(() => this.update(this.src, true), 700);
     if (done || this.instant) {
       this.hash = hashOf(src);
-      // finished: the whole board, unless the user is looking at a step
       if (this.live && !this.board?.parts.length) {
         this.live = false;
         this.show(null);
@@ -347,7 +311,6 @@ export class BoardView {
     this.head.classList.toggle("bd-head-empty", !b.title);
     this.root.style.setProperty("--bd-ratio", `${b.w} / ${b.h}`);
     const solid = b.parts.length > 0;
-    // (display, not hidden: the button's own style would show it anyway)
     this.playBtn.style.display = solid || b.steps.filter((x) => x.text).length < 2 ? "none" : "";
     this.againBtn.style.display = solid ? "" : "none";
     this.renderSteps(b);
@@ -362,7 +325,6 @@ export class BoardView {
       let li = this.stepsEl.children[i] as HTMLLIElement | undefined;
       if (!li) {
         li = document.createElement("li");
-        // a 3D model is built again from that step; a drawing shows that step (again: the whole board)
         li.onclick = () => (this.board?.parts.length ? this.replay(i) : (this.stop(), this.live = false, this.show(this.focus === i ? null : i, true)));
         this.stepsEl.appendChild(li);
       }
@@ -373,12 +335,10 @@ export class BoardView {
     while (this.stepsEl.children.length > b.steps.length) this.stepsEl.lastElementChild!.remove();
   }
 
-  /** the 3D build's marker on the step being built */
   private nowStep(i: number | null) {
     [...this.stepsEl.children].forEach((li, k) => li.classList.toggle("is-now", k === i));
   }
 
-  /** when the next new piece may start, and the step marker for it (3D) */
   private slot(step: number, ms: number, gap = GAP): number {
     const now = performance.now();
     let at = Math.max(now, this.clock);
@@ -421,7 +381,6 @@ export class BoardView {
       if (old?.key === key) return;
       const d: Drawn = { key, step: m.step, ...build(m) };
       if (old) {
-        // changed while the line was still arriving: swap it in place
         old.g.replaceWith(d.g);
         if (old.under && d.under) old.under.replaceWith(d.under);
         else old.under?.remove();
@@ -434,21 +393,15 @@ export class BoardView {
     });
     for (const d of this.drawn.slice(b.marks.length)) { d.g.remove(); d.under?.remove(); }
     this.drawn.length = b.marks.length;
-    // the pictures load once; boards drawn before they came get them now
     if (icons && !iconsReady()) void loadIcons().then(() => {
       if (this.disposed || !this.svg) return;
       for (const g of this.svg.querySelectorAll<SVGGElement>("g[data-icon]")) fillIcon(g, g.dataset.icon!);
     });
     this.fit(b);
-    // streaming: the newest step is the one shown; finished or seen before: the whole board
     if (this.live && !this.instant) this.show(Math.max(0, b.steps.length - 1), false, fresh);
     else this.show(this.focus, false, this.instant ? [] : fresh);
   }
 
-  /**
-   * Show one step (what came before it steps back, what comes after waits) or, with null,
-   * the whole board. Things new to the eye fade in; the step's motion starts.
-   */
   private show(i: number | null, user = false, fresh: Drawn[] = []) {
     const last = (this.board?.steps.length ?? 1) - 1;
     if (i !== null) i = Math.max(0, Math.min(last, i));
@@ -479,7 +432,6 @@ export class BoardView {
     if (user || was !== i || fresh.length) this.moveFrom(i);
   }
 
-  /** the motion of the step shown: tokens travel their way, numbers count, a ring breathes */
   private moveFrom(i: number | null) {
     cancelAnimationFrame(this.motionRaf);
     this.motionRaf = 0;
@@ -505,7 +457,6 @@ export class BoardView {
       for (const d of on) {
         const m = d.motion!;
         if (m.kind === "travel") {
-          // along its way, a short rest at the end, again
           const len = m.way.getTotalLength?.() ?? 0;
           const go = Math.max(900, Math.min(2400, len * 4)), cycle = go + 700;
           this.place(m, ease(Math.min(1, (ms % cycle) / go)));
@@ -528,7 +479,6 @@ export class BoardView {
     m.token.setAttribute("transform", `translate(${at.x.toFixed(1)} ${at.y.toFixed(1)})`);
   }
 
-  /** the steps one after another from the first, at reading pace, then the whole board */
   private play() {
     if (!this.board || this.board.parts.length) return;
     this.stop();
@@ -567,10 +517,6 @@ export class BoardView {
     this.show(next, true);
   }
 
-  /**
-   * Only as tall as what is drawn (steps still to come count: the board doesn't jump
-   * as they show). Measured from the drawing itself when it is on screen, else from the marks.
-   */
   private fit(b: Board) {
     let top = Infinity, bottom = -Infinity, left = Infinity, right = -Infinity;
     const take = (x0: number, y0: number, x1: number, y1: number) => { left = Math.min(left, x0); top = Math.min(top, y0); right = Math.max(right, x1); bottom = Math.max(bottom, y1); };
@@ -602,7 +548,6 @@ export class BoardView {
       });
       return;
     }
-    // a step is built in about two seconds however many parts it has (a row of 40 pins comes in as a sweep)
     const per = new Map<number, number>();
     for (const p of b.parts) per.set(p.step, (per.get(p.step) ?? 0) + 1);
     const delays = this.instant ? undefined : b.parts.map((p, i) => (this.parts3d > i ? 0 : this.slot(p.step, Math.max(25, Math.min(420, 2200 / (per.get(p.step) ?? 1))), 0)));
@@ -617,7 +562,6 @@ export class BoardView {
   private io?: IntersectionObserver;
   private nap = 0;
 
-  /** let go of the 3D view (and its GPU context) and build it again, at once and whole, when wanted */
   private release() {
     this.three?.dispose();
     this.three = undefined;
@@ -629,14 +573,12 @@ export class BoardView {
     this.instant = true;
     this.render3d(this.board);
   }
-  /** the GPU context was taken away: a new view in its place (a few times at most) */
   private lost() {
     queueMicrotask(() => {
       this.release();
       if (this.revived++ < 3) this.rebuild();
     });
   }
-  /** a 3D board out of sight for a while gives its GPU context back; it is rebuilt when seen again */
   private watch() {
     if (this.io) return;
     this.io = new IntersectionObserver((es) => {
@@ -652,8 +594,6 @@ export class BoardView {
     this.io.observe(this.stage);
   }
 
-  /** A drag across the drawing picks what it covers: the rest steps back, and what the picked
-   *  marks say can go to the composer as a quote (인용). */
   private lasso() {
     let from: { x: number; y: number; cx: number; cy: number } | null = null;
     let box: HTMLDivElement | null = null;
@@ -688,7 +628,6 @@ export class BoardView {
     stage.addEventListener("pointercancel", () => (box?.remove(), (box = null), (from = null)));
   }
 
-  /** the marks inside a dragged area (screen points), what they say, and a 인용 button by it */
   private pickArea(x1: number, y1: number, x2: number, y2: number) {
     const ctm = this.svg?.getScreenCTM()?.inverse();
     if (!ctm) return;
@@ -704,7 +643,6 @@ export class BoardView {
         }
       })
       .filter((x): x is { d: Drawn; r: DOMRect } => !!x && x.r.x < b.x && x.r.x + x.r.width > a.x && x.r.y < b.y && x.r.y + x.r.height > a.y);
-    // what they say, top to bottom, left to right, each once
     const said = [...new Set(
       picked
         .sort((p, q) => p.r.y - q.r.y || p.r.x - q.r.x)
@@ -740,12 +678,10 @@ export class BoardView {
     this.tag.hidden = true;
   }
 
-  /** a part clicked: its name by it, and a way to ask about it */
   private pick(i: number | null, at?: { x: number; y: number }) {
     const p = i === null ? undefined : this.board?.parts[i];
     if (!p || !at) return void (this.tag.hidden = true);
     this.tag.textContent = "";
-    // a part with no name of its own (a pin in a row) goes by the nearest named part of its step, or the step
     const dist = (q: typeof p) => Math.hypot(q.at[0] - p.at[0], q.at[1] - p.at[1], q.at[2] - p.at[2]);
     const kin = this.board!.parts.filter((q) => q.label && q.step === p.step).sort((a, b) => dist(a) - dist(b))[0];
     const label = short(p.label) || (kin ? short(kin.label) : "") || this.board!.steps[p.step]?.text || "";
@@ -770,7 +706,6 @@ export class BoardView {
     this.tag.hidden = false;
   }
 
-  /** build a 3D model again from a step (the steps before it stay as they are) */
   replay(from: number): void {
     if (!this.board) return;
     if (!this.board.parts.length) return this.show(from, true);

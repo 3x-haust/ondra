@@ -9,27 +9,20 @@ import { ensureCuaDriver } from "./lib/cua-driver-install";
 import { WindowsConsentGate, windowsHello } from "./lib/windows-consent";
 import { appKey, countRun, fillFlow, flowLine, flowOf, flowsNote, readFlows, saveFlow } from "./lib/computer-flows";
 
-/** how long a security confirmation waits for the user */
 const CONFIRM_MS = 600_000;
 
 type ComputerPoint = { x: number; y: number };
 type Ref = number | string;
 export type ComputerAction =
   | { kind: "click"; ref: Ref; count?: 1 | 2; button?: "left" | "right"; pointer?: boolean }
-  /** An accessibility action the element lists (actions=Increment,…). */
   | { kind: "action"; ref: Ref; name: string }
   | { kind: "set-value"; ref: Ref; value: string }
   | { kind: "fill-secret"; ref: Ref; secret: string }
   | { kind: "press"; key: string; modifiers?: ("cmd" | "ctrl" | "alt" | "shift")[] }
-  /** Types into ref, or into the focused field when ref is omitted; paste: through the clipboard. */
   | { kind: "type"; ref?: Ref; text: string; paste?: boolean }
-  /** Scrolls ref, or under a point of the latest look. */
   | { kind: "scroll"; direction: "up" | "down" | "left" | "right"; amount?: number; ref?: Ref; x?: number; y?: number }
-  /** Both ends are refs, or both are points of the latest look. */
   | { kind: "drag"; from: { ref: Ref } | ComputerPoint; to: { ref: Ref } | ComputerPoint }
-  /** Clicks a point of the latest look. */
   | { kind: "click-at"; x: number; y: number; button?: "left" | "right"; count?: 1 | 2 }
-  /** Holds until a text is on screen (or gone), reading the screen again and again. */
   | { kind: "wait"; for?: string; gone?: boolean; seconds?: number };
 
 export type ComputerInput = {
@@ -40,11 +33,8 @@ export type ComputerInput = {
   query?: string;
   input?: ComputerAction;
   steps?: ComputerAction[];
-  /** save/run: a saved flow's name */
   flow?: string;
-  /** save: what the flow does */
   about?: string;
-  /** run: a value for each {placeholder} */
   values?: Record<string, string>;
 };
 
@@ -89,7 +79,6 @@ const step = {
     epoch: { type: "string", description: "ignored; kept for older calls" },
   },
 };
-// Flat JSON Schema keeps the same contract across tool-calling providers.
 const parameters = {
   type: "object", additionalProperties: false, required: ["action"],
   properties: {
@@ -106,13 +95,11 @@ const parameters = {
   },
 };
 
-/** On Windows, start takes an app name, an AUMID (Package_family!App) or an absolute .exe path. */
 export function windowsAppName(app: string): boolean {
   if (!/[\\/]/.test(app)) return true;
   return /^[A-Za-z]:\\/.test(app) && !app.includes("/") && !app.split("\\").includes("..") && /\.exe$/i.test(app);
 }
 
-/** A path start may take: an absolute path to an app bundle that exists (a job's own build, opened as a background copy). */
 export function appBundlePath(app: string): boolean {
   const path = app.replace(/\/+$/, "");
   return isAbsolute(path) && !path.split("/").includes("..") && path.endsWith(".app") && existsSync(join(path, "Contents", "Info.plist"));
@@ -149,14 +136,11 @@ function validate(input: ComputerInput): void {
   }
 }
 
-/** Where the pinned cua-driver is kept on Windows: the user's local app data, beside Ondra's own. */
 function driverRoot(): string {
   const local = process.env.LOCALAPPDATA && win32.isAbsolute(process.env.LOCALAPPDATA) ? process.env.LOCALAPPDATA : win32.join(homedir(), "AppData", "Local");
   return win32.join(local, "dev.3xhaust.ondra", "components", "cua-driver");
 }
 
-// The Windows tool: the same actions where cua-driver can do them in the background, no
-// approval targets (a Mac feature) and no saved secrets.
 const windowsKinds = { type: "string", enum: ["click", "set-value", "type", "press", "scroll", "drag", "click-at", "action", "menu", "wait"] };
 const windowsStep = { ...step, properties: { ...step.properties, kind: windowsKinds } };
 const { ref: _targetRef, ...macOnly } = parameters.properties;
@@ -179,7 +163,6 @@ const windowsDescription = [
   "Saved flows: save {app, flow, about, steps} keeps steps that worked (find instead of refs, {placeholders} for what changes); run {app, flow, values} does one in one call, starting the app if needed (which asks the person at the PC like start does).",
 ].join("\n");
 
-// Compact observations by default; evaluations can force a full tree and image every time.
 function forcedFull(env: Readonly<Record<string, string | undefined>>): boolean {
   const mode = env.ONDRA_COMPUTER_EVALUATION_MODE;
   if (mode !== undefined && mode !== "compact" && mode !== "forced-full") throw new Error("Invalid computer evaluation configuration");
@@ -188,7 +171,6 @@ function forcedFull(env: Readonly<Record<string, string | undefined>>): boolean 
 
 type Snap = { epoch: string; kind: string; base_epoch?: string; text: string; matches?: number };
 
-/** The screen as the model reads it: whole, what changed, or that nothing did. */
 function screenOf(o: Snap, query?: string): string {
   if (o.kind === "query") return o.matches
     ? `screen ${o.epoch}, ${o.matches} line(s) matching ${JSON.stringify(query)} with their parents:\n${o.text}`
@@ -205,7 +187,6 @@ function screenBlock(r: Record<string, unknown>): string {
   return e === "NO_WINDOW" ? "The app has no window now." : typeof e === "string" ? `Could not read the screen: ${e}` : "";
 }
 
-/** One action's outcome in a line: "click [5] “Save”: done (ax), screen changed". */
 function stepLine(r: Record<string, unknown>): string {
   if (r.kind === "wait") {
     const w = (r.wait ?? {}) as { for?: string; gone?: boolean; after?: number; paused?: boolean };
@@ -241,9 +222,6 @@ function stepLine(r: Record<string, unknown>): string {
 }
 
 export default function (pi: any) {
-  // On Windows an app is opened to the agent only by the person at that PC (Windows Hello, on
-  // its own screen): never by a card, Discord or any other channel a paired device can answer,
-  // and not by full permissions either (lib/windows-consent.ts has the threat model).
   const windows = process.platform === "win32";
   const gate = windows ? new WindowsConsentGate(windowsHello) : undefined;
   let forceFull = false;
@@ -253,20 +231,14 @@ export default function (pi: any) {
   let pending: Promise<unknown> | undefined;
   let artifacts: string | undefined;
 
-  // One ondra-cuhost helper drives the target app through Accessibility, pid-targeted
-  // events and window-only capture; it never activates the app, moves the cursor or
-  // posts global events. The app sets ONDRA_COMPUTER_HOST when the helper is bundled.
-  // On Windows the driver is cua-driver, downloaded and checked on first use.
   const available = windows || process.env.ONDRA_COMPUTER_HOST === "1";
   const hostBin = process.env.ONDRA_COMPUTER_HOST_BIN || "ondra-cuhost";
   let hostSession: ComputerHostSession | undefined;
-  /** the app the open session is for, as it was named */
   let sessionApp: string | undefined;
 
   let imageGeneration = 0;
   let lastImage: { sha256: string; path: string } | undefined;
   let sentImage: { sha256: string; model: string } | undefined;
-  /** apps whose note this job has been given (on their first start) */
   const noted = new Set<string>();
 
   const reset = () => {
@@ -286,14 +258,12 @@ export default function (pi: any) {
     gate?.revokeAll();
     reset();
     disposal = (async () => {
-      try { await stopHost(); } catch { /* closing */ }
+      try { await stopHost(); } catch {  }
       await pending;
     })();
     return disposal;
   };
   pi.on("session_shutdown", dispose);
-  // what it saved before, so a flow done before is run in one call rather than by hand again:
-  // said once a session, with its first words (not in the system prompt, which main chats share)
   let toldFlows = false;
   pi.on("before_agent_start", (event: { messageType?: string }) => {
     if (toldFlows || event.messageType !== "user") return;
@@ -301,7 +271,6 @@ export default function (pi: any) {
     const note = flowsNote();
     if (note) return { message: { customType: "ondra-computer-flows", content: note, display: false } };
   });
-  // a grant is for one agent session: a new one (or none) starts with nothing approved
   const instance = createHash("sha256").update(`${process.pid}:${Date.now()}:${Math.random()}`).digest("hex").slice(0, 16);
   pi.on("session_start", (_event?: unknown, ctx?: { sessionManager?: { getSessionId?: () => string } }) => {
     let id: string | undefined;
@@ -322,7 +291,6 @@ export default function (pi: any) {
   function result(value: unknown) {
     const text = typeof value === "string" ? value : JSON.stringify(value);
     if (Buffer.byteLength(text) > 50 * 1024) {
-      // Never expose clipped refs as an actionable observation.
       reset();
       const directory = mkdtempSync(join(artifacts!, "computer-observation-"));
       const path = join(directory, "observation.txt");
@@ -348,8 +316,6 @@ export default function (pi: any) {
     const model = JSON.stringify([ctx?.model?.provider, ctx?.model?.id, ctx?.model?.input]);
     const unchanged = !full && sentImage?.sha256 === sha256 && sentImage.model === model;
     const imageIncluded = supported && !unchanged;
-    // Host looks are actionable: click-at/scroll/drag take pixels of this image, unless
-    // Stage Manager handed us a thumbnail that is not to scale.
     const actionable = image.frame !== undefined && !image.staged;
     const metadata = {
       kind: unchanged ? "unchanged" : "full", ...lastImage, width: image.width, height: image.height,
@@ -363,7 +329,6 @@ export default function (pi: any) {
     return { content, details: metadata, ...(!supported ? { isError: true } : {}) };
   }
 
-  /** Open an app in the background as the session's app: the start line and its screen. */
   async function open(app: string, signal?: AbortSignal): Promise<string> {
     if (evaluationError) throw new Error("Invalid computer evaluation configuration");
     if (hostSession) throw new Error("A computer session is already open: stop it, then start again (one app at a time; to keep using the open one, observe it instead)");
@@ -375,11 +340,8 @@ export default function (pi: any) {
     const helper: HostHelper = cua ?? new ComputerHostHelper(hostBin);
     helper.start();
     hostSession = new ComputerHostSession(helper);
-    // a start that failed (app not found, launch refused) leaves no session behind: the next
-    // start, with another name for the app, begins clean
     try {
       const r = await hostSession.start(app, signal);
-      // a name that opened a refused app under another name ("터미널" is Terminal): released again
       const late = refusedApp(typeof r.path === "string" ? r.path : undefined);
       if (late) throw new Error(late);
       if (cua) {
@@ -393,11 +355,8 @@ export default function (pi: any) {
       const how = typeof r.mode === "string" ? ` (${r.mode})` : "";
       const menus = Array.isArray(r.menus) && r.menus.length
         ? `\nIts menu bar: ${(r.menus as string[]).join(", ")}. A menu command (act menu, path from the menu bar down; [\"${(r.menus as string[])[0]}\"] lists that menu) works in the background and does what many controls do.` : "";
-      // the pid lets the job check which copy of the app it got (an installed one, or its build)
       const pid = typeof r.pid === "number" ? `, pid ${r.pid}` : "";
-      // which copy it opened: a name or bundle ID can open the installed app, not the job's build
       const from = typeof r.path === "string" && r.path !== app.replace(/\/+$/, "") ? `, from ${r.path}` : "";
-      // without Ondra's guard in it (a sandboxed app, the real app), the app can take the front when clicked by position
       const unguarded = typeof r.mode === "string" && !r.mode.includes("+guard");
       const pointer = !unguarded ? "" : "\nOndra can't keep this app from coming forward: a click by position (click-at, or click with pointer) can take the user's focus. Click by ref first; click by position only when a ref click did nothing.";
       const about = appNote(app, typeof r.path === "string" ? r.path : undefined);
@@ -408,15 +367,9 @@ export default function (pi: any) {
       const flows = saved.length ? `\nSaved flows for this app (run {app, flow, values} does one in a single call): ${saved.join("; ")}` : "";
       return `Opened ${app} in the background${how}${pid}${from}.${pointer}${note}${menus}${flows}\n${screenBlock(r)}`;
     }
-    catch (error) { try { await stopHost(); } catch { /* already gone */ } throw error; }
+    catch (error) { try { await stopHost(); } catch {  } throw error; }
   }
 
-  // full access: the user gave the job everything, so a confirmation card would only stop it.
-  // That covers a send or payment too (a press on 전송, Return in a chat): the user granted
-  // it for this job. The helper still runs only the action it held for approval, and still
-  // hides the pixels. The user may be away from the Mac and answer from Discord or another
-  // device: the card waits long enough for that, and a card nobody answered is not a refusal.
-  // On Windows nothing is held for a card: what would need one there is refused instead.
   const confirmOf = (ctx?: ComputerContext) => windows ? undefined : process.env.ONDRA_PERMISSION === "full" ? async () => true
     : ctx?.hasUI === true && ctx.ui ? async (summary: string, signal?: AbortSignal, title?: string) => {
       const t0 = Date.now();
@@ -425,9 +378,7 @@ export default function (pi: any) {
       return ok;
     } : undefined;
 
-  /** Several actions in order on the open session: a line each, the screen once. */
   async function runSteps(steps: ComputerAction[], signal?: AbortSignal, ctx?: ComputerContext) {
-    // the element's name is for the user's step line, not the model
     const r = await hostSession!.steps(steps.map((x) => ({ ...x })), signal, confirmOf(ctx));
     const done = (r.steps as Record<string, unknown>[]) ?? [];
     const failed = r.failed as { step: number; error: string } | undefined;
@@ -492,13 +443,11 @@ export default function (pi: any) {
       } catch (error) { reset(); throw error; }
     }
     if (input.action === "observe") {
-      // which screen it read is for the user's step line ("화면 읽음 · Instagram · 받은 메시지함")
       const out = result(screenOf(await hostSession.observe(forceFull || (input.full ?? false), signal, input.query), input.query));
       const screen = hostSession.screen();
       return screen && !out.isError ? { ...out, details: { ...(out.details ?? {}), screen } } : out;
     }
     const confirm = confirmOf(ctx);
-    // a wait, or a step that names its element, runs the way steps do
     if (input.input && (input.input.kind === "wait" || (input.input as { find?: unknown }).find !== undefined)) input = { action: "act", steps: [input.input] };
     if (input.steps) return runSteps(input.steps, signal, ctx);
     const acted = await hostSession.act({ ...input.input! }, signal, confirm);

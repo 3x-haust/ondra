@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""browse: drive this job's browser tab in few, small, fast steps (ondra-browser underneath).
+__doc__ = """browse: drive this job's browser tab in few, small, fast steps (ondra-browser underneath).
 
   browse open <url>              load light, wait for it to settle, then `look`        (one call)
   browse look [-s css] [--all] [--urls]
@@ -36,8 +36,6 @@ SESSION = os.environ.get("ONDRA_BROWSER_SESSION", "default")
 STATE_DIR = os.path.join(os.environ.get("APP_SCRATCH_DIR") or os.environ.get("TMPDIR") or "/tmp", ".browse")
 STATE = os.path.join(STATE_DIR, re.sub(r"[^\w.-]", "_", SESSION) + ".json")
 
-# Blocked in light mode. Ads and trackers only: nothing a page needs to work
-# (no A/B tools, whose anti-flicker snippets would hide the page while waiting).
 TRACKERS = [
     "doubleclick.net", "googlesyndication.com", "googleadservices.com", "google-analytics.com",
     "googletagmanager.com", "amazon-adsystem.com", "adnxs.com", "criteo.com", "criteo.net",
@@ -49,8 +47,6 @@ ROUTES = [["network", "route", "*", "--abort", "--resource-type", "image,media,f
     ["network", "route", f"*://*{d}/*", "--abort"] for d in TRACKERS
 ]
 
-# Waits until the page stops changing: no DOM change for 300 ms, no fetch/XHR still
-# open (net.js counts them), at most 4 s. In light mode also makes CSS motion instant.
 SETTLE = r"""(async (light) => {
   const t0 = performance.now(); let last = t0;
   const mo = new MutationObserver(() => { last = performance.now(); });
@@ -92,7 +88,6 @@ def save_state(st):
 
 
 def batch(cmds, bail=True):
-    """Run commands in one ondra-browser call: [(command, ok, result | error)]."""
     args = [AB, "batch", "--json"] + (["--bail"] if bail else [])
     t = time.time()
     p = subprocess.run(args, input=json.dumps(cmds), capture_output=True, text=True)
@@ -119,13 +114,8 @@ def daemon_pid():
 
 
 def setup(st, url=None):
-    """What this tab's session needs once per session daemon (it goes away with the
-    daemon): light mode's routes and reduced motion. Returns (commands to run first,
-    the open command for `url`)."""
     pid = daemon_pid()
     if not pid and "ONDRA_BROWSER_INIT_SCRIPTS" not in os.environ:
-        # the app sets this for every job; without it, a daemon this call starts gets net.js
-        # (only one starting now: given to a running daemon, it would drop that tab's routes)
         os.environ["ONDRA_BROWSER_INIT_SCRIPTS"] = NET_JS
     cmds = []
     if not st.get("visual") and not (pid and st.get("light_pid") == pid):
@@ -138,8 +128,6 @@ def setup_done(st):
     if st.pop("pending", False) and not st.get("visual"):
         st["light_pid"] = daemon_pid()
 
-
-# ───────────── look: the snapshot without the decoration ─────────────
 
 LINE = re.compile(r'^(\s*)- ([\w-]+)(?: "((?:[^"\\]|\\.)*)")?(?: \[([^\]]*)\])?(.*)$')
 INTERACTIVE = {
@@ -218,8 +206,7 @@ def descendants(n, role):
 
 
 def lean(text, all_=False, urls=False):
-    """Fold the snapshot into the lines a model needs to act on the page."""
-    items = []  # (region, kind, payload, ref, extra, prose)
+    items = []
 
     def walk(n, region, inter_names):
         role = n.role
@@ -247,14 +234,12 @@ def lean(text, all_=False, urls=False):
                 role = "clickable"
             hk = next((k for k in n.kids if k.role == "heading"), None) if role == "link" else None
             if hk is not None and reg not in CHROME and clip(hk.name or text_of(hk), 120) == clip(name, 120):
-                # a link around a heading (a result's title): the heading, with the link's ref
                 items.append((reg, "heading", clip(name, 120), n.attrs["ref"], "#" * int(hk.attrs.get("level", 2) or 2), False))
                 for k in n.kids:
                     if k is not hk:
                         walk(k, reg, inter_names | {name})
                 return
             if name in inter_names and role in ("button", "link", "clickable", "DisclosureTriangle"):
-                # a button inside a link of the same name: one control
                 for k in n.kids:
                     walk(k, reg, inter_names)
                 return
@@ -274,7 +259,6 @@ def lean(text, all_=False, urls=False):
                 extra += f" = {clip(value, 80)}"
             if urls and role == "link" and n.attrs.get("url"):
                 extra += f" -> {n.attrs['url']}"
-            # a link in running text (a paragraph, a table cell) rather than a menu or a list of links
             p = n.parent
             prose = role == "link" and p is not None and (p.role in PROSE or (p.role == "listitem" and any(k.role == "StaticText" and k.name.strip() for k in p.kids)))
             items.append((reg, "control", (role, clip(name, 90)), n.attrs["ref"], extra, prose))
@@ -287,7 +271,6 @@ def lean(text, all_=False, urls=False):
 
     walk(parse(text), "", frozenset())
     if not all_:
-        # the same control again and again (a "Copy" button per code block): the first two, then a count
         seen, kept = {}, []
         for it in items:
             if it[1] == "control" and not it[5]:
@@ -334,7 +317,6 @@ def lean(text, all_=False, urls=False):
             i += 1
             continue
         j = i
-        # a run of links/buttons with the same state on one line
         if role in ("link", "button", "tab", "menuitem", "option", "clickable", "DisclosureTriangle") and (not extra or extra.startswith(" [")) and "=" not in extra.replace("=false", ""):
             while j + 1 < len(items) and items[j + 1][0] == reg and items[j + 1][1] == "control" and items[j + 1][2][0] == role and items[j + 1][4] == extra and not items[j + 1][5]:
                 j += 1
@@ -352,7 +334,6 @@ def lean(text, all_=False, urls=False):
 
 
 def dedupe_alike(items):
-    """Keep the "(+N alike)" note on the first of the repeated controls only."""
     out, noted = [], set()
     for it in items:
         if it[1] == "control" and it[4].startswith(" (+") and it[4].endswith(" alike)"):
@@ -371,7 +352,6 @@ def snap_lines(result, all_=False, urls=False):
 
 
 def blocks(lines):
-    """[(region marker, [lines])] in order."""
     out = []
     for line in lines:
         if line.startswith("[") and line.endswith("]") and " " not in line:
@@ -393,8 +373,6 @@ def host(url):
 
 
 def show_look(st, url, title, lines, full=False, fold=True):
-    """Print the look. On the page the last look was on: only what changed. On another
-    page of the same site: header/nav/footer blocks that didn't change are one line."""
     prev = st.get("last") or {}
     old = prev.get("lines") or []
     head = f"{title} — {url}" if title else url
@@ -435,8 +413,6 @@ def show_look(st, url, title, lines, full=False, fold=True):
 
 
 def fail(rows, quiet_ok=True, total=None):
-    """Print failures, pauses and notes (and the output of commands that print something);
-    True if one failed. `total`: the steps asked for, to say when the batch stopped early."""
     bad = False
     for cmd, ok, res in rows:
         said = " ".join(cmd)[:120]
@@ -459,8 +435,6 @@ def fail(rows, quiet_ok=True, total=None):
     return bad
 
 
-# ───────────── commands ─────────────
-
 
 def cmd_open(argv):
     if not argv:
@@ -480,14 +454,10 @@ def ok(row):
 
 
 def settled_look(st, pre, bail, full=False, read=None):
-    """Run `pre`, let the page settle, then look (or read, with `read` options), all in one
-    batch; again if the page moved on meanwhile (a redirect, a click that navigates).
-    Returns (rows of pre, whether something was shown)."""
     show = ["eval", read_js(read)] if read else ["snapshot", "-c"]
     tail = [settle_cmd(st), show, ["get", "title"], ["get", "url"]]
     rows = batch(pre + tail, bail=bail)
     if pre and pre[-1][:1] == ["open"] and any(not r[1] and "tab_gone" in str(r[2]) for r in rows):
-        # this job's tab was closed under it: open a new one and load the page there
         if ok(batch([["tab", "new"]])[0]):
             rows = batch(pre + tail, bail=bail)
     done, last = rows[: len(pre)], rows[len(pre):]
@@ -554,7 +524,6 @@ def cmd_do(argv):
             cmds.append(json.loads(a))
         else:
             cmds.append(shlex_split(a))
-    # a page change (open/navigate) inside the batch keeps light mode
     nav = next((i for i, c in enumerate(cmds) if c[:1] in (["open"], ["navigate"], ["goto"]) and len(c) > 1), None)
     pre = cmds
     if nav is not None:
@@ -629,7 +598,6 @@ def cmd_visuals(argv):
         rows = batch([["network", "unroute"], ["set", "media", "no-preference"], ["get", "url"]], bail=False)
         url = rows[-1][2].get("url", "") if ok(rows[-1]) else ""
         if url.startswith(("http:", "https:", "file:")):
-            # load the page again with everything (a reload loses what was typed into it)
             fail(batch([["open", url, "--wait-until", "domcontentloaded"], settle_cmd(st)], bail=False)[:1])
         print("visuals on: images, fonts, media, ads and animations load in this tab (page loaded again)")
     else:

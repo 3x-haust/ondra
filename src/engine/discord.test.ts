@@ -11,7 +11,6 @@ vi.mock("./captain", async () => {
   const { setState } = await import("../state/store");
   return {
   AGENT_CHAT: "@agent",
-  // like captain's: the user's words and a pending reply, in the chat asked for
   throwThought: (text: string, space: string, opts: { note?: string; project?: string; discord?: { channel: string; message: string; also?: string[] } } = {}) => {
     said.thrown.push({ text, space, note: opts.note, project: opts.project });
     const n = said.thrown.length;
@@ -26,7 +25,6 @@ vi.mock("./aside", () => ({ oneShot: async (_s: string, _c: string, prompt: stri
 
 import { askedLine, askPrompt, discordForm, formModal, pickButtons, BANTER, BURST, TYPING, PACE, firstFor, decided, calledIn, cleanText, DEFAULT_VOICE, digest, OTHERS_RULES, ownerNote, pickPrompt, postApprovals, unpinAnswered, openThreads, closeThreads, foldThreads, headLine, channelOf, askedWhere, sayOf, startAgent, stopAgent, talkPrompt, WATCH_WAYS } from "./discord";
 
-/** what the user's ways file holds (agent/AGENT.md), as the agent writes it when asked */
 const ways = { text: undefined as string | undefined };
 const FOLLOW_UP = "- 내가 방금 말한 채널에서 5분 안에 주인이 이어서 하는 말은 나한테 하는 말로 받아";
 const WATCH_REST = "- 서버에서 나를 안 부른 말은 보고만 있다가, 할 말 있을 때만 끼어들고 아니면 공감 리액션만 하거나 넘어가";
@@ -44,13 +42,9 @@ describe("how fast it writes", () => {
   it("its first message waits for reading, thinking and typing it, less the time the answer already took", () => {
     const p = { ...PACE };
     Object.assign(PACE, { read: 35, think: [1000, 1000], perChar: 110, first: 9000 });
-    // "뭐함" read, a second's thought, "코딩함 ㅋㅋ" typed: 70 + 1000 + 660
     expect(firstFor("뭐함", "코딩함 ㅋㅋ", 0)).toBe(1730);
-    // the answer took a second already
     expect(firstFor("뭐함", "코딩함 ㅋㅋ", 1000)).toBe(730);
-    // a long think of its own (main's work) already covers it
     expect(firstFor("뭐함", "코딩함 ㅋㅋ", 5000)).toBe(0);
-    // never past the most
     expect(firstFor("x".repeat(500), "y".repeat(500), 0)).toBe(9000);
     Object.assign(PACE, p);
   });
@@ -120,7 +114,6 @@ describe("talk with others", () => {
     setState("tasks", [{ id: "t1", title: "비밀 데스크탑 앱 출시 준비" } as never]);
     const p = talkPrompt(agent, "누군가", [msg({ author: { id: BOT, name: "메타몽", bot: true }, content: "안녕" })], "꿈 얘기 해줘", BOT);
     expect(p).toContain(OTHERS_RULES);
-    // talking with anyone, swearing and roasting are fine too
     expect(p).toContain(BANTER);
     expect(p).toContain("꿈");
     expect(p).toContain("메타몽(너): 안녕");
@@ -148,7 +141,6 @@ describe("main's words on Discord", () => {
     setState("decisions", [d]);
     const m: CaptainMessage = { id: "c1", at: 1, space: "home", from: "captain", reply: "PR 올렸어", routes: [{ kind: "answer", text: "링크: https://x/pull/1", blocks: [] }, { kind: "ask", decisionId: "d1" }] };
     expect(sayOf(m, { d1: "남은 파일 PR로 올릴까 버릴까" })).toBe("PR 올렸어\n\n링크: https://x/pull/1\n\n남은 파일 PR로 올릴까 버릴까");
-    // its reply already asked it
     expect(sayOf(m, { d1: "" })).toBe("PR 올렸어\n\n링크: https://x/pull/1");
     expect(sayOf(m)).toContain("바뀐 파일을 어떻게 할까요? (PR로 올리기 / 합치기)");
     expect(sayOf({ ...m, error: "모델이 바빠요" })).toContain("모델이 바빠요");
@@ -185,17 +177,14 @@ describe("main's words on Discord", () => {
     ]);
     expect(rows[1].components[0].options.map((o: any) => o.value)).toEqual(["yes", "no"]);
     expect(rows[2].components[0]).toMatchObject({ type: 2, label: "보내기", custom_id: "ondra:pick:d1:보내기" });
-    // the popup: what is typed, prefilled, with a hint
     const m = formModal(f, "보내기", discordForm(f)!.typed, { n: 2 }) as any;
     expect(m.custom_id).toBe("ondra:form:d1:보내기");
     expect(m.components.map((r: any) => r.components[0])).toEqual([
       { type: 4, custom_id: "f2", label: "날짜", style: 1, required: false, placeholder: "2026-01-31" },
       { type: 4, custom_id: "f3", label: "동시 실행 (개)", style: 1, required: false, value: "2", placeholder: "1–8 개" },
     ]);
-    // sent: everything shows what was picked, and can't be pressed again
     const done = pickButtons(f, "보내기") as any[];
     expect(done.every((r) => r.components.every((c: any) => c.disabled))).toBe(true);
-    // the agent says it shortly, not field by field
     const p = askPrompt({ on: true, name: "메타몽" }, f);
     expect(p).toContain("메뉴와 버튼");
     expect(p).not.toContain("# 고를 수 있는 것");
@@ -238,7 +227,6 @@ describe("the whole way round", () => {
     vi.spyOn(native, "discordSaveFile").mockImplementation(async (url) => `/data/attachments/discord/${url.split("/").pop()!.split("?")[0]}`);
     BURST.ms = 0;
     TYPING.ms = 0;
-    // the person-like pace before its first message is tested on its own
     Object.assign(PACE, { read: 0, think: [0, 0], perChar: 0 });
     ways.text = undefined;
     vi.spyOn(native, "engineInfo").mockResolvedValue({ enginePath: null, engineVersion: null, dataDir: "/data", home: "/Users/me" });
@@ -265,28 +253,21 @@ describe("the whole way round", () => {
     expect(said.thrown[0].project).toBe("@agent");
     expect(said.thrown[0].note).toContain("Discord");
     expect(said.thrown[0].note).toContain("Ask first only before what can't be undone");
-    // it is the one doing the work, not a relay that sends it somewhere
     expect(said.thrown[0].note).toContain("You are the agent yourself, the one doing the work, not a relay");
     expect(said.thrown[0].note).toContain("never that you sent, handed or dispatched it");
-    // seen: it types there, no fixed reaction
     expect(native.discordTyping).toHaveBeenCalledWith("c1");
     expect(native.discordReact).not.toHaveBeenCalled();
     setState("captain", (m) => m.id === "reply1", { pending: false, reply: "ㅇㅋ 고치는 중", routes: [{ kind: "new", taskId: "t7" }] });
-    // the job it started is the agent's, and knows where to report (captain sets this)
     setState("tasks", [{ id: "t7", title: "로그인 버그", entries: [], agent: { channel: "c1" } } as never]);
     said.hook?.("reply1");
     await vi.waitFor(() => expect(native.discordSend).toHaveBeenCalledWith("c1", "ㅇㅋ 고치는 중", undefined));
-    // banter is fine: it swears and roasts when asked, only hate, real threats and doxxing are out
     expect(said.thrown[0].note).toContain(BANTER);
-    // main's own words never go to Discord
     setState("captain", (l) => [...l, { id: "main1", at: 3, space: "home", from: "captain", reply: "메인 답" }]);
     said.hook?.("main1");
-    // the job it started ends: main hears to write about it as the agent, in its voice and as the one who did it
     expect(said.endNote?.({ id: "t7" })).toContain("as the one who did it");
     expect(said.endNote?.({ id: "t7" })).toContain(DEFAULT_VOICE);
     expect(said.endNote?.({ id: "t7" })).toContain("server channel others read");
     expect(said.endNote?.({ id: "other" })).toBeUndefined();
-    // the job it started ends: main's words about it come back to the same channel
     setState("captain", (l) => [...l, { id: "reply2", at: 4, space: "home", project: "@agent", from: "captain", after: "t7", reply: "다 고쳤어 PR #12" }]);
     said.hook?.("reply2");
     await vi.waitFor(() => expect(native.discordSend).toHaveBeenCalledWith("c1", "다 고쳤어 PR #12", undefined));
@@ -315,7 +296,6 @@ describe("the whole way round", () => {
   it("the user's own business, or talk that moved on, in a server channel goes to their DM instead", async () => {
     await ready();
     vi.spyOn(native, "discordApi").mockImplementation(async (_m: string, path: string) => (path === "/users/@me/channels" ? { id: "dm1" } : { id: "x" }));
-    // c1 is a server channel (others talk there)
     emit({ kind: "message", message: msg({ id: "o1", content: "점심 뭐 먹지" }) });
     await new Promise((r) => setTimeout(r, 20));
     setState("tasks", [{ id: "tk", title: "카톡 답장 끄기", entries: [], agent: { channel: "c1" } } as never]);
@@ -324,7 +304,6 @@ describe("the whole way round", () => {
     await vi.waitFor(() => expect(native.discordSend).toHaveBeenCalledWith("dm1", "카톡 대신 답 껐어", undefined));
     expect(native.discordApi).toHaveBeenCalledWith("POST", "/users/@me/channels", { recipient_id: OWNER });
     expect(native.discordSend).not.toHaveBeenCalledWith("c1", expect.anything(), undefined);
-    // the rule is in what it is told for a server channel
     const { endNote } = await import("./discord");
     expect(endNote({ id: "tk" })).toContain("(dm)");
   });
@@ -334,27 +313,21 @@ describe("the whole way round", () => {
     const api = vi.spyOn(native, "discordApi").mockImplementation(async (_m: string, path: string) => (path === "/users/@me/channels" ? { id: "dm1" } : { id: "a1" }));
     setState("tasks", [{ id: "t9", title: "홈 앱으로 윈도우 켜기", entries: [], agent: { channel: "c1" } } as never]);
     const d: Decision = { id: "d9", taskId: "t9", at: 1, kind: "ask", question: "보안 동작을 허용할까요? — com.apple.Home · 내 PC, 꺼짐 · press-action", options: [{ id: "yes", label: "허용", primary: true }, { id: "no", label: "거부" }], context: [], ui: { requestId: "r1", method: "confirm" } };
-    // the user's own job (not the agent's) stays in the app
     setState("decisions", [d, { ...d, id: "d0", taskId: "mine" }]);
     await postApprovals();
     const sent = api.mock.calls.filter((c) => c[0] === "POST" && c[1] === "/channels/dm1/messages");
     expect(sent).toHaveLength(1);
     const body = sent[0][2] as { content: string; components: { components: { label: string; custom_id: string }[] }[] };
     expect(body.content).toContain("홈 앱으로 윈도우 켜기\n보안 동작을 허용할까요? — com.apple.Home · 내 PC, 꺼짐 · press-action");
-    // a tool's yes or no: no answer of their own
     expect(body.components[0].components.map((b) => b.label)).toEqual(["허용", "거부"]);
     expect(said.prompts.join("\n")).not.toContain("보안 동작");
-    // pinned, so it is found among any number of messages
     expect(api).toHaveBeenCalledWith("PUT", "/channels/dm1/messages/pins/a1");
     expect(state.settings.agent?.pins).toEqual([{ decision: "d9", channel: "dm1", message: "a1" }]);
-    // once only
     await postApprovals();
     expect(api.mock.calls.filter((c) => c[0] === "POST" && c[1] === "/channels/dm1/messages")).toHaveLength(1);
-    // answered in the app (or timed out): its buttons can't be pressed
     setState("decisions", []);
     await postApprovals();
     expect(api).toHaveBeenLastCalledWith("PATCH", "/channels/dm1/messages/a1", { components: [expect.objectContaining({ components: [expect.objectContaining({ disabled: true }), expect.objectContaining({ disabled: true })] })] });
-    // and its pin goes
     await unpinAnswered();
     expect(api).toHaveBeenCalledWith("DELETE", "/channels/dm1/messages/pins/a1");
     expect(state.settings.agent?.pins).toEqual([]);
@@ -396,7 +369,6 @@ describe("the whole way round", () => {
     await new Promise((r) => setTimeout(r, 100));
     expect(said.thrown).toHaveLength(1);
     expect(said.thrown[0].text).toBe("아니\n주인 말 들어야지\n장난하냐");
-    // each was seen at once
     expect(native.discordReact).not.toHaveBeenCalled();
     setState("captain", (m) => m.id === "reply1", { pending: false, reply: "ㅇㅋ 알겠어" });
     said.hook?.("reply1");
@@ -411,17 +383,14 @@ describe("the whole way round", () => {
     await vi.waitFor(() => expect(said.thrown).toHaveLength(1));
     say("h2", "일어나");
     await new Promise((r) => setTimeout(r, 80));
-    // still answering the first: the rest wait
     expect(said.thrown).toHaveLength(1);
     said.answer = "ㅇ 깼어";
     setState("captain", (m) => m.id === "reply1", { pending: false, reply: "ㅇ 깼어\n\n고친 거 맞지? ㅋㅋ" });
     said.hook?.("reply1");
-    // one answer to both, said in the talk, not as a reply to the first
     await vi.waitFor(() => expect(native.discordSend).toHaveBeenCalledWith("c1", "ㅇ 깼어", undefined));
     expect(said.prompts[said.prompts.length - 1]).toContain("<added>\n일어나\n</added>");
     await new Promise((r) => setTimeout(r, 50));
     expect(said.thrown).toHaveLength(1);
-    // more that words alone can't do goes as its own request after
     say("h3", "멈춰봐");
     await vi.waitFor(() => expect(said.thrown).toHaveLength(2));
     say("h4", "그리고 그 PR 머지해");
@@ -439,7 +408,6 @@ describe("the whole way round", () => {
     const snow = (ms: number) => ((BigInt(ms) - 1_420_070_400_000n) << 22n).toString();
     emit({ kind: "message", message: msg({ id: "w1", guild: null, author: { id: OWNER, name: "성윤", bot: false }, content: "이유 찾아봐" }) });
     await vi.waitFor(() => expect(said.thrown).toHaveLength(1));
-    // meanwhile its answer to someone else went out there
     vi.mocked(native.discordHistory).mockResolvedValue([msg({ id: snow(Date.now()), guild: null, author: { id: BOT, name: "메타몽", bot: true }, content: "아까 안 된 건 펑만 쳐서임", at: new Date().toISOString() })]);
     said.answer = "(skip)";
     setState("captain", (m) => m.id === "reply1", { pending: false, reply: "펑만 치고 변신을 안 했었어" });
@@ -447,7 +415,6 @@ describe("the whole way round", () => {
     await vi.waitFor(() => expect(said.prompts.some((p) => p.includes("<about-to-say>\n펑만 치고 변신을 안 했었어") && p.includes("메타몽(너): 아까 안 된 건 펑만 쳐서임"))).toBe(true));
     await new Promise((r) => setTimeout(r, 30));
     expect(native.discordSend).not.toHaveBeenCalled();
-    // only what is left goes
     emit({ kind: "message", message: msg({ id: "w2", guild: null, author: { id: OWNER, name: "성윤", bot: false }, content: "프사는" }) });
     await vi.waitFor(() => expect(said.thrown).toHaveLength(2));
     said.answer = "프사도 이제 바뀜";
@@ -462,14 +429,12 @@ describe("the whole way round", () => {
     ways.text = "- 내가 방금 말한 채널에서 1분 안에 주인이 이어서 하는 말은 나한테 하는 말로 받아";
     said.answer = "The owner spoke within 1 minute after my message in this channel, so it's addressed to me. It's also a request to do something, so take.\n\n(take)";
     emit({ kind: "message", message: msg({ id: "k1", author: { id: OWNER, name: "성윤", bot: false }, content: "카톡답장 꺼줘" }) });
-    // taken as the user's request, nothing said
     await vi.waitFor(() => expect(said.thrown).toHaveLength(1));
     expect(said.thrown[0].text).toBe("카톡답장 꺼줘");
     said.answer = "Not for me, just chatting.\n(skip)";
     emit({ kind: "message", message: msg({ id: "k2", author: { id: "222", name: "정원", bot: false }, content: "ㅋㅋ" }) });
     await new Promise((r) => setTimeout(r, 80));
     expect(native.discordSend).not.toHaveBeenCalled();
-    // thinking aloud with no word at the end, in Korean talk: only what is for them
     said.answer = "The user is just joking, a short reply fits.\nㅋㅋㅋ 뭐래";
     emit({ kind: "message", message: msg({ id: "k3", author: { id: "222", name: "정원", bot: false }, content: `<@${BOT}> 바보`, mentions: [BOT] }) });
     await vi.waitFor(() => expect(native.discordSend).toHaveBeenCalledTimes(1));
@@ -488,7 +453,6 @@ describe("the whole way round", () => {
     say("q2", "날 골라야지 미친놈아");
     say("q3", "존나 서운해");
     await vi.waitFor(() => expect(native.discordSend).toHaveBeenCalledTimes(1));
-    // one talk, all three lines in it
     expect(said.prompts).toHaveLength(1);
     expect(said.prompts[0]).toContain("시발 왜\n날 골라야지 미친놈아\n존나 서운해");
     await new Promise((r) => setTimeout(r, 120));
@@ -515,7 +479,6 @@ describe("the whole way round", () => {
     await ready();
     emit({ kind: "message", message: msg({ id: "q1", author: { id: OWNER, name: "성윤", bot: false }, content: `<@${BOT}> 오늘 뭐함`, mentions: [BOT] }) });
     await vi.waitFor(() => expect(said.thrown).toHaveLength(1));
-    // someone else talks before it answers
     emit({ kind: "message", message: msg({ id: "x1", author: { id: "222", name: "정원", bot: false }, content: "ㅋㅋ" }) });
     setState("captain", (m) => m.id === "reply1", { pending: false, reply: "코딩함" });
     said.hook?.("reply1");
@@ -530,13 +493,11 @@ describe("the whole way round", () => {
     say("t1", "tq");
     await vi.waitFor(() => expect(native.discordTyping).toHaveBeenCalledWith("c1"), { interval: 5 });
     emit({ kind: "typing", channel: "c1", user: OWNER });
-    // past the usual wait, still held
     await new Promise((r) => setTimeout(r, 250));
     expect(said.thrown).toHaveLength(0);
     say("t2", "ㅅㅂ");
     await vi.waitFor(() => expect(said.thrown).toHaveLength(1));
     expect(said.thrown[0].text).toBe("tq\nㅅㅂ");
-    // someone else typing doesn't hold it (once it has answered the first)
     setState("captain", (m) => m.id === "reply1", { pending: false, reply: "ㅇㅋ" });
     said.hook?.("reply1");
     say("t3", "ㅇㅇ");
@@ -582,7 +543,6 @@ describe("the whole way round", () => {
     await ready();
     emit({ kind: "message", message: msg({ id: "m1", author: owner, content: "메타몽 Orbit 어때" }) });
     await vi.waitFor(() => expect(said.thrown).toHaveLength(1));
-    // main answers in the agent's own chat, after the user's words (which keep where they came from)
     setState("captain", (l) => l.map((m) => (m.id === "reply1" ? { ...m, pending: false, reply: "Orbit 릴리즈할까?" } : m)));
     said.hook?.("reply1");
     await vi.waitFor(() => expect(native.discordSend).toHaveBeenCalledWith("c1", "Orbit 릴리즈할까?", undefined));
@@ -595,7 +555,6 @@ describe("the whole way round", () => {
     await settle();
     expect(said.thrown).toHaveLength(1);
     expect(said.prompts).toHaveLength(0);
-    // main hears where its ways are, to write them when asked, and that there are none yet
     expect(said.thrown[0].note).toContain("/data/agent/AGENT.md");
     expect(said.thrown[0].note).toContain("(empty: only the usual way)");
   });
@@ -607,11 +566,9 @@ describe("the whole way round", () => {
     await asked();
     await vi.waitFor(() => expect(said.thrown).toHaveLength(2));
     expect(said.thrown[1].text).toBe("릴리즈해");
-    // the look had the way, and when it last spoke
     expect(said.prompts[0]).toContain(FOLLOW_UP);
     expect(said.prompts[0]).toContain("(방금) 메타몽(너): Orbit 릴리즈할까?");
     expect(said.prompts[0]).toContain("(take)");
-    // main sees the ways as they are now
     expect(said.thrown[1].note).toContain(FOLLOW_UP);
   });
 
@@ -633,13 +590,11 @@ describe("the whole way round", () => {
     expect(native.discordSend).toHaveBeenCalledTimes(1);
     expect(native.discordTyping).not.toHaveBeenCalled();
     expect(said.thrown).toHaveLength(0);
-    // someone else's line it takes is answered as a call (to them, not main)
     said.answer = "(take)";
     emit({ kind: "message", message: msg({ id: "m4", content: "근데 이거 누가 고쳐?" }) });
     await vi.waitFor(() => expect(said.prompts).toHaveLength(5));
     expect(said.prompts[4]).toContain(OTHERS_RULES);
     expect(said.thrown).toHaveLength(0);
-    // calling it still reaches main, with no look first
     emit({ kind: "message", message: msg({ id: "m5", author: owner, content: "메타몽 로그 봐줘" }) });
     await vi.waitFor(() => expect(said.thrown).toHaveLength(1));
     expect(said.prompts).toHaveLength(5);
@@ -715,11 +670,9 @@ describe("the whole way round", () => {
     const tasks = await import("./tasks");
     const decide = vi.spyOn(tasks, "decide").mockResolvedValue(undefined);
     const on = (x: object) => emit({ kind: "interaction", interaction: { id: "i9", channel: "c1", user: { id: OWNER, name: "x", bot: false }, message: "q9", ...x } as never });
-    // posted with its menus, and its button armed with the popup
     await vi.waitFor(() => expect(modals).toHaveBeenCalledWith("ondra:pick:d8:보내기", expect.objectContaining({ custom_id: "ondra:form:d8:보내기" })), { timeout: 5000 });
     on({ kind: "component", custom_id: "ondra:field:d8:0", values: ["prod"] });
     await vi.waitFor(() => expect(native.discordApi).toHaveBeenCalledWith("PATCH", "/channels/c1/messages/q9", expect.anything()));
-    // the popup sent with the needed memo empty: held, and said only to them
     on({ kind: "modal", custom_id: "ondra:form:d8:보내기", fields: { f1: " ", f2: "4" } });
     await vi.waitFor(() => expect(native.discordInteractionReply).toHaveBeenCalledWith("i9", expect.objectContaining({ content: "'메모'을(를) 채워 주세요", flags: 64 }), true));
     expect(decide).not.toHaveBeenCalled();
@@ -741,12 +694,10 @@ describe("the whole way round", () => {
     expect(modals).not.toHaveBeenCalledWith("ondra:own:d6", expect.anything());
     const posted = vi.mocked(native.discordSend).mock.calls.find((c) => String(c[1]).includes("키체인 암호가 필요해요"));
     expect(JSON.stringify(posted?.[3] ?? [])).not.toContain("직접 답하기");
-    // words in the channel are never taken as the password
     emit({ kind: "message", message: msg({ id: "w6", content: "hunter2-pass" }) });
     await new Promise((r) => setTimeout(r, 50));
     expect(decide).not.toHaveBeenCalled();
     const on = (x: object) => emit({ kind: "interaction", interaction: { id: "i6", channel: "c1", user: { id: OWNER, name: "x", bot: false }, message: "q6", ...x } as never });
-    // sent with the memo empty: held, and the popup armed again comes without the password in it
     modals.mockClear();
     on({ kind: "modal", custom_id: "ondra:form:d6:save", fields: { f0: "hunter2-pass", f1: " " } });
     await vi.waitFor(() => expect(modals).toHaveBeenCalledWith("ondra:pick:d6:save", expect.anything()));
@@ -764,14 +715,12 @@ describe("the whole way round", () => {
     const tasks = await import("./tasks");
     const decide = vi.spyOn(tasks, "decide").mockResolvedValue(undefined);
     const on = (x: Partial<DiscordInteraction>, who = OWNER) => emit({ kind: "interaction", interaction: { id: "i7", kind: "modal", channel: "c1", guild: "g1", user: { id: who, name: "x", bot: false }, message: "q7", ...x } as DiscordInteraction });
-    // only the owner's answer counts
     on({ custom_id: "ondra:ownsent:d7", fields: { a: "아무 데도" } }, "999");
     await new Promise((r) => setTimeout(r, 50));
     expect(decide).not.toHaveBeenCalled();
     on({ custom_id: "ondra:ownsent:d7", fields: { a: "  스테이징 말고 개발 서버에  " } });
     await vi.waitFor(() => expect(decide).toHaveBeenCalledWith("d7", "스테이징 말고 개발 서버에"));
     await vi.waitFor(() => expect(native.discordApi).toHaveBeenCalledWith("PATCH", "/channels/c1/messages/q7", expect.anything()));
-    // a popup from before a restart is armed again when pressed
     setState("decisions", [{ id: "d8", taskId: "t1", at: 1, kind: "ask", question: "또?", context: [], options: [{ id: "a", label: "응" }], posted: "c1" }]);
     on({ kind: "component", custom_id: "ondra:own:d8" });
     await vi.waitFor(() => expect(modals).toHaveBeenCalledWith("ondra:own:d8", expect.anything()));
@@ -799,8 +748,6 @@ describe("the whole way round", () => {
     setState("captain", (m) => m.id === "reply1", { pending: false, reply: "시작했어", routes: [{ kind: "new", taskId: "t1" }] });
     setState("tasks", [{ id: "t1", title: "배포 준비", status: "running", entries: [], agent: { channel: "c1" } } as never]);
     said.hook?.("reply1");
-    // its own thread, named after it, in the channel it was asked in
-    // hung from a head line in the channel, so the work folds under it
     await vi.waitFor(() => expect(native.discordApi).toHaveBeenCalledWith("POST", "/channels/c1/messages/b1/threads", expect.objectContaining({ name: "배포 준비" })), { timeout: 5000 });
     expect(native.discordApi).toHaveBeenCalledWith("POST", "/channels/c1/messages", { content: "⏳ **배포 준비**", allowed_mentions: { parse: [] } });
     await vi.waitFor(() => expect(taskById("t1")?.agent).toMatchObject({ thread: "th1", threadIn: "c1" }));
@@ -815,14 +762,12 @@ describe("the whole way round", () => {
     emit({ kind: "message", message: msg({ id: "m2", channel: "th1", author: { id: OWNER, name: "성윤", bot: false }, content: "1" }) });
     await vi.waitFor(() => expect(decide).toHaveBeenCalledWith("d5", "a"));
     expect(said.thrown).toHaveLength(1);
-    // in words, too
     setState("decisions", [{ id: "d6", taskId: "t1", at: 2, kind: "ask", question: "어디에 먼저 올릴까요?", context: [], options: [{ id: "a", label: "스테이징" }, { id: "b", label: "운영" }] }]);
     await vi.waitFor(() => expect(vi.mocked(native.discordApi).mock.calls.filter((c) => c[0] === "POST" && c[1] === "/channels/th1/messages")).toHaveLength(2), { timeout: 5000 });
     said.answer = "b";
     emit({ kind: "message", message: msg({ id: "m3", channel: "th1", author: { id: OWNER, name: "성윤", bot: false }, content: "그냥 운영으로 바로 가자" }) });
     await vi.waitFor(() => expect(decide).toHaveBeenCalledWith("d6", "b"));
     expect(said.thrown).toHaveLength(1);
-    // the user's other words in its thread go to main as that job's
     said.answer = "";
     emit({ kind: "message", message: msg({ id: "m4", channel: "th1", author: { id: OWNER, name: "성윤", bot: false }, content: "메타몽 로그도 같이 봐줘" }) });
     await vi.waitFor(() => expect(said.thrown).toHaveLength(2), { timeout: 5000 });
@@ -842,7 +787,6 @@ describe("the whole way round", () => {
     await foldThreads(now);
     expect(api).toHaveBeenCalledWith("PATCH", "/channels/c1/messages/h5", { content: "✅ **로그 정리**\n오래된 로그 3GB를 지웠어요\n- 최근 7일 로그는 남겼어요\n- 매주 지우는 작업은 아직 없어요", allowed_mentions: { parse: [] } });
     expect(taskById("t5")?.agent?.folded).toBe(true);
-    // no digest yet: it waits for one a little, then says what it has
     expect(api).not.toHaveBeenCalledWith("PATCH", "/channels/c1/messages/h6", expect.anything());
     expect(api).not.toHaveBeenCalledWith("PATCH", "/channels/c1/messages/h7", expect.anything());
     await foldThreads(now + 4 * 60_000);
@@ -850,7 +794,6 @@ describe("the whole way round", () => {
     api.mockClear();
     await foldThreads(now + 5 * 60_000);
     expect(api).not.toHaveBeenCalled();
-    // a word in its thread and it works again: back to working, folded again once it ends
     setState("tasks", (x) => x.id === "t5", "status", "running");
     await foldThreads(now + 6 * 60_000);
     expect(api).toHaveBeenCalledWith("PATCH", "/channels/c1/messages/h5", { content: "⏳ **로그 정리**", allowed_mentions: { parse: [] } });
@@ -897,7 +840,6 @@ describe("the whole way round", () => {
     await ready();
     await new Promise((r) => setTimeout(r, 3300));
     expect(native.discordSend).not.toHaveBeenCalled();
-    // and a reply in that channel still answers it
     const tasks = await import("./tasks");
     const decide = vi.spyOn(tasks, "decide").mockResolvedValue(undefined);
     emit({ kind: "message", message: msg({ id: "m2", author: { id: OWNER, name: "성윤", bot: false }, content: "1" }) });
@@ -918,12 +860,10 @@ describe("the whole way round", () => {
     emit({ kind: "message", message: msg({ id: "m4", content: "메타몽 나 기억해?" }) });
     await vi.waitFor(() => expect(said.prompts).toHaveLength(3));
     expect(said.prompts[2]).toContain("백엔드 개발자 민수");
-    // the user's own words from there: main hears it too, and that the server is its to act on
     emit({ kind: "message", message: msg({ id: "m5", author: { id: OWNER, name: "성윤", bot: false }, content: "메타몽 민수한테 인사해줘", mentions: ["222"] }) });
     await vi.waitFor(() => expect(said.thrown).toHaveLength(1));
     expect(said.thrown[0].note).toContain("백엔드 개발자 민수");
     expect(said.thrown[0].note).toContain("discord tool");
-    // another channel of the same server: what was learned in c1 isn't read there, by others or the user
     said.answer = "안녕";
     emit({ kind: "message", message: msg({ id: "m6", channel: "c2", content: "메타몽 안녕" }) });
     await vi.waitFor(() => expect(said.prompts).toHaveLength(4));
@@ -1011,14 +951,12 @@ describe("where it is right now, across workspaces", () => {
     const { placeOf, seeChannels, seeServers, forgetPeople } = await import("./discordPeople");
     forgetPeople();
     const at = { guild: "g1", channel: "c1", author: { name: "민수" } };
-    // not looked up yet: the ids alone
     expect(placeOf(at)).toBe("the server (id g1), channel (id c1)");
     seeServers([{ id: "g1", name: "아루" }]);
     seeChannels([{ id: "cat", name: "프로젝트", kind: "category" }, { id: "c1", name: "orbit", kind: "text", category: "cat" }], "g1");
     expect(placeOf(at, { work: true })).toBe('the server "아루" (id g1), channel #orbit (id c1) under "프로젝트", a room where work is shown');
     expect(placeOf(at, { ko: true })).toBe('"아루" 서버(id g1)의 #orbit 채널(id c1), "프로젝트" 카테고리');
     expect(placeOf({ ...at, guild: null }, { ko: true })).toBe("민수와의 DM");
-    // a way for a place: written by its name and id, kept there only
     const { waysNote } = await import("./discord");
     expect(waysNote({ path: "/x/AGENT.md", text: "" })).toContain("A line for a place holds there only");
   });
@@ -1028,9 +966,7 @@ describe("where it is right now, across workspaces", () => {
 describe("a reply as Discord messages", () => {
   it("goes out as several messages where it has blank lines, as people send a thought in a few", async () => {
     const { messagesOf } = await import("./discord");
-    // a line each, as a person presses enter
     expect(messagesOf("ㅋㅋ 그거 내 실수야\n\n교각 답은 제대로 나갔어\n로그로 확인했고\n\n끝말잇기는 교각, 각으로 와")).toEqual(["ㅋㅋ 그거 내 실수야", "교각 답은 제대로 나갔어", "로그로 확인했고", "끝말잇기는 교각, 각으로 와"]);
-    // a list stays one, with its lead-in
     expect(messagesOf("고친 거:\n- 타이핑\n- 엔터\n이제 봐")).toEqual(["고친 거:\n- 타이핑\n- 엔터", "이제 봐"]);
     expect(messagesOf("한 줄")).toEqual(["한 줄"]);
   });
@@ -1052,7 +988,6 @@ describe("a question answered in the app", () => {
     const where = askedWhere(d);
     expect(where.discord).toEqual({ channel: "th1", message: "q1" });
     expect(where.note).toContain('the thread of your job t1 "핫코너 수정"');
-    // never posted on Discord: nothing to carry
     expect(askedWhere({ ...d, posted: undefined })).toEqual({});
   });
 });

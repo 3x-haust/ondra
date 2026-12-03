@@ -1,22 +1,3 @@
-// ondra-dictate: the composer's dictation. Records the microphone with AVAudioEngine and
-// turns it into text with Apple's Speech framework, on this Mac only: recognition is
-// on-device or not at all (a language without an on-device model is an error, never a
-// fallback to Apple's servers), so no audio leaves the Mac.
-//
-//   ondra-dictate --lang ko-KR [--max 120]
-//
-// One JSON object per line on stdout:
-//   {"ready":true}       recording has begun (after any permission prompt)
-//   {"level":0.42}       the input level, 0…1, about 20 a second
-//   {"partial":"…"}      the words so far
-//   {"limit":true}       --max seconds passed: recording stops, a final follows
-//   {"final":"…"}        all of it (empty when nothing was heard); the helper exits after it
-//   {"error":"mic-denied|speech-denied|no-mic|unavailable|no-on-device|failed","detail":"…"}
-// stdin: "stop" (or EOF) ends the recording and waits for the final text; "cancel" quits at once.
-//
-// A command-line tool has no bundle, so the Info.plist the privacy APIs read their usage
-// strings from is linked into the binary (dictate.plist, see build.sh). The prompts
-// themselves are the app's: TCC asks for the app that runs the helper (Ondra).
 import AVFoundation
 import Accelerate
 import Foundation
@@ -24,7 +5,6 @@ import Speech
 
 setvbuf(stdout, nil, _IOLBF, 0)
 
-/// Every line is written on the main thread, so lines never interleave.
 func emit(_ obj: [String: Any]) {
     guard let data = try? JSONSerialization.data(withJSONObject: obj), let line = String(data: data, encoding: .utf8) else { return }
     print(line)
@@ -51,8 +31,6 @@ while let a = argv.next() {
     }
 }
 
-/// RMS of the input on a -50…0 dBFS scale (speech sits around -35…-10), the loudest of
-/// each 50 ms: about 20 lines a second, whatever the buffer size the hardware picks.
 final class LevelMeter {
     private var last: UInt64 = 0
     private var peak: Float = 0
@@ -76,7 +54,6 @@ final class Dictation {
     let engine = AVAudioEngine()
     let request = SFSpeechAudioBufferRecognitionRequest()
     var task: SFSpeechRecognitionTask?
-    /// the words so far: the text when recognition ends without a final result
     var text = ""
     var recording = false
     var stopping = false
@@ -102,7 +79,6 @@ final class Dictation {
         engine.prepare()
         do { try engine.start() } catch { fail("no-mic", error) }
         recording = true
-        // results come on the main queue (the recognizer's default)
         task = recognizer.recognitionTask(with: request) { [weak self] result, error in
             self?.handle(result, error)
         }
@@ -125,8 +101,6 @@ final class Dictation {
             }
         }
         guard let error else { return }
-        // after a stop, an error is how recognition says it heard nothing more ("no speech
-        // detected"): what it had is the text
         if stopping { return finish(text) }
         fail("failed", error)
     }
@@ -138,7 +112,6 @@ final class Dictation {
         engine.stop()
         engine.inputNode.removeTap(onBus: 0)
         request.endAudio()
-        // the last result takes well under a second; the composer never waits on it for long
         DispatchQueue.main.asyncAfter(deadline: .now() + 8) { [weak self] in
             guard let self else { return }
             self.finish(self.text)
@@ -159,12 +132,9 @@ final class Dictation {
     }
 }
 
-// A language the recognizer doesn't know at all shows no prompt. Whether it has an
-// on-device model is asked after the prompts, once the recognizer is allowed to answer.
 guard let recognizer = SFSpeechRecognizer(locale: Locale(identifier: lang)) else { fail("unavailable") }
 let dictation = Dictation(recognizer)
 
-// stdin is read on its own thread; what it says is done on the main one
 Thread.detachNewThread {
     while let line = readLine() {
         switch line.trimmingCharacters(in: .whitespaces) {
@@ -173,7 +143,6 @@ Thread.detachNewThread {
         default: continue
         }
     }
-    // the app went away or closed the pipe: finish what was said
     DispatchQueue.main.async { dictation.stop() }
 }
 
@@ -201,7 +170,6 @@ func authorizeSpeech(_ next: @escaping () -> Void) {
 
 authorizeMic {
     authorizeSpeech {
-        // a stop or cancel that came while a prompt was up has been handled already
         guard !dictation.stopping, !dictation.done else { return }
         guard recognizer.isAvailable else { fail("unavailable") }
         guard recognizer.supportsOnDeviceRecognition else { fail("no-on-device") }

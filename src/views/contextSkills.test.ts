@@ -8,7 +8,6 @@ describe("the skills a conversation holds", () => {
       { role: "toolResult", toolName: "use", tokens: 900, preview: "Skill: logo-design Location: /skills/logo-design/SKILL.md Resolve relative references from: …" },
       { role: "toolResult", toolName: "read", tokens: 700, preview: "--- name: qa description: > QA by using the app …" },
       { role: "user", tokens: 500, preview: "Skill: recap Location: /skills/recap/SKILL.md …" },
-      // a hint that names skills isn't the skill itself
       { role: "custom", tokens: 60, preview: "# Skills for this task (matched on the task) - code-review: …" },
       { role: "toolResult", toolName: "use", tokens: 80, preview: "No one skill clearly fits \"app\". Candidates …" },
     ]);

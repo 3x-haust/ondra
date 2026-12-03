@@ -1,14 +1,7 @@
-// Agents talk to the app in fenced JSON: ```blocks (one object per line) for
-// workers, ```route for the captain, and a few others for helpers. A JSON fence
-// ends at the first ``` outside a JSON string, so an answer that carries its own
-// fence (a ```board, a code block) inside a string doesn't cut the route short.
-// Any other fence (code, a board) ends at a ``` that starts a line.
-
 const JSON_FENCES = new Set(["route", "blocks", "tidy", "pieces", "suggest"]);
 
 type Span = { lang: string; start: number; body: string; end: number; closed: boolean };
 
-/** where a JSON body's fence closes: the first ``` not inside a string, or -1 */
 function closeJson(text: string, from: number): number {
   let inStr = false;
   for (let i = from; i < text.length; i++) {
@@ -22,7 +15,6 @@ function closeJson(text: string, from: number): number {
   return -1;
 }
 
-/** where any other fence closes: a ``` at the start of a line, or -1 */
 function closeLine(text: string, from: number): number {
   const m = /(^|\n)[ \t]*```/g;
   m.lastIndex = from === 0 ? 0 : from - 1;
@@ -61,7 +53,6 @@ function parseBody(body: string): any[] {
     const whole = JSON.parse(trimmed);
     return Array.isArray(whole) ? whole : [whole];
   } catch {
-    // one object per line
   }
   const out: any[] = [];
   for (const line of trimmed.split("\n")) {
@@ -70,23 +61,17 @@ function parseBody(body: string): any[] {
     try {
       out.push(JSON.parse(l));
     } catch {
-      /* a half-written or broken line: skip it */
     }
   }
   return out;
 }
 
-/**
- * A block put in a fence named for its type (```checklist with {"type":"checklist",…}) instead of
- * ```blocks: what it holds is plain, so it is read as a block, not shown as code.
- */
 function selfNamed(s: Span): boolean {
   if (!s.closed || !/^[a-z][a-z-]*$/.test(s.lang)) return false;
   const items = parseBody(s.body);
   return items.length > 0 && items.every((x) => x && typeof x === "object" && x.type === s.lang);
 }
 
-/** Complete fences found in text[from..]; returns objects and where scanning stopped. */
 export function readFences(text: string, lang: string, from = 0): { items: any[]; end: number } {
   const items: any[] = [];
   let end = from;
@@ -98,7 +83,6 @@ export function readFences(text: string, lang: string, from = 0): { items: any[]
   return { items, end };
 }
 
-/** a JSON string's value from just after its opening quote, as far as it has come */
 function partialString(s: string, i: number): string {
   let out = "";
   for (; i < s.length; i++) {
@@ -123,11 +107,6 @@ function partialString(s: string, i: number): string {
   return out;
 }
 
-/**
- * The answer main is still writing inside its ```route: the "text" of the
- * answer route, as far as it has come, so the chat can show it (and draw its
- * board) while it is written. Empty until an answer's text has started.
- */
 export function draftAnswer(text: string): string {
   const open = text.lastIndexOf("```route");
   if (open < 0) return "";
@@ -136,15 +115,10 @@ export function draftAnswer(text: string): string {
   return m ? partialString(body, m.index + m[0].length) : "";
 }
 
-/**
- * Text left after removing the app's own fences (finished or still being written).
- * Fences meant for the reader (a board, code) stay.
- */
 export function prose(text: string): string {
   let out = "";
   let at = 0;
   for (const s of spans(text)) {
-    // a fence whose name is still coming in is hidden until it is known
     const hide = JSON_FENCES.has(s.lang) || selfNamed(s) || (!s.closed && !text.includes("\n", s.start));
     if (!hide) continue;
     out += text.slice(at, s.start);

@@ -1,6 +1,3 @@
-// 직접 연결: a model server by its address and key (Ollama, LM Studio, OpenRouter, any
-// OpenAI- or Anthropic-compatible API). It becomes an account of its own: its models
-// are written to that account's engine models.json, its key to the keychain.
 import { batch, createSignal, For, onMount, Show } from "solid-js";
 import { Sheet } from "../ui/Sheet";
 import { Icon } from "../ui/Icon";
@@ -11,7 +8,6 @@ import { accountRemove, providerCheck, providerModels, providerSave, type FoundM
 import { APIS, defaults, firstModel, GENERIC_PRESETS, modelFromFound, normalBase, PRESETS, presetForm, presetOf, providerEntry, providerId } from "../engine/connections";
 import { refreshModels } from "../engine/modelList";
 
-/** A failed request in plain words (Korean keys), with the server's own words under it. */
 function failText(f: unknown): { text: string; detail?: string } {
   const e = (typeof f === "object" && f && "kind" in f ? f : { kind: "http", detail: String(f) }) as ProviderFail;
   const status = e.status ?? "";
@@ -32,13 +28,11 @@ function failText(f: unknown): { text: string; detail?: string } {
 type Checked = { ok: true; ms: number; tools: boolean | null } | { ok: false; text: string; detail?: string } | "busy";
 type Row = ConnectionModel & { on: boolean };
 
-/** a connection made or changed: its key and models written for the account, the account made or changed */
 export interface ConnSave {
   accountId: string;
   space: SpaceId;
   editing: boolean;
   label: string;
-  /** null: the stored key stays */
   key: string | null;
   headers: ProviderTarget["headers"];
   next: Connection;
@@ -69,9 +63,7 @@ export async function saveConnection(o: ConnSave): Promise<void> {
   void refreshModels(accountId, true);
 }
 
-/** what the sheet asks: this device (the default), or a connected device the connection is for */
 export interface ConnOps {
-  /** the account being changed, as that device has it */
   editing?: Account;
   models: (t: ProviderTarget) => Promise<FoundModel[]>;
   check: (t: ProviderTarget, id: string, reasoning: boolean) => ReturnType<typeof providerCheck>;
@@ -88,7 +80,6 @@ export function ConnectionSheet(props: { space: SpaceId; accountId?: string; onC
   const [baseUrl, setBaseUrl] = createSignal(conn?.baseUrl ?? presetForm("ollama").baseUrl);
   const [api, setApi] = createSignal<ConnectionApi>(conn?.api ?? "openai-completions");
   const [key, setKey] = createSignal("");
-  // editing: the stored key stays unless a new one is typed or it is cleared
   const [keyTouched, setKeyTouched] = createSignal(false);
   const hasStoredKey = () => !!conn?.hasKey && !keyTouched();
   const [headers, setHeaders] = createSignal<{ name: string; value: string | null }[]>((conn?.headers ?? []).map((n) => ({ name: n, value: null })));
@@ -139,7 +130,6 @@ export function ConnectionSheet(props: { space: SpaceId; accountId?: string; onC
     try {
       const found = await ops.models(target());
       merge(found);
-      // one model only: it is the one to use
       if (found.length === 1) setRows((r) => r.map((x) => (x.id === found[0].id ? { ...x, on: true } : x)));
     } catch (e) {
       setListErr(failText(e));
@@ -158,7 +148,6 @@ export function ConnectionSheet(props: { space: SpaceId; accountId?: string; onC
   const edit = (id: string, f: (r: Row) => Row) => setRows((rs) => rs.map((r) => (r.id === id ? f(r) : r)));
   const chosen = () => rows().filter((r) => r.on);
 
-  /** 연결 확인: every chosen model answers, and whether it calls a tool sets 도구 사용 가능 */
   const check = async () => {
     for (const r of chosen()) {
       setChecks((c) => ({ ...c, [r.id]: "busy" }));
@@ -169,7 +158,6 @@ export function ConnectionSheet(props: { space: SpaceId; accountId?: string; onC
       } catch (e) {
         const f = failText(e);
         setChecks((c) => ({ ...c, [r.id]: { ok: false, ...f } }));
-        // the address or key is wrong: the other models would say the same
         if (!(typeof e === "object" && e && (e as ProviderFail).kind === "model")) break;
       }
     }
@@ -357,4 +345,3 @@ export function ConnectionSheet(props: { space: SpaceId; accountId?: string; onC
     </Sheet>
   );
 }
-

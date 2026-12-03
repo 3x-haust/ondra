@@ -1,5 +1,3 @@
-// ONDRA_INJECTION_SOURCE points at an extracted HEAD tree or this worktree.
-// Run each revision separately against the same ONDRA_INJECTION_ARTIFACTS directory.
 import { spawn, execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -40,8 +38,6 @@ describe.skipIf(!engine || !output || !revision)("실제 시작 경계의 스킬
     if (existsSync(fixtureFile)) expect(JSON.parse(readFileSync(fixtureFile, "utf8"))).toEqual(fixture);
     else writeFileSync(fixtureFile, JSON.stringify(fixture, null, 2));
 
-    // Import the entire revision, not just its prompt strings. Only native
-    // process/filesystem boundaries are replaced, as in prompts.test.ts.
     const native = await import(/* @vite-ignore */ join(source, "src/lib/native.ts"));
     const { freshState, setState, state } = await import(/* @vite-ignore */ join(source, "src/state/store.ts"));
     const { startRpc, markDead } = await import(/* @vite-ignore */ join(source, "src/engine/rpc.ts"));
@@ -65,7 +61,6 @@ describe.skipIf(!engine || !output || !revision)("실제 시작 경계의 스킬
       }
     });
     vi.spyOn(native, "workerExtensions").mockResolvedValue(readdirSync(join(source, "extensions")).filter((f) => f.endsWith(".ts") && !f.endsWith(".test.ts")).sort().map((f) => join(source, "extensions", f)));
-    // Keep bridge-dependent tool registration realistic without contacting it.
     vi.spyOn(native, "workerEnv").mockImplementation(async (id: string) => [["ONDRA_BRIDGE", "http://127.0.0.1:1"], ["ONDRA_BRIDGE_TOKEN", "fixture"], ["APP_WORKER_ID", id]]);
     vi.spyOn(native, "workerSkills").mockResolvedValue(bundled);
     vi.spyOn(native, "globalSkills").mockResolvedValue(globals);
@@ -127,8 +122,6 @@ describe.skipIf(!engine || !output || !revision)("실제 시작 경계의 스킬
     }`);
     const results = [];
     for (const capture of captures) {
-      // Rust adds --no-extensions and --mode rpc. The remaining flags isolate
-      // user resources and prevent network/model use; captured args are intact.
       const args = ["--no-extensions", "--mode", "rpc", ...capture.args, "--offline", "--no-approve", "--no-context-files", "--no-prompt-templates", "--no-themes", "--no-session", "--extension", probe];
       const env = { HOME: home, PATH: process.env.PATH, PI_PACKAGE_DIR: process.env.PI_PACKAGE_DIR, PI_CODING_AGENT_DIR: join(home, ".pi", "agent"), PI_OFFLINE: "1", PI_TELEMETRY: "0", ...Object.fromEntries(capture.env) };
       const run = await new Promise<{ code: number | null; stdout: string; stderr: string }>((done, reject) => {

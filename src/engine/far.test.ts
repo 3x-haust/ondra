@@ -14,7 +14,6 @@ vi.mock("../lib/native", async (orig) => {
     revealPath: vi.fn(async () => {}),
     openInEditor: vi.fn(async () => {}),
     farStat: vi.fn(async (p: string) => (p.endsWith("/dir") ? { size: 0, modified: 1, dir: true } : { size: 700_000, modified: 1, dir: false })),
-    // 700 000 bytes: a 512 KB piece, then the rest
     farPiece: vi.fn(async (_p: string, off: number) => ({ data: btoa("\0".repeat(Math.min(512 << 10, 700_000 - off))), size: 700_000, modified: 1 })),
   };
 });
@@ -25,7 +24,6 @@ import { changesIn, editorOn, farError, farTerm, listFiles, onMac, revealOn, sen
 import { engine, refreshEngine } from "./rpc";
 
 beforeAll(async () => {
-  // outside the app: home /Users/me
   await refreshEngine();
 });
 beforeEach(() => vi.clearAllMocks());

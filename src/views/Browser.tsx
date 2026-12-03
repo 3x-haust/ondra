@@ -1,6 +1,3 @@
-// The in-app browser: a real webview (the system's WebKit) laid over this view's
-// page area. This view is its toolbar and keeps the webview on the area it owns;
-// sign-ins made in it are copied to the shared browser the jobs use.
 import { createEffect, createSignal, onCleanup, onMount } from "solid-js";
 import { inBrowserGo, inBrowserHide, inBrowserShow, onInBrowserPage, openExternal } from "../lib/native";
 import { state } from "../state/store";
@@ -8,7 +5,6 @@ import { browserTarget, paletteOpen, setBrowserPage, setBrowserTarget } from "..
 import { Icon } from "../ui/Icon";
 import { t } from "../i18n";
 
-/** `example.com/login` → `https://example.com/login`; words → a search. */
 function address(raw: string): string | null {
   const v = raw.trim();
   if (!v) return null;
@@ -17,7 +13,6 @@ function address(raw: string): string | null {
   return `https://www.google.com/search?q=${encodeURIComponent(v)}`;
 }
 
-/** `embedded`: inside the right panel. */
 export function BrowserView(_props: { embedded?: boolean }) {
   const [url, setUrl] = createSignal("");
   const [loading, setLoading] = createSignal(false);
@@ -27,7 +22,6 @@ export function BrowserView(_props: { embedded?: boolean }) {
   let placed = "";
   let alive = true;
 
-  // keep the webview exactly on the area (it moves with resizes and the panel's width)
   const place = () => {
     if (!alive || !area) return;
     const r = area.getBoundingClientRect();
@@ -37,7 +31,6 @@ export function BrowserView(_props: { embedded?: boolean }) {
     if (key === placed && !target) return;
     placed = key;
     if (hidden) return void inBrowserHide();
-    // the address bar says where it's going before the page reports in
     if (target) setBrowserTarget(null), setUrl(target);
     inBrowserShow({ x: r.left, y: r.top, w: r.width, h: r.height }, state.space, target ?? undefined)
       .then(() => setFailed(false))
@@ -46,9 +39,6 @@ export function BrowserView(_props: { embedded?: boolean }) {
         setFailed(true);
       });
   };
-  // Followed frame by frame only while something moves (a resize, a panel sliding, the palette
-  // or the space changing), and looked at a few times a second otherwise: a loop on every frame
-  // kept the window drawing at full rate for as long as the browser was open.
   let frame = 0;
   let until = 0;
   const tick = () => {
@@ -74,14 +64,12 @@ export function BrowserView(_props: { embedded?: boolean }) {
       clearInterval(slow);
     });
     const off = onInBrowserPage((p) => {
-      // each space has its own page; another space's loads aren't this toolbar's
       if (p.space && p.space !== state.space) return;
       setLoading(p.loading);
       if (p.url && p.url !== "about:blank") setUrl(p.url);
     });
     onCleanup(() => void off.then((f) => f()));
   });
-  // the palette's 기본 브라우저에서 열기 opens what this shows
   createEffect(() => setBrowserPage(url()));
   onCleanup(() => {
     alive = false;

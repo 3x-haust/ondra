@@ -68,7 +68,6 @@ describe("devices per space", () => {
     expect(usedBy(list[4])).toBeUndefined();
     setState("tasks", (t) => t.id === "thome00000009", "entries", (es) => [...es, { id: "b", at: 2, kind: "tool", tool: { kind: "bash", detail: "xcrun simctl boot IPHONE-UDID" } } as never]);
     expect(usedBy(list[4])?.id).toBe("thome00000009");
-    // the line that named it is dropped from the front: no longer its user
     setState("tasks", (t) => t.id === "thome00000009", "entries", (es) => es.slice(1).map((e) => ({ ...e, tool: { kind: "bash", detail: "ls" } }) as never));
     expect(usedBy(list[4])).toBeUndefined();
   });

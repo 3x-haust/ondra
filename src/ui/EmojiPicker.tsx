@@ -1,5 +1,3 @@
-// Every emoji, with search in Korean and English and a bar of categories (the data is loaded the
-// first time the picker opens, not with the app).
 import { createMemo, createResource, createSignal, For, onMount, Show } from "solid-js";
 import { Icon } from "./Icon";
 import { t } from "../i18n";
@@ -7,7 +5,6 @@ import { t } from "../i18n";
 interface Emoji { e: string; group: number; words: string; label: string }
 interface Raw { unicode: string; label: string; tags?: string[]; group?: number; order?: number; hexcode: string }
 
-/** the categories as the data numbers them (2, skin-tone parts, is left out) */
 const GROUPS: { n: number; label: string; icon: string }[] = [
   { n: 0, label: "웃는 얼굴과 감정", icon: "😀" },
   { n: 1, label: "사람과 몸", icon: "👋" },
@@ -21,7 +18,6 @@ const GROUPS: { n: number; label: string; icon: string }[] = [
 ];
 
 let cache: Promise<Emoji[]> | undefined;
-/** Korean and English names and tags, joined per emoji, in the standard order */
 function load(): Promise<Emoji[]> {
   cache ??= Promise.all([import("emojibase-data/ko/compact.json"), import("emojibase-data/en/compact.json")]).then(([ko, en]) => {
     const english = new Map<string, Raw>(((en.default ?? en) as Raw[]).map((x) => [x.hexcode, x]));
@@ -41,8 +37,6 @@ export function EmojiPicker(props: { value?: string; onPick: (e: string) => void
   const [q, setQ] = createSignal("");
   let list!: HTMLDivElement;
   let search!: HTMLInputElement;
-  // a Korean (or any IME) word still being composed takes the next click to finish it, and the
-  // emoji under it isn't picked: finish it as the pointer comes over the list
   let composing = false;
   const finishWord = () => {
     if (!composing) return;

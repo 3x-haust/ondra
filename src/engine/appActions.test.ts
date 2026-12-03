@@ -7,7 +7,6 @@ import { view } from "../state/ui";
 import { handle } from "./bridge";
 import { ACTIONS } from "./appActions";
 
-// a picker (UI) the remote side names accounts with: only its names are used there
 vi.mock("../ui/AccountPicker", () => ({ accountName: (a: { id: string }) => a.id, service: (p: string) => p }));
 
 const job = (id: string, over: Partial<Task> = {}): Task => ({
@@ -37,10 +36,8 @@ describe("ondra_app: what the user could press, main and a job press too", () =>
     await vi.waitFor(() => expect(taskById("t-mine")?.pinned).toBe(true));
     expect(await app("job.archive", { id: "t-mine" })).toEqual({ archived: true });
     expect(taskById("t-mine")?.archived).toBe(true);
-    // another workspace's job, from this one's main or one of its jobs
     expect((await app("job.archive", { id: "w-job" })).error).toMatch(/no job w-job/);
     expect((await app("job.stop", { id: "w-job" }, "t-run")).error).toMatch(/no job/);
-    // a job doesn't stop itself this way
     expect((await app("job.stop", { id: "t-run" }, "t-run")).error).toBe("that is this job");
     expect(taskById("w-job")?.archived).toBeFalsy();
   });
@@ -52,7 +49,6 @@ describe("ondra_app: what the user could press, main and a job press too", () =>
     expect(projectsIn("home").map((p) => p.id)).toContain(r.project);
     expect((await app("project.rename", { id: "site", name: "홈페이지" })).now).toBe("홈페이지");
     expect((await app("project.remove", { id: "corp" })).error).toMatch(/no project/);
-    // the project whose chat is asking stays: the user removes it
     expect((await app("project.remove", { id: "p-site" }, "captain:home~p-site")).error).toMatch(/user removes it/);
     expect(await app("project.remove", { id: "p-site" })).toEqual({ removed: "p-site" });
   });
@@ -68,7 +64,6 @@ describe("ondra_app: what the user could press, main and a job press too", () =>
     expect(moved.order[0]).toBe("비");
     expect(projectsShown("home")[0].id).toBe(b);
     expect((await app("project.list"))[0].id).toBe(b);
-    // past the end: the bottom; a project added later goes after the ones moved
     await app("project.move", { id: b, to: 99 });
     expect(projectsShown("home").slice(-1)[0].id).toBe(b);
     expect((await app("project.move", { id: a, to: 0 })).error).toMatch(/from 1/);

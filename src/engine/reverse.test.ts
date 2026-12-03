@@ -2,8 +2,6 @@ import { describe, expect, it } from "vitest";
 import { arrows, calls, cellDepths, depth, emptyTrace, fnAt, readTrace, shortName, span } from "./reverse";
 import text from "../state/fixture-reverse.jsonl?raw";
 
-// a real trace: ondra-binary run on Ondra's own ondra-cuhost helper
-
 describe("reverse trace", () => {
   const tr = readTrace(emptyTrace(), text);
   const b = tr.bins[0];

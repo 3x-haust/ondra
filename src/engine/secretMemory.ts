@@ -1,13 +1,8 @@
-// What each secret is for lives in memory, where jobs already look things up. Each saved secret
-// gets one piece (key "secret:<project>/<item>"): where it came from, how to use it, and a guess
-// at the service from its name. A job that learns more (which command, test or live key) saves
-// a better piece with `replaces`, and that one is what later jobs find. Values never go here.
 import { addMemory, isLive, removeMemory, retireMemory } from "./memory";
 import { state } from "../state/store";
 import type { Memory } from "../state/types";
 import type { SavedSecrets } from "../lib/native";
 
-/** Services told apart by a name's prefix or words. */
 const SERVICES: [RegExp, string][] = [
   [/^STRIPE/, "Stripe"],
   [/^OPENAI/, "OpenAI"],
@@ -40,7 +35,6 @@ export function serviceOf(name: string): string | undefined {
 
 const publicPrefix = (name: string) => /^(NEXT_PUBLIC_|VITE_|EXPO_PUBLIC_|REACT_APP_|PUBLIC_)/.test(name);
 
-/** The first piece about one secret: where it lives and how to use it, never its value. */
 export function secretPiece(name: string, place: { project?: string; dir?: string }) {
   const service = serviceOf(name);
   const where = !place.project ? "모든 작업에 쓰는 시크릿이에요" : place.dir ? `${place.project} 프로젝트 ${place.dir}/.env의 시크릿이에요` : `${place.project} 프로젝트의 시크릿이에요`;
@@ -63,7 +57,6 @@ const split = (item: string) => {
   return i < 0 ? { dir: "", name: item } : { dir: item.slice(0, i), name: item.slice(i + 1) };
 };
 
-/** Every saved secret gets its piece once (a piece already made, or replaced by a better one, is left alone). */
 export function noteSecrets(saved: SavedSecrets, projects: { id: string; name: string; folder: string; space: string }[]): number {
   let made = 0;
   const has = new Set((state.memory ?? []).map((m) => m.key).filter(Boolean));
@@ -83,7 +76,6 @@ export function noteSecrets(saved: SavedSecrets, projects: { id: string; name: s
   return made;
 }
 
-/** A deleted secret's pieces go: the first one, and what replaced it (kept as history). */
 export function forgetSecret(project: string | undefined, item: string) {
   const first = (state.memory ?? []).find((m) => m.key === pieceKey(project, item));
   if (!first) return;

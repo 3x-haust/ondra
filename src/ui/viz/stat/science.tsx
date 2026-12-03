@@ -1,5 +1,3 @@
-// Science figures: matrices, survival, omics, pharmacology, multivariate, surveys, quality.
-//   corr · clustermap · survival · volcano · manhattan · maplot · dose · parallel · ternary · likert · spc
 import { line, curveStepAfter } from "d3-shape";
 import { ticks as d3ticks } from "d3-array";
 import { createMemo, For, Show } from "solid-js";
@@ -10,8 +8,6 @@ import { clamp, dendroLines, extent, fit4pl, hclust, isNum, kaplanMeier, likert,
 import { pointsOf } from "./rel";
 import { rng, rnorm } from "./sample";
 import { t } from "../../../i18n";
-
-// ───────────── matrix heatmaps (correlation, clustered)
 
 interface HeatIn { rows: string[]; cols: string[]; m: number[][]; color: (v: number) => string; on: (v: number) => string; fmt: (v: number) => string; tip: (i: number, j: number) => string; rowTree?: { x1: number; x2: number; y1: number; y2: number }[]; colTree?: { x1: number; x2: number; y1: number; y2: number }[]; mask?: (i: number, j: number) => boolean; mark?: (i: number, j: number) => string }
 function heatLayout(h: HeatIn, w: number) {
@@ -156,14 +152,11 @@ defineViz<ClusterB>({
   ],
 });
 
-// ───────────── Kaplan–Meier survival
-
 interface SurvB { label?: string; x?: string; unit?: string; ci?: boolean; p?: number; risk?: boolean; series?: { label: string; times?: number[]; events?: number[]; steps?: number[][]; censor?: number[] }[] }
 function Survival(b: SurvB) {
   const S = createMemo(() => arr<any>(b.series).filter((s) => s && typeof s === "object").slice(0, 6).map((s, i) => {
     const t = arr<any>(s.times);
     if (t.length) return { label: str(s.label) || `${i + 1}`, km: kaplanMeier(t, arr(s.events)), raw: true };
-    // already-computed steps [[t, S]] (no CI, no at-risk counts)
     const st = arr<any>(s.steps).filter((p) => Array.isArray(p) && isNum(toNum(p[0])) && isNum(toNum(p[1]))).map((p) => ({ t: toNum(p[0]), s: toNum(p[1]), lo: toNum(p[1]), hi: toNum(p[1]) }));
     const steps = st.length && st[0].t > 0 ? [{ t: 0, s: 1, lo: 1, hi: 1 }, ...st] : st;
     const cen = nums(s.censor);
@@ -221,7 +214,6 @@ function Survival(b: SurvB) {
     </Show>
   );
 }
-/** a stepped band between two step lines */
 function bandStep(lo: Pt[], hi: Pt[], c: Ctx): string {
   const stepPts = (p: Pt[]) => p.flatMap((q, i) => (i ? [[q[0], p[i - 1][1]], q] : [q]) as Pt[]);
   const a = stepPts(hi), z = stepPts(lo).reverse();
@@ -249,8 +241,6 @@ defineViz<SurvB>({
     })(),
   ],
 });
-
-// ───────────── volcano and MA plots
 
 interface OmicsItem { label?: string; x: number; y: number; p: number }
 interface VolB { label?: string; x?: string; fc?: number; alpha?: number; top?: number; items?: { label?: string; x?: number; fc?: number; lfc?: number; p: number }[] }
@@ -299,7 +289,6 @@ function OmicsMarks(props: { c: Ctx; items: OmicsItem[]; cls: (i: OmicsItem) => 
     </g>
   );
 }
-/** one label per name: the first (strongest) point that carries it */
 const uniqLabels = <T extends { label?: string }>(a: T[]) => a.filter((p, i) => a.findIndex((q) => q.label === p.label) === i);
 function genes(n: number, seed: number) {
   const r = rng(seed), z = rnorm(n, 0, 1, seed + 1, 4);
@@ -347,8 +336,6 @@ defineViz<MaB>({
   render: MaPlot,
   examples: [{ label: "약물 처리 vs 대조 (MA)", alpha: 0.01, items: G.map((g) => ({ label: g.label, x: g.mean, y: g.x, p: g.p })) }],
 });
-
-// ───────────── Manhattan plot
 
 interface ManB { label?: string; line?: number; suggest?: number; top?: number; items?: { chr: string | number; pos: number; p: number; label?: string }[] }
 const chrKey = (c: string) => (/^\d+$/.test(c) ? +c : c.toUpperCase() === "X" ? 23 : c.toUpperCase() === "Y" ? 24 : /^MT?$/i.test(c) ? 25 : 26);
@@ -419,8 +406,6 @@ defineViz<ManB>({
   ],
 });
 
-// ───────────── dose–response
-
 interface DoseB { label?: string; x?: string; y?: string; unit?: string; fit?: boolean; series?: { label: string; points: unknown[]; bottom?: number; top?: number; ec50?: number; hill?: number }[] }
 function Dose(b: DoseB) {
   const S = createMemo(() => arr<any>(b.series).filter((s) => s && typeof s === "object").slice(0, 6).map((s, i) => {
@@ -476,8 +461,6 @@ defineViz<DoseB>({
   ],
 });
 
-// ───────────── parallel coordinates
-
 interface ParB { label?: string; vars?: string[]; rows?: { label?: string; values: number[]; group?: string; em?: boolean }[] }
 function Parallel(b: ParB) {
   const vars = () => arr<any>(b.vars).map(str).slice(0, 12);
@@ -494,7 +477,6 @@ function Parallel(b: ParB) {
             const ends = Math.max(tw(vars()[0], 12.5), tw(vars()[n - 1], 12.5), tw(fix(doms()[0][1]), SM), tw(fix(doms()[n - 1][1]), SM));
             const pad = clamp(ends / 2 + 4, 24, box.w * 0.14);
             const step = (box.w - pad * 2) / (n - 1);
-            // names that don't fit side by side go on two staggered rows
             const two = vars().some((v) => tw(v, 12.5) > step - 8);
             const max = (j: number) => Math.min(two ? step * 2 - 10 : step - 8, j === 0 || j === n - 1 ? pad * 2 - 4 : Infinity);
             return { n, pad, step, two, max, top: two ? 56 : 40, bot: box.h - 24 };
@@ -545,8 +527,6 @@ defineViz<ParB>({
     })(),
   ],
 });
-
-// ───────────── ternary
 
 interface TerB { label?: string; vars?: string[]; points?: unknown[]; series?: { label: string; points: unknown[] }[] }
 function Ternary(b: TerB) {
@@ -606,8 +586,6 @@ defineViz<TerB>({
   ],
 });
 
-// ───────────── Likert diverging stacked bars
-
 interface LikB { label?: string; levels?: string[]; items?: { label: string; values: number[] }[]; sort?: boolean }
 function Likert(b: LikB) {
   const levels = () => arr<any>(b.levels).map(str).filter(Boolean).slice(0, 7);
@@ -620,7 +598,6 @@ function Likert(b: LikB) {
   const mid = () => (K() - 1) / 2;
   const agree = (s: { pct: number }[]) => sum(s.filter((_, i) => i > mid()).map((x) => x.pct));
   const disagree = (s: { pct: number }[]) => sum(s.filter((_, i) => i < mid()).map((x) => x.pct));
-  // disagree side warm, agree side cool, neutral grey
   const tOf = (i: number) => (mid() ? -(i - mid()) / mid() : 0);
   const fill = (i: number) => div(tOf(i));
   const ext = () => Math.max(50, ...items().flatMap((i) => [-i.segs[0]?.lo, i.segs[i.segs.length - 1]?.hi]).filter(isNum));
@@ -671,8 +648,6 @@ defineViz<LikB>({
     },
   ],
 });
-
-// ───────────── SPC control chart
 
 interface SpcB { label?: string; unit?: string; y?: string; x?: string; values?: number[]; labels?: string[]; center?: number; ucl?: number; lcl?: number }
 function Control(b: SpcB) {

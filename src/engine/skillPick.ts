@@ -1,6 +1,3 @@
-// The same accessible skill paths for main and jobs. Paths go to the search
-// extension, never to Pi's prompt catalog. Product packs stay searchable even
-// when the first request does not name their product.
 import { globalSkills, workerSkills } from "../lib/native";
 import { skillsIn } from "./memory";
 import type { SpaceId } from "../state/types";

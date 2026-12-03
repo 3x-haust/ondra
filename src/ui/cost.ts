@@ -1,18 +1,15 @@
-// What a finished job took: its working time and the tokens it (and its sub-jobs) used.
 import { kidsOf } from "../state/store";
 import type { Task } from "../state/types";
 import { long, tokens } from "./bits";
 import { t } from "../i18n";
 
 interface JobCost {
-  /** from its (last) start to its end; the turns' own times when that's unknown */
   ms: number;
   input: number;
   output: number;
   cacheRead: number;
   cacheWrite: number;
   total: number;
-  /** how many sub-jobs are counted in */
   kids: number;
 }
 
@@ -39,11 +36,8 @@ export function jobCost(t: Task): JobCost {
   return c;
 }
 
-/** "12분 · 토큰 1.2M" */
 export const costShort = (c: JobCost) => [c.ms ? long(c.ms) : "", c.total ? t("토큰 {n}", { n: tokens(c.total) }) : ""].filter(Boolean).join(" · ");
 
-/** the breakdown, for a hover or the end of a job's chat. No time: wherever it shows,
- *  the time is already beside it (the end line "완료 · N분", a card's own time) */
 export const costDetail = (c: JobCost) =>
   [
     c.total

@@ -1,6 +1,5 @@
 import { normPath, windowsHome } from "./farPaths";
 
-/** A native path from the engine, not a path in the remote wire format. */
 export const slashes = (path: string) => windowsHome(path) ? path.replace(/\\/g, "/") : path;
 export const leaf = (path: string) => slashes(path).split("/").pop() ?? "";
 export const folderKey = (path: string) => (windowsHome(path) ? slashes(path).toLowerCase() : path).replace(/\/+$/, "");
@@ -8,7 +7,6 @@ export const absoluteFolder = (path: unknown, home: string): path is string => t
   windowsHome(home) ? windowsHome(path) && !!normPath(path, home) : path.startsWith("/")
 );
 
-/** The same ancestor walk as on the Mac, stopping before the drive or share root. */
 export function instructionFolders(dir: string): string[] {
   const path = slashes(dir).replace(/\/+$/, "");
   const root = /^(?:[A-Za-z]:|\/\/[^/]+\/[^/]+)(?=\/|$)/.exec(path)?.[0] ?? "";

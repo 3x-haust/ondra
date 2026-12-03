@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Ondra's install dmg.
+__doc__ = """Ondra's install dmg.
 
     pnpm tauri build && pnpm dmg          # release .app → bundle/dmg/Ondra_<version>_aarch64.dmg
     python3 scripts/dmg/build.py <Ondra.app> <out.dmg>
@@ -11,6 +11,7 @@ bundled and signed with it), so nothing else shows even with hidden files on,
 and nothing sits outside the window to scroll to. The layout is written
 straight into .DS_Store (no Finder scripting), so it is the same everywhere.
 """
+
 import os
 import shutil
 import subprocess

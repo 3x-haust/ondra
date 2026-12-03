@@ -1,7 +1,3 @@
-// The account chip under an input: which login this work runs on.
-// 자동 = routed (stays where the cache is warm, moves only when a plan window is
-// nearly used up or the provider says its limit is hit); the chip then says only 자동. Picking one pins new work in this space to it. A job already
-// running keeps its account; switching a job starts its cache fresh, so it's said.
 import { createEffect, createSignal, For, Show } from "solid-js";
 import { accountsIn, setState, state } from "../state/store";
 import type { Account } from "../state/types";
@@ -16,11 +12,7 @@ import { t } from "../i18n";
 export const service = (p: string) => (/anthropic|claude/.test(p) ? "Claude" : /codex|chatgpt|openai/.test(p) ? "ChatGPT" : /gemini|google/.test(p) ? "Gemini" : /copilot/.test(p) ? "Copilot" : p);
 const services = (a: Account) => [...new Set(a.providers.map(service))];
 const find = (a: Account | string | undefined) => (typeof a === "string" ? state.accounts.find((x) => x.id === a) : a);
-/** a label the person gave it (the default one is only the workspace's name, "회사 2", which says nothing) */
 const ownLabel = (a: Account) => (a.label && !state.spaces.some((s) => a.label === s.label || a.label.startsWith(`${s.label} `)) ? a.label : "");
-/** What an account is called everywhere (picker, settings, overview, new task): the person's own
- *  label if they set one, otherwise provider + email ("ChatGPT · me@example.com").
- *  `short` drops the email, for a chip that has no room for it. */
 export function accountName(account: Account | string | undefined, short = false): string {
   const a = find(account);
   if (!a) return "";
@@ -29,20 +21,16 @@ export function accountName(account: Account | string | undefined, short = false
   const who = services(a).join(" · ");
   const mail = short ? "" : emails[a.id];
   if (who) return [who, mail].filter(Boolean).join(" · ");
-  // no provider known yet: who it is, else its label, never the workspace's name
   return emails[a.id] || (a.label ? t(a.label) : t("로그인 필요"));
 }
 
 export function AccountPicker(props: {
   accountId: string;
   space: string;
-  /** for a job: switch this job (only when it isn't running); without it the space's pick changes */
   onPick?: (id: string) => void;
   running?: boolean;
 }) {
   const [open, setOpen] = usePop();
-  // it opens toward the side with more room (up from the usage line, down on the new-task screen)
-  // and never past the window's edge
   const [room, setRoom] = createSignal<{ up: boolean; max: number }>({ up: true, max: 480 });
   const toggle = (el: HTMLElement) => {
     if (!open()) {
@@ -55,7 +43,6 @@ export function AccountPicker(props: {
   const pool = () => accountsIn(props.space);
   const pick = () => state.accountPick?.[props.space] ?? "auto";
   const auto = () => !props.onPick && pick() === "auto";
-  // every account in the list shows who it is and how much of its window is used
   createEffect(() => {
     if (!open()) return;
     for (const x of pool()) {
@@ -80,7 +67,6 @@ export function AccountPicker(props: {
         title={auto() ? t("자동 선택") : accountName(props.accountId)}
         onClick={(e) => toggle(e.currentTarget)}
       >
-        {/* on 자동 it says only that: which account the routing is on now changes by itself */}
         <Show when={!auto()}><Logos id={props.accountId} /></Show>
         <span class="st-acc-name">{auto() ? t("자동") : accountName(props.accountId, true)}</span>
         <Icon name="chevron" size={12} class="st-acc-chev" />
@@ -121,10 +107,8 @@ export function AccountPicker(props: {
   );
 }
 
-/** another device's account, as that device sent it (Settings › 연결) */
 export interface FarAccount { id: string; name: string; email?: string; services: string[]; usage: string }
 
-/** The same picker for work on another device: that workspace's accounts there, picked here. */
 export function FarAccountPicker(props: { accounts: FarAccount[]; current?: FarAccount; auto: boolean; onPick: (id: string | undefined) => void; onManage: () => void; title?: string }) {
   const [open, setOpen] = usePop();
   const [room, setRoom] = createSignal<{ up: boolean; max: number }>({ up: true, max: 480 });

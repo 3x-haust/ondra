@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Read Word, Excel, PowerPoint and Hangul (HWPX) files with nothing but Python.
+__doc__ = """Read Word, Excel, PowerPoint and Hangul (HWPX) files with nothing but Python.
 
     office.py outline <file>              what is inside: parts, sheets, slides, counts
     office.py text <file> [--rows 200]    the content as plain markdown-like text
@@ -14,6 +14,7 @@
 Office files are zip archives of XML: this only reads them, never writes, and
 prints nothing it did not find in the file.
 """
+
 import re
 import sys
 import zipfile
@@ -28,7 +29,6 @@ def local(tag):
 
 
 def attr(el, name):
-    """An attribute by its local name, whatever its namespace."""
     for k, v in el.attrib.items():
         if local(k) == name:
             return v
@@ -44,7 +44,6 @@ class Package:
         return ET.fromstring(self.zip.read(name)) if name in self.names else None
 
     def rels(self, part):
-        """{relationship id: (target part, type)} for one part."""
         rel = join(dirname(part), "_rels", part.rsplit("/", 1)[-1] + ".rels")
         root = self.xml(rel)
         out = {}
@@ -56,10 +55,7 @@ class Package:
         return out
 
 
-# ─────────────────────────────── Word
-
 def word_styles(pkg):
-    """styleId → style name ("heading 1", "Title", "List Bullet"…), so localized ids still read."""
     root = pkg.xml("word/styles.xml")
     out = {}
     for s in [] if root is None else root:
@@ -84,7 +80,6 @@ def word_runs(p):
 
 
 def word_para(p, styles):
-    # text inside <w:del> is gone from the document; drop it before reading
     for parent in p.iter():
         for child in list(parent):
             if local(child.tag) == "del":
@@ -165,8 +160,6 @@ def word_outline(pkg):
         lines += ["headings:"] + ["  " + h for h in heads[:60]]
     return lines
 
-
-# ─────────────────────────────── Excel
 
 def col_index(ref):
     n = 0
@@ -262,8 +255,6 @@ def excel_outline(pkg):
     return lines
 
 
-# ─────────────────────────────── PowerPoint
-
 def slide_parts(pkg):
     pres = pkg.xml("ppt/presentation.xml")
     rels = pkg.rels("ppt/presentation.xml")
@@ -325,8 +316,6 @@ def slides_outline(pkg):
     return lines
 
 
-# ─────────────────────────────── Hangul (HWPX)
-
 def hwpx_walk(el, out):
     for c in el:
         t = local(c.tag)
@@ -376,8 +365,6 @@ def hwpx_outline(pkg):
         lines.append(f"{name}: {n('p')} paragraphs, {n('tbl')} tables, {n('pic')} pictures")
     return lines
 
-
-# ─────────────────────────────── main
 
 READERS = {
     "docx": (word_outline, word_text),

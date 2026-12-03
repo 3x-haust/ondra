@@ -1,11 +1,3 @@
-// Pictures for what agents explain, one per kind of question (after Dan Roam's
-// "six ways of seeing" and Napkin's "match the visual to the intent"):
-//   what's in / out of scope → scope      how much → bars
-//   where things are         → tree       what it's made of → groups
-//   who talks to whom        → sequence   in what order → steps
-// The diagram block (Diagram.tsx) stays for branching flows.
-// Same reading rules as Charts.tsx: a state is a color AND a word, "off" (there but
-// not used) is dimmed with its reason on the same row, lines carry their verb.
 import { createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import { previewFile } from "../state/ui";
 import { textW } from "./Charts";
@@ -15,7 +7,6 @@ import { t } from "../i18n";
 type Item = { label: string; note?: string; state?: "new" | "changed" | "gone" | "done" | "now" | "todo" | "off"; ref?: string };
 
 const openCode = (ref?: string) => ref && /^[/~]/.test(ref) && previewFile(ref);
-/** a code location ("to", because "ref" is reserved in Solid) */
 const Ref = (p: { to?: string }) => (
   <Show when={p.to}>
     <button class="vz-ref" title={t("앱에서 열기")} onClick={() => openCode(p.to)}>{p.to!.split("/").slice(-2).join("/")}</button>
@@ -36,7 +27,6 @@ const ScopeItem = (p: { i: Item }) => (
   </div>
 );
 
-/** 하는 것 / 안 하는 것: the boundary of a piece of work at a glance. */
 export function Scope(props: { label?: string; in?: Item[]; out?: Item[] }) {
   return (
     <div class="blk vz-scope">
@@ -57,7 +47,6 @@ export function Scope(props: { label?: string; in?: Item[]; out?: Item[] }) {
 
 const fmt = (v: number, unit = "") => `${v >= 100 ? Math.round(v).toLocaleString() : +v.toFixed(1)}${unit}`;
 
-/** How much: sorted horizontal bars with share of the total. */
 export function Bars(props: { label?: string; unit?: string; items: { label: string; value: number; note?: string; highlight?: boolean }[]; total?: number }) {
   const items = () => [...props.items].filter((i) => typeof i.value === "number").sort((a, b) => b.value - a.value);
   const max = () => Math.max(...items().map((i) => i.value), 1);
@@ -83,14 +72,8 @@ export function Bars(props: { label?: string; unit?: string; items: { label: str
 }
 
 type Node = { name: string; note?: string; value?: number; state?: Item["state"]; kids: Node[] };
-/** every item under a folder is "off": nothing there is used, so it starts folded */
 const allOff = (n: Node): boolean => (n.kids.length ? n.kids.every(allOff) : n.state === "off");
 const count = (n: Node): number => (n.kids.length ? n.kids.reduce((a, k) => a + count(k), 0) : 1);
-/**
- * Where things are: paths as an indented tree with guide lines; each row says
- * what the file is for on the same line. Used rows read strong, "off" rows are
- * dimmed with their reason, folders where nothing is used start folded.
- */
 export function Tree(props: { label?: string; unit?: string; items: { path: string; note?: string; value?: number; state?: Item["state"] }[] }) {
   const root = createMemo(() => {
     const top: Node = { name: "", kids: [] };
@@ -104,7 +87,6 @@ export function Tree(props: { label?: string; unit?: string; items: { path: stri
         cur = next;
       });
     }
-    // "~ › 01_Project › 01_Projects" with nothing said about the middle → one row
     const squash = (n: Node): Node => {
       n.kids = n.kids.map(squash);
       while (n.name && n.kids.length === 1 && n.note === undefined && n.value === undefined && n.state === undefined) {
@@ -164,18 +146,11 @@ export function Tree(props: { label?: string; unit?: string; items: { path: stri
   );
 }
 
-/**
- * What it's made of: zones side by side, each holding its parts. Links between
- * parts are drawn as arrows from part to part (what feeds what), so the picture
- * says it without a sentence; only links that don't name a part stay as text.
- */
 export function Groups(props: { label?: string; groups: { label: string; note?: string; items: Item[] }[]; links?: { from: string; to: string; label?: string }[] }) {
   let box!: HTMLDivElement;
   const zones = new Map<string, HTMLElement>();
   const parts = new Map<string, HTMLElement>();
   const key = (s: string) => s.trim().toLowerCase();
-  // "앱" finds "앱 (Tauri)": exact name first, then a name that starts with it, then one
-  // that has it; groups before items, so "엔진" is the group, not the item "엔진 실행"
   const look = (m: Map<string, HTMLElement>, k: string) => {
     if (m.has(k)) return m.get(k);
     const all = [...m.entries()];
@@ -202,7 +177,6 @@ export function Groups(props: { label?: string; groups: { label: string; note?: 
       const a = find(l.from), c = find(l.to);
       if (!a || !c) continue;
       const ra = a.getBoundingClientRect(), rc = c.getBoundingClientRect();
-      // something sits between them: go around underneath instead of through it
       const lo = Math.min(ra.right, rc.right), hi = Math.max(ra.left, rc.left);
       const between = zoneBoxes.some((z) => z.left >= lo - 2 && z.right <= hi + 2);
       if (between) {
@@ -229,7 +203,6 @@ export function Groups(props: { label?: string; groups: { label: string; note?: 
     ro.observe(box);
     onCleanup(() => ro.disconnect());
   });
-  // room between zones for the longest verb on a line
   const gap = () => Math.min(160, Math.max(64, ...(props.links ?? []).map((l) => (l.label ? textW(l.label, 12.5, 500) + 30 : 0))));
   const allNew = (g: { items: Item[] }) => g.items.length > 1 && g.items.every((i) => i.state === "new");
   const loose = () => (drawn(), (props.links ?? []).filter((l) => !(find(l.from) && find(l.to))));
@@ -282,10 +255,6 @@ export function Groups(props: { label?: string; groups: { label: string; note?: 
   );
 }
 
-/**
- * Who talks to whom, in order: few columns (the roles), time runs down, each
- * message is a numbered arrow with its verb on it; answers come back dashed.
- */
 export function Sequence(props: { label?: string; actors: string[]; steps: { from: string; to: string; label: string; note?: string; em?: boolean }[] }) {
   const col = (a: string) => Math.max(0, props.actors.indexOf(a));
   const W = () => 100 / Math.max(1, props.actors.length);
@@ -306,9 +275,7 @@ export function Sequence(props: { label?: string; actors: string[]; steps: { fro
             const self = () => a() === b();
             const left = () => (Math.min(a(), b()) + 0.5) * W();
             const width = () => (self() ? W() * 0.32 : Math.abs(b() - a()) * W());
-            // the words may run a little past a short arrow, never past the next role's middle
             const mid = () => (self() ? left() + width() + 1.5 : left() + width() / 2);
-            // a self-loop's label may use all the room to its right
             const room = () => (self() ? Math.max(W() * 0.62, 99 - mid()) : width() + W() * 0.8);
             return (
               <div class="vz-msg" classList={{ em: !!s.em, self: self() }}>
@@ -329,7 +296,6 @@ export function Sequence(props: { label?: string; actors: string[]; steps: { fro
   );
 }
 
-/** In what order: numbered steps on one line, left to right (more than 5: top to bottom). */
 export function Steps(props: { label?: string; items: Item[] }) {
   const down = () => props.items.length > 5;
   return (

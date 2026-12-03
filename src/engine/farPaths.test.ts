@@ -106,7 +106,6 @@ describe("text sent in one answer", () => {
   it("is cut at a line end when too long, and says so", () => {
     expect(capText("abc", 10)).toEqual({ text: "abc", cut: false });
     expect(capText("one\ntwo\nthree", 9)).toEqual({ text: "one\ntwo\n", cut: true });
-    // a character is never split
     const r = capText("가나다라", 7);
     expect(r.cut).toBe(true);
     expect(r.text).toBe("가나");

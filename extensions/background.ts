@@ -1,14 +1,3 @@
-// Long commands in the background, for jobs, so nobody waits in sleep loops:
-//   bash {run_in_background: true} → the command starts and the call returns at once with its id
-//                                    and output file; a message comes when it ends
-//   monitor {command, timeout}     → each stdout line of a watch command comes as a message, until
-//                                    the command exits or its deadline (5 minutes, 30 at most)
-//   bash_stop {id}                 → stops one of them
-// A message that comes while a turn runs is steered into it. One that comes while the engine is
-// idle is kept for the next turn. The status "background" tells Ondra what runs, what waits for a
-// turn and how each backgrounded bash call ended (src/engine/tasks.ts: it wakes the job, and keeps
-// a check's result to its real exit code). What runs here is below the engine: it stops with the
-// engine and with the session (a new session after a handoff).
 import { createBashToolDefinition, createLocalBashOperations } from "@earendil-works/pi-coding-agent";
 import { randomBytes } from "node:crypto";
 import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
@@ -21,19 +10,15 @@ import { auditSecrets, redact, secretSource } from "./secrets";
 export const STATUS_KEY = "background";
 export const MONITOR_DEFAULT_S = 300;
 export const MONITOR_MAX_S = 1800;
-/** a burst of watch lines goes as one message: this long after the last line, or after the first */
 const QUIET_MS = 1000;
 const BURST_MS = 5000;
-/** a watch that speaks more often than this is stopped: it would wake the job all the time */
 const FLOOD_NOTICES = 8;
 const FLOOD_MS = 60_000;
-/** a message shows a burst's first and last lines; the rest is in the output file */
 const HEAD_LINES = 10;
 const TAIL_LINES = 10;
 const NOTICE_LINES = 20;
 const NOTICE_BYTES = 4000;
 const TAIL_BYTES = 16_000;
-/** how each backgrounded bash call ended, kept for Ondra: this many, newest */
 const ENDED_KEEP = 20;
 const ENDED_TAIL = 300;
 
@@ -42,15 +27,12 @@ export type End = { how: "exited"; code: number } | { how: "timed out" } | { how
 export interface Status {
   running: number;
   queued: number;
-  /** backgrounded bash commands still running */
   cmds: string[];
-  /** tool call id → how it ended: its exit code (null: stopped, timed out or failed) and last output */
   ended: Record<string, { code: number | null; tail: string }>;
 }
 interface Item {
   id: string;
   kind: Kind;
-  /** the bash call that started it */
   callId?: string;
   command: string;
   description?: string;
@@ -59,9 +41,7 @@ interface Item {
   end?: End;
   stop: AbortController;
   decoder: StringDecoder;
-  /** the output's last bytes, for the message at its end */
   tail: string;
-  /** a watch's stdout: the unfinished line, and the burst not yet sent (its first and last lines) */
   partial: string;
   head: string[];
   last: string[];
@@ -79,7 +59,6 @@ export function duration(ms: number): string {
   return m < 60 ? `${m}m ${s % 60}s` : `${Math.floor(m / 60)}h ${m % 60}m`;
 }
 
-/** The last `n` lines of `text`, at most NOTICE_BYTES of them. */
 export function lastLines(text: string, n = NOTICE_LINES): string {
   const lines = text.replace(/\s+$/, "").split("\n");
   let out = lines.slice(-n).join("\n");
@@ -87,14 +66,12 @@ export function lastLines(text: string, n = NOTICE_LINES): string {
   return out;
 }
 
-/** Whole lines from a stream chunk, and the unfinished rest. */
 export function splitLines(partial: string, chunk: string): { lines: string[]; rest: string } {
   const parts = (partial + chunk).split(/\r?\n/);
   const rest = parts.pop() ?? "";
   return { lines: parts.filter((l) => l.trim()), rest };
 }
 
-/** A burst's message body: its first and last lines, with how many were left out between. */
 export function burstBody(head: string[], last: string[], count: number, file: string): string {
   const skipped = count - head.length - last.length;
   const lines = skipped > 0 ? [...head, `… ${skipped} more lines (in ${file}) …`, ...last] : [...head, ...last];
@@ -110,7 +87,6 @@ const short = (cmd: string) => {
 const quote = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
 const text = (t: string) => ({ content: [{ type: "text", text: t }], details: undefined });
 
-/** What the agent is told when one ends on its own. */
 export function endNotice(it: Pick<Item, "id" | "kind" | "command" | "description" | "file" | "started" | "tail">, end: End, now = Date.now()): string {
   const took = duration(now - it.started);
   const what = it.kind === "monitor" ? `Monitor ${it.id}${it.description ? ` (${it.description})` : ""}` : `Background command ${it.id}`;
@@ -122,7 +98,6 @@ export function endNotice(it: Pick<Item, "id" | "kind" | "command" | "descriptio
         : end.how === "flooded"
           ? `was stopped after ${took}: it sent more than ${FLOOD_NOTICES} messages a minute. Start it again with a filter that prints only the lines that matter`
           : end.how === "failed" ? `could not run: ${end.error}` : `was stopped after ${took}`;
-  // a watch's lines came as they appeared
   const tail = it.kind === "monitor" ? "" : lastLines(it.tail);
   return [
     `[background] ${what} ${how}.`,
@@ -133,13 +108,11 @@ export function endNotice(it: Pick<Item, "id" | "kind" | "command" | "descriptio
 }
 
 export default function (pi: any) {
-  // jobs only: the main chat has no turn for a message to wake
   if (process.env.ONDRA_MAIN === "1") return;
   const cwd = process.cwd();
   const dir = join(process.env.APP_SCRATCH_DIR || tmpdir(), "background");
   const items = new Map<string, Item>();
   const ended: Status["ended"] = {};
-  // these messages pass no tool result, where secrets.ts hides values: hidden here the same way
   const secretsIn = secretSource(process.env);
   const hide = (s: string, what: string) => {
     const r = redact(s, secretsIn(cwd));
@@ -150,7 +123,6 @@ export default function (pi: any) {
   let queued = 0;
   let shown = "";
 
-  // the user's shell settings (shellPath, shellCommandPrefix), as the engine's own bash uses them
   let shell: { ops: any; base: any; prefix?: string } | undefined;
   const shellOf = () => {
     if (shell) return shell;
@@ -171,7 +143,6 @@ export default function (pi: any) {
     ctx?.ui?.setStatus?.(STATUS_KEY, s);
   };
   const tell = (content: string, details: Record<string, unknown>) => {
-    // idle (or no turn seen yet): kept for the next turn, and Ondra wakes the job for it
     const idle = ctx?.isIdle?.() ?? true;
     pi.sendMessage({ customType: "background", content: hide(content, "background"), display: true, details }, { deliverAs: "steer" });
     if (idle) queued++;
@@ -212,7 +183,6 @@ export default function (pi: any) {
       it.partial = "";
       flush(it);
     }
-    // a stop the agent asked for is answered by bash_stop itself
     if (end.how !== "stopped") tell(endNotice(it, end), { id: it.id, kind: it.kind, end });
     publish();
   }
@@ -230,14 +200,12 @@ export default function (pi: any) {
 
   const start = (kind: Kind, command: string, opts: { timeout?: number; description?: string; callId?: string }): Item => {
     const sh = shellOf();
-    // the raw output can hold what notices hide: only this user reads it
     mkdirSync(dir, { recursive: true, mode: 0o700 });
     const id = `${kind === "monitor" ? "mon" : "bg"}_${randomBytes(3).toString("hex")}`;
     const file = join(dir, `${id}.log`);
     writeFileSync(file, "", { mode: 0o600 });
     const it: Item = { id, kind, callId: opts.callId, command, description: opts.description, file, started: Date.now(), stop: new AbortController(), decoder: new StringDecoder("utf8"), tail: "", partial: "", head: [], last: [], count: 0, notices: [] };
     items.set(id, it);
-    // a watch's events are its stdout lines: its stderr goes to the file only
     const body = kind === "monitor" ? `{ ${command}\n} 2>>${quote(file)}` : command;
     const run = sh.prefix ? `${sh.prefix}\n${body}` : body;
     const onData = (data: Buffer) => {
@@ -277,13 +245,11 @@ export default function (pi: any) {
     ctx = c;
     publish();
   });
-  // a turn has begun: what was kept for it is in it now
   pi.on("agent_start", (_e: unknown, c: any) => {
     ctx = c;
     queued = 0;
     publish();
   });
-  // the session ends (the engine stops, or a new session after a handoff): so does what runs here
   pi.on("session_shutdown", () => {
     for (const it of running()) {
       clearTimeout(it.flushAt);

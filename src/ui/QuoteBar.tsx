@@ -1,5 +1,3 @@
-// Select text in a reply and a small 인용 button appears beside it: it puts the
-// selection, as a quote, into the composer of the same view.
 import { createSignal, onCleanup, onMount, Show } from "solid-js";
 import { composers } from "./Composer";
 import { Icon } from "./Icon";
@@ -8,7 +6,6 @@ import { t } from "../i18n";
 const REPLY = ".msg-text, .reply-line, .reply-body";
 const MAX = 4000;
 
-/** The composer beside a node: the one sharing its nearest view or panel. */
 export function composerFor(node: Node) {
   const el = node instanceof Element ? node : node.parentElement;
   for (let box = el?.closest(".jp-chat, .panel, .view") ?? null; box; box = box.parentElement?.closest(".jp-chat, .panel, .view") ?? null)

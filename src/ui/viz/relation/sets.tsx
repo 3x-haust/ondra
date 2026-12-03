@@ -1,5 +1,3 @@
-// Sets: Venn (2–3 sets, area-proportional when sizes are given), Euler (subsets and
-// disjoint sets drawn as they are) and UpSet (4+ sets, exact combination counts).
 import { createMemo, For, Show } from "solid-js";
 import { defineViz } from "../registry";
 import { Frame, series, useTip } from "../kit";
@@ -36,7 +34,6 @@ function Circles(b: SetsB & { euler: boolean }) {
           const gx = C.reduce((a, c) => a + c.x, 0) / C.length;
           const gy = C.reduce((a, c) => a + c.y, 0) / C.length;
           const regs = regions(circles);
-          // set names outside each circle, away from the middle
           const setLabels = names.map((n, i) => {
             const c = C[i];
             let dx = c.x - gx;
@@ -44,9 +41,7 @@ function Circles(b: SetsB & { euler: boolean }) {
             const d = Math.hypot(dx, dy);
             if (d < 1) (dx = 0), (dy = -1);
             else (dx /= d), (dy /= d);
-            // a circle inside another: put its name inside, at its top
             const inside = C.some((o, j) => j !== i && Math.hypot(o.x - c.x, o.y - c.y) + c.r <= o.r + 1);
-            // with a legend (Euler, 3+ sets), circles inside others go unnamed on the figure
             const skip = inside && b.euler && names.length > 2;
             const x = inside ? c.x : c.x + dx * (c.r + 8);
             const y = inside ? c.y - c.r + 14 : c.y + dy * (c.r + 10);
@@ -81,7 +76,6 @@ function Circles(b: SetsB & { euler: boolean }) {
                     fill={series(i())}
                     stroke={series(i())}
                     onMouseMove={(e) => {
-                      // the region under the pointer
                       const host = (e.currentTarget as SVGCircleElement).ownerSVGElement!.getBoundingClientRect();
                       const px = e.clientX - host.left;
                       const py = e.clientY - host.top;
@@ -162,7 +156,6 @@ defineViz<SetsB>({
   ],
 });
 
-// ───────────── UpSet
 function UpSet(b: SetsB) {
   const tip = useTip();
   const base = createMemo(() => upset(b, 40));
@@ -192,7 +185,6 @@ function UpSet(b: SetsB) {
             const h = (c.value / vmax) * (top - 24);
             return { k, t, x: cx(k), y: top - h - 5, rect: { x: cx(k) - w / 2, y: top - h - 16, w, h: 12, rank: c.value } };
           });
-          // bars are obstacles too: a value label never sits on a neighbouring bar
           const bars = combos.map((c, k) => ({ x: cx(k) - bw / 2, y: top - (c.value / vmax) * (top - 24), w: bw, h: (c.value / vmax) * (top - 24), rank: 1e15 }));
           const keep = declutter([...valueLabels.map((l) => l.rect), ...bars], 2);
           return (

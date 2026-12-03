@@ -1,12 +1,4 @@
 #!/usr/bin/env node
-// The Windows and Linux part of a release (.github/workflows/release.yml runs it once their builds
-// pass): uploads the installer and packages with their updater signatures to the GitHub release,
-// and adds them to the release's latest.json, which the Mac release wrote with darwin-aarch64 only.
-//
-//   node scripts/release-desktop.mjs v0.92.0 <folder with the packages and their .sig files>
-//
-// The updater of each install looks for "<os>-<arch>-<installer>" first (tauri-plugin-updater), so
-// an NSIS install takes windows-x86_64-nsis and a deb or rpm install its own kind.
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -21,7 +13,6 @@ if (conf.version !== version) die(`${tag} is not this commit's version (${conf.v
 
 const files = (d) => readdirSync(d).flatMap((f) => (statSync(join(d, f)).isDirectory() ? files(join(d, f)) : [join(d, f)]));
 const all = files(dir);
-/** the platforms of latest.json: the package each one installs */
 const KINDS = [
   { key: "windows-x86_64-nsis", match: /-setup\.exe$/ },
   { key: "linux-x86_64-deb", match: /\.deb$/ },
@@ -40,7 +31,6 @@ const gh = (args, opts = {}) => execFileSync("gh", args, { stdio: ["ignore", "pi
 gh(["release", "upload", tag, "--clobber", ...found.flatMap((f) => [f.file, f.sig])]);
 console.log(`release-desktop: uploaded ${found.map((f) => basename(f.file)).join(", ")}`);
 
-// the Mac release's latest.json, with these platforms added (a run again replaces them)
 const tmp = mkdtempSync(join(tmpdir(), "latest-"));
 gh(["release", "download", tag, "--pattern", "latest.json", "--dir", tmp]);
 const latest = JSON.parse(readFileSync(join(tmp, "latest.json"), "utf8"));

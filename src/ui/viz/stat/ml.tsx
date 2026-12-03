@@ -1,5 +1,3 @@
-// Machine learning and model evaluation.
-//   roc · pr · calibration · training · confusion · importance · shap · pdp · embedding · scree · biplot
 import { area, line } from "d3-shape";
 import { createMemo, For, Show } from "solid-js";
 import { compact, div, Frame, seq, useTip } from "../kit";
@@ -15,14 +13,11 @@ const pct = (v: number) => `${Math.round(v * 100)}%`;
 const unitTicks = [0, 0.25, 0.5, 0.75, 1];
 const squareH = (w: number) => clamp(Math.round(w * 0.72), 260, 440);
 
-/** a model's predictions: scores and 0/1 truth, generated so the AUC lands near `sep` */
 function fakeScores(n: number, sep: number, seed: number) {
   const truth = Array.from({ length: n }, (_, i) => (i % 3 === 0 ? 1 : 0));
   const z = rnorm(n, 0, 1, seed, 4);
   return { truth, scores: truth.map((t, i) => +(1 / (1 + Math.exp(-(z[i] + (t ? sep : -sep) * 0.9)))).toFixed(4)) };
 }
-
-// ───────────── ROC and PR
 
 interface CurveS { label: string; points?: unknown[]; scores?: number[]; truth?: number[]; auc?: number; ap?: number; at?: [number, number] }
 interface CurveB { label?: string; series?: CurveS[]; base?: number }
@@ -69,7 +64,6 @@ function Curves(b: CurveB & { kind: "roc" | "pr" }) {
     </Show>
   );
 }
-/** at most n points (for hover), keeping the ends */
 const thinPts = (p: Pt[], n: number) => (p.length <= n ? p : p.filter((_, i) => i % Math.ceil(p.length / n) === 0 || i === p.length - 1));
 
 const m1 = fakeScores(600, 1.6, 301), m2 = fakeScores(600, 1.15, 302), m3 = fakeScores(600, 0.7, 303);
@@ -89,8 +83,6 @@ defineViz<CurveB>({
   render: (b) => Curves({ ...b, kind: "pr" }),
   examples: [{ label: "사기 거래 탐지", series: [{ label: "XGBoost", ...m1 }, { label: "로지스틱 회귀", ...m2 }] }],
 });
-
-// ───────────── calibration
 
 interface CalB { label?: string; bins?: number; series?: { label: string; points?: unknown[]; scores?: number[]; truth?: number[]; ece?: number }[] }
 function Calibration(b: CalB) {
@@ -148,8 +140,6 @@ defineViz<CalB>({
   ],
 });
 
-// ───────────── training curves
-
 interface TrainB { label?: string; x?: string; y?: string; steps?: number[]; log?: boolean; logx?: boolean; best?: "min" | "max"; on?: string; series?: { label: string; values: number[]; steps?: number[] }[]; refs?: { x?: number; y?: number; label?: string }[] }
 function Training(b: TrainB) {
   const S = createMemo(() => arr<any>(b.series).filter((s) => s && typeof s === "object").slice(0, 6).map((s, i) => {
@@ -158,7 +148,6 @@ function Training(b: TrainB) {
     const pts = vals.map((v, k) => [st[k], v] as Pt).filter((p) => isNum(p[0]) && isNum(p[1]) && (!b.log || p[1] > 0) && (!b.logx || p[0] > 0));
     return { label: str(s.label) || `${i + 1}`, pts };
   }).filter((s) => s.pts.length));
-  // the series the best marker is about: `on`, else the one named 검증/val, else the last
   const target = () => {
     const i = S().findIndex((s) => (b.on ? s.label === b.on : /검증|val|dev|test/i.test(s.label)));
     return i >= 0 ? i : S().length - 1;
@@ -216,8 +205,6 @@ defineViz<TrainB>({
     { label: "학습 데이터 양에 따른 정확도 (학습 곡선)", x: "학습 샘플 수", y: "정확도", best: "max", logx: true, steps: [500, 1000, 2000, 4000, 8000, 16000, 32000], series: [{ label: "학습", values: [0.99, 0.97, 0.955, 0.94, 0.93, 0.925, 0.92] }, { label: "교차 검증", values: [0.71, 0.77, 0.82, 0.855, 0.875, 0.888, 0.894] }] },
   ],
 });
-
-// ───────────── confusion matrix
 
 interface ConfB { label?: string; labels?: string[]; matrix?: number[][]; norm?: "row" | "none" }
 function Confusion(b: ConfB) {
@@ -292,8 +279,6 @@ defineViz<ConfB>({
   ],
 });
 
-// ───────────── feature importance
-
 interface ImpB { label?: string; x?: string; top?: number; items?: { label: string; value: number; lo?: number; hi?: number; sd?: number; em?: boolean }[] }
 function Importance(b: ImpB) {
   const items = () => arr<any>(b.items).filter((i) => i && isNum(toNum(i.value))).map((i) => {
@@ -339,8 +324,6 @@ defineViz<ImpB>({
     { label: "이탈 모델 특성 중요도 (순열, 10회)", x: "AUC 감소량", items: [{ label: "최근 30일 접속 횟수", value: 0.142, sd: 0.011 }, { label: "요금제 변경 이력", value: 0.087, sd: 0.009 }, { label: "고객센터 문의 수", value: 0.064, sd: 0.007 }, { label: "가입 기간 (개월)", value: 0.051, sd: 0.006 }, { label: "월 결제액", value: 0.033, sd: 0.005 }, { label: "앱 푸시 수신 동의", value: 0.012, sd: 0.004 }, { label: "연령대", value: 0.006, sd: 0.003 }, { label: "가입 경로", value: -0.002, sd: 0.003 }] },
   ],
 });
-
-// ───────────── SHAP beeswarm
 
 interface ShapB { label?: string; x?: string; top?: number; items?: { label: string; values: number[]; features?: number[] }[] }
 function Shap(b: ShapB) {
@@ -394,8 +377,6 @@ defineViz<ShapB>({
   ],
 });
 
-// ───────────── partial dependence
-
 interface PdpB { label?: string; x?: string; y?: string; series?: { label: string; points: unknown[] }[]; points?: unknown[]; ice?: unknown[][]; rug?: number[] }
 function Pdp(b: PdpB) {
   const S = () => seriesOf(b, 4).map((s) => ({ ...s, pts: [...s.pts].sort((a, c) => a.x - c.x) }));
@@ -436,8 +417,6 @@ defineViz<PdpB>({
     })(),
   ],
 });
-
-// ───────────── embedding scatter
 
 interface EmbB { label?: string; method?: string; hull?: boolean; series?: { label: string; points: unknown[] }[]; points?: unknown[] }
 function Embedding(b: EmbB) {
@@ -487,13 +466,10 @@ defineViz<EmbB>({
   ],
 });
 
-// ───────────── scree plot
-
 interface ScreeB { label?: string; values?: number[]; labels?: string[]; eigen?: boolean; refs?: { y: number; label?: string }[] }
 function Scree(b: ScreeB) {
   const v = () => nums(b.values).filter((x) => x >= 0).slice(0, 30);
   const tot = () => v().reduce((s, x) => s + x, 0) || 1;
-  // ratios ≤ 1 that sum to ≤ 1 are already shares; otherwise they are eigenvalues or percents
   const share = () => (b.eigen ? v() : tot() <= 1.0001 ? v().map((x) => x * 100) : tot() <= 100.5 && !b.eigen && v().every((x) => x <= 100) && tot() > 99 ? v() : v().map((x) => (x / tot()) * 100));
   const cum = () => share().reduce<number[]>((a, x) => [...a, (a[a.length - 1] ?? 0) + x], []);
   const names = () => v().map((_, i) => str(arr<any>(b.labels)[i]) || `PC${i + 1}`);
@@ -538,8 +514,6 @@ defineViz<ScreeB>({
   examples: [{ label: "설문 문항 PCA", values: [0.382, 0.214, 0.121, 0.074, 0.052, 0.041, 0.033, 0.028, 0.025, 0.017], refs: [{ y: 80, label: "80%" }] }],
 });
 
-// ───────────── PCA biplot
-
 interface BiB { label?: string; x?: string; y?: string; series?: { label: string; points: unknown[] }[]; points?: unknown[]; loadings?: { label: string; x: number; y: number }[] }
 function Biplot(b: BiB) {
   const S = () => seriesOf(b, 4);
@@ -550,13 +524,11 @@ function Biplot(b: BiB) {
     <Show when={all().length}>
       <Plot label={b.label} legend={S().length > 1 ? S().map((s, i) => ({ label: s.label, color: col(i) })) : undefined} height={(w) => clamp(Math.round(w * 0.75), 280, 480)} x={{ domain: dom("x"), title: str(b.x) || "PC1" }} y={{ domain: dom("y"), title: str(b.y) || "PC2" }}>
         {(c) => {
-          // loadings are scaled so the longest arrow reaches 85% of the nearer axis end
           const k = () => {
             const ml = Math.max(...loads().map((l) => Math.hypot(l.x, l.y)), 1e-9);
             return (0.85 * Math.min(dom("x")[1], dom("y")[1])) / ml;
           };
           const pts = () => S().flatMap((s, i) => s.pts.map((p) => ({ x: c.X(p.x), y: c.Y(p.y), r: 3, color: col(i), tip: `${p.label ? p.label + "\n" : ""}${fix(p.x)}, ${fix(p.y)}${S().length > 1 ? `\n${s.label}` : ""}` })));
-          // labels sit just past each arrow tip, nudged so they never cover one another
           const labSpots = createMemo(() => placeLabels(
             loads().map((l) => { const ux = l.x / (Math.hypot(l.x, l.y) || 1), uy = -l.y / (Math.hypot(l.x, l.y) || 1); const w = Math.min(tw(l.label, SM), c.iw * 0.3) + 2; return { x: c.X(l.x * k()) + ux * (8 + w / 2), y: c.Y(l.y * k()) + uy * 10, w, h: 14 }; }).map((r) => ({ ...r, x: r.x - r.w / 2 - 6 })),
             { x: c.x0, y: c.y0, w: c.iw, h: c.ih }, [], 6,

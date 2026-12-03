@@ -1,4 +1,3 @@
-// The chart family: comparison, change over time, part of a whole, finance and KPIs.
 import "../../../styles/viz-chart.css";
 import "./time";
 import "./bars";

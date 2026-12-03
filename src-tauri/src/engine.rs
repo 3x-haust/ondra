@@ -1,10 +1,3 @@
-//! Agent processes. Every agent (the captain, each worker) is one
-//! `ondra-engine --no-extensions --mode rpc` child: JSON commands go in on
-//! stdin, JSON events come out on stdout and are forwarded to the UI as
-//! `agent:event`. The engine is 3xhaustPi's coding agent compiled into a
-//! single binary and shipped inside the app. All orchestration lives in the
-//! UI; this file only owns processes.
-
 use serde::Serialize;
 use serde_json::{Value, json};
 use std::{
@@ -27,10 +20,7 @@ struct Proc {
     _prompt_files: Vec<tempfile::NamedTempFile>,
     child: Child,
     stdin: ChildStdin,
-    /// Tells a process apart from the one it replaced under the same id.
     generation: u64,
-    /// What it was started with (no secret values: those are added at start), so the secrets
-    /// saved later can be worked out for it the same way.
     env: Vec<(String, String)>,
 }
 
@@ -38,7 +28,6 @@ impl Proc {
     #[cfg(windows)]
     fn terminate(&mut self) {
         if matches!(self.child.try_wait(), Ok(None)) {
-            // Stop the commands still attached to this job, not just its RPC reader.
             let _ = system_command("taskkill.exe").args(["/T", "/F", "/PID", &self.child.id().to_string()]).output();
             let _ = self.child.kill();
             let _ = self.child.wait();
@@ -47,18 +36,11 @@ impl Proc {
 
     #[cfg(not(windows))]
     fn terminate(&mut self) {
-        // What its shell is running right then (a wait loop, a build, a crawl of a
-        // dev server) would run on with nobody reading it, while the resumed job
-        // runs it again. A server an earlier call started is no longer below the
-        // engine (that call ended), so it stays.
         let rows = ps_rows();
         let running = match self.child.try_wait() {
             Ok(None) => below(&rows, self.child.id() as i32),
             _ => vec![],
         };
-        // The Mac-app helper quits the background apps it opened when it is asked to stop;
-        // killed outright, it leaves them running with nobody to stop them. It gets a
-        // SIGTERM and a moment, so do the apps it runs (they are below it).
         let (now, helpers, theirs) = stop_plan(&rows, &running);
         let _ = self.child.kill();
         let _ = self.child.wait();
@@ -75,7 +57,6 @@ impl Proc {
             std::thread::sleep(Duration::from_secs(5));
             let now = ps_rows();
             for pid in helpers.iter().chain(theirs.iter()) {
-                // the same process (a pid can be reused): still running what it ran
                 if now.iter().any(|r| r.pid == *pid && rows.iter().any(|o| o.pid == *pid && o.command == r.command)) {
                     signal("-KILL", *pid);
                 }
@@ -95,8 +76,6 @@ impl Drop for Proc {
 }
 
 static GEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
-/// Generations replaced by a restart under the same id. Their exit is not news:
-/// the listeners already belong to the new process.
 static RETIRED: std::sync::Mutex<Vec<u64>> = std::sync::Mutex::new(Vec::new());
 
 #[derive(Default)]
@@ -105,7 +84,6 @@ pub struct Engine {
 }
 
 impl Engine {
-    /// The jobs' engine processes, for telling apps they start apart from the user's.
     pub fn pids(&self) -> Vec<i32> {
         self.procs.lock().map(|p| p.values().map(|p| p.child.id() as i32).collect()).unwrap_or_default()
     }
@@ -119,9 +97,6 @@ impl Engine {
     }
 }
 
-// Processes, from `ps`: what a job's engine runs (its shell's commands) is
-// stopped with it, and one stalled command can be stopped on its own.
-/// One process from `ps`.
 struct PsRow {
     pid: i32,
     ppid: i32,
@@ -130,8 +105,6 @@ struct PsRow {
 
 #[cfg(windows)]
 fn ps_rows() -> Vec<PsRow> {
-    // Only for stopping one selected shell command. Image names stay separate
-    // from their quoted command lines (the executable may live in Program Files).
     let script = "[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false); ConvertTo-Json -Compress -InputObject @(Get-CimInstance Win32_Process -Property ProcessId,ParentProcessId,Name,CommandLine | Select-Object ProcessId,ParentProcessId,Name,CommandLine)";
     let Ok(out) = system_command(r"WindowsPowerShell\v1.0\powershell.exe").args(["-NoProfile", "-NonInteractive", "-Command", script]).output() else { return vec![] };
     let Ok(rows) = serde_json::from_slice::<Vec<Value>>(&out.stdout) else { return vec![] };
@@ -156,7 +129,6 @@ fn parse_ps(line: &str) -> Option<PsRow> {
     Some(PsRow { pid: pid.parse().ok()?, ppid: ppid.parse().ok()?, command: command.trim().to_string() })
 }
 
-/// Every process below `root` (never `root` itself).
 fn below(rows: &[PsRow], root: i32) -> Vec<i32> {
     let mut below = vec![root];
     let mut i = 0;
@@ -173,8 +145,6 @@ fn below(rows: &[PsRow], root: i32) -> Vec<i32> {
     below
 }
 
-/// What stopping a job's engine does to what runs below it: (killed at once, the Mac-app
-/// helpers asked to stop, the apps those helpers run and stop themselves).
 fn stop_plan(rows: &[PsRow], running: &[i32]) -> (Vec<i32>, Vec<i32>, Vec<i32>) {
     let helpers: Vec<i32> = running
         .iter()
@@ -196,13 +166,12 @@ fn signal(sig: &str, pid: i32) {
     let _ = std::process::Command::new("/bin/kill").args([sig, &pid.to_string()]).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).status();
 }
 
-/// An RPC, git or helper command with pipes is not an interactive terminal window.
 pub(crate) fn background_command(program: impl AsRef<std::ffi::OsStr>) -> Command {
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
         let mut cmd = Command::new(program);
-        cmd.creation_flags(0x08000000) // CREATE_NO_WINDOW; credential prompts must not open a window either
+        cmd.creation_flags(0x08000000)
             .env("GCM_INTERACTIVE", "never").env("GIT_TERMINAL_PROMPT", "0").env("GH_PROMPT_DISABLED", "1");
         cmd
     }
@@ -223,9 +192,6 @@ fn login_env() -> &'static HashMap<String, String> {
         .filter_map(|&k| std::env::var(k).ok().map(|v| (k.to_owned(), v))).collect())
 }
 
-/// GUI apps start with a bare environment, but the user's tools (git, node,
-/// editors) live wherever their shell puts them. Ask a login shell once for
-/// the variables we care about.
 #[cfg(not(windows))]
 fn login_env() -> &'static HashMap<String, String> {
     static ENV: OnceLock<HashMap<String, String>> = OnceLock::new();
@@ -251,12 +217,10 @@ fn login_env() -> &'static HashMap<String, String> {
     })
 }
 
-/// The user's login-shell PATH.
 pub fn user_path() -> &'static str {
     login_env().get("PATH").map(String::as_str).unwrap_or_default()
 }
 
-/// A variable from the user's login shell (falls back to this process's env).
 pub fn user_var(name: &str) -> Option<String> {
     login_env().get(name).cloned().or_else(|| std::env::var(name).ok()).filter(|v| !v.is_empty())
 }
@@ -269,7 +233,6 @@ pub fn home() -> PathBuf {
     user_home().unwrap_or_else(|| if cfg!(windows) { std::env::temp_dir() } else { PathBuf::from("/") })
 }
 
-/// The shell when $SHELL is unset: macOS's default, else the one every Linux has.
 pub(crate) const DEFAULT_SHELL: &str = if cfg!(target_os = "macos") { "/bin/zsh" } else { "/bin/sh" };
 
 pub(crate) const PATH_SEPARATOR: &str = if cfg!(windows) { ";" } else { ":" };
@@ -278,8 +241,6 @@ pub(crate) fn is_path_key(key: &str) -> bool {
     if cfg!(windows) { key.eq_ignore_ascii_case("PATH") } else { key == "PATH" }
 }
 
-/// PATH additions are already path lists (e.g. the space's shims and CLI bin).
-/// Keep their order, quoted entries and drive letters intact.
 fn path_with_prefixes<'a>(prefixes: impl Iterator<Item = &'a str>, base: &'a str) -> String {
     prefixes.chain(std::iter::once(base)).filter(|v| !v.is_empty()).collect::<Vec<_>>().join(PATH_SEPARATOR)
 }
@@ -288,13 +249,10 @@ pub(crate) fn scoped_path(env: &[(String, String)], base: &str) -> String {
     path_with_prefixes(env.iter().filter(|(k, _)| is_path_key(k)).map(|(_, v)| v.as_str()), base)
 }
 
-/// The engine component's folder: the binary and the support files it reads (see components.rs).
 fn engine_dir(app: &AppHandle) -> Option<PathBuf> {
     crate::components::path(app, "engine")
 }
 
-/// The engine binary: the engine component, or (an app built before components) next to the app executable.
-/// While the component is still coming in, where it will be: a job's start waits for it (`components_wait`).
 pub fn engine_bin(app: &AppHandle) -> Option<PathBuf> {
     #[cfg(windows)]
     { engine_dir(app).map(|d| d.join("ondra-engine.exe")) }
@@ -305,13 +263,10 @@ pub fn engine_bin(app: &AppHandle) -> Option<PathBuf> {
         .or_else(|| crate::components::expected(app, "engine").map(|d| d.join("ondra-engine")))
 }
 
-/// Support files the engine reads at runtime (themes, wasm, package.json).
 fn engine_assets(app: &AppHandle) -> Option<PathBuf> {
     engine_dir(app).or_else(|| crate::tools::resource(app, "engine")).filter(|d| d.join("package.json").is_file())
 }
 
-/// A Command for the engine with everything it needs. Extensions are off so
-/// the user's own pi setup never leaks in or breaks a run.
 pub fn engine_command(app: &AppHandle) -> Result<Command, String> {
     let bin = engine_bin(app).filter(|b| b.is_file()).ok_or("엔진 파일이 앱에 없습니다. 앱을 다시 설치하세요.")?;
     let mut cmd = background_command(bin);
@@ -322,13 +277,11 @@ pub fn engine_command(app: &AppHandle) -> Result<Command, String> {
     Ok(cmd)
 }
 
-/// Env every engine process gets (also used for the login terminal).
 pub fn engine_env(app: &AppHandle) -> Vec<(String, String)> {
     let mut env = vec![
         ("PATH".to_string(), with_sidecars(user_path())),
         ("PI_SKIP_VERSION_CHECK".to_string(), "1".to_string()),
     ];
-    // logins the user's shell sets (a space's own env overrides these)
     for k in crate::LOGIN_VARS {
         if let Some(v) = login_env().get(*k) {
             env.push((k.to_string(), v.clone()));
@@ -340,7 +293,6 @@ pub fn engine_env(app: &AppHandle) -> Vec<(String, String)> {
     env
 }
 
-/// PATH with the bundled tools (ondra-browser, ondra-cuhost) first.
 pub fn with_sidecars(path: &str) -> String {
     match crate::tools::sidecar_dir() {
         Some(dir) => path_with_prefixes(std::iter::once(dir.to_string_lossy().as_ref()), path),
@@ -349,7 +301,6 @@ pub fn with_sidecars(path: &str) -> String {
 }
 
 pub fn data_dir(app: &AppHandle) -> PathBuf {
-    // debug builds: a second copy can run beside the first on its own data (tests of 연결)
     #[cfg(debug_assertions)]
     if let Some(d) = std::env::var_os("ONDRA_DATA_DIR") {
         let dir = PathBuf::from(d);
@@ -368,7 +319,6 @@ pub struct EngineInfo {
     engine_version: Option<String>,
     data_dir: String,
     home: String,
-    /// the tools this app ships on this computer: ondra-browser, and ondra-cuhost for other apps
     browser: bool,
     computer: bool,
 }
@@ -389,8 +339,6 @@ pub async fn engine_info(app: AppHandle) -> EngineInfo {
     }
 }
 
-/// Keep IPC light: streaming updates repeat the whole partial message on every
-/// token, and tool updates repeat the whole output so far. Send deltas and tails.
 fn slim(mut ev: Value) -> Value {
     match ev.get("type").and_then(Value::as_str) {
         Some("message_update") => {
@@ -423,8 +371,6 @@ fn slim(mut ev: Value) -> Value {
                     }
                 }
             }
-            // details can be large: only what src/engine/tasks.ts reads goes on (a background
-            // command's id, a computer step's label and screen)
             if let Some(r) = ev.get_mut("result").and_then(Value::as_object_mut) {
                 let kept: serde_json::Map<String, Value> = r
                     .remove("details")
@@ -446,11 +392,8 @@ fn tail_chars(s: &str, n: usize) -> String {
     if count <= n { s.to_string() } else { s.chars().skip(count - n).collect() }
 }
 
-/// Off the main thread, one start at a time: a job's saved secrets are read from the keychain here
-/// (see `secrets::off_main`), and a restart ends the process it replaces.
 #[tauri::command]
 pub async fn agent_spawn(app: AppHandle, id: String, cwd: String, args: Vec<String>, env: Vec<(String, String)>) -> Result<(), String> {
-    // a kill sent while this start waits (on the main thread it came after the start) wins
     let kills = |id: &str| KILLS.lock().unwrap().as_ref().and_then(|k| k.get(id).copied()).unwrap_or(0);
     let asked = kills(&id);
     crate::secrets::off_main(move || {
@@ -462,7 +405,6 @@ pub async fn agent_spawn(app: AppHandle, id: String, cwd: String, args: Vec<Stri
     .await?
 }
 
-/// How many times each id was killed, so a start that waited past a kill doesn't run.
 static KILLS: Mutex<Option<HashMap<String, u64>>> = Mutex::new(None);
 
 fn spawn_engine(
@@ -490,16 +432,13 @@ fn spawn_engine(
         (args, files)
     };
     cmd.arg("--mode").arg("rpc").args(&args).current_dir(&cwd);
-    // several parts may add to PATH (bundled tools, a space's CLI shims): all of them go first, in order
     for (k, v) in &env {
         if k != crate::secrets::MARKER && !is_path_key(k) {
             cmd.env(k, v);
         }
     }
     cmd.env("PATH", scoped_path(&env, &with_sidecars(user_path())));
-    // a job's engine: the saved secrets, read here and never sent to the page
     crate::secrets::inject(&app, &mut cmd, &env);
-    // and the client secrets its space's connected services name
     crate::mcp::inject(&mut cmd, &env);
     #[cfg(windows)]
     windows_bash::check(&cmd, &args, std::path::Path::new(&cwd), &home())?;
@@ -526,7 +465,6 @@ fn spawn_engine(
         let app = app.clone();
         let id = id.clone();
         std::thread::spawn(move || {
-            // Split on LF only (the RPC framing rule); JSON strings may hold U+2028.
             let mut reader = BufReader::new(stdout);
             let mut buf = Vec::new();
             loop {
@@ -546,8 +484,6 @@ fn spawn_engine(
                     }
                 }
             }
-            // Only this process's own entry: a newer one under the same id
-            // (a restart) must stay, and its listeners must not hear this exit.
             {
                 let mut retired = RETIRED.lock().unwrap();
                 if let Some(i) = retired.iter().position(|g| *g == generation) {
@@ -589,9 +525,6 @@ pub fn agent_send(engine: State<'_, Engine>, id: String, command: Value) -> Resu
     p.stdin.write_all(line.as_bytes()).and_then(|_| p.stdin.flush()).map_err(|e| e.to_string())
 }
 
-/// A secret just saved reaches every running engine now, without a restart (which would end what
-/// it holds open: an app it launched, a window waiting for a password): its secret variables,
-/// read again here, go to it as `/ondra-secrets` (extensions/secrets.ts), never through the page.
 pub async fn push_secrets(app: AppHandle) {
     let _ = crate::secrets::off_main(move || {
         let engine = app.state::<Engine>();
@@ -617,13 +550,11 @@ pub fn agent_kill(engine: State<'_, Engine>, id: String) {
     }
 }
 
-/// `command` runs `program` (any path to it) with `arg` somewhere in its arguments.
 fn runs_program(command: &str, program: &str, arg: Option<&str>) -> bool {
     let (first, rest) = command.split_once(char::is_whitespace).unwrap_or((command, ""));
     first.rsplit('/').next() == Some(program) && arg.is_none_or(|a| rest.contains(a))
 }
 
-/// The processes below `root` (never `root` itself) that run `program` with `arg`.
 fn matching_below(rows: &[PsRow], root: i32, program: &str, arg: Option<&str>) -> Vec<i32> {
     let below = below(rows, root);
     rows.iter()
@@ -632,17 +563,12 @@ fn matching_below(rows: &[PsRow], root: i32, program: &str, arg: Option<&str>) -
         .collect()
 }
 
-/// Stop one command a job's shell is running (a search walking all of ~), not the
-/// job: only processes under that job's engine whose command line is `program`
-/// with `arg`. SIGTERM, then SIGKILL after 2s for the ones still there. Returns
-/// how many were signalled.
 #[tauri::command(async)]
 pub fn agent_stop_command(engine: State<'_, Engine>, id: String, program: String, arg: Option<String>) -> Result<usize, String> {
     let root = engine.procs.lock().unwrap().get(&id).map(|p| p.child.id() as i32).ok_or("에이전트가 실행 중이 아닙니다")?;
     if program.trim().is_empty() || program.contains('/') {
         return Ok(0);
     }
-    // the shell expanded `~` before the program saw it
     let arg = arg.filter(|a| !a.is_empty()).map(|a| match a.strip_prefix('~') {
         Some(rest) if rest.is_empty() || rest.starts_with('/') => format!("{}{rest}", home().display()),
         _ => a,
@@ -651,12 +577,11 @@ pub fn agent_stop_command(engine: State<'_, Engine>, id: String, program: String
     for pid in &pids {
         signal("-TERM", *pid);
     }
-    #[cfg(not(windows))] // Windows already forcibly stopped these PIDs.
+    #[cfg(not(windows))]
     if !pids.is_empty() {
         let first = pids.clone();
         std::thread::spawn(move || {
             std::thread::sleep(Duration::from_secs(2));
-            // the same processes, still under the same engine (a pid can be reused)
             let still = matching_below(&ps_rows(), root, &program, arg.as_deref());
             for pid in first.iter().filter(|p| still.contains(p)) {
                 signal("-KILL", *pid);
@@ -671,7 +596,6 @@ pub fn agent_alive(engine: State<'_, Engine>) -> Vec<String> {
     engine.procs.lock().unwrap().keys().cloned().collect()
 }
 
-/// Models this account can pick, asked from a short-lived engine.
 #[tauri::command]
 pub async fn engine_models(app: AppHandle, account_id: String) -> Result<Vec<String>, String> {
     let mut cmd = engine_command(&app)?;
@@ -681,7 +605,6 @@ pub async fn engine_models(app: AppHandle, account_id: String) -> Result<Vec<Str
         let _ = std::fs::create_dir_all(dir);
         cmd.env("PI_CODING_AGENT_DIR", dir);
     }
-    // the models newer than the engine's build come from the catalog it keeps there
     crate::catalog::refresh(&own.unwrap_or_else(crate::store::default_agent_dir)).await;
     let mut child = cmd
         .stdin(Stdio::piped())
@@ -695,7 +618,6 @@ pub async fn engine_models(app: AppHandle, account_id: String) -> Result<Vec<Str
         .write_all(b"{\"id\":\"m\",\"type\":\"get_available_models\"}\n")
         .map_err(|e| e.to_string())?;
 
-    // Read on a thread so a silent engine can't hang us past the deadline.
     let (tx, rx) = std::sync::mpsc::channel::<Vec<String>>();
     std::thread::spawn(move || {
         let mut reader = BufReader::new(stdout);
@@ -801,12 +723,10 @@ mod tests {
             (200, 100, "/bin/bash -c for i in $(seq 1 60); do grep -q \"Ready\" /tmp/dev.log && break; sleep 2; done"),
             (201, 200, "sleep 2"),
             (300, 100, "/bin/bash -c pnpm build"),
-            // started by an earlier call: that shell ended, the server is launchd's now
             (400, 1, "node /repo/node_modules/.bin/next dev"),
         ]);
         let wait = "for i in $(seq 1 60); do grep -q \"Ready\" /tmp/dev.log && break; sleep 2; done";
         assert_eq!(matching_below(&all, 100, "bash", Some(wait)), vec![200]);
-        // the engine goes: what its calls run goes with it, the server stays
         let mut gone = below(&all, 100);
         gone.sort();
         assert_eq!(gone, vec![200, 201, 300]);
@@ -815,7 +735,6 @@ mod tests {
     #[cfg(not(windows))]
     #[test]
     fn a_stopped_engine_takes_its_running_commands_along() {
-        // an "engine" whose shell runs a command, and a server an earlier call left behind
         let mut child = Command::new("/bin/bash")
             .args(["-c", "/bin/bash -c 'sleep 31; true' & read _"])
             .stdin(Stdio::piped())

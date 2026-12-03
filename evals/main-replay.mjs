@@ -1,8 +1,4 @@
 #!/usr/bin/env node
-// The user's real messages again, each in the situation it was sent in (see replayMain).
-// There is no right answer to check against, so every decision gets the shared checks
-// (evals/main-sim.mjs lint) and a short line per decision for a person to read through.
-//   node evals/main-replay.mjs [--last 40] [--space work|home]
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";

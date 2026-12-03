@@ -12,11 +12,9 @@ export async function bundleWindows(root) {
   const tauri = join(root, "src-tauri");
   bundleEngine(process.env.ONDRA_ENGINE_DIST, "win32", arch, join(tauri, "resources/windows/engine"));
 
-  // Standalone workspaces and lockfiles; never ask Tauri to bundle an old sidecar or a Mac helper.
   bundleCrate(root, "remote/host", "ondra-remote", triple,
     process.env.RUSTUP_TOOLCHAIN_REMOTE ? { ...process.env, RUSTUP_TOOLCHAIN: process.env.RUSTUP_TOOLCHAIN_REMOTE } : process.env);
   bundleCrate(root, "dictate", "ondra-dictate", triple);
-  // the browser tool and the Chrome it drives (Chrome for Testing has no ARM build here)
   await bundleBrowser({ root, triple, platform: { "x64": "win64" }[arch] ?? null, bins: ["ondra-browser", "browse"], exe: ".exe", log: (m) => console.log(`bundle: ${m}`) });
   writeAppNotices(undefined, { dictate: true, windows: true });
 }

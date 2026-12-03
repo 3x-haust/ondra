@@ -15,7 +15,6 @@ const action = (extra: Partial<ShortcutCommand> = {}): ShortcutCommand => ({
 });
 
 describe("app keyboard shortcuts", () => {
-  // hints is held, never pressed (shortcutHold.test.ts)
   it.each(Object.entries(shortcuts).filter(([id]) => id !== "hints"))("matches the exact %s chord", (_id, chord) => {
     expect(matchesShortcut(key(chord), chord)).toBe(true);
     for (const modifier of ["metaKey", "ctrlKey", "altKey", "shiftKey"] as const) {
@@ -93,7 +92,6 @@ describe("app keyboard shortcuts", () => {
   });
 
   it("does not claim OS and text editing chords", () => {
-    // the native side's keys aren't the page's commands
     const commands = Object.entries(shortcuts).filter(([id]) => !(NATIVE as readonly string[]).includes(id)).map(([, shortcut]) => action({ shortcut }));
     for (const code of ["KeyQ", "KeyH", "KeyM", "KeyC", "KeyV", "KeyX", "KeyZ", "KeyA", "Space", "Tab"]) {
       expect(dispatchShortcut(key({ code, meta: true }), commands, context)).toBe(false);

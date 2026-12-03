@@ -1,8 +1,4 @@
 #!/bin/bash
-# Is a window picture real, or Stage Manager's side-strip thumbnail?
-#   shot-check.sh                 → "stage-manager on" / "stage-manager off"
-#   shot-check.sh <png> <App>     → "ok WxH" or "thumbnail: WxH picture of a WxH window"
-# Exit 0 when the picture is usable, 3 when it is a thumbnail, 2 on bad input.
 set -euo pipefail
 
 stage=$(defaults read com.apple.WindowManager GloballyEnabled 2>/dev/null || echo 0)
@@ -16,8 +12,6 @@ png=$1 app=$2
 read -r pw ph < <(sips -g pixelWidth -g pixelHeight "$png" 2>/dev/null | awk '/pixelWidth/{w=$2} /pixelHeight/{h=$2} END{print w, h}')
 [[ -n ${pw:-} && -n ${ph:-} ]] || { echo "not a picture: $png" >&2; exit 2; }
 
-# the app's largest window by accessibility (its real size, not the strip's) and the display
-# scale, from the app's computer-use helper
 host=${ONDRA_COMPUTER_HOST_BIN:-$(command -v ondra-cuhost || true)}
 read -r ww wh scale < <(
   { [[ -n $host ]] && "$host" --windows "$app"; echo; [[ -n $host ]] && "$host" --displays; } 2>/dev/null | python3 -c '
@@ -31,12 +25,10 @@ print(int(b["width"]), int(b["height"]), disp.get("scale", 2.0))'
 )
 
 if [[ ${ww:-0} -eq 0 ]]; then
-  # no window to compare with: only Stage Manager's state says anything
   [[ $stage == 1 ]] && echo "unknown: no window of $app found, stage manager is on" || echo "ok ${pw}x${ph}"
   exit 0
 fi
 
-# picture in points vs the window; a strip thumbnail is a fraction of the size and off in shape
 verdict=$(python3 -c '
 import sys
 pw, ph, ww, wh, s = map(float, sys.argv[1:])

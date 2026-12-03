@@ -1,9 +1,3 @@
-// One file's change in CodeMirror, read-only, laid out as VS Code's diff editor: side by side (each
-// side its own line numbers with − and + beside them, a sash between) or inline (the removed lines
-// above the added, two columns of numbers). Unchanged stretches hide behind "n hidden lines" bars that
-// show 20 more lines above or below, or all; an overview ruler on the right marks every change and
-// scrolls. Or the applied file whole, its changed lines marked in the gutter as an editor marks them.
-// Loaded only when the changes editor opens.
 import { createEffect, createSignal, For, on, onCleanup, onMount, Show } from "solid-js";
 import {
   Decoration, drawSelection, EditorView, gutter, GutterMarker, gutterLineClass, gutterWidgetClass, highlightSpecialChars, keymap,
@@ -26,8 +20,6 @@ export interface DiffApi {
   focus: () => void;
 }
 
-// ───────────── the look: the panel's diff colours, VS Code's shapes
-
 const diffTheme = EditorView.theme({
   "&.cm-merge-a .cm-changedLine, .cm-deletedChunk": { backgroundColor: "var(--diff-del) !important" },
   "&.cm-merge-b .cm-changedLine, .cm-inlineChangedLine": { backgroundColor: "var(--diff-add) !important" },
@@ -36,22 +28,18 @@ const diffTheme = EditorView.theme({
   "&.cm-merge-b .cm-deletedText": { background: "var(--diff-del-strong) !important" },
   ".cm-deletedChunk": { paddingLeft: "0 !important" },
   ".cm-deletedChunk .cm-deletedLine": { paddingLeft: "6px" },
-  // the gutter beside a changed line takes its colour, as VS Code's does
   ".cm-gutterElement.cg-g-del": { backgroundColor: "var(--diff-del)" },
   ".cm-gutterElement.cg-g-add": { backgroundColor: "var(--diff-add)" },
-  // opaque: code scrolled sideways goes under the line numbers, not through them
   ".cm-gutters": { backgroundColor: "var(--code-surface) !important" },
   ".cm-lineNumbers .cm-gutterElement": { padding: "0 4px 0 12px", minWidth: "4ch" },
   ".cg-ln-a .cm-gutterElement": { padding: "0 4px 0 12px", minWidth: "4ch", textAlign: "right", color: "var(--ink-4)" },
   ".cg-sign": { width: "14px" },
   ".cg-sign .cm-gutterElement": { textAlign: "center", color: "var(--ink-3)" },
   ".cg-stack > div": { height: "22px" },
-  // where one side has no lines for the other's: VS Code's diagonal fill
   ".cm-mergeSpacer": {
     backgroundColor: "transparent",
     backgroundImage: "repeating-linear-gradient(-45deg, var(--line) 0 1px, transparent 1px 7px)",
   },
-  // the hidden lines: a band across the gutter and the code
   ".cm-gutterElement.cg-band": { backgroundColor: "var(--code-sep)" },
   ".cg-hidden": {
     display: "flex",
@@ -83,7 +71,6 @@ const diffTheme = EditorView.theme({
   },
   ".cg-more:hover": { background: "var(--hover)", color: "var(--ink)" },
   ".cg-band-ctl": { display: "flex", justifyContent: "flex-end", alignItems: "center", gap: "1px", height: "24px", paddingRight: "2px" },
-  // the applied file's gutter: added, changed, removed just above
   ".cg-gutter": { width: "4px" },
   ".cg-gutter .cg-mark": { width: "3px", height: "100%" },
   ".cg-gutter .cg-mark.add": { background: "var(--ok)" },
@@ -91,7 +78,6 @@ const diffTheme = EditorView.theme({
   ".cg-gutter .cg-mark.del": { height: "0", width: "0", borderTop: "4px solid transparent", borderBottom: "4px solid transparent", borderLeft: "5px solid var(--bad)", marginTop: "-4px" },
 });
 
-/** lucide's strokes, for the buttons drawn inside the editor (no Solid there) */
 const STROKES = {
   up: ["m18 15-6-6-6 6"],
   down: ["m6 9 6 6 6-6"],
@@ -107,8 +93,6 @@ function button(icon: keyof typeof STROKES, title: string, run: () => void): HTM
   b.addEventListener("click", (e) => (e.preventDefault(), e.stopPropagation(), run()));
   return b;
 }
-
-// ───────────── the hidden lines
 
 type Reveal = (i: number, where: "above" | "below" | "all") => void;
 
@@ -137,7 +121,6 @@ class Hidden extends WidgetType {
     return 24;
   }
 }
-/** the band's part in the line numbers: 20 more above, 20 more below */
 class HiddenControls extends GutterMarker {
   constructor(readonly w: Hidden) {
     super();
@@ -160,8 +143,6 @@ const hiddenField = StateField.define<DecorationSet>({
   provide: (f) => EditorView.decorations.from(f),
 });
 
-// ───────────── the gutters: − and +, the old line numbers inline, the colour of a changed line
-
 class ClassMarker extends GutterMarker {
   constructor(readonly elementClass: string) {
     super();
@@ -170,7 +151,6 @@ class ClassMarker extends GutterMarker {
 const band = new ClassMarker("cg-band");
 const delClass = new ClassMarker("cg-g-del");
 const addClass = new ClassMarker("cg-g-add");
-/** a column of lines (the old numbers, or −, beside the removed lines inline) */
 class Stack extends GutterMarker {
   constructor(readonly lines: string[]) {
     super();
@@ -202,7 +182,6 @@ class MarkDot extends GutterMarker {
   }
 }
 
-/** a chunk's lines on each side (1-based, `to` past the last; equal when empty there) */
 interface Lines {
   fromA: number;
   toA: number;
@@ -218,7 +197,6 @@ function lineRanges(chunks: readonly Chunk[], a: Text, b: Text): Lines[] {
     toB: c.toB > c.fromB ? b.lineAt(c.endB).number + 1 : first(b, c.fromB),
   }));
 }
-/** a marker on every line of the given line ranges */
 function onLines(doc: Text, ranges: [number, number][], marker: GutterMarker): RangeSet<GutterMarker> {
   const b = new RangeSetBuilder<GutterMarker>();
   for (const [from, to] of ranges) for (let l = from; l < to && l <= doc.lines; l++) b.add(doc.line(l).from, doc.line(l).from, marker);
@@ -226,14 +204,12 @@ function onLines(doc: Text, ranges: [number, number][], marker: GutterMarker): R
 }
 const docOf = (s: string) => Text.of(s.split("\n"));
 
-/** what the overview ruler marks: a change's place down the whole height (0..1), in which lane */
 interface RulerMark {
   top: number;
   height: number;
   kind: "add" | "del" | "mod";
 }
 const RULER = 14;
-/** where the sash between the two sides was left, for every file this session */
 let split = 0.5;
 
 export function DiffEditor(props: {
@@ -242,17 +218,11 @@ export function DiffEditor(props: {
   b: string;
   mode: DiffMode;
   wrap: boolean;
-  /** hide the unchanged stretches */
   collapse: boolean;
-  /** a newly opened file goes to its first change, or its last when stepped back into */
   start?: "first" | "last";
-  /** the change gone to (-1: the cursor moved on its own) of how many */
   onCount?: (cur: number, total: number) => void;
-  /** F7 past the last change, ⇧F7 before the first */
   onEdge?: (dir: 1 | -1) => void;
-  /** where the cursor is (the status bar) */
   onCursor?: (line: number, col: number) => void;
-  /** the language the file is read as ("" when none) */
   onLanguage?: (name: string) => void;
   onEscape?: () => void;
   ref?: (api: DiffApi) => void;
@@ -261,7 +231,6 @@ export function DiffEditor(props: {
   let host!: HTMLDivElement;
   let merge: MergeView | undefined;
   let single: EditorView | undefined;
-  /** the applied file's changes (that mode has no merge extension to ask) */
   let own: readonly Chunk[] = [];
   let ownMarks: [number, Mark][] = [];
   let regions: Region[] = [];
@@ -298,7 +267,6 @@ export function DiffEditor(props: {
     moving = true;
     v.dispatch({ selection: { anchor: pos } });
     moving = false;
-    // scrolled to the middle by hand: CodeMirror's own scroll also moves the side's code sideways under its line numbers
     const s = scroller()!;
     const block = v.lineBlockAt(pos);
     const box = s.getBoundingClientRect();
@@ -315,7 +283,6 @@ export function DiffEditor(props: {
     else go(i);
   }
 
-  // ── the hidden stretches, the same on both sides
   function paint() {
     const r = ranges();
     const d = docs();
@@ -343,8 +310,6 @@ export function DiffEditor(props: {
     } else single?.dispatch({ effects: setHidden.of(decorate(d[1], "b")) });
   }
 
-  // ── the gutters for each layout
-  /** side by side: one side's line numbers, − or + beside its changed lines, the band's buttons */
   function sideGutters(side: "a" | "b", doc: Text): Extension[] {
     const lines = ranges().map((c): [number, number] => (side === "a" ? [c.fromA, c.toA] : [c.fromB, c.toB]));
     const signs = onLines(doc, lines, side === "a" ? minus : plus);
@@ -357,10 +322,8 @@ export function DiffEditor(props: {
       gutterWidgetClass.of((_v, w) => (w instanceof Hidden ? band : null)),
     ];
   }
-  /** inline: the old numbers, then the new, then − or +; the removed lines (a widget) get their old numbers */
   function inlineGutters(a: Text, b: Text, chunks: readonly Chunk[]): Extension[] {
     const r = lineRanges(chunks, a, b);
-    // a new line's old number: the same line in an unchanged stretch, none in a change
     const old = new RangeSetBuilder<GutterMarker>();
     let shift = 0;
     let k = 0;
@@ -433,10 +396,8 @@ export function DiffEditor(props: {
   function build() {
     const same = shown === props.path;
     const top = same ? (scroller()?.scrollTop ?? 0) : 0;
-    // the same file again (a refresh, another layout): the cursor and the change gone to stay
     const head = same ? target()?.state.selection.main.head : undefined;
     const was = same ? cur : -1;
-    // stepping into the next file with F7 keeps the keys in the editor
     const had = host.contains(document.activeElement);
     destroy();
     cur = -1;
@@ -512,7 +473,6 @@ export function DiffEditor(props: {
     queueRuler();
   }
 
-  // ── the overview ruler: every change down the whole height, and the part in view
   let rulerFrame = 0;
   function queueRuler() {
     if (!rulerFrame) rulerFrame = requestAnimationFrame(measureRuler);
@@ -542,7 +502,6 @@ export function DiffEditor(props: {
         const block = v.lineBlockAt(Math.min(c.fromB, v.state.doc.length));
         const off = v.documentTop - box.top + s.scrollTop;
         if (c.toA > c.fromA) {
-          // the removed lines sit above the line they were before
           const n = getOriginalDoc(v.state).lineAt(c.endA).number - getOriginalDoc(v.state).lineAt(c.fromA).number + 1;
           out.push({ top: (off + block.top) / total, height: (n * 20) / total, kind: "del" });
         }
@@ -563,7 +522,6 @@ export function DiffEditor(props: {
     const r = rulerEl.getBoundingClientRect();
     const th = thumb();
     const y = (e.clientY - r.top) / r.height;
-    // on the slider: drag it from where it was taken; elsewhere: that place to the middle, then drag
     const grab = y >= th.top && y <= th.top + th.height ? y - th.top : th.height / 2;
     const to = (cy: number) => (s.scrollTop = ((cy - r.top) / r.height - grab) * s.scrollHeight);
     to(e.clientY);
@@ -573,7 +531,6 @@ export function DiffEditor(props: {
     window.addEventListener("pointerup", up);
   }
 
-  // ── the sash between the sides
   function sashDown(e: PointerEvent) {
     if (e.button !== 0) return;
     e.preventDefault();
@@ -596,7 +553,6 @@ export function DiffEditor(props: {
     if (wrap) wrap.style.flex = "0 0 50%";
   };
 
-  // the language too: the hidden lines' label is in it
   createEffect(on(() => [props.path, props.a, props.b, props.mode, props.wrap, lang()], build));
   createEffect(
     on(

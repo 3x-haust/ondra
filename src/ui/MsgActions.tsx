@@ -1,6 +1,3 @@
-// The quiet row under a message (shown on hover): time, copy, edit, retry.
-// A user message can be edited in place: the conversation goes back to that
-// point and continues from the new text.
 import { splitQuotes } from "./quote";
 import { skillAsk } from "./Aside";
 import { createSignal, For, onMount, Show } from "solid-js";
@@ -21,7 +18,6 @@ export function MsgActions(props: { text: string; at?: number; mine?: boolean; o
     try {
       await navigator.clipboard.writeText(props.text);
     } catch {
-      // the clipboard API can be refused: the old way still copies a selection
       const ta = Object.assign(document.createElement("textarea"), { value: props.text });
       ta.style.cssText = "position:fixed;opacity:0;pointer-events:none";
       document.body.append(ta);
@@ -30,7 +26,6 @@ export function MsgActions(props: { text: string; at?: number; mine?: boolean; o
       ta.remove();
       if (!ok) return;
     }
-    // the icon turns into a check for a moment (and the row stays shown meanwhile)
     setCopied(true);
     clearTimeout(timer);
     timer = window.setTimeout(() => setCopied(false), 1400);
@@ -57,18 +52,13 @@ export function MsgActions(props: { text: string; at?: number; mine?: boolean; o
   );
 }
 
-/** A user message: grey bubble on the right, time / copy / edit on hover. */
 export function UserMsg(props: { text: string; at?: number; from?: string; id?: string; onEdit?: (text: string) => void }) {
   const open = () => !!props.id && editing() === props.id;
-  // a job of another device: what was attached was sent there, and is shown from there
   const host = useHost();
-  /** "…\n\n첨부한 파일:\n- a\n- b" → text and files */
   const split = () => {
-    // files alone ("첨부한 파일:\n- a") or after the text ("…\n\n첨부한 파일:\n- a")
     const i = props.text.startsWith("첨부한 파일:\n") ? 0 : props.text.indexOf("\n\n첨부한 파일:\n");
     if (i < 0) return { body: props.text, files: [] as string[], nums: new Map<number, string>() };
     const lines = props.text.slice(i).split("\n").filter((l) => l.startsWith("- ")).map(fileLine);
-    // "[Image #2]" in the words → the picture listed with that number
     const nums = new Map(lines.filter((l) => l.n !== undefined).map((l) => [l.n!, l.path] as [number, string]));
     return { body: props.text.slice(0, i), files: lines.map((l) => l.path), nums };
   };
@@ -82,7 +72,6 @@ export function UserMsg(props: { text: string; at?: number; from?: string; id?: 
         fallback={
           <>
             <Show when={split().body}>
-              {/* a /skill: request shows the skill as a chip, not the line that tells main to use it */}
               <div class="msg-user">
                 <For each={splitQuotes(split().body).quotes}>{(q) => <div class="msg-quote">{q}</div>}</For>
                 <For each={skillAsk(splitQuotes(split().body).rest).skills}>{(n) => <span class="msg-skill"><Icon name="skill" size={12} />{n}</span>}</For>
@@ -104,7 +93,6 @@ export function UserMsg(props: { text: string; at?: number; from?: string; id?: 
                 </For>
               </div>
             </Show>
-            {/* the web links it carries, by their own titles and icons */}
             <LinkChips text={split().body} />
             <Show when={split().files.length}>
               <div class="msg-files">
@@ -136,7 +124,6 @@ export function UserMsg(props: { text: string; at?: number; from?: string; id?: 
           onCancel={() => setEditing(null)}
           onSave={(t) => {
             setEditing(null);
-            // 보내기 always sends it again, changed or not
             if (t.trim()) props.onEdit?.(t.trim());
           }}
         />

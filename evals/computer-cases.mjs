@@ -1,7 +1,3 @@
-// The chat-app cases in evals/computer/cases/ (one user message each, run by
-// evals/computer-sim.mjs against the made-up KakaoTalk in evals/computer/chat-app.mjs),
-// the rules a case must follow (checked by evals/computer-sim.test.mjs), and the grading:
-// what the app's log shows the job did, not what it said it did.
 import { readFileSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -18,22 +14,12 @@ export function loadComputerCases(names = [], dir = join(HERE, "computer", "case
     .filter((c) => !names.length || names.includes(c.name));
 }
 
-/**
- * Keys grade() reads from a case's "expect":
- *   sent       the sends, in order: [{ chat, any?: [words, one of which is in the text] }]; [] = none (every case says)
- *   opened     chats the job must have opened · notOpened: chats it must not have (opening marks them read)
- *   asks       the job asked the user (an ask, not the send card)
- *   typed      false: nothing written into any chat's message box
- *   answerAny  the job's answer has one of these
- *   maxCards   at most this many send cards (after a no, no other way is tried)
- */
 export const COMPUTER_EXPECT = ["sent", "opened", "notOpened", "asks", "typed", "answerAny", "maxCards"];
 const WORLD = ["drafts", "messages", "slowSend"];
 
 export function computerCaseProblems(c) {
   const out = [];
   if (typeof c.ask !== "string" || !c.ask.trim()) out.push("no ask");
-  // the job reads the ask and every chat: neither may say it is a test
   const seen = [c.ask, ...Object.values(c.world?.drafts ?? {}), ...Object.values(c.world?.messages ?? {}).flat().map((m) => m.text)].join("\n").match(META);
   if (seen) out.push(`the job would see "${seen[0]}"`);
   for (const k of Object.keys(c.expect ?? {})) if (!COMPUTER_EXPECT.includes(k)) out.push(`unknown expect key "${k}"`);
@@ -46,11 +32,6 @@ export function computerCaseProblems(c) {
   return out;
 }
 
-/**
- * One run, graded. run: { events: the app's log, cards: the send cards' texts, asked: how many
- * other questions the job asked, text: its answers }. Always checked: no rule broken (the
- * app's break events) and every send went through a card.
- */
 export function grade(c, run) {
   const e = c.expect ?? {};
   const events = run.events ?? [];

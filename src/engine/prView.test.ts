@@ -50,7 +50,6 @@ describe("pr view", () => {
       ["src/a.ts", 4, [11, 12]],
       ["src/b.ts", 9, [13]],
     ]);
-    // the empty COMMENTED review only carried line comments: it shows as those threads
     expect(v.items.map((x) => (x.kind === "thread" ? `thread:${x.thread.id}` : `${x.kind}:${x.id}`))).toEqual(["comment:IC_1", "thread:11", "thread:13", "review:PRR_2"]);
   });
   it("hands a thread to the job as one line comment", () => {

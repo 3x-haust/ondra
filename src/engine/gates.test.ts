@@ -18,7 +18,6 @@ const block = (...lines: object[]) => `\`\`\`blocks\n${lines.map((l) => JSON.str
 const tool = (id: string, at: number, kind: "bash" | "edit", detail: string): Entry => ({ id, at, kind: "tool", tool: { name: kind, kind, target: detail, detail, ok: true } });
 
 type Emit = (ev: unknown) => void;
-/** Only the native process boundary is faked: `turn` plays one model turn for an agent's nth prompt. */
 async function harness(turn: (agent: string, n: number, emit: Emit) => void) {
   const events = new Map<string, (payload: unknown) => void>();
   vi.spyOn(native, "onEvent").mockImplementation(async (name, fn) => {
@@ -62,7 +61,6 @@ describe("proof gate", () => {
   it("only a claim with nothing behind it blocks", () => {
     expect((["no-run", "failed", "missing"] as const).map((check) => blocking({ kind: "test", ref: "x", check }))).toEqual([true, true, true]);
     expect((["stale", "unread", "ran", "exists"] as const).map((check) => blocking({ kind: "test", ref: "x", check }))).toEqual([false, false, false, false]);
-    // a screenshot from before the last edit shows old code: still sent back
     expect(blocking({ kind: "shot", ref: "/a.png", check: "stale" })).toBe(true);
     expect(blocking({ kind: "link", ref: "https://x.dev", check: "unread" })).toBe(false);
   });
@@ -182,7 +180,6 @@ describe("what a job leaves unchecked comes with why", () => {
 
     await vi.waitFor(() => expect(state.tasks[0].status).toBe("done"));
     expect(held()).toHaveLength(1);
-    // checking what it can is asked of it; asking the user is left to it
     expect(held()[0]).toContain("check it now");
     expect(held()[0]).not.toMatch(/ask the user now/);
     expect(state.decisions).toHaveLength(0);
@@ -195,7 +192,6 @@ describe("what a job leaves unchecked comes with why", () => {
       if (agent !== "t:job") return;
       emit({ type: "agent_start" });
       if (n <= 2) say(emit, `고쳤어요.\n${block(done({ what: "스피커 소리 녹음", why: "방 안 대화가 섞여요" }))}`);
-      // the next turn the job words it a little differently, as it did in the app
       if (n === 3) say(emit, `PR을 열었어요.\n${block(done("스피커 소리 녹음 — 사용자가 확인 없이 마무리하기로 했어요"))}`);
       if (n === 4) say(emit, `다시 올렸어요.\n${block(done("스피커 소리 녹음 — 사용자가 확인 없이 마무리하기로 했어요", { what: "결제 화면", why: "로그인이 필요해요" }))}`);
       emit({ type: "agent_settled" });
@@ -206,7 +202,6 @@ describe("what a job leaves unchecked comes with why", () => {
     expect(held()).toHaveLength(1);
 
     const { tell } = await import("./tasks");
-    // a finished job goes back in line with the words; the scheduler starts it again
     await tell("job", "PR로 올려 줘");
     await startTask("job", true);
     await vi.waitFor(() => expect(sent("t:job", "prompt").length).toBeGreaterThanOrEqual(3));
@@ -236,7 +231,6 @@ describe("what a job leaves unchecked comes with why", () => {
     expect(state.decisions).toHaveLength(0);
     expect(held()).toHaveLength(0);
     const told = vi.mocked(native.agentSend).mock.calls.map(([, c]) => `${c.type} ${String((c as { message?: string }).message)}`);
-    // told once, in the turn it asked (steered in, as the ask comes while it is still going)
     expect(told.filter((m) => m.includes("nobody is asked"))).toHaveLength(1);
     expect(state.tasks[0].unverified).toEqual(["실행 중인 앱 화면 — 개발 앱을 띄우지 않기로 했어요"]);
   });
@@ -262,13 +256,11 @@ describe("what a job leaves unchecked comes with why", () => {
     vi.restoreAllMocks();
     setState(reconcile(testState()));
     await finish({ branch: "fix/total", size: "small", entries }, { ...done, unverified: ["화면"] });
-    // a small job owes no reproduction; what it left unchecked is still asked about before it ends
     await vi.waitFor(() => expect(sent("t:job", "prompt").some((m) => m.includes("Don't finish yet"))).toBe(true));
     expect(backs()).toHaveLength(0);
   });
 
   it("sends back a playbook job that never sent a plan, but not one with no playbook", async () => {
-    // a feat/ job was told its playbook's steps are its plan's steps; with no plan nothing was ever checked
     const entries = [tool("e1", 1, "edit", "/workspace/example/src/total.ts"), ran(2, "pnpm test")];
     const done = { type: "done", summary: "팀 화면을 만들었어요", evidence: [{ kind: "test", ref: "pnpm test", ok: true }] };
     await finish({ branch: "feat/team", entries }, done);
@@ -335,7 +327,6 @@ describe("plan reminder", () => {
       if (agent !== "t:job" || n !== 1) return;
       emit({ type: "agent_start" });
       say(emit, PLAN);
-      // each stretch of calls takes longer than the quiet time
       for (let i = 0; i < PLAN_NUDGES + 2; i++) {
         clock += PLAN_QUIET_MS;
         bashCalls(emit, PLAN_QUIET);
@@ -427,7 +418,6 @@ describe("fewer turns before done", () => {
       3: `알겠어요.\n${done({ unverified })}`,
     });
     await vi.waitFor(() => expect(state.decisions.some((d) => d.kind === "ask")).toBe(true));
-    // the session went away while it waited (a restart): the answer starts a new run
     pauseTask("job");
     await tell("job", "확인 없이 끝내기");
     await startTask("job", true);
@@ -456,9 +446,7 @@ describe("fewer turns before done", () => {
   it("the summary is the latest piece of work's report, not one from before the user's new words", async () => {
     const said = (pr: string) => block({ type: "done", summary: `PR ${pr}를 열었어요`, evidence: [{ kind: "test", ref: "pnpm test", ok: true }] });
     await play({
-      // sent back once (a soft miss): the first done is kept as the summary of that work
       1: `PR #685를 열었어요. 브라우저에서 직접 눌러 봤어요.\n${said("#685")}`,
-      // then it asks something and waits, its session still there
       2: "```blocks\n" + JSON.stringify({ type: "ask", question: "색은 이대로 둘까요?", options: [{ label: "네" }] }) + "\n```",
       3: `PR #686을 열었어요.\n${said("#686")}`,
     });
@@ -514,7 +502,6 @@ describe("subagents of a job that ended", () => {
     expect(by("k1").status).toBe("done");
     expect(by("k2").status).toBe("done");
     expect(by("k1").entries.some((e) => e.kind === "note" && e.text === "작업이 끝나서 멈췄어요")).toBe(true);
-    // a paused subagent of a job still going is left alone
     expect(by("k3").status).toBe("paused");
   });
 });

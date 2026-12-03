@@ -8,10 +8,6 @@ import { startRpc } from "./rpc";
 import { checkEvidence } from "./proof";
 import { cardFromThread, decide, finishTask, markLimited, mergeCards, pauseTask, resumeTask, sleptFor, startTask, stopStalledCommands, tell, turnUsage } from "./tasks";
 
-// What the Orbit jobs of 11-06 to 11-14 ran into: another job's words read as the user's, a job
-// failed by Ondra's own new session, a stale "released" summary on a failed job, a failed job
-// resumed over the job that had carried it on, and a model request that hung for hours.
-
 const job = (over: Partial<Task> = {}): Task => ({
   id: "job", space: "home", topic: "Orbit", title: "Convert files",
   ask: "Build the file conversion feature.", cwd: "/workspace/orbit", status: "queued",
@@ -52,7 +48,6 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-/** the job is in a turn */
 async function working(tasks: Task[]) {
   setState("tasks", tasks);
   await startTask("job");
@@ -61,7 +56,6 @@ async function working(tasks: Task[]) {
   await tick();
 }
 
-/** the model writes a handoff card and its turn ends */
 async function handsOff() {
   const text = '```blocks\n{"type":"handoff","did":["built the converter"],"next":"bundle the document engine","evidence":[]}\n```';
   emit({ type: "message_start", message: { role: "assistant" } });
@@ -238,7 +232,6 @@ describe("a job waiting to hand off until its subagent is done", () => {
   it("opens the new session after a turn still going ends, and that turn's abort doesn't fail the job", async () => {
     await working([job(), kid()]);
     await handsOff();
-    // something woke the old session anyway: a turn is going when the subagent ends
     emit({ type: "agent_start" });
     await tick();
     finishTask("kid");
@@ -282,7 +275,6 @@ describe("a job that fails after it had finished once", () => {
 });
 
 describe("a job whose account is out of room", () => {
-  // the limit lifted: the next test starts with room
   afterEach(() => markLimited("default", 0));
 
   it("says the limit, not a sign-in, when the engine can't get through on it", async () => {
@@ -386,7 +378,6 @@ describe("a handoff card sent again in the same session", () => {
   });
 });
 
-/** the model asks the user and its turn ends */
 async function asks(question: string, options: string[], fields?: unknown[]) {
   const text = "```blocks\n" + JSON.stringify({ type: "ask", question, options: options.map((label) => ({ label })), ...(fields ? { fields } : {}) }) + "\n```";
   emit({ type: "message_start", message: { role: "assistant" } });
@@ -435,7 +426,6 @@ describe("a job waiting on the user's answer", () => {
   });
 });
 
-/** the model sends blocks in one message, mid-turn */
 async function shows(...blocks: unknown[]) {
   const text = "```blocks\n" + blocks.map((x) => JSON.stringify(x)).join("\n") + "\n```";
   emit({ type: "message_start", message: { role: "assistant" } });

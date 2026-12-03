@@ -1,7 +1,3 @@
-// A job's changes laid out as VS Code's source control and diff editor: the Source Control view on
-// the left (the changed files as a tree with compact folders, or a list), the editor group on the
-// right (preview and kept tabs, breadcrumbs, the editor's actions and its … menu), the diff in
-// CodeMirror, and a status bar. A view of its own, so it can sit in a pane beside the job's chat.
 import { revealLabel } from "../lib/native";
 import { createEffect, createMemo, createResource, createSignal, For, lazy, on, onCleanup, onMount, Show, Suspense, type JSX } from "solid-js";
 import { taskById } from "../state/store";
@@ -28,22 +24,15 @@ import { t } from "../i18n";
 
 const DiffEditor = lazy(() => import("../ui/DiffEditor").then((m) => ({ default: m.DiffEditor })));
 
-/** VS Code's words for each letter */
 const STATUS: Record<FileStatus, string> = { A: "추가됨", M: "수정됨|status", D: "삭제됨", R: "이름 바뀜", U: "추적 안 됨" };
 
-// ───────────── how it shows: the viewer's own, kept in this browser only
-
 interface Prefs {
-  /** the Source Control view as a tree or a list */
   view: "tree" | "list";
   inline: boolean;
-  /** side by side turns inline in a narrow pane (diffEditor.useInlineViewWhenSpaceIsLimited) */
   autoInline: boolean;
   collapse: boolean;
   wrap: boolean;
-  /** the applied file instead of the diff */
   result: boolean;
-  /** the Source Control view shown, in a wide and a narrow pane */
   scm: { wide: boolean; narrow: boolean };
   scmWidth: number;
 }
@@ -61,13 +50,9 @@ function keepPrefs(p: Prefs) {
   try {
     localStorage.setItem(PREFS, JSON.stringify(p));
   } catch {
-    /* private mode */
   }
 }
-/** narrower than this, side by side turns inline and the Source Control view starts hidden */
 const NARROW = 720;
-
-// ───────────── file icons, as small coloured glyphs (Seti's shapes, our colours)
 
 const GLYPHS: [RegExp, string, string][] = [
   [/\.(c|m)?tsx?$/, "TS", "var(--accent)"],
@@ -110,10 +95,8 @@ export function ChangesView() {
   );
 }
 
-/** Where both sides of a file are read: the job's folder against where it started, or the merge it went into. */
 interface Source {
   cwd: string;
-  /** the folder the paths are from (open in an editor, Finder) */
   root: string;
   from: string | null;
   to: string | null;
@@ -122,7 +105,6 @@ interface Source {
 const MISSING: FileAt = { text: null, size: 0, binary: false, missing: true, cut: false };
 type Sides = { key: string; path: string; binary: true } | { key: string; path: string; binary: false; a: string; b: string; cut: boolean; unread: boolean; utf8: boolean };
 const readable = (s: Sides) => (s.binary ? undefined : s);
-/** the Changes group's own row in the tree */
 const GROUP = "#changes";
 
 function Body(props: { t: Task }) {
@@ -134,12 +116,9 @@ function Body(props: { t: Task }) {
   const merged = () => w()?.state === "merged";
   const mergedRoot = () => props.t.host && w()!.sub ? `${w()!.repo}/${w()!.sub}` : w()!.repo;
 
-  // still working (or never had a worktree): its folder against where it started, refreshed as it edits
   const [live, refetch] = useChanges(() => props.t, () => !gone() && !merged());
-  // merged: what the merge brought in, from the repo
   const [mergedData] = createResource(
     () => (merged() && w() ? ([mergedRoot(), w()!.branch, w()!.into, w()!.base, props.t.host] as const) : false),
-    // a job of another device: from its repo there
     ([repo, branch, into, base, host]) => mergedIn(host, repo, branch, into, base).catch(() => null),
   );
   const source = createMemo<Source | null | undefined>(() => {
@@ -159,7 +138,6 @@ function Body(props: { t: Task }) {
     gone() ? t("버린 작업이라 볼 변경 사항이 없어요") : merged() ? t("병합된 변경을 찾지 못했어요") : live()?.isRepo === false ? t("git 저장소가 아니라 비교할 수 없어요") : "";
   const files = () => source()?.files ?? [];
 
-  // ── how it shows
   const [prefs, setPrefs] = createSignal(readPrefs());
   const set = (p: Partial<Prefs>) => setPrefs({ ...prefs(), ...p });
   createEffect(() => keepPrefs(prefs()));
@@ -176,9 +154,7 @@ function Body(props: { t: Task }) {
   const toggleScm = () => set({ scm: { ...prefs().scm, [narrow() ? "narrow" : "wide"]: !scmShown() } });
   const scmWidth = () => Math.max(170, Math.min(prefs().scmWidth, Math.round(width() * 0.5)));
 
-  // ── the Source Control view's rows
   const tree = createMemo(() => buildTree(files()));
-  // the folders folded in each job's changes stay folded when it is opened again
   const [shut, setShut] = kept<string[]>(() => ofJob(props.t.id, "changes.closed"), []);
   const closed = createMemo<ReadonlySet<string>>(() => new Set(shut()));
   const setClosed = (s: ReadonlySet<string>) => setShut([...s]);
@@ -198,11 +174,9 @@ function Body(props: { t: Task }) {
   const [focusRow, setFocusRow] = createSignal<string>(GROUP);
   let treeEl: HTMLDivElement | undefined;
 
-  // ── the editor group's tabs
   const [tabs, setTabs] = createSignal<Tab[]>([]);
   const [active, setActive] = createSignal<string>();
   const tab = () => tabs().find((x) => tabKey(x) === active());
-  /** a file the tabs know: from the list, or as it was when the list moved on (a refresh) */
   const fileOf = (path: string): ChangedFile => files().find((f) => f.path === path) ?? { path, status: "M", add: 0, del: 0, binary: false };
   const current = () => (tab() ? fileOf(tab()!.path) : undefined);
   const [start, setStart] = createSignal<"first" | "last">("first");
@@ -224,7 +198,6 @@ function Body(props: { t: Task }) {
     const r = closeTab(tabs(), active(), key);
     setTabs(r.tabs);
     setActive(r.active);
-    // the keys stay in the editor (the next tab's, once it is read), or go back to the tree with none left
     if (!r.active) treeEl?.focus({ preventScroll: true });
     else if (had) queueMicrotask(() => (groupEl?.contains(document.activeElement) ? undefined : api && hasDiff() ? api.focus() : groupEl?.focus()));
   }
@@ -236,7 +209,6 @@ function Body(props: { t: Task }) {
     if (p) reveal(p);
   };
 
-  /** the file's row in sight and focused (its folders opened), scrolling the tree only */
   function reveal(path: string) {
     const folders = prefs().view === "tree" ? foldersOf(tree(), path) : [];
     if (closed().has(GROUP) || folders.some((k) => closed().has(k))) {
@@ -247,7 +219,6 @@ function Body(props: { t: Task }) {
     setFocusRow(path);
     inSight(path);
   }
-  /** a row scrolled into the tree's view (the tree only: scrollIntoView would move the panes around it) */
   const inSight = (key: string) =>
     queueMicrotask(() => {
       const el = treeEl?.querySelector<HTMLElement>(`[data-key="${CSS.escape(key)}"]`);
@@ -257,7 +228,6 @@ function Body(props: { t: Task }) {
       else if (top + el.offsetHeight > treeEl.scrollTop + treeEl.clientHeight) treeEl.scrollTop = top + el.offsetHeight - treeEl.clientHeight;
     });
 
-  // the file the view was opened on (kept with the pane), else the first one, in a preview tab
   const viewPath = () => {
     const x = v();
     return x.name === "changes" ? x.path : undefined;
@@ -270,7 +240,6 @@ function Body(props: { t: Task }) {
     }),
   );
 
-  // ── both sides of the shown file, read again whenever the changes are
   const [sides] = createResource(
     () => {
       const x = tab();
@@ -291,13 +260,11 @@ function Body(props: { t: Task }) {
       return { key, path: f.path, binary: false, a: ca.text, b: cb.text, cut: ca.cut || cb.cut, unread: a.missing && b.missing, utf8 };
     },
   );
-  // the last file read stays up while the next one is read (the editor isn't torn down between files)
   const shown = () => sides.latest;
   const mode = (): DiffMode => (tab()?.kind === "file" || prefs().result ? "result" : prefs().inline || (prefs().autoInline && narrow()) ? "inline" : "split");
   const [count, setCount] = createSignal({ cur: -1, total: 0 });
   const [cursor, setCursor] = createSignal<{ line: number; col: number }>();
   const [language, setLanguage] = createSignal("");
-  /** the editor is up (not a binary, unreadable or deleted file's note) */
   const hasDiff = () => {
     const s = shown();
     return !!s && !s.binary && !s.unread && !(mode() === "result" && current()?.status === "D");
@@ -309,7 +276,6 @@ function Body(props: { t: Task }) {
     return text.includes("\r\n") ? "CRLF" : text.includes("\n") ? "LF" : "";
   };
 
-  // ── moving through the changes: F7 / ⇧F7 on into the next file, ⌥F5 / ⇧⌥F5 file by file
   function change(dir: 1 | -1) {
     if (hasDiff() && api) return void (dir > 0 ? api.next() : api.prev());
     edge(dir);
@@ -331,12 +297,9 @@ function Body(props: { t: Task }) {
     else if (matchesShortcut(e, "previousFileChange")) act(() => fileStep(-1));
     else if (tabs().length > 1 && matchesShortcut(e, "nextTab")) act(() => show(cycleTab(tabs(), active(), 1)));
     else if (tabs().length > 1 && matchesShortcut(e, "previousTab")) act(() => show(cycleTab(tabs(), active(), -1)));
-    // ⌘W closes the tab while the editor has the keys; from the tree it closes the pane, as before
     else if (active() && groupEl?.contains(e.target as Node) && matchesShortcut(e, "closePane")) act(() => (close(), closedHere()));
   }
-  // the app menu's ⌘W, when the key itself doesn't reach the page
   claimClose(() => focused() && !!active() && !!groupEl?.contains(document.activeElement) && (close(), true));
-  // the palette's commands for these keys
   onMount(() => {
     const run = (e: Event) => {
       const id = (e as CustomEvent<string>).detail;
@@ -349,7 +312,6 @@ function Body(props: { t: Task }) {
     onCleanup(() => root.removeEventListener("cg-command", run));
   });
 
-  // ── the tree's keys: ↑↓ move, ←→ fold and unfold, ↵ opens (and goes to the editor), Space opens in place
   let typed = "";
   let typedAt = 0;
   function treeKeys(e: KeyboardEvent) {
@@ -382,7 +344,6 @@ function Body(props: { t: Task }) {
       if (r.file) open(r.file, { focus: e.key === "Enter" });
       else toggleDir(r.key);
     } else if (e.key.length === 1 && !e.shiftKey && /\S/.test(e.key)) {
-      // type to go to the next row whose name starts with it
       typed = Date.now() - typedAt > 700 ? e.key.toLowerCase() : typed + e.key.toLowerCase();
       typedAt = Date.now();
       const from = typed.length > 1 ? i : i + 1;
@@ -393,7 +354,6 @@ function Body(props: { t: Task }) {
       }
     }
   }
-  // the tree takes the keys when it first shows (↑↓ right away), unless something else has them
   const takeKeys = (el: HTMLDivElement) => {
     treeEl = el;
     queueMicrotask(() => {
@@ -402,7 +362,6 @@ function Body(props: { t: Task }) {
     });
   };
 
-  // ── what the actions do
   const full = (path: string) => (source() ? `${source()!.root}/${path}` : "");
   const copy = async (text: string) => {
     try {
@@ -422,7 +381,6 @@ function Body(props: { t: Task }) {
       ? []
       : [
           "sep" as const,
-          // a job of another device: they open on that device's screen
           { id: "finder", label: props.t.host ? t("그 기기에서 위치 보기") : revealLabel(), icon: "folder", run: () => void revealOn(props.t.host, full(f.path)) },
           { id: "editor", label: props.t.host ? t("그 기기의 편집기에서 열기") : t("편집기에서 열기"), icon: "external", run: () => void editorOn(props.t.host, full(f.path)) },
         ]),
@@ -453,7 +411,6 @@ function Body(props: { t: Task }) {
     ...fileItems(fileOf(x.path)).filter((i) => i === "sep" || i.id !== (x.kind === "file" ? "open" : "changes")),
   ];
 
-  /** "router.ts (작업 트리)": which version the right side is, as VS Code's title says */
   const tabTitle = (x: Tab) => {
     const name = splitPath(x.path)[1];
     if (x.kind === "file") return name;
@@ -463,12 +420,10 @@ function Body(props: { t: Task }) {
   };
   const short = (rev: string) => (/^[0-9a-f]{12,}$/.test(rev) ? rev.slice(0, 7) : rev);
 
-  /** the job's chat is already in another pane */
   const chatBeside = () => !!shownIn({ name: "task", id: props.t.id }, pane?.id ?? "");
   const where = () => (merged() ? (w()?.into ? t("{into}에 병합됨", { into: w()!.into! }) : t("병합됨")) : "");
   const branch = () => (w()?.state === "open" ? w()!.branch : merged() ? w()?.into : undefined);
 
-  // ── the Source Control view's width, dragged at its edge
   function sashDown(e: PointerEvent) {
     if (e.button !== 0) return;
     e.preventDefault();

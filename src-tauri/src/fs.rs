@@ -1,6 +1,3 @@
-//! The Files panel: every file in a task's folder (what git tracks plus new
-//! files it doesn't ignore; a capped walk outside git) and reading one file.
-
 use crate::engine::user_path;
 use serde::Serialize;
 use std::path::Path;
@@ -27,7 +24,6 @@ fn git_files(cwd: &str) -> Option<Vec<String>> {
     Some(v)
 }
 
-/// Resolve a file at the point of use, inside the canonical directory given to the panel.
 pub(crate) fn scoped_file(root: &Path, rel: &Path) -> Option<std::path::PathBuf> {
     if rel.components().any(|p| !matches!(p, std::path::Component::Normal(_))) { return None; }
     let file = root.join(rel).canonicalize().ok()?;
@@ -49,13 +45,11 @@ fn walk(root: &Path, dir: &Path, out: &mut Vec<String>, scoped: bool) {
         let p = e.path();
         let Ok(ft) = e.file_type() else { continue };
         if ft.is_dir() {
-            // Do not descend through reparse points (including Windows junctions).
             if !scoped || p.canonicalize().is_ok_and(|real| real == p) {
                 walk(root, &p, out, scoped);
             }
         } else if ft.is_file() {
             if let Ok(rel) = p.strip_prefix(root) {
-                // The file tree and git both use '/' for relative paths on every host.
                 out.push(rel.iter().map(|part| part.to_string_lossy()).collect::<Vec<_>>().join("/"));
             }
         }
@@ -78,11 +72,9 @@ fn list(cwd: &str, root: Option<&Path>) -> Vec<String> {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FileText {
-    /// None when the file is binary or too big to show.
     text: Option<String>,
     size: u64,
     binary: bool,
-    /// last change, ms since 1970 (0 when unknown)
     modified: u64,
 }
 
@@ -98,7 +90,6 @@ fn read(path: &str) -> Result<FileText, String> {
     Ok(FileText { text: (!binary).then(|| String::from_utf8_lossy(&bytes).into_owned()), size, binary, modified })
 }
 
-/// One line that matched a search across the folder.
 #[derive(Serialize)]
 pub struct Hit {
     path: String,
@@ -108,8 +99,6 @@ pub struct Hit {
 
 const MAX_HITS: usize = 500;
 
-/// Every line in the folder's files that contains `query` (case-insensitive),
-/// like an editor's find in files. Binary and very large files are skipped.
 fn grep(cwd: &str, query: &str, root: Option<&Path>) -> Vec<Hit> {
     let q = query.to_lowercase();
     let mut out = Vec::new();
@@ -166,9 +155,6 @@ pub async fn fs_files(cwd: String, scoped: Option<bool>) -> Vec<String> {
     }).await.unwrap_or_default()
 }
 
-/// Git repositories in a space's folder, one or two levels down
-/// (`~/Work/acme`, `~/Work/projects/acme`), so main can tell which repo a
-/// request is about. Worktree folders and hidden folders are left out.
 pub fn repos(root: &Path) -> Vec<String> {
     let mut out = Vec::new();
     let subdirs = |dir: &Path| -> Vec<std::path::PathBuf> {
@@ -207,8 +193,6 @@ pub async fn fs_repos(root: String) -> Vec<String> {
     tauri::async_runtime::spawn_blocking(move || repos(Path::new(&root))).await.unwrap_or_default()
 }
 
-/// The folders right in `path` (not hidden), by name: a folder picked on a connected device's
-/// screen walks this device's folders with it. Empty when it is no folder.
 fn dirs(path: &Path) -> Vec<String> {
     let Ok(rd) = std::fs::read_dir(path) else { return vec![] };
     let mut out: Vec<String> = rd
@@ -243,8 +227,6 @@ mod repo_tests {
     }
 }
 
-/// Save text the user edited. Refused when the file changed on disk since it was
-/// opened (`expect` = the `modified` it was read with), so a job's edit isn't lost.
 fn write(path: &str, text: &str, expect: Option<u64>) -> Result<u64, String> {
     let meta = std::fs::metadata(path).map_err(|_| "파일이 없어요".to_string())?;
     let now = meta.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_millis() as u64);
@@ -331,8 +313,6 @@ mod tests {
     }
 }
 
-/// A pasted image (bytes from the clipboard) saved where the agents can read it.
-/// Returns the file's path.
 #[tauri::command]
 pub async fn save_paste(app: tauri::AppHandle, bytes: Vec<u8>, ext: String) -> Result<String, String> {
     let ext: String = ext.chars().filter(|c| c.is_ascii_alphanumeric()).take(5).collect();
@@ -348,8 +328,6 @@ pub async fn save_paste(app: tauri::AppHandle, bytes: Vec<u8>, ext: String) -> R
     Ok(path.to_string_lossy().into_owned())
 }
 
-/// Files copied in Finder (or by a screenshot tool) as files, not as pictures: the web
-/// view only gets their names, so read their paths from the macOS pasteboard.
 #[tauri::command]
 pub async fn clipboard_files() -> Vec<String> {
     const JS: &str = r#"ObjC.import("AppKit");
@@ -369,9 +347,6 @@ JSON.stringify(out)"#;
         .collect()
 }
 
-/// A picture (PNG bytes) onto the system clipboard. The web view's own clipboard
-/// refuses images once the click's permission has lapsed, which drawing the picture
-/// takes long enough to do.
 #[tauri::command]
 pub fn copy_image(bytes: Vec<u8>) -> Result<(), String> {
     if bytes.is_empty() || bytes.len() > 60 * 1024 * 1024 {
@@ -392,7 +367,6 @@ pub fn copy_image(bytes: Vec<u8>) -> Result<(), String> {
     }
     #[cfg(not(target_os = "macos"))]
     {
-        // On Linux the app itself serves what it put on the clipboard: the board stays open for later pastes.
         static BOARD: std::sync::Mutex<Option<arboard::Clipboard>> = std::sync::Mutex::new(None);
         let picture = image::load_from_memory_with_format(&bytes, image::ImageFormat::Png).map_err(|_| "이미지를 읽지 못했어요".to_string())?.into_rgba8();
         let (width, height) = picture.dimensions();
@@ -405,7 +379,6 @@ pub fn copy_image(bytes: Vec<u8>) -> Result<(), String> {
     }
 }
 
-/// Make a new project folder (main can start a project somewhere new). Only inside home.
 #[tauri::command]
 pub fn ensure_dir(path: String) -> Result<String, String> {
     let home = crate::engine::user_home().ok_or("홈 폴더를 찾지 못했어요")?;
@@ -418,7 +391,6 @@ pub fn ensure_dir(path: String) -> Result<String, String> {
     Ok(pb.display().to_string())
 }
 
-/// Save a picture the user asked for into ~/Downloads (a free name), and return its path.
 #[tauri::command]
 pub async fn save_download(bytes: Vec<u8>, name: String) -> Result<String, String> {
     if bytes.len() > 60 * 1024 * 1024 {
@@ -441,9 +413,6 @@ pub async fn save_download(bytes: Vec<u8>, name: String) -> Result<String, Strin
     Ok(path.to_string_lossy().into_owned())
 }
 
-/// One space's own view of the job logs, for btw and the side chat: a folder
-/// holding only that space's job and main-chat logs (hard links, so it costs no
-/// space and grows as the logs do), so they never read the other space's.
 #[tauri::command]
 pub async fn space_logs(app: tauri::AppHandle, space: String, ids: Vec<String>) -> Result<String, String> {
     tauri::async_runtime::spawn_blocking(move || {
@@ -453,7 +422,6 @@ pub async fn space_logs(app: tauri::AppHandle, space: String, ids: Vec<String>) 
         std::fs::create_dir_all(&dest).map_err(|e| e.to_string())?;
         let ok = |s: &str| Path::new(s).file_name().is_some_and(|n| n == s) && !s.contains("..") && !(cfg!(windows) && s.contains(':'));
         let mut keep: std::collections::HashSet<String> = ids.into_iter().filter(|s| ok(s)).collect();
-        // main chats of this space: captain-<space> and captain-<space>-<project>
         let sessions = data.join("sessions");
         if let Ok(dir) = std::fs::read_dir(&sessions) {
             for e in dir.flatten() {
@@ -471,14 +439,12 @@ pub async fn space_logs(app: tauri::AppHandle, space: String, ids: Vec<String>) 
             for f in files.flatten() {
                 let target = to.join(f.file_name());
                 if f.path().is_file() && !target.exists() {
-                    // a copy only if hard links aren't possible
                     if std::fs::hard_link(f.path(), &target).is_err() {
                         let _ = std::fs::copy(f.path(), &target);
                     }
                 }
             }
         }
-        // what isn't this space's (any more) goes
         if let Ok(dir) = std::fs::read_dir(&dest) {
             for e in dir.flatten() {
                 if !keep.contains(&e.file_name().to_string_lossy().to_string()) {

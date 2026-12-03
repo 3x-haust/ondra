@@ -1,5 +1,3 @@
-// One job: title and state, the transcript, whatever waits on you docked
-// above its own input, and the side panel (changes / files / terminal / web).
 import { feedbackCommands } from "../ui/Feedback";
 import { Fold } from "../ui/Fold";
 import { createEffect, createSignal, For, type JSX, on, onCleanup, onMount, Show, untrack } from "solid-js";
@@ -64,17 +62,11 @@ function MoreMenu(props: { id: string }) {
   );
 }
 
-/** The whole to-do list: done, now, next. Opens from its part of the tray line. */
 function TodoList(props: { t: Task }) {
   return <PlanList t={props.t} />;
 }
 
-/**
- * What goes on beside the conversation, as one line over the input ("변경 3파일 +18 −4 · 할 일 2/4 ·
- * pnpm dev 실행 중"): each part opens its own view, the to-do list right above the line.
- */
 function Tray(props: { t: Task; changes: boolean; made: number; bg: Shell[]; open: (tab: PanelTab) => void }) {
-  // each job's list stays open or shut as it was left (while the line redraws, and when the job is opened again)
   const [todos, setTodos] = kept(() => ofJob(props.t.id, "todos"), false);
   const diff = () => taskDiff(props.t);
   const plan = () => props.t.plan.length > 0 && props.t.status !== "done";
@@ -124,10 +116,7 @@ function Tray(props: { t: Task; changes: boolean; made: number; bg: Shell[]; ope
   );
 }
 
-/** Said while it worked: these go in, in order, when the work is done:
- *  one quiet line each, actions on hover (send now, edit, remove). */
 function Queued(props: { t: Task }) {
-  // a queued message is changed where it is: it keeps its place in line
   const [editing, setEditing] = createSignal<{ id: string; text: string } | null>(null);
   const save = () => {
     const e = editing();
@@ -135,18 +124,15 @@ function Queued(props: { t: Task }) {
     setEditing(null);
     if (props.t.queue?.some((q) => q.id === e.id)) editQueued(props.t.id, e.id, e.text);
   };
-  // it went in while being changed: the change goes to the composer instead of being lost
   createEffect(() => {
     const e = untrack(editing);
     if (e && !props.t.queue?.some((q) => q.id === e.id)) (setEditing(null), setDraft(e.text));
   });
-  // dragged by its handle, a message changes its place in line; the order is the one they go in
   const [dragging, setDragging] = createSignal<string | null>(null);
   let list!: HTMLDivElement;
   const drag = (e: PointerEvent, qid: string) => {
     if (e.button !== 0 || (props.t.queue?.length ?? 0) < 2) return;
     e.preventDefault();
-    // the window listens: the row is moved in the page as it goes, which would drop a capture on it
     setDragging(qid);
     const move = (ev: PointerEvent) => {
       const rows = [...list.querySelectorAll<HTMLElement>(":scope > .queued-row")];
@@ -232,7 +218,6 @@ function Queued(props: { t: Task }) {
     </div>
   );
 }
-/** put text back in this view's composer */
 function setDraft(text: string) {
   const el = inPane<HTMLTextAreaElement>(".view .dock textarea, .dock textarea");
   if (!el) return;
@@ -241,13 +226,9 @@ function setDraft(text: string) {
   el.focus();
 }
 
-/** The project crumb stays while there is room for it: when the title would be cut it first
- *  drops its badge ("acme /"), then goes away whole, and comes back as soon as the space the
- *  title doesn't need can hold it again. 0 = badge + name, 1 = name only, 2 = none. */
 function useCrumbFit(deps: () => unknown) {
   const [level, setLevel] = createSignal<0 | 1 | 2>(0);
   let head: HTMLElement | undefined;
-  /** the room the crumb takes at level 0 and 1 (kept from when it was last shown whole) */
   let full = 0;
   let text = 0;
   const check = () => {
@@ -265,7 +246,6 @@ function useCrumbFit(deps: () => unknown) {
       text = full - (badge ? badge.offsetWidth + (parseFloat(cs.columnGap) || 0) : 0);
     }
     if (!full) return;
-    // what the crumb could have without cutting the title: its own room, plus what is left over
     const cut = Math.max(0, title.scrollWidth - title.clientWidth - 1);
     const room = [full, text, 0][level()] + spacer.offsetWidth - cut;
     setLevel(full <= room ? 0 : text <= room ? 1 : 2);
@@ -273,7 +253,6 @@ function useCrumbFit(deps: () => unknown) {
   const later = () => requestAnimationFrame(check);
   const ro = new ResizeObserver(later);
   onCleanup(() => ro.disconnect());
-  // something in the header changed: measure again from the whole crumb (before the next paint)
   createEffect(on(deps, () => (setLevel(0), later()), { defer: true }));
   const ref = (el: HTMLElement) => {
     head = el;
@@ -283,7 +262,6 @@ function useCrumbFit(deps: () => unknown) {
   return [level, ref] as const;
 }
 
-/** /remember in a job: its project's memory, on the Mac the job runs on (that device's jobs read that one) */
 function remember(t: Task, text: string) {
   if (!t.host) return void addMemory(text, "project", { project: homeDir(t) });
   void farMemAdd(t.host, { task: t.id, text }).then(
@@ -294,25 +272,21 @@ function remember(t: Task, text: string) {
 
 export function TaskView(props: { id: string }) {
   const t = () => taskById(props.id);
-  // the panel shows the focused pane's tools: for a pane beside it, it isn't open
   const focused = usePaneFocused();
   const mine = () => panelOpen() && focused();
   return (
     <Show when={t()} fallback={<div class="pane-empty">{tr("삭제된 작업")}</div>}>
       {(task) => {
         const decision = () => decisionFor(task().id);
-        /** the question the input answers: one that takes words (an engine dialog's choices don't) */
         const answering = () => ((d) => (d && !d.ui ? d : undefined))(decision());
         const bg = () => task().shells.filter((s) => !s.endedAt && (s.background || task().status !== "running"));
         createEffect(on(() => task().unread, (u) => u && markRead(task().id)));
         const ready = () => task().worktree?.state === "open" && (task().status === "done" || task().status === "paused" || task().status === "failed");
         const diff = () => taskDiff(task());
         const openPanel = (tab: PanelTab) => showTool(tab);
-        // with the panel already open, show what matters for this job
         onMount(() => {
           const x = task();
           if (isAlive(`t:${x.id}`)) void rawStats(`t:${x.id}`);
-          // (first visit only: coming back shows the tab you left it on)
           if (!panelOpen() || !focused() || hadTab(x.id)) return;
           if (x.status === "done" && x.worktree?.state === "open" && panelTab() === "flow") showTool("changes");
           else if (x.browser && x.shot && x.status === "running" && panelTab() === "flow") showTool("browser");
@@ -320,7 +294,6 @@ export function TaskView(props: { id: string }) {
         void loadArtifacts(task().id);
         const strips = () => {
           const out: JSX.Element[] = [];
-          // its Mac is out of reach: say so, and that the work may well go on there
           const far = task().host;
           if (far && mirror.hosts[far]?.status !== "ok")
             out.push(
@@ -333,7 +306,6 @@ export function TaskView(props: { id: string }) {
             );
           if (task().status === "paused" && !discarded(task()))
             out.push(
-              // paused, it stays on the list until it goes on or is ended here
               <div class="strip paused-strip">
                 <Glyph t={task()} />
                 <b>{tr("일시정지")}</b>
@@ -342,8 +314,6 @@ export function TaskView(props: { id: string }) {
                 <button class="btn sm ghost" title={tr("이 작업을 여기서 끝내요")} onClick={() => finishTask(task().id)}>{tr("끝내기")}</button>
               </div>,
             );
-          // what it changed comes first and stays in sight in a short window (artifacts and background give way)
-          // its work went into a pull request: nothing to merge here; its folder goes by itself once the PR is merged
           const pr = prOf(task());
           if (ready() && pr)
             out.push(
@@ -353,8 +323,6 @@ export function TaskView(props: { id: string }) {
                 <span class="rest" />
               </div>,
             );
-          // what it changed (merging it is the job's to ask), the to-dos, what it made and what runs
-          // in the background, as one line
           const changes = !pr && task().worktree?.state === "open" && diff().files.length > 0 && !(mine() && panelTab() === "changes");
           const made = artifacts[task().id] ?? [];
           const shown = made.length && !(mine() && panelTab() === "artifacts") ? made.length : 0;
@@ -363,7 +331,6 @@ export function TaskView(props: { id: string }) {
           if (task().queue?.length) out.push(<Queued t={task()} />);
           return out.length ? out : undefined;
         };
-        /** the running call's verb, else the to-do it is on, else what it last said it was doing */
         const step = () => {
           const x = task();
           const cur = x.plan.find((p) => p.state === "now");
@@ -411,11 +378,9 @@ export function TaskView(props: { id: string }) {
               </Show>
               <IssueTag t={task()} />
             </nav>
-            {/* the state first */}
             <Show when={task().status === "done" && task().worktree?.state === "open"}>
               <span class="status-chip unmerged"><Glyph t={task()} />{tr("병합 필요")}</span>
             </Show>
-            {/* its changes were thrown away: the muted trash, 버림 · when it ended */}
             <Show when={discarded(task())}>
               <span class="status-chip discarded">
                 <Glyph t={task()} />
@@ -428,19 +393,15 @@ export function TaskView(props: { id: string }) {
               <span class="status-chip done">
                 <Icon name="check" size={12} />
                 {task().worktree?.state === "merged" ? tr("병합됨") : tr("완료")}
-                {/* "병합됨 · 방금": when it was merged (older tasks without mergedAt: when it finished) */}
                 <span class="faint" aria-hidden="true">·</span>
                 <span class="faint">{agoIn(endTime(task()))}</span>
               </span>
             </Show>
             <Show when={task().status !== "done" && !discarded(task())}>
               <span class={`status-chip ${task().status}`}>
-                {/* the same glyph as the task's row in the sidebar (실패: the red one) */}
                 <Show when={task().status === "running"} fallback={<Glyph t={task()} />}>
                   <StatusIcon t={task()} size="sm" />
                 </Show>
-                {/* working: what it does now and how far along it is, said once, here
-                    ("테스트 중 · 할 일 2/4 · 13분째"); the time goes first when the header is short */}
                 <Show when={task().status === "running"} fallback={tr(statusLabel[task().status])}>
                   <span class="chip-step" title={step()}>{step()}</span>
                   <Show when={task().plan.length}>
@@ -452,7 +413,6 @@ export function TaskView(props: { id: string }) {
                   <span class="faint chip-time" aria-hidden="true">·</span>
                   <span class="faint chip-time">{compact(workedMs(task(), now()))}</span>
                 </Show>
-                {/* "일시정지 · 6분 전": since it paused */}
                 <Show when={pausedAt(task())}>
                   {(at) => (
                     <>
@@ -463,7 +423,6 @@ export function TaskView(props: { id: string }) {
                 </Show>
               </span>
             </Show>
-            {/* what's left to check comes after the state; a merged task has nothing left to check */}
             <Show when={task().status === "done" && !discarded(task()) && task().worktree?.state !== "merged" && task().unverified?.length}>
               <span class="status-chip unverified" title={task().unverified!.join("\n")}>{tr("{n}개 확인 안 됨", { n: task().unverified!.length })}</span>
             </Show>
@@ -510,10 +469,8 @@ export function TaskView(props: { id: string }) {
                   branch={task().worktree?.state === "open" ? task().worktree!.branch : undefined}
                 />}
                   files={() => listFiles(task().host, expand(task().cwd)).catch(() => [])}
-                  // another device's job reads attachments there: they are sent over first
                   upload={task().host ? (f) => sendFiles(task().host!, f) : undefined}
                   commands={[
-                    // the same names as Main's list: verbs for what opens, then this task's own actions
                     btwCommand(() => `task:${task().id}`),
                     ...feedbackCommands(),
                     { name: "side", desc: tr("사이드 채팅 열기"), keys: shortcutHint("side"), icon: "message", run: (a) => (showTool("side"), a.trim() && void sendSide(`task:${task().id}`, a)) },
@@ -522,7 +479,6 @@ export function TaskView(props: { id: string }) {
                     { name: "files", desc: tr("파일 열기|panel"), keys: shortcutHint("files"), icon: "file", run: () => showTool("files") },
                     { name: "terminal", desc: tr("터미널 열기"), keys: shortcutHint("terminal"), icon: "shell", run: () => showTool("terminal") },
                     { name: "browser", desc: tr("브라우저 열기"), keys: shortcutHint("browser"), icon: "globe", run: () => showTool("browser") },
-                    // what the task's state allows, as in its ⋯ menu
                     ...(task().status === "running" || task().status === "waiting" ? [{ name: "pause", desc: tr("일시정지|action"), icon: "pause", run: () => stopTask(task().id) }] : []),
                     ...(task().status === "paused" ? [{ name: "resume", desc: tr("다시 시작"), icon: "play", run: () => resumeTask(task().id) }] : []),
                     ...(task().status === "failed" ? [{ name: "retry", desc: tr("다시 시도"), icon: "play", run: () => resumeTask(task().id) }] : []),
@@ -540,7 +496,6 @@ export function TaskView(props: { id: string }) {
                   ]}
                   placeholder={answering() ? tr("다른 답 입력") : task().status === "running" ? tr("작업 중에 말하기") : task().status === "queued" || task().status === "waiting" ? tr("메시지 보내기|input") : tr("이어서 말하기")}
                   left={<PermissionPicker value={task().permission ?? "auto"} onChange={(p) => void setTaskPermission(task().id, p)} />}
-                  // a question waiting: what is typed here is the answer to it (the card's "다른 답")
                   onSend={(m, picked) => {
                     void rememberPickedFiles("task", task().id, picked);
                     return answering() ? void decide(answering()!.id, m) : tell(task().id, m, { now: true });
@@ -569,7 +524,6 @@ export function TaskView(props: { id: string }) {
           </>
         );
         return (
-          // a job of another device: the pictures in its thread come from there
           <HostCtx.Provider value={() => task().host}>
             <div class="view task-view">
               {head}

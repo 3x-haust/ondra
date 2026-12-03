@@ -1,12 +1,3 @@
-// Live device screens and input.
-//
-// iOS: `ondra-simhelper` (src-tauri/helpers/simhelper.swift) reads the simulator's
-// framebuffer and sends JPEG frames only when the screen changes; a second, long-lived
-// helper per simulator injects touches, buttons and keys through SimulatorKit's HID
-// client. Android: `adb exec-out screencap` in a loop, and `adb shell input`.
-//
-// Frames go to the page over a Tauri channel as raw bytes; an empty frame means the
-// stream ended (the page then falls back to screenshots).
 use std::{
     collections::HashMap,
     io::{BufRead, BufReader, Read, Write},
@@ -29,7 +20,6 @@ const TRIPLE: &str = if cfg!(target_arch = "aarch64") { "aarch64-apple-darwin" }
 #[cfg(not(target_os = "macos"))]
 fn simhelper() -> Result<PathBuf, String> { Err("iOS 시뮬레이터는 macOS에서만 쓸 수 있어요".into()) }
 
-/// The bundled helper; in development also straight from src-tauri/binaries.
 #[cfg(target_os = "macos")]
 fn simhelper() -> Result<PathBuf, String> {
     crate::tools::sidecar("ondra-simhelper")
@@ -45,11 +35,8 @@ fn kill(mut c: Child) {
     let _ = c.wait();
 }
 
-// ───────────── screen streams
-
 enum Stream {
     Proc(Child),
-    /// Android: stop flag, and "the user just touched it" (back to full speed)
     Flag(Arc<AtomicBool>, Arc<AtomicBool>),
 }
 fn streams() -> &'static Mutex<HashMap<u64, Stream>> {
@@ -67,8 +54,6 @@ fn end_stream(token: u64) {
     }
 }
 
-/// Start sending a device's screen to `on_frame`. Returns a token for `device_stream_stop`.
-/// `max` caps the longest side in pixels (iOS); `fps` caps the frame rate.
 #[tauri::command]
 pub async fn device_stream(platform: String, id: String, serial: Option<String>, max: u32, fps: u32, on_frame: Channel<InvokeResponseBody>) -> Result<u64, String> {
     let token = NEXT.fetch_add(1, Ordering::Relaxed);
@@ -110,14 +95,10 @@ pub async fn device_stream(platform: String, id: String, serial: Option<String>,
         let every = Duration::from_millis(1000 / fps as u64);
         std::thread::spawn(move || {
             let mut fails = 0;
-            // every screencap costs the emulator a PNG encode of the whole screen: when
-            // the picture stops changing, look once a second; a change or a touch from
-            // the page brings it back to full speed
             let mut last: Vec<u8> = vec![];
             let mut same = 0u32;
             while !stop.load(Ordering::Relaxed) {
                 let t = Instant::now();
-                // PNG straight from the device: no temp file, no extra copy
                 let o = crate::engine::background_command(adb()).args(["-s", &serial, "exec-out", "screencap", "-p"]).stdin(Stdio::null()).stderr(Stdio::null()).output();
                 match o {
                     Ok(o) if o.status.success() && o.stdout.len() > 8 => {
@@ -127,7 +108,6 @@ pub async fn device_stream(platform: String, id: String, serial: Option<String>,
                         } else {
                             same = 0;
                             last = o.stdout.clone();
-                            // unchanged frames aren't sent: the page would decode the same picture again
                             if stop.load(Ordering::Relaxed) || on_frame.send(InvokeResponseBody::Raw(o.stdout)).is_err() {
                                 break;
                             }
@@ -141,7 +121,6 @@ pub async fn device_stream(platform: String, id: String, serial: Option<String>,
                     }
                 }
                 let mut wait = if same >= 3 { Duration::from_secs(1) } else { every };
-                // sleep in short steps so a touch or a stop is noticed at once
                 while t.elapsed() < wait && !stop.load(Ordering::Relaxed) {
                     if poke.swap(false, Ordering::Relaxed) {
                         same = 0;
@@ -165,16 +144,12 @@ pub fn device_stream_stop(token: u64) {
     end_stream(token);
 }
 
-/// The user touched the device: an Android stream that slowed down on a still
-/// screen goes back to full speed.
 #[tauri::command]
 pub fn device_stream_poke(token: u64) {
     if let Some(Stream::Flag(_, poke)) = streams().lock().ok().as_ref().and_then(|m| m.get(&token)) {
         poke.store(true, Ordering::Relaxed);
     }
 }
-
-// ───────────── iOS input: one touch helper per simulator, kept open
 
 struct Touch {
     child: Child,
@@ -185,7 +160,6 @@ fn touches() -> &'static Mutex<HashMap<String, Touch>> {
     T.get_or_init(Default::default)
 }
 
-/// Start the helper and wait for its "ready" line: frames written before it are lost.
 fn spawn_touch(id: &str) -> Result<Touch, String> {
     let mut child = Command::new(simhelper()?)
         .args(["touch", id])
@@ -204,7 +178,6 @@ fn spawn_touch(id: &str) -> Result<Touch, String> {
         let _ = tx.send(if ok { Ok(()) } else { Err("입력 도우미가 멈췄어요".into()) });
     });
     std::thread::spawn(move || {
-        // the helper's last error, if it quits before it's ready
         let mut last = String::new();
         for l in BufReader::new(err).lines().map_while(Result::ok) {
             if l.starts_with("error:") {
@@ -231,7 +204,6 @@ fn spawn_touch(id: &str) -> Result<Touch, String> {
     }
 }
 
-/// Write frames to the simulator's touch helper, starting (or restarting) it as needed.
 fn touch_send(id: &str, frames: &[Vec<u8>]) -> Result<(), String> {
     let mut map = touches().lock().map_err(|e| e.to_string())?;
     for attempt in 0..2 {
@@ -273,14 +245,11 @@ fn key_frame(mods: u8, usage: u32) -> Vec<u8> {
     v
 }
 
-/// Start the input helper ahead of the first touch, so that one isn't late.
 #[tauri::command]
 pub async fn device_input_warm(id: String) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || touch_send(&id, &[])).await.map_err(|e| e.to_string())?
 }
 
-/// One step of a live touch on an iOS simulator: "down" | "move" | "up", x/y as 0..1.
-/// The page sends them one after another (it waits for each), so they stay in order.
 #[tauri::command]
 pub async fn device_touch(id: String, phase: String, x: f64, y: f64) -> Result<(), String> {
     let kind = match phase.as_str() {
@@ -292,7 +261,6 @@ pub async fn device_touch(id: String, phase: String, x: f64, y: f64) -> Result<(
     tauri::async_runtime::spawn_blocking(move || touch_send(&id, &[coord(kind, x, y)])).await.map_err(|e| e.to_string())?
 }
 
-/// Stop the simulator's input helper (the page closed the device).
 #[tauri::command]
 pub fn device_release(id: String) {
     let t = touches().lock().ok().and_then(|mut m| m.remove(&id));
@@ -301,7 +269,6 @@ pub fn device_release(id: String) {
     }
 }
 
-/// HID keyboard usage (page 7) for a physical key (KeyboardEvent.code).
 fn hid_code(code: &str) -> Option<u32> {
     if let Some(c) = code.strip_prefix("Key").filter(|c| c.len() == 1).and_then(|c| c.chars().next()).filter(char::is_ascii_uppercase) {
         return Some(0x04 + (c as u32 - 'A' as u32));
@@ -335,7 +302,6 @@ fn hid_code(code: &str) -> Option<u32> {
     })
 }
 
-/// Text goes through the simulator's pasteboard and ⌘V, so any language works.
 fn ios_paste(id: &str, text: &str) -> Result<(), String> {
     let mut c = Command::new("xcrun").args(["simctl", "pbcopy", id]).stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().map_err(|e| e.to_string())?;
     if let Some(mut i) = c.stdin.take() {
@@ -344,8 +310,6 @@ fn ios_paste(id: &str, text: &str) -> Result<(), String> {
     if !c.wait().map(|s| s.success()).unwrap_or(false) {
         return Err("글자를 못 보냈어요".into());
     }
-    // pbcopy exiting doesn't mean the device has it yet (and some Xcode/runtime pairs
-    // drop it): wait until the device's pasteboard shows the text, then press ⌘V
     let t = Instant::now();
     loop {
         let now = super::out(Command::new("xcrun").args(["simctl", "pbpaste", id])).unwrap_or_default();
@@ -360,7 +324,6 @@ fn ios_paste(id: &str, text: &str) -> Result<(), String> {
     touch_send(id, &[key_frame(0x08, 0x19)])
 }
 
-/// tap / swipe / text / home / back / enter on an iOS simulator.
 pub fn ios_input(id: &str, action: &str, (x, y, x2, y2): (f64, f64, f64, f64), text: Option<String>) -> Result<(), String> {
     match action {
         "tap" => {
@@ -369,7 +332,6 @@ pub fn ios_input(id: &str, action: &str, (x, y, x2, y2): (f64, f64, f64, f64), t
             touch_send(id, &[coord(3, x, y)])
         }
         "swipe" | "back" => {
-            // back: a swipe in from the left edge
             let (x, y, x2, y2) = if action == "back" { (0.005, 0.5, 0.7, 0.5) } else { (x, y, x2, y2) };
             touch_send(id, &[coord(1, x, y)])?;
             for i in 1..=12 {
@@ -380,17 +342,12 @@ pub fn ios_input(id: &str, action: &str, (x, y, x2, y2): (f64, f64, f64, f64), t
             touch_send(id, &[coord(3, x2, y2)])
         }
         "text" => ios_paste(id, &text.unwrap_or_default()),
-        // consumer-page Menu: the legacy home button does nothing on Face ID phones (iOS 26)
         "home" => touch_send(id, &[words(4, 0x0C, 0x40)]),
         "enter" => touch_send(id, &[key_frame(0, 0x28)]),
         _ => Err("모르는 조작이에요".into()),
     }
 }
 
-/// One key typed on the computer while the device screen has focus: KeyboardEvent's
-/// `key` (a character or a name like "Enter") and `code` (the physical key).
-/// iOS gets the physical key, like a hardware keyboard, so the device's own input
-/// source (Korean, English, ...) decides what it types.
 #[tauri::command]
 pub async fn device_key(platform: String, id: String, serial: Option<String>, key: String, code: String, shift: bool) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || {
@@ -428,15 +385,11 @@ pub async fn device_key(platform: String, id: String, serial: Option<String>, ke
     .map_err(|e| e.to_string())?
 }
 
-// ───────────── toolbar: keyboard, rotation, screenshot, recording
-
 fn state() -> &'static Mutex<HashMap<String, (bool, u8)>> {
-    // per device: software keyboard shown, rotation step
     static S: OnceLock<Mutex<HashMap<String, (bool, u8)>>> = OnceLock::new();
     S.get_or_init(Default::default)
 }
 
-/// Show or hide the simulator's on-screen keyboard. Returns whether it is now shown.
 #[tauri::command]
 pub async fn device_keyboard(id: String) -> Result<bool, String> {
     tauri::async_runtime::spawn_blocking(move || {
@@ -454,19 +407,15 @@ pub async fn device_keyboard(id: String) -> Result<bool, String> {
     .map_err(|e| e.to_string())?
 }
 
-/// Whether the device was turned to landscape from here.
 pub fn landscape(id: &str) -> bool {
     state().lock().map(|m| m.get(id).map(|s| s.1 == 1).unwrap_or(false)).unwrap_or(false)
 }
 
-/// Whether the device is turned to landscape (from here), for a page that just opened.
 #[tauri::command]
 pub fn device_landscape(id: String) -> bool {
     landscape(&id)
 }
 
-/// Turn the device a quarter: portrait ↔ landscape. Returns true when it is now landscape.
-/// (An iOS simulator's framebuffer stays portrait; the page turns the picture.)
 #[tauri::command]
 pub async fn device_rotate(platform: String, id: String, serial: Option<String>) -> Result<bool, String> {
     tauri::async_runtime::spawn_blocking(move || {
@@ -495,7 +444,6 @@ pub async fn device_rotate(platform: String, id: String, serial: Option<String>)
     .map_err(|e| e.to_string())?
 }
 
-/// ~/Desktop/<name> <date time>.<ext>, like Simulator's own screenshots.
 fn desktop_file(name: &str, ext: &str) -> PathBuf {
     let home = crate::engine::home();
     let dir = [home.join("Desktop"), home.clone()].into_iter().find(|d| d.is_dir()).unwrap_or(home);
@@ -504,7 +452,6 @@ fn desktop_file(name: &str, ext: &str) -> PathBuf {
     dir.join(format!("{safe} {stamp}.{ext}"))
 }
 
-/// Save a full-size screenshot to the Desktop. Returns its path.
 #[tauri::command]
 pub async fn device_screenshot(platform: String, id: String, serial: Option<String>, name: String) -> Result<String, String> {
     tauri::async_runtime::spawn_blocking(move || {
@@ -536,13 +483,11 @@ fn recs() -> &'static Mutex<HashMap<String, Rec>> {
     R.get_or_init(Default::default)
 }
 
-/// Start or stop recording the screen. Returns the saved file when it stops, "" when it starts.
 #[tauri::command]
 pub async fn device_record(platform: String, id: String, serial: Option<String>, name: String) -> Result<String, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let running = recs().lock().ok().and_then(|mut m| m.remove(&id));
         if let Some(mut r) = running {
-            // stop: SIGINT lets the recorder finish the file
             if let Some(s) = &r.serial {
                 let _ = run(crate::engine::background_command(adb()).args(["-s", s, "shell", "pkill", "-INT", "screenrecord"]));
             } else {
@@ -588,7 +533,6 @@ pub async fn device_record(platform: String, id: String, serial: Option<String>,
     .map_err(|e| e.to_string())?
 }
 
-/// Ids of devices being recorded right now (the page shows a stop button for them).
 #[tauri::command]
 pub fn device_recording() -> Vec<String> {
     recs().lock().map(|m| m.keys().cloned().collect()).unwrap_or_default()

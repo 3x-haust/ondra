@@ -8,11 +8,8 @@ const bundledSkills = import.meta.glob<string>("../../skills/*/SKILL.md", { quer
 const flat = (s: string) => s.replace(/\s+/g, " ");
 const user = (text: string, by?: string): Entry => ({ id: text, at: 0, kind: "user", text, ...(by ? { by } : {}) });
 
-// Seen in the DEXA, wallpaper, Orbit and mockup jobs (2026-11-12–14): checks grew past what was asked
 describe("checks that fit what the user asked", () => {
   it("hands main what the user picked on a job's own card", () => {
-    // "이번 불충분 결과로 종료" was picked on the job's card; main never saw it and
-    // started the same verification again, writing "the user didn't ask to stop"
     const ask = "DEXA 검증을 이어가라";
     const said = toFork({
       ask,

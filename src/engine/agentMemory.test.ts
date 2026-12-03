@@ -26,7 +26,6 @@ describe("the agent's own memory", () => {
   it("what someone said in one channel is used only in that channel; lessons everywhere", () => {
     applyDigest('[{"kind":"person","who":"11","text":"이직 고민 중"},{"kind":"place","text":"취업 고민 나누는 방"},{"kind":"lesson","text":"정정은 짧게"}]', { channel: "a", dm: false, people: { "11": "민수" } });
     applyDigest('[{"kind":"person","who":"11","text":"게임 좋아함"}]', { channel: "b", dm: false, people: { "11": "민수" } });
-    // two cards for the same person, one per channel
     expect(state.agentNotes!.filter((n) => n.kind === "person")).toHaveLength(2);
     const inA = memoryLines({ speaker: "11", channel: "a", dm: false });
     const inB = memoryLines({ speaker: "11", channel: "b", dm: false });
@@ -36,10 +35,8 @@ describe("the agent's own memory", () => {
     expect(inB).toContain("게임");
     expect(inB).not.toContain("이직");
     expect(inB).not.toContain("취업");
-    // only around, not speaking: the same
     expect(memoryLines({ speaker: "22", people: ["11"], channel: "b", dm: false })).not.toContain("이직");
     for (const l of [inA, inB]) expect(l).toContain("교훈: 정정은 짧게");
-    // the pass over channel b's talk doesn't see what is known from a
     const p = digestPrompt(agent, [{ who: "11", name: "민수", text: "ㅎㅇ" }], { channel: "b", dm: false });
     expect(p).toContain("게임");
     expect(p).not.toContain("이직");
@@ -62,10 +59,8 @@ describe("the agent's own memory", () => {
     ]);
     expect(memoryLines({ speaker: "11", channel: "c1", dm: false })).toBe("");
     expect(memoryLines({ speaker: "11", channel: "dm11", dm: true })).toContain("DM에서 한 얘기");
-    // the next pass in that DM binds the card to it
     applyDigest('[{"kind":"person","who":"11","text":"DM에서 한 얘기, 고양이 키움"}]', { channel: "dm11", dm: true, people: { "11": "민수" } });
     expect(state.agentNotes!.find((n) => n.id === "d")).toMatchObject({ channel: "dm11", text: "DM에서 한 얘기, 고양이 키움" });
-    // a new card in a channel doesn't take in the one of unknown origin
     applyDigest('[{"kind":"person","who":"11","text":"새 카드"}]', { channel: "c1", dm: false, people: { "11": "민수" } });
     expect(state.agentNotes!.find((n) => n.id === "p")!.text).toBe("어디서 했는지 모를 얘기");
     expect(memoryLines({ speaker: "11", channel: "c1", dm: false })).toBe("- 민수: 새 카드");

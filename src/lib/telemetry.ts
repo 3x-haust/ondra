@@ -1,27 +1,13 @@
-// Anonymous usage numbers and private feedback, sent to PostHog: the only place anything leaves for
-// it, and docs/TELEMETRY.md lists all of it. Anonymous by construction: an event is one of SHAPES and
-// each property a number, a boolean or a member of a named set, so what was asked, a title, a file or
-// a folder has no shape to travel in (vet() refuses the rest at runtime). The person is a random id
-// this copy of the app made for itself. Three things carry words: an uncaught error and a failed job's
-// error (both redacted and cut), and feedback, which the user writes and sends.
-// Settings › 일반 turns the numbers off; feedback goes only when the user presses Send.
 import { logWarn, redact } from "./log";
 
-/** The project's write-only key, given at build time (VITE_POSTHOG_KEY in `.env`): a build without
- * one, such as a fork's, sends nothing. It is still inside the shipped app, so it is no secret. */
 const KEY: string = import.meta.env.VITE_POSTHOG_KEY ?? "";
 const HOST = "https://us.i.posthog.com";
-/** The API survey that feedback lands in (PostHog › Surveys; VITE_POSTHOG_SURVEY). */
 const SURVEY: string = import.meta.env.VITE_POSTHOG_SURVEY ?? "";
-/** This build can report numbers (Settings shows the switch). */
 export const canTrack = !!KEY;
-/** This build can send feedback to the maintainers; otherwise it is filed as an issue. */
 export const canSendFeedback = !!KEY && !!SURVEY;
-/** asked here, not taken from lib/native: counting must work the same whatever a test puts in native's place */
 const inTauri = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 const ID = "ondra.telemetry.id";
 
-// ───────────────────────── what may be sent ─────────────────────────
 export const VIEWS = ["main", "task", "board", "devices", "memory", "results", "changes", "settings", "agent"] as const;
 export const PANEL_TABS = ["new", "flow", "side", "artifacts", "changes", "pr", "files", "terminal", "browser", "overview", "preview", "reverse", "issues"] as const;
 export const KINDS = ["job", "subagent", "review", "answer"] as const;
@@ -36,7 +22,6 @@ export const COMMANDS = ["feedback", "btw", "side", "flow", "changes", "files", 
 const WHERE = ["main", "task"] as const;
 
 type In<T extends readonly string[]> = T[number];
-/** What every job event says about the job. */
 export interface Job {
   kind: In<typeof KINDS>;
   provider: In<typeof PROVIDERS>;
@@ -47,7 +32,6 @@ export interface Job {
 }
 export interface Events {
   app_launched: { first_launch: boolean; onboarded: boolean };
-  /** whole minutes the window was in front, sent every five */
   app_active: { minutes: number };
   settings_snapshot: {
     spaces_n: number; accounts_n: number; tasks_n: number; memories_n: number; skills_n: number;
@@ -71,7 +55,6 @@ export interface Events {
   telemetry_off: Record<string, never>;
 }
 type EventName = keyof Events;
-/** where the events are listed for people (a test keeps it complete) */
 export const EVENTS_DOC = "docs/TELEMETRY.md";
 type Kind = "number" | "boolean" | readonly string[];
 
@@ -102,7 +85,6 @@ export const SHAPES: { [K in EventName]: Record<keyof Events[K], Kind> } = {
 };
 
 const own = (o: object, k: string) => Object.prototype.hasOwnProperty.call(o, k);
-/** Why an event may not go (null = it may): every field present, nothing extra, each the kind its shape names. */
 export function vet(name: string, props: unknown): string | null {
   if (!own(SHAPES, name)) return `unknown event ${name}`;
   const shape = SHAPES[name as EventName] as Record<string, Kind>;
@@ -117,8 +99,6 @@ export function vet(name: string, props: unknown): string | null {
   return null;
 }
 
-// ───────────────────────── open-ended names → closed sets ─────────────────────────
-/** A value when the set has it, else the fallback: a setting written by a newer version never breaks an event. */
 export const pick = <T extends readonly string[]>(set: T, v: unknown, fallback: T[number]): T[number] => (typeof v === "string" && set.includes(v) ? v : fallback);
 
 const FAMILY: [RegExp, In<typeof MODELS>][] = [
@@ -127,7 +107,6 @@ const FAMILY: [RegExp, In<typeof MODELS>][] = [
   [/gemini.*pro/, "gemini-pro"], [/gemini.*flash/, "gemini-flash"], [/gemini/, "gemini"],
   [/grok/, "grok"], [/deepseek/, "deepseek"], [/qwen/, "qwen"], [/llama/, "llama"], [/mistral|codestral|devstral/, "mistral"], [/kimi|moonshot/, "kimi"], [/glm/, "glm"],
 ];
-/** "anthropic/claude-opus-5-5" → its provider and its family. A model the app doesn't know (a local one's own name) is "other". */
 export function modelOf(id: string | undefined): { provider: In<typeof PROVIDERS>; model: In<typeof MODELS> } {
   const [head, ...rest] = (id ?? "").toLowerCase().split("/");
   if (!rest.length) return { provider: "none", model: "none" };
@@ -145,10 +124,8 @@ const FAULT: [RegExp, In<typeof FAULTS>][] = [
   [/bad request|\b400\b|invalid_request/i, "refused"],
   [/exit|종료|terminated|killed|signal/i, "engine_exit"],
 ];
-/** A failed job's error, filed under why. `unknown` climbing is the signal to add a name. */
 export const faultOf = (message: string | undefined): In<typeof FAULTS> => FAULT.find(([re]) => re.test(message ?? ""))?.[1] ?? "unknown";
 
-// ───────────────────────── sending ─────────────────────────
 interface Sent {
   event: string;
   properties: Record<string, unknown>;
@@ -157,15 +134,12 @@ interface Sent {
 const QUEUE_MAX = 200;
 const queue: Sent[] = [];
 let timer: ReturnType<typeof setTimeout> | undefined;
-// off until the launch says whether the user left the numbers on
 let on = () => false;
 let common: Record<string, unknown> = {};
 let person: Record<string, unknown> = {};
 
-/** Only the installed app reports: not a dev build, the fixture, a plain browser, a test or a build without the key. */
 const live = () => canTrack && inTauri && !import.meta.env.DEV && !location.search.includes("fixture");
 
-/** A UUIDv7 (time first), the form PostHog's sessions take. */
 export function uuid7(now = Date.now()): string {
   const b = crypto.getRandomValues(new Uint8Array(16));
   for (let i = 0; i < 6; i++) b[i] = Math.floor(now / 2 ** (8 * (5 - i))) % 256;
@@ -175,7 +149,6 @@ export function uuid7(now = Date.now()): string {
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
 }
 
-/** A random id kept on this Mac: this copy of the app, never who uses it. `first`: it was made just now. */
 export function installId(store: Pick<Storage, "getItem" | "setItem"> = localStorage): { id: string; first: boolean } {
   try {
     const had = store.getItem(ID);
@@ -188,8 +161,6 @@ export function installId(store: Pick<Storage, "getItem" | "setItem"> = localSto
   }
 }
 
-/** One event as PostHog takes it. The person is this copy of the app: active users, retention and every
- * breakdown are counted from persons, and the server drops the IP (a project setting). */
 export function shape(event: string, props: Record<string, unknown>, id: string, at = new Date()): Sent {
   return { event, properties: { ...common, ...(event === "app_launched" ? person : {}), ...props, distinct_id: id, $process_person_profile: true }, timestamp: at.toISOString() };
 }
@@ -200,7 +171,6 @@ const post = (batch: Sent[]) =>
   });
 
 let sending = false;
-/** Send what waits. What can't be sent waits for the next try (bounded), and never holds the app up. */
 export async function flushTelemetry() {
   clearTimeout(timer);
   timer = undefined;
@@ -226,21 +196,18 @@ function enqueue(event: string, props: Record<string, unknown>) {
   else timer ??= setTimeout(() => void flushTelemetry(), 10_000);
 }
 
-/** Count something that happened: refused unless it is exactly what its shape says. */
 export function track<K extends EventName>(name: K, props: Events[K]) {
   const wrong = vet(name, props);
   if (wrong) return refused(wrong);
   enqueue(name, props as Record<string, unknown>);
 }
 
-/** A failed job: why (a named bucket), with the error's own words beside it, redacted and cut. */
 export function jobFailed(props: Events["job_failed"], message: string | undefined) {
   const wrong = vet("job_failed", props);
   if (wrong) return refused(wrong);
   enqueue("job_failed", { ...props, message: tidy(message ?? "", 200) });
 }
 
-/** A refusal is a hole in the numbers: it goes out as a fault, so a schema behind the app shows up. */
 function refused(why: string) {
   logWarn("telemetry", `refused: ${why}`);
   const e = new Error(why);
@@ -250,12 +217,10 @@ function refused(why: string) {
 }
 
 const tidy = (s: string, max = 300) => redact(s).replace(/\s+/g, " ").trim().slice(0, max);
-/** A stack as file names and lines: no folder, no query. */
 export const frames = (stack: string) =>
   stack.split("\n").map((l) => /^\s*(?:at\s+)?(?:([^\s@(]+)\s*[@(]\s*)?(?:[^\s()]*\/)?([^/\s():?]+)(?:\?[^:\s]*)?:(\d+):(\d+)\)?\s*$/.exec(l)).filter((m) => !!m).slice(0, 12).map((m) => ({ platform: "custom", lang: "javascript", function: m[1] || "?", filename: m[2], lineno: Number(m[3]), colno: Number(m[4]) }));
 
 const spent = new Map<string, number>();
-/** An error nobody caught, in the shape PostHog's error tracking reads. A few of each site a launch. */
 export function fault(error: unknown, site: "ui" | "promise" | "telemetry", handled = true) {
   const n = spent.get(site) ?? 0;
   if (n >= 5) return;
@@ -264,15 +229,12 @@ export function fault(error: unknown, site: "ui" | "promise" | "telemetry", hand
   enqueue("$exception", { site, $exception_list: [{ type: tidy(err?.name ?? "Error", 80), value: tidy(String(err?.message ?? error ?? "unknown")), mechanism: { handled, synthetic: false }, stacktrace: { type: "raw", frames: err?.stack ? frames(err.stack) : [] } }] });
 }
 
-/** At launch: what every event carries, whether the user left the numbers on, and the watching that needs
- * no caller (time in front, uncaught errors). Returns whether this is the install's first launch. */
 export function startTelemetry(o: { version: string; os: string; lang: string; enabled: () => boolean }): { first: boolean } {
   on = o.enabled;
   const os_version = o.os.replace(/^macOS\s*/, "");
   common = { $lib: "ondra", $lib_version: o.version, app_version: o.version, os: "macos", os_version, lang: o.lang, $session_id: uuid7() };
   person = { $set: { app_version: o.version, os: "macos", os_version, lang: o.lang }, $set_once: { first_seen: new Date().toISOString(), first_version: o.version } };
   const { first } = live() ? installId() : { first: false };
-  // minutes in front: counted while the window has focus, sent every five (a crash costs five, not the day)
   let minutes = 0;
   const active = () => minutes && (track("app_active", { minutes }), (minutes = 0));
   setInterval(() => document.hasFocus() && ++minutes >= 5 && active(), 60_000);
@@ -283,10 +245,6 @@ export function startTelemetry(o: { version: string; os: string; lang: string; e
   return { first };
 }
 
-/**
- * Feedback the user wrote and sent, read only by Ondra's maintainers (a PostHog survey answer).
- * Sent whether or not the numbers are on: pressing Send is the consent. Rejects when it didn't arrive.
- */
 export function sendFeedback(text: string, o: { version: string; os: string; where: string; logs?: string }) {
   if (!canSendFeedback) return Promise.reject(new Error("NO_KEY"));
   if (!inTauri) return Promise.resolve();

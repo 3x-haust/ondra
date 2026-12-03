@@ -1,6 +1,3 @@
-//! Per-provider DPAPI items. models.json contains only an engine `!command` reference.
-//! Windows PowerShell's ProtectedData and the native writer both use CurrentUser scope
-//! and the same public purpose string. No key is passed on a command line or inherited by jobs.
 use crate::winvault;
 use sha2::{Digest, Sha256};
 use std::{io, path::PathBuf};
@@ -47,7 +44,6 @@ pub fn secret_delete(service: &str, account: &str) {
 fn powershell() -> Result<String, String> {
     use windows_sys::Win32::System::SystemInformation::GetSystemDirectoryW;
     let mut buf = [0u16; 260];
-    // Ask Windows, not the engine's PATH or current directory (the project's files).
     let n = unsafe { GetSystemDirectoryW(buf.as_mut_ptr(), buf.len() as u32) } as usize;
     if n == 0 || n >= buf.len() {
         return Err("Windows 시스템 폴더를 찾을 수 없어요".into());
@@ -69,8 +65,6 @@ pub fn secret_ref(service: &str, account: &str) -> Result<String, String> {
     let purpose = purpose(service, account);
     let file = name(&purpose);
     let folder = winvault::FOLDER;
-    // No shell expansions ($, %, backticks) in the command: the engine can use cmd or Git Bash.
-    // UTF-8 to the pipe regardless of the active Windows code page, without a newline or BOM.
     Ok(format!(
         r#"!{exe} -NoProfile -NonInteractive -Command "Add-Type -AssemblyName System.Security; [Console]::OutputEncoding=[Text.UTF8Encoding]::new(0); [Console]::Write([Text.Encoding]::UTF8.GetString([Security.Cryptography.ProtectedData]::Unprotect([IO.File]::ReadAllBytes([IO.Path]::Combine([Environment]::GetFolderPath('LocalApplicationData'),'{folder}','{file}')),[Text.Encoding]::UTF8.GetBytes('{purpose}'),'CurrentUser')))""#
     ))

@@ -1,8 +1,3 @@
-/* Compact shapes (compact rows, quiet status dots, pill tabs, a calm
-   composer) with Ondra's blue as the one accent. Loaded last; motion lives at
-   the bottom and switches off for reduced motion. */
-
-/* ───────────── left: main + one row per job ───────────── */
 .sidebar {
   border-right: 1px solid var(--line);
 }
@@ -68,7 +63,6 @@
   opacity: 1;
 }
 
-/* status dot: 9px, colour = state */
 .sb-dot {
   position: relative;
   flex: none;
@@ -215,7 +209,6 @@
   color: var(--ink-4);
 }
 
-/* segmented spaces: a quiet track */
 .space-seg {
   margin: 0 var(--s-8) var(--s-8);
   padding: 2px;
@@ -229,10 +222,8 @@
   transition: background-color var(--dur) var(--ease), color var(--dur) var(--ease), box-shadow var(--dur) var(--ease);
 }
 
-/* ───────────── right: tabs in the top bar ───────────── */
 .panel {
   width: var(--job-w, 560px);
-  /* the job beside it keeps room for its title and composer */
   min-width: min(400px, calc(100vw - 460px));
   max-width: calc(100vw - 460px);
   background: var(--bg);
@@ -322,7 +313,6 @@
   height: 100%;
 }
 
-/* ───────────── composer, messages ───────────── */
 .composer {
   border-color: var(--line);
   border-radius: var(--r-2xl);
@@ -337,7 +327,6 @@
   padding: var(--s-14) var(--s-16) var(--s-4);
   min-height: 48px;
 }
-/* a /command that will run, in its own colour: the input's words go clear and a copy over it draws them */
 .composer textarea.has-cmd,
 .composer textarea.has-cmd::selection {
   color: transparent;
@@ -371,7 +360,6 @@
   font-size: var(--fs-md);
 }
 
-/* permission picker */
 .perm-chip .icon {
   color: var(--ink-3);
 }
@@ -425,7 +413,6 @@
   font-size: var(--fs-xs);
 }
 
-/* what a turn cost, kept in the chat */
 .usage-line {
   display: flex;
   flex-wrap: wrap;
@@ -463,7 +450,6 @@
   color: var(--ink-4);
 }
 
-/* graph colours on the new state tokens */
 .g-lines path.live {
   stroke: var(--live);
 }
@@ -484,7 +470,6 @@
   color: var(--warn-ink);
 }
 
-/* ───────────── motion ───────────── */
 @keyframes rise-in {
   from {
     opacity: 0;
@@ -519,7 +504,6 @@
     transform: scale(0.2);
   }
 }
-/* working: a soft halo breathing out of the dot */
 @media (prefers-reduced-motion: no-preference) {
   .tone-live .sb-dot,
   .g-node.running {
@@ -531,12 +515,10 @@
   .tone-ask .sb-dot {
     animation: none;
   }
-  /* menus pop from where they open */
   .pop {
     animation: pop-in 0.18s var(--ease-drawer) both;
     transform-origin: bottom left;
   }
-  /* work in progress shimmers */
   .g-row:not(.past) .g-line2,
   .fork-line.shimmer {
     color: var(--ink-3);
@@ -544,7 +526,6 @@
   .g-row.past .g-line2 {
     animation: none;
   }
-  /* buttons feel pressable */
   .icon-btn:not(:disabled):active,
   .btn.sm:not(:disabled):active {
     transform: scale(0.96);
@@ -567,14 +548,12 @@
   min-width: 0;
 }
 
-/* threads fade into the input instead of being cut */
 .view > .thread,
 .jp-chat > .thread {
   -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 var(--s-20), #000 calc(100% - var(--s-16)), transparent 100%);
   mask-image: linear-gradient(to bottom, transparent 0, #000 var(--s-20), #000 calc(100% - var(--s-16)), transparent 100%);
 }
 
-/* syntax colour: light from the token, dark from --d */
 :root[data-theme="dark"] .tk,
 :root[data-theme="dark"] .tk-on span {
   color: var(--d) !important;
@@ -590,7 +569,6 @@
 }
 
 
-/* ───────────── code surfaces & diffs (Pierre themes) ───────────── */
 :root {
   --code-surface: #ffffff;
   --code-fg: #0a0a0a;
@@ -740,7 +718,6 @@
 .code-row:hover {
   background: color-mix(in lab, var(--code-surface) 96%, var(--code-fg));
 }
-/* file view and chat code share the surface */
 .code {
   background: var(--code-surface);
   font-size: 12px;
@@ -765,7 +742,6 @@
   }
 }
 
-/* segmented controls: equal cells, labels centred, the selected cell doesn't change width */
 .seg button {
   display: inline-flex;
   align-items: center;
@@ -786,8 +762,6 @@
   font-weight: var(--fw-regular);
 }
 
-/* ───────────── polish pass (alignment, one set of colours) ───────────── */
-/* 1 · the space alert dot no longer pushes its label off centre */
 .space-seg button {
   position: relative;
 }
@@ -796,7 +770,6 @@
   top: 6px;
   right: 8px;
 }
-/* dark: the selected segment sits above the track, not pressed into it */
 :root {
   --seg-on: #ffffff;
 }
@@ -812,7 +785,6 @@
 .space-seg button.on {
   background: var(--seg-on);
 }
-/* 2 · option buttons: number + label with even padding */
 .opt-n {
   min-width: 0;
   height: auto;
@@ -822,11 +794,9 @@
 .decision-opts .btn {
   padding: 0 var(--s-12);
 }
-/* 3 · "생각하는 중" keeps clear of the input */
 .thread-inner {
   padding-bottom: var(--s-32);
 }
-/* 4, 5 · right panel: one 16px left edge; inputs share the bottom inset */
 .panel-bar {
   padding: 0 var(--s-10);
 }
@@ -843,15 +813,12 @@
 .flow-pane {
   padding: var(--s-12) var(--s-8) var(--s-24);
 }
-/* 6 · main: input and messages share both edges */
 .dock-inner {
   max-width: calc(var(--chat-w) - 2 * var(--s-24));
 }
-/* 7 · tabs: even padding around icon + label */
 .panel-tab {
   padding: 0 var(--s-8);
 }
-/* 8 · effort next to the model name: same baseline, sans */
 .model-chip {
   align-items: baseline;
 }
@@ -863,7 +830,6 @@
   font-size: var(--fs-xs);
   color: var(--ink-3);
 }
-/* 9 · every sidebar label starts at one x: icons and dots get a 16px slot */
 .sb-dot {
   margin: 0 3.5px;
 }
@@ -884,17 +850,14 @@
   height: 36px;
   border-radius: var(--r-sm);
 }
-/* 10 · needs-you: same size, same hue family in both themes */
 @media (prefers-reduced-motion: no-preference) {
   .tone-ask .sb-dot {
     animation: none;
   }
 }
-/* 11 · flow: metadata ends on one right edge */
 .g-main {
   padding-right: var(--s-12);
 }
-/* 13 · changed-files bars: a fixed track, left-aligned */
 .file-bar {
   width: 72px;
   flex: none;
@@ -915,7 +878,6 @@
 .file-bar i.d {
   background: var(--del-base);
 }
-/* 14 · word-level marks read in dark too */
 :root[data-theme="dark"] {
   --code-add-em: rgb(94 204 113 / 0.32);
   --code-del-em: rgb(255 103 98 / 0.32);
@@ -926,7 +888,6 @@
     --code-del-em: rgb(255 103 98 / 0.32);
   }
 }
-/* 15 · one look for +/− counts everywhere */
 .add,
 .del,
 .dv-count,
@@ -941,11 +902,9 @@
 .del {
   color: var(--bad-ink);
 }
-/* 16 · separators stay grey */
 .usage-line > span + span::before {
   background: var(--ink-4);
 }
-/* 19, 20 · popovers: a check for the current choice; one label style */
 .perm-check {
   margin-left: auto;
   color: var(--accent);
@@ -958,7 +917,6 @@
   font-weight: var(--fw-medium);
   letter-spacing: 0;
 }
-/* 21 · file view: code surface fills the pane; path in mono; numbers breathe */
 .fv-body {
   background: var(--code-surface);
 }
@@ -973,7 +931,6 @@
 .code-row .dv-code {
   padding-left: var(--s-8);
 }
-/* composer: placeholder lines up with the + button */
 .composer textarea {
   padding-left: var(--s-14);
 }
@@ -984,7 +941,6 @@
   padding-left: 18px;
 }
 
-/* ───────────── shell motion: sidebar, center, panel (content itself stays still) ───────────── */
 .app {
   transition: grid-template-columns var(--dur-drawer) var(--ease-drawer);
 }
@@ -1026,7 +982,6 @@ body.resizing .panel {
 .panel {
   transition: width 0.32s var(--ease-drawer);
 }
-/* the job's conversation now lives in the center, same column as main */
 .task-view .head h1 {
   font-size: var(--fs-md);
   font-weight: var(--fw-medium);
@@ -1054,7 +1009,6 @@ body.resizing .panel {
   color: var(--ink);
 }
 
-/* ───────────── panel tabs, browser-style ───────────── */
 .ptabs {
   position: relative;
   display: flex;
@@ -1171,7 +1125,6 @@ body.resizing .panel {
   font-size: var(--fs-sm);
 }
 
-/* the empty tab: tools you can open */
 .nt {
   padding: var(--s-24) var(--s-16);
   display: flex;
@@ -1218,7 +1171,6 @@ body.resizing .panel {
   letter-spacing: 0.04em;
 }
 
-/* ───────────── work fold: opens and closes smoothly ───────────── */
 .work-clip {
   display: grid;
   grid-template-rows: 0fr;
@@ -1244,7 +1196,6 @@ body.resizing .panel {
   box-shadow: inset 0 0 0 1px var(--line-soft);
 }
 
-/* ───────────── status line under the input (terminal-agent footer) ───────────── */
 .status-line {
   display: flex;
   flex-wrap: wrap;
@@ -1316,9 +1267,6 @@ body.resizing .panel {
   opacity: 1;
 }
 
-/* ═════════════ shell v2: one canvas, content on cards ═════════════
-   The window is the sidebar colour. Main and the panel are cards that sit on it
-   with an 8px gutter, so the list reads as the frame and the work as the page. */
 :root {
   --canvas: #f4f4f5;
   --gut: 8px;
@@ -1375,7 +1323,6 @@ body.resizing .panel {
 .panel-resize {
   width: var(--gut);
 }
-/* the sidebar's top row sits under the traffic lights; cards start at the gutter */
 .sb-top {
   height: calc(var(--head-h) - var(--gut));
 }
@@ -1390,7 +1337,6 @@ body.resizing .panel {
   border-top: 0;
 }
 
-/* ───────────── model chip: name and effort on one centre line ───────────── */
 .model-chip {
   align-items: center;
   gap: var(--s-6);
@@ -1410,7 +1356,6 @@ body.resizing .panel {
   color: var(--ink-4);
 }
 
-/* ───────────── "/" and "@" picker over the input ───────────── */
 .composer {
   position: relative;
 }
@@ -1473,7 +1418,6 @@ body.resizing .panel {
   }
 }
 
-/* ───────────── edit a sent message in place ───────────── */
 .user-turn.editing {
   align-items: stretch;
 }
@@ -1508,7 +1452,6 @@ body.resizing .panel {
   color: var(--ink-3);
 }
 
-/* ───────────── list rows: hover actions, pin, right-click menu ───────────── */
 .sb-row {
   position: relative;
 }
@@ -1557,7 +1500,6 @@ body.resizing .panel {
   }
 }
 
-/* ───────────── job header: rename in place ───────────── */
 .title-edit {
   font: inherit;
   font-size: var(--fs-md);
@@ -1572,7 +1514,6 @@ body.resizing .panel {
   min-width: 220px;
 }
 
-/* ───────────── git menu in the changes tab ───────────── */
 .ship {
   position: relative;
 }
@@ -1604,8 +1545,6 @@ body.resizing .panel {
   min-width: 60px;
 }
 
-/* ═════════════ audit 1 fixes ═════════════ */
-/* 1 · job column: the input never runs past its card */
 .dock,
 .dock-inner,
 .composer-wrap,
@@ -1622,14 +1561,12 @@ body.resizing .panel {
 .composer-bar .send {
   flex: none;
 }
-/* 2 · list never overflows */
 .sb-list {
   grid-template-columns: minmax(0, 1fr);
 }
 .sb-title {
   min-width: 0;
 }
-/* 3, 5 · tabs: the active tab is its own card (no sliding pill to drift); never squeezed to a syllable */
 .ptabs .tab-ind {
   display: none;
 }
@@ -1657,7 +1594,6 @@ body.resizing .panel {
     animation: fade-in 0.18s var(--ease) both;
   }
 }
-/* 4 · one panel width for every tab (drag the edge to change it) */
 .panel {
   width: var(--job-w, 560px);
 }
@@ -1665,13 +1601,11 @@ body.resizing .panel {
   font-size: var(--fs-2xs);
   color: var(--accent);
 }
-/* 15 · needs-you dot breathes, never looks disabled */
 @media (prefers-reduced-motion: no-preference) {
   .tone-ask .sb-dot {
     animation: none;
   }
 }
-/* 17 · one header title style everywhere */
 .head-title,
 .task-view .head h1 {
   font-size: var(--fs-md);
@@ -1679,7 +1613,6 @@ body.resizing .panel {
   padding: 0;
   margin: 0;
 }
-/* 18 · user turns: time and actions float on hover, so gaps are even */
 .user-turn {
   position: relative;
 }
@@ -1693,7 +1626,6 @@ body.resizing .panel {
 .task-view .thread-inner {
   gap: var(--s-24);
 }
-/* 19 · answer stats: quiet, the latest one stays, older ones on hover */
 .reply-foot {
   min-height: 28px;
 }
@@ -1709,7 +1641,6 @@ body.resizing .panel {
 .reply-foot .msg-act {
   opacity: 0.7;
 }
-/* 20 · light: hover and selection read on the canvas */
 .sb-row:hover {
   background: rgba(0, 0, 0, 0.045);
 }
@@ -1717,7 +1648,6 @@ body.resizing .panel {
   background: var(--card);
   box-shadow: 0 0 0 1px var(--card-line), 0 1px 2px rgba(0, 0, 0, 0.04);
 }
-/* 21 · dark: the frame sits a step below the cards */
 :root[data-theme="dark"] {
   --canvas: #141416;
   --card-line: rgba(255, 255, 255, 0.08);
@@ -1742,7 +1672,6 @@ body.resizing .panel {
     box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.06);
   }
 }
-/* 22 · dark word marks: lighter fill so punctuation stays visible */
 :root[data-theme="dark"] {
   --code-add-em: rgb(94 204 113 / 0.2);
   --code-del-em: rgb(255 103 98 / 0.2);
@@ -1753,7 +1682,6 @@ body.resizing .panel {
     --code-del-em: rgb(255 103 98 / 0.2);
   }
 }
-/* 23 · content fades under the trays above the input */
 .strips {
   position: relative;
 }
@@ -1767,21 +1695,18 @@ body.resizing .panel {
   background: linear-gradient(to bottom, transparent, var(--bg));
   pointer-events: none;
 }
-/* 25 · timeline: one continuous line between the checks */
 .vz-tl-item:not(:last-child)::after {
   top: calc(50% + 9px);
   height: calc(100% - 18px);
   width: 1px;
   left: 8.5px;
 }
-/* 27 · list meta: one style */
 .sb-meta,
 .sb-meta .add,
 .sb-meta .del {
   font-family: var(--font);
   font-size: var(--fs-xs);
 }
-/* the "확인할 일" pill in the list header */
 button.sb-need {
   height: 20px;
   padding: 0 var(--s-8);
@@ -1791,11 +1716,9 @@ button.sb-need {
 button.sb-need:hover {
   filter: brightness(0.97);
 }
-/* 31 · effort in the UI font */
 .effort-seg button {
   font-family: var(--font);
 }
-/* ready-to-merge chip: accent, not "done" green */
 .status-chip.unmerged {
   background: var(--accent-soft);
   color: var(--accent-ink, var(--accent));
@@ -1803,7 +1726,6 @@ button.sb-need:hover {
 .queued-line {
   width: 100%;
 }
-/* 34 · browser tab: a real toolbar and the page filling the tab */
 .bpane {
   display: flex;
   flex-direction: column;
@@ -1868,7 +1790,6 @@ button.sb-need:hover {
   color: var(--ink-3);
   font-size: var(--fs-sm);
 }
-/* 35 · native controls in the app's look */
 select.select {
   appearance: none;
   -webkit-appearance: none;
@@ -1894,8 +1815,6 @@ input[type="checkbox"] {
   padding-bottom: var(--s-6);
 }
 
-/* ═════════════ audit 2 fixes ═════════════ */
-/* 1 · the composer's right side may shrink, but its popovers are never clipped */
 .composer-right {
   overflow: visible;
 }
@@ -1909,12 +1828,10 @@ input[type="checkbox"] {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-/* 2 · ready to merge: readable in both themes */
 .status-chip.unmerged {
   background: var(--accent-soft);
   color: var(--accent);
 }
-/* 4 · tabs share the strip, the active one scrolls into view, edges fade */
 .ptab {
   flex: 1 1 auto;
   min-width: 56px;
@@ -1924,13 +1841,11 @@ input[type="checkbox"] {
   -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 16px), transparent);
   mask-image: linear-gradient(to right, #000 calc(100% - 16px), transparent);
 }
-/* 9 · palette: whole rows, a fade says there is more */
 .palette-list {
   max-height: min(60vh, 520px);
   -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 24px), transparent);
   mask-image: linear-gradient(to bottom, #000 calc(100% - 24px), transparent);
 }
-/* 11 · list meta: one size, one colour; removed lines in red */
 .sb-meta {
   color: var(--ink-3);
   font-variant-numeric: tabular-nums;
@@ -1944,7 +1859,6 @@ input[type="checkbox"] {
 .tone-ask .sb-meta {
   color: var(--warn-ink);
 }
-/* 12 · reply actions: hover only, except under the newest reply */
 .reply-foot .msg-actions {
   margin-left: -6px;
 }
@@ -1961,12 +1875,10 @@ input[type="checkbox"] {
 .reply-foot {
   margin-top: calc(var(--s-12) * -1);
 }
-/* 13 · pickers line up with the input */
 .cpick {
   left: 0;
   right: 0;
 }
-/* 15 · branch card: one line, centred */
 .branch-card {
   align-items: center;
   padding: var(--s-10) var(--s-14);
@@ -1975,7 +1887,6 @@ input[type="checkbox"] {
 .branch-actions:empty {
   display: none;
 }
-/* 16 · empty group draws nothing */
 .set-group.set-empty,
 .set-group:empty {
   display: none;
@@ -1985,11 +1896,9 @@ input[type="checkbox"] {
   text-wrap: pretty;
 }
 
-/* 25 · list toolbar and card header share one centre line */
 .sb-top {
   padding-top: 1px;
 }
-/* 26 · status line: the email gives way first */
 .status-line > .st-acc {
   flex: 0 100 auto;
   min-width: 0;
@@ -1998,12 +1907,10 @@ input[type="checkbox"] {
 .status-line > .st-acc:first-child {
   max-width: 260px;
 }
-/* 27 · overview rhythm */
 .pane > * + .props,
 .pane > .props {
   margin-top: 0;
 }
-/* 30 · hover keeps the status: actions slide in to its left */
 .sb-row:hover .sb-meta {
   display: inline;
 }
@@ -2027,7 +1934,6 @@ input[type="checkbox"] {
 .sb-row:hover .sb-title {
   margin-right: auto;
 }
-/* 31 · jump to the latest message */
 .jump-latest {
   position: sticky;
   top: calc(100% - 44px);
@@ -2050,7 +1956,6 @@ input[type="checkbox"] {
 .jump-latest:hover {
   color: var(--ink);
 }
-/* 32 · dark: frame, card and input are three distinct steps */
 :root[data-theme="dark"] {
   --card: #0e0e10;
   --bg: #0e0e10;
@@ -2067,7 +1972,6 @@ input[type="checkbox"] {
     background: #18181b;
   }
 }
-/* 33 · short windows: the trays above the input shrink to one line */
 @media (max-height: 800px) {
   .strips {
     max-height: 44px;
@@ -2075,8 +1979,6 @@ input[type="checkbox"] {
   }
 }
 
-/* ═════════════ audit 3 fixes ═════════════ */
-/* 1 · tabs: every tab keeps its ×'s room, so hovering never changes a width; a short strip shares out evenly, then the others keep just their icon */
 .ptab {
   flex: 0 1 auto;
   min-width: 0;
@@ -2102,7 +2004,6 @@ input[type="checkbox"] {
   -webkit-mask-image: none;
   mask-image: none;
 }
-/* 4 · hover: the actions take the status's place, over a fade, so the title keeps its width */
 .sb-row {
   position: relative;
 }
@@ -2139,11 +2040,9 @@ input[type="checkbox"] {
 .sb-row.menu {
   background: var(--hover);
 }
-/* 21 · the tree line stays above the selected child */
 .sb-kid-list::before {
   z-index: 2;
 }
-/* 5 · dark: menus float above the input, trays share its colour */
 :root[data-theme="dark"] .pop,
 :root[data-theme="dark"] .ctx-menu,
 :root[data-theme="dark"] .menu,
@@ -2166,7 +2065,6 @@ input[type="checkbox"] {
     background: #18181b;
   }
 }
-/* 6 · jump pill centred on the reading column */
 .jump-latest {
   float: none;
   display: flex;
@@ -2174,33 +2072,27 @@ input[type="checkbox"] {
   margin: 0 auto -28px;
   top: calc(100% - 40px);
 }
-/* 7 · short windows: exactly one tray row, no sliver */
 @media (max-height: 800px) {
   .strips {
     max-height: none;
     overflow: visible;
   }
-  /* what you said while it worked and what it changed always stay in sight */
   .strips > :not(:first-child):not(.queued):not(.keep) {
     display: none;
   }
 }
-/* 8 · status line: the email hides when it can't fit */
 .status-line {
   container-type: inline-size;
 }
 @container (max-width: 480px) {
-  /* the account stays pickable; only a long name gives way */
   .status-line > button.st-acc .st-acc-name {
     max-width: 72px;
   }
 }
-/* 9 · the live dot is the accent, as on the tab */
 .bdot.live {
   background: var(--live, var(--accent));
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent);
 }
-/* 14 · settings add row: one height, one border */
 .set-row > .input,
 .set-row > select.select,
 .set-row > .btn {
@@ -2210,12 +2102,10 @@ input[type="checkbox"] {
 .set-row > select.select {
   border-color: var(--input);
 }
-/* 16 · diffs: wrapped lines keep their indent */
 .dv-code {
   padding-left: 2ch;
   text-indent: -2ch;
 }
-/* 18 · branch card while running: a plain caption */
 .branch-card.closed,
 .branch-card:not(:has(.branch-actions > *)) {
   border: 0;
@@ -2224,12 +2114,10 @@ input[type="checkbox"] {
   min-height: 0;
   color: var(--ink-3);
 }
-/* 19 · one discard button style */
 .branch-card .btn.danger-ghost,
 .strip .btn.danger-ghost {
   height: 28px;
 }
-/* 20 · permission menu */
 .perm-pop {
   width: 360px;
   padding: var(--s-6);
@@ -2237,7 +2125,6 @@ input[type="checkbox"] {
 .perm-desc {
   text-wrap: pretty;
 }
-/* 28 · panel header even padding; icon sizes in message actions */
 .panel-bar {
   padding: 0 var(--s-8);
 }
@@ -2249,7 +2136,6 @@ input[type="checkbox"] {
   right: -6px;
 }
 
-/* ═════════════ board: every job at a glance, in columns ═════════════ */
 .board-view {
   display: flex;
   flex-direction: column;
@@ -2552,7 +2438,6 @@ input[type="checkbox"] {
   font-variant-numeric: tabular-nums;
 }
 
-/* ═════════════ btw card · side chat ═════════════ */
 .btw-card {
   margin-bottom: var(--s-8);
   border-radius: var(--r-xl);
@@ -2638,7 +2523,6 @@ input[type="checkbox"] {
   border-top: 1px solid var(--line-soft);
   font-size: var(--fs-xs);
 }
-/* the card's actions: quiet chips, the one that sends it on in the accent */
 .btw-act {
   display: inline-flex;
   align-items: center;
@@ -2772,7 +2656,6 @@ input[type="checkbox"] {
   height: 28px;
 }
 
-/* ═════════════ project chats ═════════════ */
 .sb-projects {
   display: grid;
   gap: 1px;
@@ -2805,7 +2688,6 @@ input[type="checkbox"] {
   color: var(--ink-4);
 }
 
-/* ═════════════ canvas (after Railway's project canvas) ═════════════ */
 .canvas-view {
   display: flex;
   flex-direction: column;
@@ -2876,7 +2758,6 @@ input[type="checkbox"] {
   transition: transform 240ms cubic-bezier(0.32, 0.72, 0, 1);
 }
 
-/* lines: dashed like private networking, moving while work flows */
 .cv-edges {
   position: absolute;
   overflow: visible;
@@ -2903,7 +2784,6 @@ input[type="checkbox"] {
   stroke-width: 2;
 }
 
-/* cards */
 .cv-node {
   position: absolute;
   box-sizing: border-box;
@@ -3022,7 +2902,6 @@ input[type="checkbox"] {
   background: var(--c-done);
 }
 
-/* card icon: the tool in use, still */
 .cv-glyph {
   display: grid;
   place-items: center;
@@ -3042,7 +2921,6 @@ input[type="checkbox"] {
   color: var(--bg);
   background: var(--ink);
 }
-/* the live bottom of the work: browser, terminal tail or the text being written */
 .cv-live {
   flex: 1;
   min-height: 0;
@@ -3152,8 +3030,6 @@ input[type="checkbox"] {
 .cv-act-feed {
   flex: 1 1 0;
   display: flex;
-  /* short on room: a row that doesn't fit wraps out of sight whole (the oldest
-     first), so no row is ever cut in half and the running one always shows */
   flex-direction: column-reverse;
   flex-wrap: wrap;
   align-content: flex-start;
@@ -3232,7 +3108,6 @@ input[type="checkbox"] {
   background: color-mix(in srgb, var(--ink) 8%, transparent);
 }
 
-/* chrome over the canvas */
 .cv-empty {
   position: absolute;
   top: 40%;
@@ -3375,7 +3250,6 @@ input[type="checkbox"] {
   vector-effect: non-scaling-stroke;
 }
 
-/* the panel a picked job opens */
 .cv-drawer {
   position: absolute;
   top: var(--s-10);
@@ -3552,7 +3426,6 @@ input[type="checkbox"] {
     animation: none !important;
   }
 }
-/* after Artiboard's graph: column heads, arrows, hover keeps one line */
 .cv-col {
   position: absolute;
   display: flex;
@@ -3615,7 +3488,6 @@ input[type="checkbox"] {
 .cv-progress i.t-ask {
   background: var(--warn);
 }
-/* the slot above the input takes no room when nothing is in it */
 .strips:empty {
   display: none;
 }
@@ -3635,7 +3507,6 @@ input[type="checkbox"] {
 }
 .cv-text.muted { color: var(--ink-3); }
 
-/* ═════════════ status inside the composer ═════════════ */
 .composer-bar:has(.composer-status) .composer-meta {
   flex: none;
 }
@@ -3656,7 +3527,6 @@ input[type="checkbox"] {
   cursor: default;
 }
 
-/* ═════════════ pictures: in the input, in the chat, big ═════════════ */
 .attach-img {
   position: relative;
   width: 72px;
@@ -3709,7 +3579,6 @@ input[type="checkbox"] {
   object-fit: cover;
   cursor: zoom-in;
 }
-/* a picture's number, as "[Image #n]" in the words names it */
 .attach-no {
   position: absolute;
   left: 4px;
@@ -3756,7 +3625,6 @@ input[type="checkbox"] {
   font-size: var(--fs-xs);
   color: var(--ink-2);
 }
-/* a long name stays on the chip's one line */
 .msg-file svg {
   flex-shrink: 0;
 }
@@ -3820,7 +3688,6 @@ input[type="checkbox"] {
   font-variant-numeric: tabular-nums;
 }
 
-/* ═════════════ + menu ═════════════ */
 .plus-wrap {
   position: relative;
 }
@@ -3917,7 +3784,6 @@ input[type="checkbox"] {
   color: var(--ink-4);
 }
 
-/* ═════════════ artifacts pane ═════════════ */
 .apane {
   display: flex;
   flex-direction: column;
@@ -4007,7 +3873,6 @@ input[type="checkbox"] {
   content: none !important;
 }
 
-/* ───────── diagram block: boxes and arrows instead of prose */
 .blk-diagram .dg {
   position: relative;
   display: flex;
@@ -4094,7 +3959,6 @@ input[type="checkbox"] {
   color: var(--ink);
 }
 
-/* ───────── evidence block */
 .ev-row {
   display: flex;
   align-items: baseline;
@@ -4164,7 +4028,6 @@ input[type="checkbox"] {
   margin-top: var(--s-4);
 }
 
-/* ───────── work log: progress prose with quiet one-line tool rows between */
 .work-body {
   gap: var(--s-16);
   padding-top: var(--s-20);
@@ -4219,7 +4082,6 @@ input[type="checkbox"] {
 .tool-row .spin ~ .tool-time {
   opacity: 1;
 }
-/* "README.md 읽었어요": what, then what happened */
 .tool-row .tool-target {
   order: 1;
   flex: 0 1 auto;
@@ -4227,7 +4089,6 @@ input[type="checkbox"] {
 .tool-row .tool-verb {
   order: 2;
 }
-/* the counts keep the right edge; the time (shown on hover) sits just before them */
 .tool-row .tool-time {
   order: 3;
   margin-left: auto;
@@ -4236,7 +4097,6 @@ input[type="checkbox"] {
   order: 4;
 }
 
-/* ───────── settings fill the window: sidebar = sections, main = the page */
 .settings-side .settings-back {
   color: var(--ink-3);
   margin-bottom: var(--s-12);
@@ -4258,7 +4118,6 @@ input[type="checkbox"] {
   padding-top: var(--s-16);
 }
 
-/* ───────── device hub */
 .devices-view {
   display: flex;
   flex-direction: column;
@@ -4420,9 +4279,6 @@ input[type="checkbox"] {
   white-space: nowrap;
 }
 
-/* ───────── pictures by kind of question (Visuals.tsx)
-   Same reading rules as the diagrams: a state is a color AND a word, "off"
-   (there but not used) is dimmed with its reason on the same row. */
 .vz-ref {
   font: var(--fs-xs) var(--mono);
   color: var(--ink-3);
@@ -4447,7 +4303,6 @@ input[type="checkbox"] {
 .vz-tag.s-changed {
   --chip: var(--warn-ink);
 }
-/* the one line under a picture: plain chat text, not part of the card */
 .blk-fig {
   margin: 0;
   display: grid;
@@ -4460,7 +4315,6 @@ input[type="checkbox"] {
   font-size: inherit;
   line-height: inherit;
 }
-/* scope: 하는 것 / 안 하는 것 */
 .vz-scope-cols {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -4515,7 +4369,6 @@ input[type="checkbox"] {
 .vz-scope-item.s-gone {
   opacity: 0.55;
 }
-/* bars: how much */
 .vz-bars-head {
   display: flex;
   align-items: baseline;
@@ -4578,7 +4431,6 @@ input[type="checkbox"] {
   text-align: right;
   font-variant-numeric: tabular-nums;
 }
-/* tree: where things are, what each one is for on the same row */
 .vz-tree-body {
   display: grid;
   min-width: 0;
@@ -4691,7 +4543,6 @@ input[type="checkbox"] {
   font-variant-numeric: tabular-nums;
   flex: none;
 }
-/* groups: what it's made of, wires from part to part with their verb */
 .vz-zones-wrap {
   position: relative;
 }
@@ -4808,7 +4659,6 @@ input[type="checkbox"] {
   color: var(--ink-3);
   margin-left: 2px;
 }
-/* sequence: roles as columns, time runs down, the verb on each arrow */
 .vz-seq-actors {
   display: flex;
 }
@@ -4948,7 +4798,6 @@ input[type="checkbox"] {
   transform: none;
   text-align: left;
 }
-/* steps: in what order, one line left to right (or top to bottom) */
 .vz-step-list {
   list-style: none;
   margin: 0;
@@ -5048,7 +4897,6 @@ input[type="checkbox"] {
   }
 }
 
-/* links the job points to: light rows, not a stack of boxes */
 .blk.blk-link {
   display: grid;
   border: 0;
@@ -5086,7 +4934,6 @@ input[type="checkbox"] {
   padding: 5px 6px;
 }
 
-/* an HTML page shown in the chat */
 .blk-page {
   padding: 0;
   overflow: hidden;
@@ -5107,7 +4954,6 @@ input[type="checkbox"] {
   background: #fff;
 }
 
-/* in-app preview of any file */
 .pv {
   display: flex;
   flex-direction: column;
@@ -5138,7 +4984,6 @@ input[type="checkbox"] {
 .pv .fv-head .btn svg {
   margin-right: 4px;
 }
-/* files a job wrote, when the folder isn't git */
 .written {
   display: grid;
   padding: 0 var(--s-8) var(--s-8);
@@ -5188,7 +5033,6 @@ input[type="checkbox"] {
   background: color-mix(in srgb, var(--bad) 10%, transparent);
 }
 
-/* driving one device */
 .devices-body.hidden {
   display: none;
 }
@@ -5267,7 +5111,6 @@ input[type="checkbox"] {
   color: var(--ink-3);
   font-size: var(--fs-xs);
 }
-/* the lightbox never shows a picture bigger than the window */
 .lightbox img,
 .lb img {
   max-width: calc(100vw - 80px);
@@ -5288,7 +5131,6 @@ input[type="checkbox"] {
   pointer-events: none;
 }
 
-/* main, empty: one question, the box, a few starts under it */
 .hero-page {
   overflow: auto;
 }
@@ -5346,7 +5188,6 @@ input[type="checkbox"] {
   font-size: var(--fs-xs);
   color: var(--ink-3);
 }
-/* the whole to-do list over the input */
 .todos,
 div.queued {
   width: 100%;
@@ -5438,9 +5279,7 @@ div.queued {
   text-decoration: line-through;
   text-decoration-color: color-mix(in srgb, var(--ink-4) 60%, transparent);
 }
-/* why a step was skipped, kept on its line (a skip with no reason is sent back before done) */
 .todo-why {
-  /* inline-block keeps the step's strike-through off the reason */
   display: inline-block;
   margin-left: var(--s-4);
   color: var(--ink-3);
@@ -5456,7 +5295,6 @@ div.queued {
   color: var(--ink);
   font-weight: var(--fw-medium);
 }
-/* the smaller steps of the one being worked on, under it */
 .todo.todo-sub {
   padding-left: calc(15px + var(--s-8));
   font-size: var(--fs-sm);
@@ -5473,7 +5311,6 @@ div.queued {
 .todo.todo-sub.now .todo-text {
   font-weight: var(--fw-regular);
 }
-/* asked for by the user while it worked */
 .todo-user {
   flex: none;
   align-self: center;
@@ -5484,7 +5321,6 @@ div.queued {
   color: var(--accent);
   background: color-mix(in srgb, var(--accent) 12%, transparent);
 }
-/* their newest words, until the job puts them in its plan */
 .todo.todo-ask .todo-box {
   border-style: dashed;
 }
@@ -5495,13 +5331,11 @@ div.queued {
   white-space: nowrap;
   min-width: 0;
 }
-/* the user's words wait on the running command */
 .live-line.held-line {
   color: var(--ink-3);
   font-size: var(--fs-sm);
 }
 
-/* said while it worked: waits for the work to finish */
 div.queued {
   padding: var(--s-4) var(--s-8);
   display: grid;
@@ -5564,7 +5398,6 @@ div.queued {
   }
 }
 
-/* ───────── memory: tree · graph · detail */
 .mem-view {
   display: flex;
   flex-direction: column;
@@ -5601,7 +5434,6 @@ div.queued {
   border-top: 1px solid var(--line-soft);
   position: relative;
 }
-/* tree */
 .mt {
   display: flex;
   flex-direction: column;
@@ -5681,7 +5513,6 @@ div.queued {
   font: inherit;
   font-size: var(--fs-sm);
 }
-/* graph */
 .mg {
   position: relative;
   min-width: 0;
@@ -5760,7 +5591,6 @@ div.queued {
   right: var(--s-12);
   bottom: var(--s-12);
 }
-/* detail */
 .md-side {
   border-left: 1px solid var(--line-soft);
   min-height: 0;
@@ -5879,9 +5709,6 @@ div.queued {
   }
 }
 
-/* ───────── motion for state changes (never loops)
-   folds ease open and shut, chevrons turn with them, new rows slide in a little,
-   colors settle instead of snapping */
 .fold {
   display: grid;
   grid-template-rows: 0fr;
@@ -5910,7 +5737,6 @@ div.queued {
     background-color 0.22s var(--ease),
     border-color 0.22s var(--ease);
 }
-/* a to-do takes the row's room and wraps a long path inside it */
 .todo-text {
   min-width: 0;
   overflow-wrap: anywhere;
@@ -5965,7 +5791,6 @@ div.queued {
   }
 }
 
-/* finished checks are blue everywhere (to-do, steps, evidence, plans) */
 .todo.done .todo-box,
 .vz-step.s-done .vz-step-n,
 .cv-dr-plan li.p-done i {
@@ -5984,7 +5809,6 @@ div.queued {
   background: color-mix(in srgb, var(--accent) 10%, transparent);
 }
 
-/* permission colors: ask gray · edits blue · full red */
 .perm-item.p-ask .perm-title .icon,
 .perm-chip.p-ask,
 .perm-chip.p-ask .icon {
@@ -6016,7 +5840,6 @@ div.queued {
   background: color-mix(in srgb, var(--bad) 10%, transparent);
 }
 
-/* sidebar: "working now" counts say what they are */
 .sb-live {
   display: inline-flex;
   align-items: center;
@@ -6038,7 +5861,6 @@ div.queued {
   color: var(--ink-3);
 }
 
-/* device control: the phone keeps its own shape and fits the window, never cropped */
 .dev-live {
   min-width: 0;
   overflow: hidden;
@@ -6067,7 +5889,6 @@ div.queued {
   place-items: center;
 }
 
-/* memory pieces: a quiet color per kind, a ring when always on, faded when retired */
 .mk-rule { --mk: #6f8fe8; }
 .mk-preference { --mk: #b08be0; }
 .mk-decision { --mk: #d9a441; }
@@ -6155,7 +5976,6 @@ div.queued {
   margin-top: var(--s-14);
 }
 
-/* before → after without pictures: two short cards and an arrow */
 .ba-text {
   display: grid;
   grid-template-columns: 1fr auto 1fr;
@@ -6189,10 +6009,6 @@ div.queued {
   color: var(--ink-3);
 }
 
-/* ───────── work diagrams (flow · deps · classes · er · arch · states)
-   One meaning per color in every picture, always with a word on the box:
-   accent = new · warn = changed · bad = risk / cycle / "no" · ok = "yes"
-   dim = gone / present but not used ("off") · strong ink = the main path ("em") */
 .chart-wrap {
   overflow-x: auto;
   overflow-y: hidden;
@@ -6268,7 +6084,6 @@ div.queued {
 .ch-node.k-interface > rect:first-child {
   stroke-dasharray: 4 3;
 }
-/* the main path: stronger, everything else steps back a little */
 .ch-node.em > rect:first-child,
 .ch-node.em > polygon,
 .ch-node.em > path {
@@ -6278,7 +6093,6 @@ div.queued {
 .ch-node.em .ch-t {
   font-weight: 650;
 }
-/* states: color + the word on the chip */
 .ch-node.st-new > rect:first-child,
 .ch-node.st-new > polygon,
 .ch-node.st-new > path {
@@ -6341,7 +6155,6 @@ div.queued {
 .ch-node.k-state .ch-final {
   fill: none;
 }
-/* lines */
 .ch-edge path {
   fill: none;
   stroke: color-mix(in srgb, var(--ink) 46%, transparent);
@@ -6370,7 +6183,6 @@ div.queued {
 .chart.has-em .ch-edge:not(.em) {
   opacity: 0.5;
 }
-/* only the words fade: the knock-out behind them stays solid */
 .chart.has-em .ch-elabel:not(.em) text {
   opacity: 0.6;
 }
@@ -6404,7 +6216,6 @@ div.queued {
   stroke: color-mix(in srgb, var(--ink) 58%, transparent);
   stroke-width: 1.2;
 }
-/* line labels: knocked out of the line, readable size, the verb in ink */
 .ch-elabel rect {
   fill: var(--surface);
   stroke: none;
@@ -6452,7 +6263,6 @@ div.queued {
     transition: none;
   }
 }
-/* legends (trace keeps its service swatches) */
 .chart-legend {
   display: flex;
   flex-wrap: wrap;
@@ -6470,7 +6280,6 @@ div.queued {
   color: var(--bad-ink);
 }
 
-/* memory graph: labels and highlights fade, nodes are grabbable */
 .mg-node {
   cursor: grab;
 }
@@ -6495,14 +6304,12 @@ div.queued {
   stroke: color-mix(in srgb, var(--accent) 70%, transparent);
 }
 
-/* settings: one-line hint under a group title */
 .set-hint {
   margin: -4px 0 10px;
   font-size: 12px;
   color: var(--text-3);
 }
 
-/* status line: which account this chat uses (space · name · service) */
 .status-line > button.st-acc {
   display: inline-flex;
   align-items: center;
@@ -6539,7 +6346,6 @@ div.queued {
   color: var(--text-3);
 }
 
-/* sidebar: section titles fold what's under them */
 .sb-head-btn {
   display: inline-flex;
   align-items: center;
@@ -6573,7 +6379,6 @@ div.queued {
   color: var(--ink-4);
 }
 
-/* a project row: folder icon turns into a chevron on hover when it has jobs */
 .sb-proj-ic {
   position: relative;
   display: inline-grid;
@@ -6627,7 +6432,6 @@ div.queued {
   }
 }
 
-/* login: pick a service, finish in the browser */
 .login-sheet {
   width: 520px;
 }
@@ -6801,7 +6605,6 @@ div.queued {
   color: var(--accent);
   font-weight: var(--fw-strong);
 }
-/* section titles read at a glance */
 .sidebar .sb-head {
   font-size: var(--fs-sm);
   height: 30px;
@@ -6811,7 +6614,6 @@ div.queued {
   height: 11px;
 }
 
-/* memory: drag the tree / detail edges to resize */
 .mem-resize {
   position: absolute;
   top: 0;
@@ -6837,7 +6639,6 @@ body.resizing .mem-resize:active {
   }
 }
 
-/* memory: topics, fading, where a piece came from */
 .mg-node.k-topic text {
   fill: var(--ink-2);
   font-weight: 500;
@@ -6884,7 +6685,6 @@ body.resizing .mem-resize:active {
   color: var(--ink-3);
 }
 
-/* service pills and login cards carry the service's logo */
 .pill.svc {
   display: inline-flex;
   align-items: center;
@@ -6908,15 +6708,12 @@ body.resizing .mem-resize:active {
   width: 16px;
 }
 
-/* ───────── work pictures: states, diff, tests, options, trace, git ───────── */
 .ch-logo path {
   stroke: none !important;
 }
 .ch-node .ch-logo path {
   fill-opacity: 1;
 }
-/* a brand's own mark (brandLogo.ts): the source's variant for each theme, or a mark of one
-   tone turned over (hue kept) where it would vanish. visibility and filter go into an exported picture. */
 .ch-logo-img.for-dark {
   visibility: hidden;
 }
@@ -7319,7 +7116,6 @@ body.resizing .mem-resize:active {
   font-size: var(--fs-2xs);
 }
 
-/* devices: live */
 .dev-live {
   flex: 1;
   min-height: 0;
@@ -7484,7 +7280,6 @@ body.resizing .mem-resize:active {
   }
 }
 
-/* account picker (status line) */
 .acc-pop {
   width: max-content;
   min-width: 280px;
@@ -7518,7 +7313,6 @@ body.resizing .mem-resize:active {
   font-size: var(--fs-sm);
 }
 
-/* settings › spaces: one line each, edited in a dialog */
 .sp-row {
   display: flex;
   align-items: center;
@@ -7580,16 +7374,12 @@ body.resizing .mem-resize:active {
 .sp-pick code { font-size: var(--fs-sm); }
 .sheet-foot .danger { color: var(--red, #e5484d); }
 
-/* no drag handles on text boxes: they grow with what's typed */
 textarea { resize: none !important; field-sizing: content; }
 .textarea { min-height: 72px; max-height: 50vh; }
 @media (prefers-reduced-motion: reduce) {
   .sp-sheet { animation: none; }
 }
 
-/* ═════════════ composer: thin until used, tray under it ═════════════ */
-
-/* the tray: account · plan windows · context, folding from the card */
 .ctray {
   display: grid;
   grid-template-rows: 0fr;
@@ -7632,7 +7422,6 @@ textarea { resize: none !important; field-sizing: content; }
   font-size: var(--fs-xs);
 }
 
-/* thin: one row — +, the input, model, send */
 .composer-wrap.slim .composer {
   flex-direction: row;
   align-items: center;
@@ -7648,8 +7437,6 @@ textarea { resize: none !important; field-sizing: content; }
   min-width: 0;
   min-height: 0;
   height: 44px !important;
-  /* Hangul draws lower in its line than the Latin caps and icons beside it:
-     1.5px up puts the placeholder's middle on theirs */
   padding: 9.5px var(--s-8) 12.5px;
   overflow: hidden;
   white-space: nowrap;
@@ -7667,7 +7454,6 @@ textarea { resize: none !important; field-sizing: content; }
 }
 .ctray .composer-status .status-line { justify-content: flex-start; gap: var(--s-10); }
 
-/* tray: readable size, like the bar above it */
 .ctray .composer-status .status-line {
   overflow: visible;
   font-size: var(--fs-sm);
@@ -7704,13 +7490,11 @@ textarea { resize: none !important; field-sizing: content; }
 .ctray .st-ctx { margin-left: auto; font-size: var(--fs-sm); }
 .ctray .picker { display: inline-flex; }
 .ctray button.st-acc { max-width: none; overflow: visible; color: var(--ink); }
-/* a long account name ends in … instead of pushing the line past the composer */
 .ctray .picker { min-width: 0; max-width: 50%; }
 .ctray button.st-acc { max-width: 100%; }
 .ctray .st-acc .st-acc-name { min-width: 0; }
 .ctray .st-acc .st-acc-name { font-size: var(--fs-md); }
 
-/* ═════════════ work blocks: readable sizes, tags instead of legends ═════════════ */
 .wk-diff-head { font-size: var(--fs-sm); }
 .wk-code { font-size: 12.5px; }
 .wk-tests-sum { font-size: var(--fs-md); }
@@ -7758,7 +7542,6 @@ textarea { resize: none !important; field-sizing: content; }
 .wk-axis span { font-size: 11px; }
 .wk-git-row { font-size: var(--fs-sm); }
 
-/* ═════════════ 생각 깊이 slider (thick, the handle inside the bar) ═════════════ */
 .eff { padding: var(--s-6) var(--s-10) var(--s-6); }
 .eff-head {
   display: flex;
@@ -7824,13 +7607,11 @@ textarea { resize: none !important; field-sizing: content; }
   .eff-fill, .eff-thumb { transition: none; }
 }
 
-/* spaces: three to a row, more go below */
 .space-seg { display: grid; gap: 2px; }
 .space-seg button { min-width: 0; padding: 0 6px; }
 .space-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .space-seg .space-alert { flex: none; }
 
-/* spaces as separate tiles: each its own card, the current one tinted */
 .space-seg {
   gap: 6px;
   padding: 0;
@@ -7859,7 +7640,6 @@ textarea { resize: none !important; field-sizing: content; }
   box-shadow: none;
 }
 
-/* ═════════════ work lines: quiet, plain type, like the text around them ═════════════ */
 .tool-row {
   height: auto;
   min-height: 30px;
@@ -7892,16 +7672,13 @@ textarea { resize: none !important; field-sizing: content; }
 .tool-row.click:hover .tool-target,
 .tool-row.click:hover .tool-verb { color: var(--ink); background: none; }
 .tool-row .tool-time { order: 3; }
-/* a run of work lines sits together; the thread's 24px gap stays around it */
 .thread-inner > .tool + .tool { margin-top: -22px; }
 .tool.explore.open > .tool-row .tool-chev { opacity: 1; transform: rotate(90deg); }
-/* opened: indented under the row, no rule beside it */
 .explore-body {
   margin: 2px 0 4px 6px;
   padding-left: 13px;
 }
 
-/* pictures the agent looked at ("이미지 2개 확인함"): the pictures under the row, small, open big on click */
 .pic-thumbs {
   display: flex;
   flex-wrap: wrap;
@@ -7925,7 +7702,6 @@ textarea { resize: none !important; field-sizing: content; }
   object-fit: cover;
 }
 
-/* ───────── shared browser view (views/Browser.tsx) ───────── */
 .browser-view {
   display: flex;
   flex-direction: column;
@@ -7965,7 +7741,6 @@ textarea { resize: none !important; field-sizing: content; }
   justify-content: flex-start;
   background: var(--sidebar);
 }
-/* the page is sized to this area, so it fills it edge to edge like a real browser */
 .bscreen img {
   display: block;
   width: 100%;
@@ -7991,17 +7766,13 @@ textarea { resize: none !important; field-sizing: content; }
   .browser-view .burl { transition: none; }
 }
 
-/* live status text ("생각하는 중", what a job is doing): still text */
 .shimmer {
   color: var(--ink-3);
 }
-/* the verb leads in the line's ink, the name follows quieter */
 .tool-row .tool-verb { order: 1; color: var(--ink-2); }
 .tool-row .tool-target { order: 2; color: var(--ink-4); }
 .tool.group > .tool-row .tool-target { font-size: var(--fs-sm); }
 .tool.group.open > .tool-row .tool-chev { opacity: 1; transform: rotate(90deg); }
-/* work lines sit close to what was said around them, and read quieter
-   than the text: the verb a step dimmer than prose, the name dimmer still */
 .thread-inner > .msg-text + .tool,
 .thread-inner > .tool + .msg-text { margin-top: -12px; }
 .tool-row .tool-verb { color: var(--ink-3); }
@@ -8011,11 +7782,8 @@ textarea { resize: none !important; field-sizing: content; }
 .tool-row.click:hover > svg:first-child { color: var(--ink-2); }
 .tool-row.click:hover .tool-target { color: var(--ink-3); }
 
-/* the chat moves only when we move it (keepBottom), never by the browser guessing */
 .thread { overflow-anchor: none; }
 
-/* a question as a list: numbered rows, the chosen one lit, and a last
-   row to answer in your own words */
 .decision-list {
   display: grid;
   gap: 2px;
@@ -8035,7 +7803,6 @@ textarea { resize: none !important; field-sizing: content; }
 .decision-opt.on {
   background: var(--tile, var(--hover));
   color: var(--ink);
-  /* inset ring: no layout shift when the selection moves */
   box-shadow: inset 0 0 0 1px var(--accent);
 }
 .decision-n {
@@ -8062,7 +7829,6 @@ textarea { resize: none !important; field-sizing: content; }
   gap: 2px;
   min-width: 0;
 }
-/* a choice the model wrote can hold a path or a link: it wraps inside its row */
 .decision-text > * {
   overflow-wrap: anywhere;
 }
@@ -8134,7 +7900,6 @@ textarea { resize: none !important; field-sizing: content; }
 }
 
 
-/* a sign-in question: straight to the shared browser */
 .decision-login {
   display: inline-flex;
   align-items: center;
@@ -8156,7 +7921,6 @@ textarea { resize: none !important; field-sizing: content; }
 }
 .decision-login:hover { background: color-mix(in srgb, var(--accent) 16%, transparent); }
 
-/* main: the requests of this chat, one line above the thread */
 .req-board {
   flex: none;
   width: 100%;
@@ -8238,7 +8002,6 @@ textarea { resize: none !important; field-sizing: content; }
 .req-job-now { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .req-job-time { flex: none; margin-left: auto; color: var(--ink-4); font-variant-numeric: tabular-nums; }
 
-/* main: a project reporting back */
 .reply-from {
   display: inline-flex;
   align-items: center;
@@ -8250,7 +8013,6 @@ textarea { resize: none !important; field-sizing: content; }
 }
 .reply-from:hover { color: var(--ink); }
 
-/* a diagram's tools: see it big, save or copy it as a picture */
 .blk.chart { position: relative; }
 .vis-tools {
   position: absolute;
@@ -8268,7 +8030,6 @@ textarea { resize: none !important; field-sizing: content; }
 .blk.chart:hover .vis-tools,
 .vis-tools:focus-within { opacity: 1; }
 
-/* a diagram, full window */
 .vv {
   position: fixed;
   inset: 0;
@@ -8300,13 +8061,11 @@ textarea { resize: none !important; field-sizing: content; }
   max-height: 100%;
 }
 
-/* canvas: a project's finished jobs, folded into one card that reads as a stack */
 .cv-node.cv-more {
   flex-direction: row;
   align-items: center;
   justify-content: center;
   background: var(--cv-card);
-  /* the cards folded under it, peeking out below */
   box-shadow:
     0 0 0 1px color-mix(in srgb, var(--ink) 16%, transparent),
     0 5px 0 -1px var(--cv-card),
@@ -8322,7 +8081,6 @@ textarea { resize: none !important; field-sizing: content; }
     0 10px 0 -2px var(--cv-card),
     0 10px 0 -1px color-mix(in srgb, var(--ink) 12%, transparent);
 }
-/* unfolded: a plain row, nothing hidden under it */
 .cv-node.cv-more:has(.cv-more-row.open) { box-shadow: 0 0 0 1px color-mix(in srgb, var(--ink) 14%, transparent); background: transparent; }
 .cv-node.cv-more:has(.cv-more-row.open):hover { box-shadow: 0 0 0 1px color-mix(in srgb, var(--ink) 28%, transparent); }
 .cv-more-row { display: inline-flex; align-items: center; gap: var(--s-6, 6px); font-size: var(--fs-sm); font-weight: 500; color: var(--ink-2); line-height: 1; }
@@ -8344,12 +8102,10 @@ textarea { resize: none !important; field-sizing: content; }
 .cv-more-chev { flex: none; transition: transform var(--dur) var(--ease); }
 .cv-more-chev.open { transform: rotate(90deg); }
 
-/* canvas: put dragged cards back in line */
 .cv-retidy {
   position: absolute;
   top: var(--s-14);
   left: 50%;
-  /* centred with translate, so the pressed-button scale (a transform) doesn't undo it */
   translate: -50% 0;
   z-index: 8;
   display: inline-flex;
@@ -8370,7 +8126,6 @@ textarea { resize: none !important; field-sizing: content; }
 @keyframes cv-retidy-in { from { opacity: 0; translate: -50% -4px; } }
 .sb-live.sb-ask i { background: var(--warn); }
 
-/* results: a folder of everything, then one at a time */
 .abar .acount { font-size: var(--fs-xs); color: var(--ink-3); font-variant-numeric: tabular-nums; }
 .abar .aname-cur { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-sm); color: var(--ink-2); }
 .abar > .acount:first-child { flex: 1; }
@@ -8418,19 +8173,16 @@ textarea { resize: none !important; field-sizing: content; }
 .sp-git-row > .input { min-width: 0; width: 100%; box-sizing: border-box; }
 .sp-gh { min-width: 0; }
 .sp-gh code { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* a question card never grows past its border: wide content wraps or scrolls inside */
 .decision { grid-template-columns: minmax(0, 1fr); }
 .decision > * { min-width: 0; }
 .decision .blk-table { overflow-x: auto; }
 .decision .blk-table td, .decision .blk-table th { white-space: normal; overflow-wrap: break-word; word-break: keep-all; }
 .usage-cache { font-variant-numeric: tabular-nums; }
 
-/* a job's question sits at the end of its conversation and scrolls with it */
 .thread-ask {
   margin-top: var(--s-16);
 }
 
-/* the shared browser in the right panel, next to the conversation */
 .pbrowser {
   display: flex;
   flex-direction: column;
@@ -8459,7 +8211,6 @@ textarea { resize: none !important; field-sizing: content; }
   background: var(--muted);
 }
 
-/* what a finished job took */
 .fork-cost {
   font-size: var(--fs-xs);
   color: var(--ink-4);
@@ -8475,9 +8226,6 @@ textarea { resize: none !important; field-sizing: content; }
   white-space: nowrap;
 }
 
-/* ───────── results: finished jobs' reports, list + reader */
-/* the title and its count keep their width; with many projects the filter is what gives way
-   (it scrolls sideways), never the count, which was squeezed into a digit a line */
 .res-view .head-title {
   flex: none;
   white-space: nowrap;
@@ -8624,7 +8372,6 @@ textarea { resize: none !important; field-sizing: content; }
 .res-row:hover .res-acts {
   display: inline-flex;
 }
-/* on hover the time and the pinned mark give way to the actions (the pin button carries the state) */
 .res-row:hover .res-time,
 .res-row:hover .res-pin {
   display: none;
@@ -8760,7 +8507,6 @@ textarea { resize: none !important; field-sizing: content; }
   color: var(--ink-4);
 }
 
-/* a skill named with /skill: in a request */
 .msg-skill {
   display: inline-flex;
   align-items: center;
@@ -8774,7 +8520,6 @@ textarea { resize: none !important; field-sizing: content; }
   vertical-align: 1px;
 }
 
-/* request board: the step under way and the to-do progress */
 .req-step-now {
   flex: 0 1 auto;
   max-width: 40%;
@@ -8838,7 +8583,6 @@ textarea { resize: none !important; field-sizing: content; }
   background: transparent;
   box-shadow: inset 0 0 0 2px var(--ok);
 }
-/* a narrow one-row composer keeps the input readable: the model chip shows only the effort */
 .composer-wrap.slim {
   container-type: inline-size;
 }
@@ -8847,30 +8591,25 @@ textarea { resize: none !important; field-sizing: content; }
     display: none;
   }
 }
-/* an open file fills the pane, and its numbers keep the diff's distance from the code */
 .files > .fv {
   flex: 1;
 }
 .fv .dv-num {
   padding-right: var(--s-16);
 }
-/* composer menus open from the composer's edge, so they never cover what's being typed */
 .composer .composer-bar .picker,
 .composer-wrap .ctray .picker {
   position: static;
 }
-/* "생각 깊이" reads like the other section labels in the menu */
 .eff-head > span {
   font-size: var(--fs-2xs);
   font-weight: var(--fw-medium);
   color: var(--ink-3);
 }
-/* "5시간 41%": Korean words read in the UI font, numbers stay even */
 .status-line .st-lim {
   font-family: var(--font);
   font-variant-numeric: tabular-nums;
 }
-/* light: the folded cards peek out as thin lines, not a grey bar */
 :root[data-theme="light"] .cv-node.cv-more:not(:has(.cv-more-row.open)) {
   box-shadow:
     0 0 0 1px color-mix(in srgb, var(--ink) 12%, transparent),
@@ -8889,7 +8628,6 @@ textarea { resize: none !important; field-sizing: content; }
       0 10px 0 -1px color-mix(in srgb, var(--ink) 4%, transparent);
   }
 }
-/* the device's space picker sits with the small buttons beside it */
 select.select.dev-space {
   height: var(--h-sm);
   font-size: var(--fs-xs);
@@ -8900,11 +8638,9 @@ select.select.dev-space {
   max-height: none;
   overflow: visible;
 }
-/* cards in the thread keep the thread's own gap */
 .thread-inner > .blocks {
   margin: 0;
 }
-/* header chips: one shape; colour by state as in the sidebar (waiting amber, review blue, done grey) */
 .status-chip.unverified {
   background: var(--warn-soft);
   color: var(--warn-ink);
@@ -8920,47 +8656,39 @@ select.select.dev-space {
 .task-view .status-chip + .status-chip {
   margin-left: var(--s-6);
 }
-/* a finished job's total ("끝 · …") replaces the last answer's stats; those show on hover like the rest */
 .task-view .thread-inner:has(.job-cost) > .reply-foot:not(:hover) .usage-line {
   opacity: 0;
 }
-/* a code location stays on one line; long ones end in … */
 .vz-ref {
   max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-/* the request list floats over the conversation like other menus */
 .req-list {
   box-shadow: var(--shadow-pop);
 }
-/* keyboard focus shows the hidden message actions it lands on */
 .convo > .reply .reply-foot:focus-within .msg-actions,
 .task-view .thread-inner > .reply-foot:focus-within .msg-actions,
 .user-turn:focus-within .msg-actions {
   opacity: 1;
 }
-/* small grey text that carries information reads at full contrast */
 .usage-line,
 .job-cost,
 .tool-target,
 .md-empty {
   color: var(--ink-3);
 }
-/* a notice with only a title: icon, text and button on one line */
 .notice:not(:has(p)) {
   align-items: center;
 }
 .sb-scroll.more {
   mask-image: linear-gradient(to bottom, #000 calc(100% - 40px), transparent);
 }
-/* the tray under the composer only shows when it holds something */
 .ctray:not(:has(.composer-under, .status-line)) {
   display: none;
 }
 
-/* ───────────── project badge: letters on a tint from the project's name ───────────── */
 .pbadge {
   --pb: oklch(0.72 0.11 var(--pb-h, 250));
   flex: none;
@@ -9002,7 +8730,6 @@ select.select.dev-space {
   grid-area: 1 / 1;
   transition: opacity 0.15s var(--ease);
 }
-/* job header: "project / job" */
 .crumb-proj {
   display: inline-flex;
   align-items: center;
@@ -9044,7 +8771,6 @@ select.select.dev-space {
   font-size: 8px;
 }
 
-/* composer: how full the conversation is */
 .ctx-ring {
   flex: none;
   display: grid;
@@ -9078,7 +8804,6 @@ select.select.dev-space {
   stroke: var(--bad);
 }
 
-/* a selection in a reply: quote it into the composer */
 .quote-bar {
   position: fixed;
   z-index: var(--z-pop);
@@ -9104,7 +8829,6 @@ select.select.dev-space {
   }
 }
 
-/* a queued message being changed where it is */
 .queued-row.editing {
   height: auto;
   min-height: 32px;
@@ -9135,7 +8859,6 @@ select.select.dev-space {
   opacity: 1;
 }
 
-/* the row under a message: buttons as tall as the row, so a hovered one is never cut off */
 .msg-actions .msg-act {
   width: 28px;
   height: 28px;
@@ -9146,7 +8869,6 @@ select.select.dev-space {
   margin-bottom: 32px;
 }
 
-/* the folded sidebar's "needs you" dot: cut out of the icon, not stuck on it */
 .sb-show-dot {
   top: 5px;
   right: 5px;
@@ -9155,7 +8877,6 @@ select.select.dev-space {
   box-shadow: 0 0 0 2px var(--bg);
 }
 
-/* canvas drawer: the question sits in the job's box, not in a second card */
 .cv-dr-now > .decision {
   margin: 0;
   padding: 0;
@@ -9168,7 +8889,6 @@ select.select.dev-space {
   display: none;
 }
 
-/* the file editor */
 .fv-body.editing {
   display: flex;
   flex-direction: column;
@@ -9222,7 +8942,6 @@ select.select.dev-space {
   }
 }
 
-/* canvas: a waiting job's question with its answers, and short summaries without an empty box */
 .cv-live.w-question {
   background: none;
   box-shadow: none;
@@ -9272,7 +8991,6 @@ select.select.dev-space {
   padding: 0;
 }
 
-/* ═════════════ issues tab (grouped list) ═════════════ */
 .iss {
   display: flex;
   flex-direction: column;
@@ -9426,7 +9144,6 @@ select.select.dev-space {
   padding: var(--s-8) 0;
 }
 
-/* `?`: every shortcut on one sheet */
 .keysheet {
   width: min(760px, calc(100vw - 48px));
   max-height: 72vh;
@@ -9469,7 +9186,6 @@ select.select.dev-space {
 .keysheet-row kbd {
   flex: none;
 }
-/* files: find in files */
 .ft-mode {
   flex: none;
 }
@@ -9544,7 +9260,6 @@ select.select.dev-space {
   background: color-mix(in oklab, var(--warn) 16%, transparent);
 }
 
-/* #12 on jobs started from a GitHub issue */
 .issue-tag {
   flex: none;
   font: 500 11px/18px var(--mono);
@@ -9557,7 +9272,6 @@ select.select.dev-space {
 }
 .issue-tag:hover { color: var(--ink); background: var(--active, var(--hover)); }
 
-/* the dot grid is drawn on its own canvas under the cards (ui/DotGrid.tsx) */
 .cv-dots {
   position: absolute;
   inset: 0;

@@ -1,10 +1,3 @@
-// `web_lookup` and `web_fetch`: look things up on the web without a browser tab.
-// Every engine (main and jobs) gets them, so an answer about a name, a tool or
-// a fact can be checked and cited instead of recalled. A Claude or Codex account
-// searches with its own provider's web_search (built into the model, switched on
-// by PI_HOSTED_WEB_SEARCH); web_lookup is for the rest, and for when that fails.
-//   web_lookup {query}  → top results: title, url, snippet (Brave's HTML results)
-//   web_fetch  {url}    → the page as plain text, trimmed
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, rmdirSync, statSync, writeFileSync } from "node:fs";
@@ -22,7 +15,6 @@ const unescape = (s: string) =>
   );
 const strip = (s: string) => unescape(s.replace(/<!--[\s\S]*?-->/g, "").replace(/<[^>]+>/g, "")).replace(/\s+/g, " ").trim();
 
-// curl, not fetch: search engines turn away Node's fetch as a bot but answer curl
 function get(url: string, signal?: AbortSignal): Promise<{ ok: boolean; status: number; type: string; body: string }> {
   return new Promise((done) => {
     const mark = "\n@@ondra@@";
@@ -46,12 +38,6 @@ export type Hit = { title: string; url: string; snippet: string };
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-/**
- * One search engine for every job and chat on this machine, each its own
- * process: the pace is kept in a shared folder, not in memory. A lock folder
- * (mkdir is atomic) guards "last" (when the last search went out) and "until"
- * (the engine said too many: nobody searches before then).
- */
 export class Pace {
   constructor(
     private dir: string,
@@ -81,7 +67,6 @@ export class Pace {
         mkdirSync(at);
         return () => rmdirSync(at);
       } catch {
-        // a lock left by a process that died
         try {
           if (this.now() - statSync(at).mtimeMs > 10_000) rmdirSync(at);
         } catch {}
@@ -89,7 +74,6 @@ export class Pace {
       }
     }
   }
-  /** Wait for this process's turn (gap after the last search, and any cool-down), then take it. */
   async turn(signal?: AbortSignal, maxWaitMs = 90_000): Promise<boolean> {
     const start = this.now();
     for (;;) {
@@ -108,18 +92,15 @@ export class Pace {
       }
     }
   }
-  /** The engine said too many: everyone holds off for a while. */
   coolDown(ms: number) {
     this.write("until", Math.max(this.read("until"), this.now() + ms));
   }
-  /** When searches are allowed again (0 = now). */
   pausedUntil() {
     const u = this.read("until");
     return u > this.now() ? u : 0;
   }
 }
 
-/** Results of the same search in the last ten minutes, kept on disk for every job. */
 export class Cache {
   constructor(
     private dir: string,
@@ -146,7 +127,6 @@ export class Cache {
   }
 }
 
-// the user's own temp folder: the same for every job, main chat and side chat
 const webDir = join(tmpdir(), "ondra-web");
 let pace: Pace | undefined;
 let cache: Cache | undefined;
@@ -157,7 +137,6 @@ async function search(query: string, signal?: AbortSignal): Promise<{ hits: Hit[
   const had = cache.get(query);
   if (had) return { hits: had, status: 200, cached: true };
   let status = 0;
-  // one retry after the engine's cool-down; the wait is for the shared turn, not a guess
   for (let i = 0; i < 2; i++) {
     if (!(await pace.turn(signal))) return { hits: [], status: 429, busyUntil: pace.pausedUntil() };
     const r = await get(`https://search.brave.com/search?q=${encodeURIComponent(query)}&source=web`, signal);
@@ -171,7 +150,6 @@ async function search(query: string, signal?: AbortSignal): Promise<{ hits: Hit[
   return { hits: [], status, busyUntil: pace.pausedUntil() };
 }
 
-/** Brave's server-rendered results page: one `div.snippet[data-type=web]` per result. */
 export function parseBrave(html: string): Hit[] {
   const out: Hit[] = [];
   for (const block of html.split(/<div class="snippet [^"]*" data-pos="\d+" data-type="web"/).slice(1)) {
@@ -183,7 +161,6 @@ export function parseBrave(html: string): Hit[] {
   return out;
 }
 
-/** A page as readable text: scripts, styles and navigation dropped, block tags as line breaks. */
 export function pageText(html: string): { title: string; text: string } {
   const title = strip(html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1] ?? "");
   const body = (html.match(/<(main|article)[\s>][\s\S]*?<\/\1>/i)?.[0] ?? html)
@@ -194,7 +171,6 @@ export function pageText(html: string): { title: string; text: string } {
   return { title, text: lines.join("\n") };
 }
 
-/** The lines around each place a phrase appears (case and spacing ignored), at most 8 passages. */
 export function passages(text: string, phrase: string, around = 2): string[] {
   const norm = (s: string) => s.toLowerCase().replace(/\s+/g, " ").trim();
   const want = norm(phrase);
@@ -202,7 +178,6 @@ export function passages(text: string, phrase: string, around = 2): string[] {
   const out: string[] = [];
   let until = -1;
   for (let i = 0; i < lines.length && out.length < 8; i++) {
-    // on this line, or broken across it and the next
     const here = norm(lines[i]).includes(want) || (!norm(lines[i + 1] ?? "").includes(want) && norm(`${lines[i]} ${lines[i + 1] ?? ""}`).includes(want));
     if (i <= until || !here) continue;
     const from = Math.max(0, i - around);
@@ -212,16 +187,12 @@ export function passages(text: string, phrase: string, around = 2): string[] {
   return out;
 }
 
-// ---- the same search in the job's own browser tab, when the engine above turns us away:
-// the job doesn't have to judge it, as `web.py search` in deep-research does by hand
-
 const ENGINES: Record<string, string> = {
   naver: "https://search.naver.com/search.naver?where=web&query={q}",
   google: "https://www.google.com/search?q={q}&hl={hl}",
   bing: "https://www.bing.com/search?q={q}",
   yahoo: "https://search.yahoo.com/search?p={q}",
 };
-/** read in the page: result links (engine wrappers unwrapped, ads and the engine's own links left out) */
 const SERP = `(() => {
   const own = /(^|\\.)(bing|google|naver|yahoo|msn|microsoft|duckduckgo)\\.(com|net|co\\.kr)$|(^|\\.)gstatic\\.com$/;
   const unwrap = (href) => {
@@ -262,7 +233,6 @@ const SERP = `(() => {
 })()`;
 
 const STOP = new Set(["the", "and", "for", "with", "what", "how", "why", "vs", "or", "of", "in", "on", "to", "a", "an", "is", "are"]);
-/** engines feed junk to a browser they take for a bot: results that share no words with the query */
 export function onTopic(q: string, h: Hit): boolean {
   const terms = (q.toLowerCase().match(/[\w.+#가-힣-]+/g) ?? []).filter((t) => !STOP.has(t) && (t.length >= 3 || /[가-힣]/.test(t)));
   if (!terms.length) return true;
@@ -271,7 +241,6 @@ export function onTopic(q: string, h: Hit): boolean {
 }
 
 export type Run = (args: string[], stdin?: string, timeoutMs?: number) => Promise<{ code: number; out: string }>;
-/** ondra-browser in the job's own tab (the engine's env names its session) */
 const browser: Run = (args, stdin, timeoutMs = 60_000) =>
   new Promise((done) => {
     const child = execFile("ondra-browser", args, { timeout: timeoutMs, maxBuffer: 8 * 1024 * 1024, encoding: "utf8" }, (err, out, errOut) =>
@@ -280,10 +249,8 @@ const browser: Run = (args, stdin, timeoutMs = 60_000) =>
     if (stdin !== undefined) child.stdin?.end(stdin);
   });
 
-/** ondra-browser is on every job's PATH where the app ships it (not on Windows or Linux yet) */
 const hasBrowser = () => (process.env.PATH ?? "").split(delimiter).some((d) => d && existsSync(join(d, process.platform === "win32" ? "ondra-browser.exe" : "ondra-browser")));
 
-/** An engine that just turned the tab away sits out a while (the file `web.py` keeps too, shared by every job). */
 const benched = (dir: string): Record<string, number> => {
   try {
     return JSON.parse(readFileSync(join(dir, "engines.json"), "utf8"));
@@ -300,7 +267,6 @@ function bench(dir: string, engine: string) {
   } catch {}
 }
 
-/** The query on search pages in the job's browser tab, engine by engine, until one gives results on the topic. */
 export async function browserSearch(query: string, run: Run = browser, dir = webDir): Promise<{ engine?: string; hits: Hit[]; tried: string[] }> {
   const hangul = /[가-힣]/.test(query);
   const all = hangul ? ["naver", "google", "bing", "yahoo"] : ["google", "bing", "naver", "yahoo"];
@@ -312,7 +278,6 @@ export async function browserSearch(query: string, run: Run = browser, dir = web
     const opened = await run(["open", url, "--wait-until", "domcontentloaded"]);
     if (opened.code) {
       tried.push(`${e}: ${opened.out.trim().slice(-120)}`);
-      // no browser at all: no other engine will do better
       if (/ENOENT|not found/i.test(opened.out)) break;
       continue;
     }
@@ -341,7 +306,6 @@ export default function (pi: any) {
   pi.registerTool({
     name: "web_lookup",
     label: "Web search",
-    // reached through use; never declared, it carries no prompt lines (they would rebuild the prompt)
     exposure: "deferred",
     description:
       "Search the web through Ondra (when you have no built-in web_search tool, or it failed). Returns the top results (title, url, snippet). Use it for anything you are not sure is current and exact: names of tools, libraries, people, products, versions, prices, news, anything the user calls by a name you don't recognise. Search with the user's hints (who made it, where it's from), then web_fetch the best pages and cite their URLs.",
@@ -356,7 +320,6 @@ export default function (pi: any) {
         const refused = r.status === 429 || r.status === 202 || !!r.busyUntil;
         if (!r.hits.length && refused) {
           if (!hasBrowser()) return text("The search engine is refusing searches for now. Don't retry in a loop: work on with what you have and search again later.", { query: p.query, hits: [] });
-          // turned away: the same search in this job's browser tab, without the job having to judge it
           const b = await browserSearch(p.query);
           if (b.hits.length) {
             const hits = b.hits.slice(0, n);

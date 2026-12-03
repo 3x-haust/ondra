@@ -1,12 +1,8 @@
-// Pure layout math for the chart family: input clean-up, stacking, label
-// de-collision, part-to-whole folding and per-kind layouts. No JSX, so tests
-// can run it in node.
 import { stack, stackOffsetDiverging, stackOffsetExpand, stackOffsetNone, stackOffsetWiggle, stackOrderInsideOut, stackOrderNone } from "d3-shape";
 import { t } from "../../../i18n";
 import { monthWord, yearMonth } from "../words";
 
 export const isNum = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
-/** a number from a number or a numeric string ("1,234", "12.5%"), else null */
 export function toNum(v: unknown): number | null {
   if (isNum(v)) return v;
   if (typeof v === "string") {
@@ -19,11 +15,8 @@ export const str = (v: unknown, d = ""): string => (typeof v === "string" ? v : 
 export const arr = <T = unknown>(v: unknown): T[] => (Array.isArray(v) ? (v as T[]) : []);
 export const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
 
-// ───────────── x values: numbers, dates or labels
-
 export type XKind = "num" | "time" | "cat";
 const ISO = /^(\d{4})(?:-(\d{1,2})(?:-(\d{1,2})(?:[T ](\d{1,2}):(\d{2})(?::(\d{2}))?)?)?)?Z?$/;
-/** "2026-03-01", "2026-03", "2026-03-01T14:00" → UTC ms; a bare year is not a date */
 export function parseTime(v: unknown): number | null {
   if (typeof v !== "string") return null;
   const m = ISO.exec(v.trim());
@@ -38,7 +31,6 @@ export function xKind(xs: unknown[]): XKind {
   return "cat";
 }
 const DAY = 864e5;
-/** a short label for a time tick, by how much time the axis spans */
 export function fmtTime(t: number, span: number): string {
   const d = new Date(t);
   const y = d.getUTCFullYear(), mo = d.getUTCMonth() + 1, da = d.getUTCDate();
@@ -47,7 +39,6 @@ export function fmtTime(t: number, span: number): string {
   if (span > 2 * DAY) return `${mo}/${da}`;
   return `${String(d.getUTCHours()).padStart(2, "0")}:${String(d.getUTCMinutes()).padStart(2, "0")}`;
 }
-/** the label a tooltip shows for an x value */
 export function xLabel(x: unknown, kind: XKind): string {
   if (kind === "time") {
     const t = parseTime(x)!;
@@ -58,15 +49,8 @@ export function xLabel(x: unknown, kind: XKind): string {
   return str(x);
 }
 
-// ───────────── series
-
 export interface Series { label: string; values: (number | null)[]; em?: boolean; dash?: boolean; as?: string }
 interface SeriesData { x: (string | number)[]; series: Series[] }
-/**
- * Every "values over x" input in one shape. Accepts
- *   {x, series:[{label, values}]}, {x, values} (one series), {items:[{label, value}]}
- * Missing x → 1..n; values shorter than x are padded with null, longer ones cut.
- */
 export function normSeries(b: any): SeriesData {
   let series: Series[] = arr<any>(b?.series)
     .filter((s) => s && typeof s === "object")
@@ -86,7 +70,6 @@ export function normSeries(b: any): SeriesData {
 }
 
 type StackMode = "stack" | "percent" | "stream" | "diverging";
-/** [lo, hi] per series per x; nulls count as 0 */
 export function stackSeries(values: (number | null)[][], mode: StackMode): [number, number][][] {
   if (!values.length) return [];
   const n = Math.max(...values.map((v) => v.length));
@@ -101,19 +84,16 @@ export function stackSeries(values: (number | null)[][], mode: StackMode): [numb
   return out.map((layer) => layer.map((p) => [Number.isFinite(p[0]) ? p[0] : 0, Number.isFinite(p[1]) ? p[1] : 0] as [number, number]));
 }
 
-/** running total, nulls carry the last total (null before the first value) */
 export function cumulate(values: (number | null)[]): (number | null)[] {
   let acc: number | null = null;
   return values.map((v) => (v === null ? acc : (acc = (acc ?? 0) + v)));
 }
 
-/** extent of the finite numbers, or null */
 export function extent(vals: Iterable<number | null | undefined>): [number, number] | null {
   let lo = Infinity, hi = -Infinity;
   for (const v of vals) if (isNum(v)) (lo = Math.min(lo, v)), (hi = Math.max(hi, v));
   return lo <= hi ? [lo, hi] : null;
 }
-/** a value domain that includes 0 when the data sits close enough to it */
 export function valueDomain(ext: [number, number] | null, zero: "always" | "auto" = "auto"): [number, number] {
   if (!ext) return [0, 1];
   let [lo, hi] = ext;
@@ -122,17 +102,9 @@ export function valueDomain(ext: [number, number] | null, zero: "always" | "auto
   return [lo, hi];
 }
 
-// ───────────── labels
-
-/**
- * 1-D label de-collision: move the wanted positions apart so neighbours are at
- * least `gap` apart, keep their order and stay inside [lo, hi]. Returns positions
- * in the input order.
- */
 export function dodge(want: number[], gap: number, lo = -Infinity, hi = Infinity): number[] {
   const idx = want.map((_, i) => i).sort((a, b) => want[a] - want[b]);
   const pos = idx.map((i) => want[i]);
-  // clusters of overlapping labels are centred on their mean, then merged
   type C = { start: number; n: number; mean: number };
   const cs: C[] = [];
   for (let k = 0; k < pos.length; k++) {
@@ -149,7 +121,6 @@ export function dodge(want: number[], gap: number, lo = -Infinity, hi = Infinity
   }
   const out = new Array<number>(pos.length);
   for (const c of cs) for (let j = 0; j < c.n; j++) out[c.start + j] = c.mean - ((c.n - 1) * gap) / 2 + j * gap;
-  // keep inside the range, shifting the whole run
   if (out.length) {
     const total = (out.length - 1) * gap;
     if (hi - lo >= total) {
@@ -162,10 +133,6 @@ export function dodge(want: number[], gap: number, lo = -Infinity, hi = Infinity
   return res;
 }
 
-/**
- * Which tick labels to keep along an axis so none overlap: labels sit centred at
- * `pos` with widths `w`; keeps every k-th from the first, k as small as possible.
- */
 export function thin(pos: number[], w: number[], pad = 8): number[] {
   const n = pos.length;
   if (n <= 1) return pos.map((_, i) => i);
@@ -182,7 +149,6 @@ export function thin(pos: number[], w: number[], pad = 8): number[] {
   return [0];
 }
 
-/** greedy placement of boxes: keep a box only if it hits none already kept */
 export function placeBoxes<T extends { x: number; y: number; w: number; h: number }>(boxes: T[], pad = 2): T[] {
   const kept: T[] = [];
   for (const b of boxes) {
@@ -191,7 +157,6 @@ export function placeBoxes<T extends { x: number; y: number; w: number; h: numbe
   return kept;
 }
 
-/** cut a string to at most `max` px using a width function, adding "…" */
 export function ellipsize(s: string, max: number, width: (s: string) => number): string {
   if (width(s) <= max) return s;
   const chars = [...s];
@@ -204,12 +169,6 @@ export function ellipsize(s: string, max: number, width: (s: string) => number):
   return lo ? chars.slice(0, lo).join("").trimEnd() + "…" : "";
 }
 
-// ───────────── marks
-
-/**
- * A bar as a path, square at its baseline and with a rounded data end.
- * (x, y, w, h) is the rect; `end` names the side that carries the data end.
- */
 export function barPath(x: number, y: number, w: number, h: number, end: "t" | "b" | "l" | "r" | "none", r = 4): string {
   w = Math.max(0, w);
   h = Math.max(0, h);
@@ -226,17 +185,13 @@ export function barPath(x: number, y: number, w: number, h: number, end: "t" | "
   return `M${X},${Y}h${f(w)}v${f(h)}h${f(-w)}Z`;
 }
 
-// ───────────── part to whole
-
 export interface Part { label: string; value: number; other?: boolean; note?: string }
-/** clean {label, value} items: positive values only */
 export function parts(items: unknown): Part[] {
   return arr<any>(items)
     .filter((i) => i && typeof i === "object")
     .map((i, k) => ({ label: str(i.label ?? i.name, t("항목 {n}", { n: k + 1 })), value: toNum(i.value) ?? NaN, note: str(i.note) || undefined }))
     .filter((p) => isNum(p.value) && p.value > 0);
 }
-/** keep the largest `max - 1` parts and fold the rest into one "기타" (only when more than `max`) */
 export function foldParts(ps: Part[], max = 6): Part[] {
   const named = ps.filter((p) => !/^(기타|other)$/i.test(p.label));
   const given = ps.filter((p) => /^(기타|other)$/i.test(p.label)).reduce((n, p) => n + p.value, 0);
@@ -247,7 +202,6 @@ export function foldParts(ps: Part[], max = 6): Part[] {
   const rest = sorted.slice(max - 1).reduce((n, p) => n + p.value, 0) + given;
   return [...keep, { label: t("기타"), value: rest, other: true }];
 }
-/** integers that sum to `total`, proportional to the values (largest remainder) */
 export function largestRemainder(values: number[], total: number): number[] {
   const sum = values.reduce((a, b) => a + Math.max(0, b), 0);
   if (!sum || total <= 0) return values.map(() => 0);
@@ -258,20 +212,12 @@ export function largestRemainder(values: number[], total: number): number[] {
   for (let k = 0; left > 0 && k < order.length; k++, left--) out[order[k][1]]++;
   return out;
 }
-/** percentages that add up to 100 at the given precision */
 export function sharePct(values: number[], digits = 0): number[] {
   const f = 10 ** digits;
   return largestRemainder(values, 100 * f).map((v) => v / f);
 }
 
-// ───────────── waterfall, pareto
-
 interface WfStep { label: string; start: number; end: number; kind: "up" | "down" | "total"; value: number }
-/**
- * Waterfall steps. An item with `total: true` is a subtotal bar from 0 to the
- * running sum (or to its own value when given, which resets the sum). The first
- * item is a starting total when it is marked as one.
- */
 export function waterfall(items: unknown): WfStep[] {
   let acc = 0;
   const out: WfStep[] = [];
@@ -296,9 +242,6 @@ export function pareto(items: unknown): (Part & { cum: number })[] {
   return ps.map((p) => ({ ...p, cum: ((acc += p.value) / total) * 100 }));
 }
 
-// ───────────── bump
-
-/** rank per x (1 = largest) when the inputs are values; ties share order of input */
 export function ranksOf(values: (number | null)[][]): (number | null)[][] {
   const n = Math.max(0, ...values.map((v) => v.length));
   const out = values.map((v) => v.map(() => null as number | null));
@@ -309,10 +252,7 @@ export function ranksOf(values: (number | null)[][]): (number | null)[][] {
   return out;
 }
 
-// ───────────── marimekko
-
 interface MekkoRect { col: number; row: number; x: number; w: number; y0: number; y1: number; value: number; share: number }
-/** columns as wide as their totals, each split by its series' shares; all in 0..1 */
 export function marimekko(values: (number | null)[][], gap = 0): { cols: { x: number; w: number; total: number }[]; rects: MekkoRect[] } {
   const nCols = Math.max(0, ...values.map((v) => v.length));
   const totals = Array.from({ length: nCols }, (_, c) => values.reduce((n, s) => n + Math.max(0, s[c] ?? 0), 0));
@@ -338,10 +278,7 @@ export function marimekko(values: (number | null)[][], gap = 0): { cols: { x: nu
   return { cols, rects };
 }
 
-// ───────────── calendar
-
 interface DayCell { date: string; t: number; value: number | null; week: number; dow: number }
-/** days placed in week columns (Monday first) from the first to the last date */
 export function calendarCells(days: { date: string; value: number | null }[]): { cells: DayCell[]; weeks: number; months: { week: number; month: number; year: number }[] } {
   const parsed = days.map((d) => ({ t: parseTime(d.date), value: d.value })).filter((d): d is { t: number; value: number | null } => d.t !== null);
   if (!parsed.length) return { cells: [], weeks: 0, months: [] };
@@ -353,7 +290,6 @@ export function calendarCells(days: { date: string; value: number | null }[]): {
   }
   const keys = [...byDay.keys()];
   const first = Math.min(...keys), last = Math.max(...keys);
-  // 1970-01-01 was a Thursday; Monday = 0
   const dowOf = (k: number) => (((k + 3) % 7) + 7) % 7;
   const start = first - dowOf(first);
   const cells: DayCell[] = [];
@@ -370,19 +306,14 @@ export function calendarCells(days: { date: string; value: number | null }[]): {
   }
   return { cells, weeks: (cells.length ? cells[cells.length - 1].week : 0) + 1, months };
 }
-/** 0..k-1 bins for values by quantile-free equal steps of the max (0 stays its own "none") */
 export function binOf(v: number, max: number, steps: number): number {
   if (!(v > 0) || !(max > 0)) return 0;
   return clamp(Math.ceil((v / max) * steps), 1, steps);
 }
 
-// ───────────── parliament
-
-/** seat centres on a half disc: rows of seats from inside out, filled left to right by angle */
 export function parliamentSeats(n: number, rOuter: number): { x: number; y: number; r: number }[] {
   n = Math.max(0, Math.min(1000, Math.round(n)));
   if (!n) return [];
-  // pick the number of rows so the seats come out roughly square
   let rows = 1;
   for (; rows < 30; rows++) {
     const rIn = rOuter * 0.4;
@@ -407,16 +338,12 @@ export function parliamentSeats(n: number, rOuter: number): { x: number; y: numb
   return seats.map(({ x, y, r }) => ({ x, y, r }));
 }
 
-// ───────────── KPI deltas
-
-/** how a change reads: "up" / "down" / "flat", and whether that is good for the metric */
 export function deltaTone(delta: number | null, better: unknown): { dir: "up" | "down" | "flat"; tone: "good" | "bad" | "flat" } {
   if (delta === null || delta === 0) return { dir: "flat", tone: "flat" };
   const dir = delta > 0 ? "up" : "down";
   if (better !== "up" && better !== "down") return { dir, tone: "flat" };
   return { dir, tone: dir === better ? "good" : "bad" };
 }
-/** a delta written as a string ("+12%", "-3.4") → its signed number */
 export function deltaNum(v: unknown): number | null {
   if (isNum(v)) return v;
   if (typeof v === "string") {

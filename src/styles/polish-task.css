@@ -1,6 +1,3 @@
-/* ═════════════ task view and its right panel (DESIGN §9.2, §9.14, §10) ═════════════ */
-
-/* ───────────── right panel: browser-like tab strip (§9.2) ───────────── */
 .panel .panel-bar {
   height: calc(var(--head-h) - var(--gut));
   gap: var(--s-2);
@@ -78,7 +75,6 @@
   box-shadow: inset 0 0 0 1px var(--line);
   color: var(--ink-3);
 }
-/* too many to show: the rest wait in the menu at the end of the strip */
 .panel-bar .ptab.over {
   display: none;
 }
@@ -130,7 +126,6 @@
   flex: none;
 }
 
-/* empty pane: centered, a little above the middle (§9.12) */
 .panel-body > .pane-empty,
 .panel-body .review > .pane-empty,
 .panel-body .files .pane-empty,
@@ -161,7 +156,6 @@
   flex-direction: column;
 }
 
-/* a static "running" glyph: ring + half pie, no motion (§8) */
 .tk-run {
   display: inline-block;
   width: 12px;
@@ -174,7 +168,6 @@
   mask: radial-gradient(circle, #000 0 3.5px, transparent 3.6px 4.4px, #000 4.5px);
 }
 
-/* ───────────── changes: diff cards like a code review tool (§9.14) ───────────── */
 .panel-body .review {
   gap: var(--s-8);
   padding: var(--s-12);
@@ -238,7 +231,6 @@
   gap: var(--s-4);
   font-size: var(--fs-xs);
 }
-/* the share of added and removed lines, fixed width */
 .dv-bar {
   flex: none;
   width: 40px;
@@ -331,7 +323,6 @@
   color: var(--ink);
 }
 
-/* written files (not a git folder): 32px rows */
 .review .written-row {
   height: 32px;
   gap: var(--s-8);
@@ -339,7 +330,6 @@
   border-radius: var(--r-md);
 }
 
-/* ───────────── files: tree, find in files, file view (§9.14) ───────────── */
 .files .ft-search {
   height: 36px;
   gap: var(--s-8);
@@ -348,7 +338,6 @@
   border: 0;
   border-radius: 0;
   border-bottom: 1px solid var(--line-soft);
-  /* it stays on top while the tree scrolls under it: the panel's own colour, so names never show through */
   background: var(--bg);
   box-shadow: none;
 }
@@ -408,7 +397,6 @@
   margin: var(--s-12);
 }
 
-/* the task's branch above its changes: one row, Git menu · branch · discard · merge */
 .bc {
   display: flex;
   align-items: center;
@@ -440,7 +428,6 @@
   font-size: var(--fs-sm);
 }
 
-/* ───────────── PR tab: a header card, then checks, talk, files ───────────── */
 .panel-body .prv {
   gap: var(--s-16);
 }
@@ -607,7 +594,6 @@
   cursor: default;
 }
 
-/* ───────────── issues tab: quick filters over a grouped list ───────────── */
 .iss .iss-filters {
   flex-wrap: nowrap;
   gap: var(--s-6);
@@ -768,7 +754,6 @@
   min-width: 0;
   font-size: var(--fs-xs);
 }
-/* hover: the actions take the meta's place, the title keeps its width (§9.6) */
 .iss .iss-acts {
   position: absolute;
   right: var(--s-4);
@@ -824,7 +809,6 @@
   color: var(--ink-3);
 }
 
-/* ───────────── task header: project / title #issue · status (§10) ───────────── */
 .task-head {
   gap: var(--s-8);
 }
@@ -872,7 +856,6 @@
   color: var(--ink);
   outline: 0;
 }
-/* #214: GitHub's number, quiet, opens the issue */
 .task-head .issue-tag {
   flex: none;
   height: 24px;
@@ -911,7 +894,6 @@
   margin-left: 0;
 }
 
-/* ───────────── new tab: the tools as a plain list (§9.6) ───────────── */
 .panel-body .nt {
   gap: 0;
   padding: var(--s-12) var(--s-8);
@@ -961,7 +943,6 @@
   color: var(--ink-3);
 }
 
-/* ───────────── overview ───────────── */
 .panel-body .pane {
   gap: var(--s-24);
 }
@@ -987,7 +968,6 @@
   min-height: 32px;
 }
 
-/* ───────────── shell tab ───────────── */
 .term-pane .term-sub {
   height: 44px;
   padding: 0 var(--s-8) 0 var(--s-16);
@@ -1028,7 +1008,6 @@
 .fv .code-row .dv-code {
   padding-left: calc(var(--s-8) + 2ch);
 }
-/* changed files in the tree: the letter says it, the folder stays plain */
 .files .ft-row.touched .ft-name,
 .files .ft-row.dir.touched .ft-name {
   color: var(--ink);
@@ -1045,8 +1024,6 @@
 .files .ft-st.D {
   color: var(--bad-ink);
 }
-/* narrow header: the project crumb goes away whole (never cut to "o.") only when the title
-   would be cut; TaskView measures it */
 .task-head .crumbs > .crumb-proj {
   flex: none;
 }
@@ -1054,7 +1031,6 @@
   flex: 0 1 auto;
   min-width: 48px;
 }
-/* the crumbs never get narrower than the title's own minimum, so nothing is drawn over it */
 .task-head .crumbs {
   min-width: 52px;
 }
@@ -1063,7 +1039,6 @@
   display: none;
 }
 
-/* ───────────── flow: the sidebar's status glyphs on the branches ───────────── */
 .graph .g-at {
   position: absolute;
   z-index: 1;
@@ -1137,9 +1112,6 @@
   height: 8px;
 }
 
-/* ═════════════ round 3 ═════════════ */
-
-/* flow: review is the sidebar's ring with a dot, in the accent, and says 검토 */
 .graph .g-glyph.inreview {
   background: transparent;
   box-shadow: inset 0 0 0 1.5px var(--accent-text);
@@ -1166,7 +1138,6 @@
   font-weight: var(--fw-medium);
 }
 
-/* header pill for review: the sidebar's glyph (ring + dot) in the accent */
 .task-head .status-chip .st-icon.inreview {
   color: var(--accent-text);
   width: 12px;
@@ -1181,7 +1152,6 @@
   background: currentColor;
 }
 
-/* context sheet: a part with nothing in it is a plain row (no chevron, no hover) */
 .cx-part .cx-chev-room {
   width: 13px;
   flex: none;
@@ -1196,7 +1166,6 @@
   opacity: 1;
 }
 
-/* panel overflow menu: each row is its tab; close is its own button beside it */
 .ptab-menu .ptab-menu-row {
   position: relative;
   display: flex;
@@ -1219,7 +1188,6 @@
   opacity: 1;
 }
 
-/* browser tab: its empty line sits where every other pane's does (§9.12) */
 .panel-body > .bpane,
 .panel-body > .pbrowser {
   position: relative;
@@ -1243,7 +1211,6 @@
   pointer-events: none;
 }
 
-/* a job's row in a main reply: the sidebar's glyphs (§8) */
 .job-row .sb-glyph {
   width: 14px;
   height: 14px;
@@ -1293,22 +1260,18 @@
   height: 14px;
   padding: 2px;
 }
-/* a branch in review: the accent, like its glyph (never green) */
 .graph .g-lines path.ready {
   stroke: var(--accent-text);
 }
-/* a part inside a part keeps its section's swatch, a step smaller */
 .cx-part.nested > .cx-part-head .cx-key {
   width: 6px;
   height: 6px;
   margin: 0 1px;
 }
-/* overview: sections 24 apart, the details list included */
 .panel-body .pane > div > .kv {
   margin-top: 0;
 }
 
-/* overview: the folder by name in the body font; it opens in Finder */
 .panel-body .kv dd .kv-folder {
   min-width: 0;
   overflow: hidden;
@@ -1323,7 +1286,6 @@
   text-underline-offset: 3px;
 }
 
-/* context sheet › 대화: memory is a row like the others, its pieces open under it */
 .cx-talk-mem {
   width: 100%;
   min-height: 20px;
@@ -1355,20 +1317,15 @@
 .cx-talk-mems {
   padding: var(--s-2) 0 var(--s-6) var(--s-8);
 }
-/* the biggest messages read as text, not code */
 .cx-heavy .cx-heavy-text {
   font-family: inherit;
   font-size: var(--fs-sm);
 }
 
-/* a failed task's line in Flow */
 .g-lines path.bad {
   stroke: var(--bad);
 }
 
-/* ═════════════ round 5 ═════════════ */
-
-/* discarded: the done check, muted, wherever the task's state shows */
 .st-icon.done.discarded,
 .graph .g-glyph.done.discarded {
   background: var(--active);
@@ -1389,20 +1346,17 @@
   width: 14px;
   height: 14px;
 }
-/* overview of a discarded task: what was thrown away, below the plain fact */
 .now-box .now-sub {
   font-size: var(--fs-sm);
   line-height: 20px;
   color: var(--ink-3);
 }
 
-/* flow: 실패 reads red, like its branch */
 .graph .g-meta.m-bad {
   color: var(--bad);
   font-weight: var(--fw-medium);
 }
 
-/* context sheet › 대화: what the model counted beyond the messages listed reads quieter than they do */
 .cx-talk-rest .cx-talk-label {
   color: var(--ink-3);
 }
@@ -1410,9 +1364,6 @@
   opacity: 0.45;
 }
 
-/* ═════════════ round 6 ═════════════ */
-
-/* context sheet: a part with nothing in the prompt yet says how it gets there, where size and share sit */
 .cx-part-note {
   flex: none;
   font-size: var(--fs-xs);
@@ -1420,18 +1371,13 @@
   white-space: nowrap;
 }
 
-/* ═════════════ round 8 ═════════════ */
-
-/* narrow header, first step: the project crumb keeps its name and drops its badge ("acme /") */
 .task-head.crumb-text .crumbs > .crumb-proj .pbadge {
   display: none;
 }
-/* the "/" sits evenly between the name and the title (the name's hover padding doesn't count) */
 .task-head .crumbs > .crumb-proj {
   margin-right: calc(-1 * var(--s-4));
 }
 
-/* Flow: each row's text block, measured to place the rows under it */
 .graph .g-in {
   display: flex;
   flex-direction: column;
@@ -1439,14 +1385,10 @@
   min-width: 0;
 }
 
-/* a long title shortens itself, never the sidebar button beside it */
 .task-head .sb-show {
   flex-shrink: 0;
 }
 
-/* ═════════════ round 13: memory ═════════════ */
-
-/* 내 차례 popover: the 메모리 확인 row after the tasks, its icon in the glyph column */
 .needs-menu .menu-sep {
   grid-column: 1 / -1;
 }
@@ -1461,9 +1403,6 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* ═════════════ clarity: a finished task leads with its answer ═════════════ */
-
-/* proof under the answer: each line checked or not, how, and the real result */
 .blk-proof {
   gap: 0;
 }
@@ -1551,7 +1490,6 @@ button.pf-ref:hover {
   white-space: nowrap;
   color: var(--ink-3);
 }
-/* narrow: the command and the note give way before the check's name does */
 .pf-row > .pf-ref,
 .pf-row > .pf-out,
 .pf-row > .pf-note {
@@ -1575,7 +1513,6 @@ button.pf-ref:hover {
 .pf-row.none .pf-badge {
   color: var(--ink-4);
 }
-/* screenshots: the pictures themselves, the last few in a row */
 .pf-shots {
   display: flex;
   flex-wrap: wrap;
@@ -1643,7 +1580,6 @@ button.pf-ref:hover {
   background: var(--active);
   color: var(--ink);
 }
-/* what it couldn't check: once each, after the proof */
 .blk-proof > .pf-left-label:not(:first-child) {
   margin-top: var(--s-10);
 }
@@ -1670,12 +1606,10 @@ button.pf-ref:hover {
   box-shadow: inset 0 0 0 1.5px var(--warn);
 }
 
-/* the pictures that explained the work: one line after the answer */
 .pic-fold .work-body {
   padding-top: var(--s-12);
 }
 
-/* the trays as one line over the input: each part opens its own view */
 .tray-box {
   width: 100%;
 }
@@ -1757,7 +1691,6 @@ button.pf-ref:hover {
   opacity: 0;
 }
 
-/* header pill while it works: step · to-dos · time; the time, then the count, give way before the title does */
 .task-head {
   container: task-head / inline-size;
 }
@@ -1788,8 +1721,6 @@ button.pf-ref:hover {
     display: none;
   }
 }
-/* narrower still: only the first state stays, then none (the sidebar row shows it too), so the
-   title keeps room to be read */
 @container task-head (max-width: 480px) {
   .task-head .status-chip + .status-chip {
     display: none;
@@ -1801,8 +1732,6 @@ button.pf-ref:hover {
   }
 }
 
-/* the panel gives way before the conversation does: the chat keeps 360px, the panel takes the rest
-   (down to 320px) */
 .app .panel {
   min-width: 0;
   max-width: max(320px, calc(100vw - var(--sidebar-w) - 360px - 2 * var(--gut)));
@@ -1810,7 +1739,6 @@ button.pf-ref:hover {
 .app.sb-hidden .panel {
   max-width: max(320px, calc(100vw - 360px - 3 * var(--gut)));
 }
-/* 넓게 보기: the panel takes the center, the chat steps aside until it's put back */
 .app > .panel {
   grid-row: 1;
   grid-column: 3;
@@ -1831,15 +1759,12 @@ button.pf-ref:hover {
   margin-right: var(--s-4);
 }
 
-/* diffs: a wrapped line continues under its own code, a step in, never at the left edge */
 .dv-code {
   padding-left: calc(var(--ind, 0ch) + 2ch);
   text-indent: calc(-1 * (var(--ind, 0ch) + 2ch));
   overflow-wrap: break-word;
 }
 
-/* the tray never lets one part run into the next: the running command gives way first (its text
-   ends in …), then the others clip at their own edge; nothing draws outside its segment */
 .tray {
   overflow: hidden;
 }
@@ -1857,7 +1782,6 @@ button.pf-ref:hover {
   min-width: 2ch;
 }
 
-/* queued messages: the arrow becomes a grip on hover when there is a line to reorder */
 .queued-grip {
   position: relative;
   display: inline-grid;
@@ -1901,14 +1825,10 @@ button.pf-ref:hover {
   color: var(--ink-2);
 }
 
-/* a picture in the preview opens big on click */
 .fv-img img {
   cursor: zoom-in;
 }
 
-/* ───────── a finished turn's work, opened: three levels you can tell apart
-   the fold's head is a quiet label, the words stay the words, the work lines sit
-   under them in grey; a line under the open fold ends it before the answer */
 .work-fold > .work-head {
   font-size: var(--fs-md);
   color: var(--ink-3);
@@ -1931,7 +1851,6 @@ button.pf-ref:hover {
 .work-body > .tool + .md {
   margin-top: calc(var(--s-16) * -1 + var(--s-8));
 }
-/* the answer's scroll mark takes no room: no second gap before the answer */
 .thread-inner > .answer-at {
   margin-bottom: calc(var(--s-24) * -1);
 }

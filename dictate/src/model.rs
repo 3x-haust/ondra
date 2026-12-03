@@ -1,7 +1,3 @@
-//! The speech model: SenseVoiceSmall (FunAudioLLM, Alibaba Group; FunASR Model License 1.1) as
-//! sherpa-onnx exports it, int8. It is fetched once into `<models>/sense-voice-2024-07-17` the
-//! first time someone dictates: resumed when cut, checked against its sha256, then renamed into
-//! place, the way the app fetches its components (src-tauri/src/components.rs).
 use sha2::{Digest, Sha256};
 use std::{
     fs::{self, File, OpenOptions},
@@ -25,8 +21,6 @@ const PARTS: [Part; 2] = [
     Part { name: "model.int8.onnx", size: 239_233_841, sha256: "c71f0ce00bec95b07744e116345e33d8cbbe08cef896382cf907bf4b51a2cd51" },
 ];
 
-/// The model's folder, fetched first when it isn't all there. `progress` gets 0…1 while it
-/// downloads (not called when nothing is missing).
 pub fn ensure(models: &Path, progress: &mut dyn FnMut(f64)) -> Result<PathBuf, String> {
     let dir = models.join(FOLDER);
     let missing: Vec<&Part> = PARTS.iter().filter(|p| fs::metadata(dir.join(p.name)).map(|m| m.len()).ok() != Some(p.size)).collect();
@@ -53,8 +47,6 @@ pub fn ensure(models: &Path, progress: &mut dyn FnMut(f64)) -> Result<PathBuf, S
     Ok(dir)
 }
 
-/// Into `part`, carrying on from what an earlier try left. A part that turns out wrong is thrown
-/// away and fetched once more from the start.
 fn download(agent: &ureq::Agent, p: &Part, part: &Path, progress: &mut dyn FnMut(u64)) -> Result<(), String> {
     let mut fresh = false;
     loop {
@@ -87,7 +79,6 @@ fn fetch(agent: &ureq::Agent, p: &Part, part: &Path, progress: &mut dyn FnMut(u6
     }
     let res = match req.call() {
         Ok(res) => res,
-        // what we have can't be carried on: start over next time
         Err(ureq::Error::StatusCode(416)) => {
             let _ = fs::remove_file(part);
             return Err("range not satisfiable".into());

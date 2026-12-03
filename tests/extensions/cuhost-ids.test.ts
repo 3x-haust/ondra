@@ -1,6 +1,3 @@
-// An element ref names the element the model saw, not whatever sits in its place later: the
-// helper keeps an id with its element (a row inserted above a list shifts nothing), and the ref
-// is checked against how the element looked when the model saw it before anything is sent.
 import { describe, expect, it } from "vitest";
 import { CUHOST as SOURCE, hasSwift, runSwift } from "./cuhost-swift";
 const body = (fn: string) => {
@@ -13,7 +10,6 @@ describe("the helper's element ids", () => {
   it("are kept by element identity, and a child's key starts from its parent's id", () => {
     expect(body("elementNode")).toContain('map.id(for: el, key: "\\(parentKey)/\\(a.role)#\\(a.ident ?? "")", look: lookOf(a))');
     expect(body("elementNode")).toContain('key: "\\(id)[\\(i)]"');
-    // a new read keeps the ids; only a new target forgets them
     expect(body("observeTree")).toContain("map.begin()");
     expect(body("observeTree")).not.toContain("map.clear()");
   });
@@ -25,11 +21,9 @@ describe("the helper's element ids", () => {
     expect(body("checkExpected")).toContain('"REF_CHANGED"');
   });
 
-  // The id logic itself, run: the map's code from the helper with a few stand-in elements
-  // (application elements of made-up pids: distinct, comparable, never touched).
   it.skipIf(!hasSwift)("keeps ids across a list shift, never gives one to an element that looks different, and follows place in apps that hand out new objects", () => {
     const start = SOURCE.indexOf("final class AXMap {");
-    const end = SOURCE.indexOf("/// Text as the caller compares it");
+    const end = SOURCE.indexOf("func plain(_ s: String)");
     const out = runSwift(`${SOURCE.slice(start, end)}
 var next: pid_t = 2_000_000
 func fresh() -> AXUIElement { next += 1; return AXUIElementCreateApplication(next) }

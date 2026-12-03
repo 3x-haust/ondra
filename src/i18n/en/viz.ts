@@ -1,7 +1,4 @@
-// Charts and figures (src/ui/viz): legends, axes, tooltips and fallback names the
-// chart code writes itself. Sample data in each kind's examples stays Korean.
 export default {
-  // chart/bars.tsx
   "목표": "Target",
   "항목 {n}": "Item {n}",
   "증가": "Increase",
@@ -12,7 +9,6 @@ export default {
   "누적 비율": "Cumulative share",
   "건수": "Count",
   "누적 비율 (오른쪽 축)": "Cumulative share (right axis)",
-  // chart/grid.tsx
   "기록 없음": "No record",
   "적음": "Less",
   "많음": "More",
@@ -22,7 +18,6 @@ export default {
   "명": "people",
   "나머지": "Rest",
   "아이콘 1개 = {v}": "1 icon = {v}",
-  // chart/kpi.tsx
   "상승": "Up",
   "하락": "Down",
   "{n}일 이동평균": "{n}-day moving average",
@@ -36,18 +31,14 @@ export default {
   "목표 {n}": "Goal {n}",
   "{c} 대비": "vs {c}",
   "추이": "Trend",
-  // chart/math.ts
   "계열 {n}": "Series {n}",
   "값": "Value",
-  // chart/parts.tsx
   "{c} 비중 {p}": "{c} share {p}",
   "가장 큰 값의 {p}": "{p} of the largest",
-  // chart/radial.tsx
   "합계 · {u}": "Total · {u}",
   "최대 {v}": "Max {v}",
   "{n}석": "{n} seat|{n} seats",
   "과반 {n}": "Majority {n}",
-  // chart/rank.tsx
   "이후": "After",
   "변화 {v}": "Change {v}",
   "범위": "Range",
@@ -55,7 +46,6 @@ export default {
   "지표 {n}": "Metric {n}",
   "구간": "Bands",
   "{n}위": "#{n}",
-  // chart/time.tsx
   "95% 구간": "95% interval",
   "80% 구간": "80% interval",
   "실적": "Actual",
@@ -67,25 +57,19 @@ export default {
   "남은 작업": "Remaining",
   "현재 속도": "Current pace",
 
-  // relation/flows.tsx
   "{s} 합계": "{s} total",
-  // relation/hierarchy.tsx
   "조직": "Organization",
   "주제|root": "Topic",
-  // relation/maps.tsx, relation/ui.tsx
   "자료 없음": "No data",
   "데이터 없음": "No data",
-  // relation/networks.tsx
   "연결 {n}": "{n} link|{n} links",
   "중심": "Center",
   "직접 연결": "Direct link",
   "{p} 거쳐 연결": "Linked via {p}",
-  // relation/sets.tsx
   "{s}만": "Only {s}",
   "{s} (나머지 제외)": "{s} (no others)",
   "{s} 전체": "All of {s}",
 
-  // slide/common.tsx
   "진행 중|state": "In progress",
   "예정": "Planned",
   "위험|state": "At risk",
@@ -94,7 +78,6 @@ export default {
   "지원": "Supported",
   "미지원": "Not supported",
   "일부": "Partial",
-  // slide/compare.tsx
   "장점": "Pros",
   "단점": "Cons",
   "{n}점": "{v} pt|{v} pts",
@@ -109,12 +92,10 @@ export default {
   "목표|goals": "Goals",
   "불편": "Pains",
   "목차|agenda": "Agenda",
-  // slide/plan.tsx
   "실행|raci": "Responsible",
   "책임|raci": "Accountable",
   "협의|raci": "Consulted",
   "통보|raci": "Informed",
-  // slide/process.tsx
   "{n}단계": "Step {n}",
   "좋음": "Good",
   "나쁨": "Bad",
@@ -126,7 +107,6 @@ export default {
   "개선 기회": "Opportunities",
   "처음 대비 {p}": "{p} of the first step",
   "다음 단계로 {p}": "{p} to the next step",
-  // slide/strategy.tsx
   "좌상": "Top left",
   "우상": "Top right",
   "좌하": "Bottom left",
@@ -210,12 +190,10 @@ export default {
   "말": "Says",
   "감정": "Feels",
   "얻고 싶은 것": "Gains",
-  // slide/structure.tsx
   "확률": "Probability",
   "비용 {v}": "Cost {v}",
   "기대값 {v}": "Expected value {v}",
 
-  // stat/dist.tsx
   "밀도": "Density",
   "빈도": "Frequency",
   "중앙값 {v}": "Median {v}",
@@ -226,7 +204,6 @@ export default {
   "이론 분위수 (정규)": "Theoretical quantiles (normal)",
   "표본 분위수": "Sample quantiles",
   "이론 {v}": "Theoretical {v}",
-  // stat/effect.tsx
   "표준편차": "SD",
   "표준오차": "Standard error",
   "95% 신뢰구간": "95% CI",
@@ -234,7 +211,6 @@ export default {
   "가중치 {v}": "Weight {v}",
   "연구 {n}": "Study {n}",
   "효과 {v}": "Effect {v}",
-  // stat/extra.tsx
   "표준정규분포": "Standard normal distribution",
   "t 분포 (자유도 {v})": "t distribution (df {v})",
   "χ² 분포 (자유도 {v})": "χ² distribution (df {v})",
@@ -251,7 +227,6 @@ export default {
   "신뢰대 밖": "Outside the confidence band",
   "{c} 중 {p}": "{p} of {c}",
   "파레토 경계": "Pareto front",
-  // stat/ml.tsx
   "모델 {n}": "Model {n}",
   "거짓 양성률 (1 − 특이도)": "False positive rate (1 − specificity)",
   "재현율": "Recall",
@@ -285,12 +260,10 @@ export default {
   "설명 분산 비율": "Explained variance (%)",
   "고윳값 1 (카이저 기준)": "Eigenvalue 1 (Kaiser criterion)",
   "적재량 {v}": "Loadings {v}",
-  // stat/paper.tsx
   "높을수록 좋음": "Higher is better",
   "낮을수록 좋음": "Lower is better",
   "측정": "Measured",
   "기울기 {v}": "Slope {v}",
-  // stat/rel.tsx
   "관측치": "Observations",
   "선형 적합 · R² {v}": "Linear fit · R² {v}",
   "LOESS 평활": "LOESS smooth",
@@ -303,7 +276,6 @@ export default {
   "평균": "Mean",
   "차이": "Difference",
   "평균 차이": "Mean difference",
-  // stat/science.tsx
   "상관계수 r": "Correlation r",
   "시간": "Time",
   "생존 확률": "Survival probability",

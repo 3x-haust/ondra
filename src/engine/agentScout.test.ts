@@ -45,9 +45,7 @@ describe("offering a routine for what the user keeps asking", () => {
     expect(r.asked[0]).toContain("반말로 툭툭");
     expect(a.suggested).toEqual(["아침 PR 정리"]);
     expect(a.offer).toMatchObject({ channel: "c7", task: "열린 PR 정리해서 알려주기" });
-    // the agent's tab shows it said it
     expect(state.captain.some((m) => m.project === "@agent" && m.reply === r.said[0][1])).toBe(true);
-    // a day later, the offer settled: the same thing isn't offered again
     a = { ...a, offer: undefined };
     const again = await run(FOUND, { now: NOW + 2 * DAY });
     expect(again.said).toHaveLength(0);

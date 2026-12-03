@@ -14,7 +14,6 @@ describe("connected services, each workspace its own", () => {
       oauth: { clientId: "id.apps", clientSecret: "${ONDRA_MCP_SECRET_GMAIL}", scope: expect.stringContaining("https://www.googleapis.com/auth/gmail.readonly") },
       exposure: "deferred",
     });
-    // Slack's app has one redirect URL: its sign-in listens on that port
     expect(serverConfig({ name: "slack", url: "https://mcp.slack.com/mcp", clientId: "1.2", secret: true }).oauth).toMatchObject({ callbackPort: 8788 });
     expect(serverConfig({ name: "files", command: "npx", args: ["-y", "srv"] })).toEqual({ command: "npx", args: ["-y", "srv"], exposure: "deferred" });
     expect(secretVar("google-calendar")).toBe("ONDRA_MCP_SECRET_GOOGLE_CALENDAR");
@@ -68,14 +67,12 @@ describe("connected services, each workspace its own", () => {
     expect(await servicesHands("work", { action: "connect", preset: "notion" })).toMatchObject({ connected: "notion", signed_in: true });
     expect(save).toHaveBeenLastCalledWith("work", { notion: expect.objectContaining({ url: "https://mcp.notion.com/mcp", exposure: "deferred" }) });
     expect(cli).toHaveBeenLastCalledWith("work", ["login", "notion", "--timeout", "300"]);
-    // Gmail without the user's own app: what to make, nothing written
     save.mockClear();
     expect(await servicesHands("work", { action: "connect", preset: "gmail" })).toMatchObject({ error: expect.stringContaining("client_id"), link: expect.any(String) });
     expect(save).not.toHaveBeenCalled();
     await servicesHands("work", { action: "connect", preset: "gmail", client_id: "id.apps", client_secret: "GMAIL_SECRET" });
     expect(from).toHaveBeenCalledWith("work", "gmail", "GMAIL_SECRET");
     expect(save).toHaveBeenLastCalledWith("work", { gmail: expect.objectContaining({ oauth: expect.objectContaining({ clientId: "id.apps", clientSecret: "${ONDRA_MCP_SECRET_GMAIL}" }) }) });
-    // any server by command
     await servicesHands("work", { action: "connect", name: "Files", command: "npx -y files-mcp" });
     expect(save).toHaveBeenLastCalledWith("work", { files: { command: "npx", args: ["-y", "files-mcp"], exposure: "deferred" } });
     expect(await servicesHands("work", { action: "remove", name: "nope" })).toEqual({ error: "no service nope" });

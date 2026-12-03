@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# Run with ondra-browser already on Ondra's development ?fixture page.
 set -euo pipefail
 
 ondra-browser eval '(() => {const {ui}=window.__ui; ui.setView({name:"board"}); ui.setPtabs([{id:1001,kind:"flow"},{id:1002,kind:"new"}]); ui.setActiveTab(1001); ui.setPanelOpen(false); document.activeElement?.blur();})()'

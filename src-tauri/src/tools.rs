@@ -1,10 +1,3 @@
-//! The tools that ship with the app: ondra-browser (our browser tool, built from
-//! helpers/browser, + a Chrome for Testing headless shell, a component: see
-//! components.rs) and ondra-cuhost (background Mac app control). Nothing is
-//! installed by hand; the only steps macOS insists on are the Accessibility
-//! and Screen Recording grants, which belong to this app because it spawns
-//! the tools.
-
 use serde::Serialize;
 use std::{
     path::{Path, PathBuf},
@@ -12,7 +5,6 @@ use std::{
 };
 use tauri::{AppHandle, Manager};
 
-// ───────────── macOS permission FFI ─────────────
 #[cfg(target_os = "macos")]
 mod mac {
     use std::ffi::c_void;
@@ -46,7 +38,6 @@ mod mac {
 fn accessibility_granted() -> bool {
     #[cfg(target_os = "macos")]
     {
-        // SAFETY: a plain query with no arguments and no side effects.
         unsafe { mac::AXIsProcessTrusted() }
     }
     #[cfg(not(target_os = "macos"))]
@@ -58,7 +49,6 @@ fn accessibility_granted() -> bool {
 fn screen_recording_granted() -> bool {
     #[cfg(target_os = "macos")]
     {
-        // SAFETY: a plain query; it never shows UI.
         unsafe { mac::CGPreflightScreenCaptureAccess() }
     }
     #[cfg(not(target_os = "macos"))]
@@ -67,12 +57,9 @@ fn screen_recording_granted() -> bool {
     }
 }
 
-/// Shows the system Accessibility prompt (once per app) and returns the current grant.
 #[tauri::command]
 pub fn request_accessibility() -> bool {
     #[cfg(target_os = "macos")]
-    // SAFETY: builds a one-entry CFDictionary {kAXTrustedCheckOptionPrompt: true}
-    // with the standard CF callbacks, passes it, then releases it.
     unsafe {
         use std::ffi::c_void;
         let keys = [mac::kAXTrustedCheckOptionPrompt];
@@ -121,13 +108,8 @@ pub fn open_privacy_settings(pane: String) -> Result<(), String> {
         .map_err(|e| e.to_string())
 }
 
-/// The off-screen display jobs run Mac apps on, held while the app runs.
 static DISPLAY: std::sync::Mutex<Option<std::process::Child>> = std::sync::Mutex::new(None);
 
-/// Hold the off-screen display for as long as the app runs, so a job starting or ending its
-/// Mac-app helper attaches or drops no display: macOS lays the user's Stage Manager stage out
-/// again on each, and a window of theirs shrinks for a moment. The helper exits when its
-/// stdin closes, also when the app is killed.
 pub fn hold_display() {
     let Some(host) = sidecar("ondra-cuhost") else { return };
     let Ok(mut held) = DISPLAY.lock() else { return };
@@ -144,11 +126,8 @@ pub fn release_display() {
     }
 }
 
-/// The guide laid over System Settings' privacy list (one at a time).
 static GUIDE: std::sync::Mutex<Option<std::process::Child>> = std::sync::Mutex::new(None);
 
-/// Show a small panel over System Settings with Ondra's tile to drag into the privacy list
-/// ("Ondra를 손쉬운 사용 목록에 끌어다 놓으세요"); it goes away once the permission is on.
 #[tauri::command]
 pub fn permission_guide(pane: String, title: String, sub: String) -> Result<(), String> {
     let mut guide = GUIDE.lock().map_err(|e| e.to_string())?;
@@ -156,7 +135,6 @@ pub fn permission_guide(pane: String, title: String, sub: String) -> Result<(), 
         let _ = old.kill();
         let _ = old.wait();
     }
-    // the app the user drags in: the bundle this runs from (none when run from a dev build)
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     let Some(app) = exe.ancestors().find(|p| p.extension().is_some_and(|x| x == "app")) else { return Ok(()) };
     let Some(host) = sidecar("ondra-cuhost") else { return Ok(()) };
@@ -174,9 +152,6 @@ pub fn permission_guide(pane: String, title: String, sub: String) -> Result<(), 
     Ok(())
 }
 
-// ───────────── locating bundled files ─────────────
-
-/// Sidecars sit beside the running executable, both in `tauri dev` and in the bundle.
 pub fn sidecar(name: &str) -> Option<PathBuf> {
     let path = sidecar_dir()?.join(format!("{name}{}", std::env::consts::EXE_SUFFIX));
     path.is_file().then_some(path)
@@ -186,16 +161,12 @@ pub fn sidecar_dir() -> Option<PathBuf> {
     std::env::current_exe().ok()?.parent().map(|d| d.to_path_buf())
 }
 
-/// A bundled resource folder: the app's Resources in a build, or
-/// `src-tauri/resources` (or the repo's `skills/`) during development.
 pub fn resource(app: &AppHandle, name: &str) -> Option<PathBuf> {
     let bundled = app.path().resource_dir().ok().map(|d| d.join(name));
     let dev = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("resources").join(name);
     [bundled, Some(dev)].into_iter().flatten().find(|d| d.is_dir())
 }
 
-/// The background-activation guard dylib: beside the helper in the bundle's Resources,
-/// else src-tauri/binaries during development.
 pub fn guard_dylib(app: &AppHandle) -> Option<PathBuf> {
     let name = "ondra-bgguard.dylib";
     let bundled = app.path().resource_dir().ok().map(|d| d.join(name));
@@ -203,9 +174,6 @@ pub fn guard_dylib(app: &AppHandle) -> Option<PathBuf> {
     [bundled, Some(dev)].into_iter().flatten().find(|p| p.is_file())
 }
 
-/// The Chrome ondra-browser drives: the browser component (see components.rs), the
-/// one an older app kept in its Resources, else a system Chrome (the only one on Windows
-/// and Linux on ARM, which have no Chrome for Testing build).
 pub fn chrome_path(app: &AppHandle) -> Option<PathBuf> {
     if let Some(bin) = crate::components::path(app, "chrome").or_else(|| resource(app, "chrome")).and_then(|d| chrome_in(&d)) {
         return Some(bin);
@@ -235,7 +203,6 @@ fn system_chrome() -> Option<PathBuf> {
     found.filter(|p| p.is_file())
 }
 
-/// The Chrome for Testing program inside a folder of it (`<dir>/chrome-*-<platform>/…`).
 pub fn chrome_in(dir: &Path) -> Option<PathBuf> {
     for e in std::fs::read_dir(dir).ok()?.flatten() {
         let bin = e.path().join(format!("chrome-headless-shell{}", std::env::consts::EXE_SUFFIX));
@@ -250,7 +217,6 @@ pub fn chrome_in(dir: &Path) -> Option<PathBuf> {
     None
 }
 
-/// A Command for ondra-browser that finds its Chrome.
 pub fn browser_command(app: &AppHandle) -> Option<Command> {
     let mut cmd = crate::engine::background_command(sidecar("ondra-browser")?);
     if let Some(chrome) = chrome_path(app) {
@@ -275,10 +241,8 @@ pub struct ToolStatus {
     screen_recording: bool,
 }
 
-/// Async so the checks (a few child processes) run off the main thread.
 #[tauri::command]
 pub async fn tool_status(app: AppHandle) -> ToolStatus {
-    // `ondra-cuhost --version` / `ondra-browser --version` print "<name> <version>"
     let version = |name: &str| first_line(sidecar(name).map(crate::engine::background_command), &["--version"]).map(|s| s.trim_start_matches(name).trim().to_string());
     let desktop_version = version("ondra-cuhost");
     ToolStatus {
@@ -290,17 +254,9 @@ pub async fn tool_status(app: AppHandle) -> ToolStatus {
     }
 }
 
-// ───────────── what each worker gets ─────────────
-
-/// Environment every worker gets so the tools "just work" inside its session:
-/// the bundled binaries on PATH, the shared browser (its own tab in it, see
-/// `browser.rs`), keychain sign-in, its own folder for screenshots and recordings,
-/// and one for builds and scratch work.
-/// Async: the first job may have to start the shared browser.
 #[tauri::command]
 pub async fn worker_env(app: AppHandle, worker_id: String, space: Option<String>) -> Vec<(String, String)> {
     let space = space.unwrap_or_default();
-    // the app's own tool probe never opens a browser
     let shared = if worker_id == "tools" {
         None
     } else {
@@ -309,18 +265,11 @@ pub async fn worker_env(app: AppHandle, worker_id: String, space: Option<String>
         tauri::async_runtime::spawn_blocking(move || crate::browser::ensure(&app, &space).ok()).await.ok().flatten()
     };
     let mut env = Vec::new();
-    // agent_spawn swaps this for the saved secrets (secrets.rs); the page only sees the flag
     env.push((crate::secrets::MARKER.into(), "1".into()));
-    // a Claude or Codex account searches the web with its own provider's built-in web_search
-    // (the engine adds it only for those, and drops it for a session the provider refuses it in)
     env.push(("PI_HOSTED_WEB_SEARCH".into(), "1".into()));
     if let Some(dir) = sidecar_dir() {
-        // engine.rs appends the user's own PATH after this.
         env.push(("PATH".into(), dir.display().to_string()));
     }
-    // `browse`, the browser-use skill's lean loop over ondra-browser
-    // and its net.js on every page of the job's tab, so `browse` can tell when a page is done
-    // loading data (it must be there when the session's daemon starts)
     if let Some(dir) = bundled_skills_root(&app).map(|r| r.join("browser-use")).filter(|d| d.join("browse").is_file()) {
         env.push(("ONDRA_BROWSER_INIT_SCRIPTS".into(), dir.join("net.js").display().to_string()));
         env.push(("PATH".into(), dir.display().to_string()));
@@ -328,20 +277,13 @@ pub async fn worker_env(app: AppHandle, worker_id: String, space: Option<String>
     if let Some(chrome) = chrome_path(&app) {
         env.push(("ONDRA_BROWSER_EXECUTABLE_PATH".into(), chrome.display().to_string()));
     }
-    // `ondra-binary` runs the analyzer component; while it is still coming, the folder it will be
-    // in (the launcher waits for it there)
     if let Some(dir) = crate::components::path(&app, "binary-analysis").or_else(|| crate::components::expected(&app, "binary-analysis")) {
         env.push(("ONDRA_BINARY_ANALYSIS".into(), dir.display().to_string()));
     }
-    // Background host computer use is the default when its signed helper is bundled.
-    // The engine's computer extension spawns it on `start`; no VM guest is involved.
     if let Some(cuhost) = sidecar("ondra-cuhost") {
         env.push(("ONDRA_COMPUTER_HOST".into(), "1".into()));
         env.push(("ONDRA_COMPUTER_HOST_APP_PID".into(), std::process::id().to_string()));
         env.push(("ONDRA_COMPUTER_HOST_BIN".into(), cuhost.display().to_string()));
-        // The guard is injected into an app the helper opens in the background so the app
-        // cannot make itself a Dock app or come to the front. It ships beside the helper
-        // (bundle Resources) or, in development, in src-tauri/binaries.
         if let Some(guard) = guard_dylib(&app) {
             env.push(("ONDRA_COMPUTER_HOST_GUARD".into(), guard.display().to_string()));
         }
@@ -349,7 +291,6 @@ pub async fn worker_env(app: AppHandle, worker_id: String, space: Option<String>
     let session = crate::browser::session_for(&worker_id, shared);
     match shared {
         Some(port) => env.extend(crate::browser::attach_env(port, &session)),
-        // the shared browser would not start: the job gets a browser of its own
         None => env.push(("ONDRA_BROWSER_SESSION".into(), session)),
     }
     if let Some(helper) = crate::browser::keychain_helper() {
@@ -375,7 +316,6 @@ pub async fn worker_env(app: AppHandle, worker_id: String, space: Option<String>
     env
 }
 
-/// Run a command and return its stdout, or None if it fails or takes longer than `limit` (then it's killed).
 fn output_within(mut cmd: Command, limit: std::time::Duration) -> Option<Vec<u8>> {
     let mut child = cmd.spawn().ok()?;
     let until = std::time::Instant::now() + limit;
@@ -395,13 +335,11 @@ fn output_within(mut cmd: Command, limit: std::time::Duration) -> Option<Vec<u8>
     Some(out)
 }
 
-/// Port of a worker's live browser stream, if its browser is open.
 #[tauri::command]
 pub async fn browser_stream_port(app: AppHandle, worker_id: String, space: Option<String>) -> Option<u16> {
     let shared = crate::browser::port(&app, &space.unwrap_or_default());
     let mut cmd = browser_command(&app)?;
     let session = crate::browser::session_for(&worker_id, shared);
-    // asking a session that is not running would start it (and open a tab)
     if !crate::browser::session_running(&app, &session) {
         return None;
     }
@@ -409,7 +347,6 @@ pub async fn browser_stream_port(app: AppHandle, worker_id: String, space: Optio
         cmd.envs(crate::browser::attach_env(port, &session));
     }
     cmd.args(["--session", &session, "stream", "status", "--json"]).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
-    // a stuck browser never answers; don't let the panel's poll pile up hung processes
     let stdout = output_within(cmd, std::time::Duration::from_secs(4))?;
     let v: serde_json::Value = serde_json::from_slice(&stdout).ok()?;
     let data = v.get("data")?;
@@ -419,8 +356,6 @@ pub async fn browser_stream_port(app: AppHandle, worker_id: String, space: Optio
     data.get("port").and_then(|p| p.as_u64()).map(|p| p as u16)
 }
 
-/// The skills every worker gets, as SKILL.md paths for `--skill`.
-/// Engine extensions every worker loads (permission modes).
 #[tauri::command(async)]
 pub fn worker_extensions(app: AppHandle) -> Vec<String> {
     let bundled = app.path().resource_dir().ok().map(|d| d.join("app-extensions"));
@@ -430,7 +365,6 @@ pub fn worker_extensions(app: AppHandle) -> Vec<String> {
     let mut out: Vec<String> = entries
         .flatten()
         .map(|e| e.path())
-        // tests sit next to the extensions; they are not extensions
         .filter(|p| p.extension().is_some_and(|x| x == "ts") && !p.to_string_lossy().ends_with(".test.ts"))
         .map(|p| p.display().to_string())
         .collect();
@@ -438,26 +372,20 @@ pub fn worker_extensions(app: AppHandle) -> Vec<String> {
     out
 }
 
-/// Skills that ship with the app (`app-skills`, or `skills/` next to the sources).
 fn bundled_skills_root(app: &AppHandle) -> Option<PathBuf> {
     let bundled = app.path().resource_dir().ok().map(|d| d.join("app-skills"));
     let dev = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../skills");
     [bundled, Some(dev)].into_iter().flatten().find(|d| d.is_dir())
 }
 
-/// Skills made in the app (listed in the app state, which passes them to jobs):
-/// `<data dir>/skills/<name>/SKILL.md`.
 fn user_skills_root(app: &AppHandle) -> PathBuf {
     crate::engine::data_dir(app).join("skills")
 }
 
-/// The user's changes to bundled skills: `<data dir>/skill-overrides/<name>/SKILL.md`.
-/// Workers get one of these instead of the bundled skill with that name.
 fn skill_overrides_root(app: &AppHandle) -> PathBuf {
     crate::engine::data_dir(app).join("skill-overrides")
 }
 
-/// (folder name, SKILL.md) for every skill folder under `root`.
 fn skill_dirs(root: &std::path::Path) -> Vec<(String, PathBuf)> {
     let Ok(entries) = std::fs::read_dir(root) else { return vec![] };
     entries
@@ -475,15 +403,11 @@ fn skill_name_ok(name: &str) -> bool {
 #[serde(rename_all = "camelCase")]
 pub struct SkillFile {
     name: String,
-    /// The SKILL.md workers get (the user's changed copy when there is one).
     path: String,
-    /// The user changed it (their copy is used).
     overridden: bool,
-    /// The bundled original.
     original: String,
 }
 
-/// The skills that ship with the app, each replaced by the user's changed copy if any.
 #[tauri::command]
 pub fn skill_list(app: AppHandle) -> Vec<SkillFile> {
     let bundled = bundled_skills_root(&app).map(|r| skill_dirs(&r)).unwrap_or_default();
@@ -504,8 +428,6 @@ pub fn skill_list(app: AppHandle) -> Vec<SkillFile> {
     out
 }
 
-/// Skills the user installed for every agent (~/.agents/skills), with their
-/// one-line description, so Ondra can hand a job only the ones that fit it.
 #[derive(Serialize)]
 pub struct GlobalSkill {
     name: String,
@@ -519,7 +441,6 @@ pub fn global_skills() -> Vec<GlobalSkill> {
     let mut out = Vec::new();
     for (name, path) in skill_dirs(&home.join(".agents/skills")) {
         let text = std::fs::read_to_string(&path).unwrap_or_default();
-        // front matter "description:" (a one-liner or a folded ">" block)
         let mut desc = String::new();
         let mut lines = text.lines().skip_while(|l| l.trim() != "---").skip(1);
         while let Some(l) = lines.next() {
@@ -553,8 +474,6 @@ pub fn worker_skills(app: AppHandle) -> Vec<String> {
     skill_list(app).into_iter().map(|s| s.path).collect()
 }
 
-/// Write a skill's SKILL.md: a change to a bundled skill (`changed`) or a skill made
-/// in the app. Returns the skill's folder.
 #[tauri::command]
 pub fn skill_save(app: AppHandle, name: String, text: String, changed: bool) -> Result<String, String> {
     if !skill_name_ok(&name) {
@@ -569,7 +488,6 @@ pub fn skill_save(app: AppHandle, name: String, text: String, changed: bool) -> 
     Ok(dir.display().to_string())
 }
 
-/// Remove a skill made in the app, or (`changed`) the user's change to a bundled one.
 #[tauri::command]
 pub fn skill_remove(app: AppHandle, name: String, changed: bool) -> Result<(), String> {
     if !skill_name_ok(&name) {
@@ -583,7 +501,6 @@ pub fn skill_remove(app: AppHandle, name: String, changed: bool) -> Result<(), S
     Ok(())
 }
 
-/// Hooks (shell commands run on engine events), read by `extensions/hooks.ts`.
 fn hooks_file(app: &AppHandle) -> PathBuf {
     crate::engine::data_dir(app).join("hooks.json")
 }
@@ -601,12 +518,6 @@ pub fn hooks_save(app: AppHandle, json: String) -> Result<(), String> {
     std::fs::write(&tmp, json).and_then(|_| std::fs::rename(&tmp, &path)).map_err(|e| e.to_string())
 }
 
-/// A macOS notification (job finished, a job needs you) while the window is in the background.
-/// Sent as Ondra (its bundle id), so it shows the Ondra icon; osascript would
-/// show Script Editor's. Falls back to osascript if the id can't be used.
-/// An alarm (`sound`) rings with a sound; with a `tag`, a click on it brings Ondra up and tells
-/// the page ("notify:click" with the tag), which opens the line it is about. macOS shows no
-/// banner for the app in front, so an alarm while Ondra is in front only plays the sound.
 #[tauri::command]
 pub async fn notify(app: AppHandle, title: String, body: String, sound: Option<bool>, tag: Option<String>) {
     let sound = sound.unwrap_or(false);
@@ -631,7 +542,6 @@ pub async fn notify(app: AppHandle, title: String, body: String, sound: Option<b
                 if sound {
                     n.sound(ALARM_SOUND);
                 }
-                // waits (on its own thread) until it is clicked or cleared
                 n.wait_for_click(waits);
                 if let Ok(answer) = n.send() {
                     if answer == mac_notification_sys::NotificationResponse::Click {
@@ -655,7 +565,6 @@ pub async fn notify(app: AppHandle, title: String, body: String, sound: Option<b
             if sound {
                 play_alarm();
             }
-            // the default action is a click on the notice itself; waiting for it holds this thread
             let mut n = notify_rust::Notification::new();
             n.appname(&app.package_info().name).summary(&title).body(&body);
             if waits {
@@ -671,16 +580,12 @@ pub async fn notify(app: AppHandle, title: String, body: String, sound: Option<b
         }
     };
     if waits {
-        // a click may come much later: a thread of its own, not one of the blocking pool's
         std::thread::spawn(send);
     } else {
         let _ = tauri::async_runtime::spawn_blocking(send).await;
     }
 }
 
-/// Ondra's own sound when a job ends (Settings › 작업 끝 소리), at `volume` (0–1): one of the
-/// bundled `sounds/<name>.wav` (scripts/make-sounds.py), by name only, so the page can't make it
-/// play an arbitrary file.
 #[tauri::command]
 pub fn play_sound(app: AppHandle, name: String, volume: f64) {
     const SOUNDS: [&str; 3] = ["done", "waiting", "failed"];
@@ -704,7 +609,6 @@ pub fn play_sound(app: AppHandle, name: String, volume: f64) {
         .spawn();
 }
 
-/** the system sound an alarm rings with (/System/Library/Sounds) */
 #[cfg(not(target_os = "linux"))]
 const ALARM_SOUND: &str = "Glass";
 
@@ -715,7 +619,6 @@ fn play_alarm() {
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn();
-    // the freedesktop sound theme's bell, which desktops ship with
     #[cfg(target_os = "linux")]
     let _ = std::process::Command::new("paplay")
         .arg("/usr/share/sounds/freedesktop/stereo/complete.oga")
@@ -724,7 +627,6 @@ fn play_alarm() {
         .spawn();
 }
 
-/** a tagged notice was clicked: Ondra comes up and the page opens what it was about */
 #[cfg(not(windows))]
 fn clicked(app: &AppHandle, tag: &str) {
     use tauri::Emitter;
@@ -736,8 +638,6 @@ fn clicked(app: &AppHandle, tag: &str) {
     let _ = app.emit("notify:click", tag.to_string());
 }
 
-/// A dev build is a bare executable with no bundle, so macOS can't find the app
-/// id. Register a stub bundle with that id and the brand icon in the data dir.
 #[cfg(all(target_os = "macos", debug_assertions))]
 fn dev_bundle(app: &AppHandle, id: &str) {
     let root = crate::engine::data_dir(app).join("notifier/Ondra.app/Contents");
@@ -763,16 +663,6 @@ fn dev_bundle(app: &AppHandle, id: &str) {
         .output();
 }
 
-// ───────────── per-space command-line accounts ─────────────
-//
-// Every space but 개인 keeps its own command-line logins in a home folder of its
-// own, like running every command through a per-account wrapper: gh, git, ssh,
-// aws, gcloud, docker and kubectl are pointed there by their settings variables,
-// and CLIs that only know $HOME (vercel, supabase, firebase, eas …) run through
-// small shims that give them that home. A CLI that isn't logged in there asks to
-// log in, and from then on that space has its own login. 개인 uses the Mac's.
-
-/** CLIs that keep their login under $HOME and have no variable to move it */
 #[cfg(unix)]
 const HOME_CLIS: &[&str] = &["vercel", "supabase", "netlify", "railway", "fly", "flyctl", "firebase", "eas", "heroku", "doctl", "wrangler", "stripe"];
 
@@ -788,7 +678,6 @@ fn expand_home(p: &str) -> PathBuf {
     }
 }
 
-/** the space's CLI home: a folder the user chose, its own, or none (개인: the Mac's) */
 fn cli_home(app: &AppHandle, space: &str, home: Option<String>) -> Option<PathBuf> {
     match home.map(|h| h.trim().to_string()).filter(|h| !h.is_empty()) {
         Some(h) => Some(expand_home(&h)),
@@ -797,7 +686,6 @@ fn cli_home(app: &AppHandle, space: &str, home: Option<String>) -> Option<PathBu
     }
 }
 
-/** the GitHub user gh is logged in as in this folder (from hosts.yml; the token is never read out) */
 fn gh_user(dir: &Path) -> Option<String> {
     let text = std::fs::read_to_string(dir.join("hosts.yml")).ok()?;
     let mut in_github = false;
@@ -820,7 +708,6 @@ fn gh_user(dir: &Path) -> Option<String> {
 
 const OWN_GIT: &str = "# Ondra: git settings for one space. ~/.gitconfig applies first.";
 
-/** A new space home: its git settings (yours first, then the space's) and the Mac keychain reachable. */
 fn prepare_home(base: &Path) {
     let _ = std::fs::create_dir_all(base.join(".config/gh"));
     let git = base.join(".gitconfig");
@@ -830,7 +717,6 @@ fn prepare_home(base: &Path) {
     if text.is_empty() {
         text = format!("{OWN_GIT}\n[include]\n\tpath = ~/.gitconfig\n");
     }
-    // pushes over https use this space's gh login (only in settings Ondra made)
     let helper = "[credential \"https://github.com\"]";
     if logged_in && text.starts_with(OWN_GIT) && !text.contains(helper) {
         text.push_str(&format!("{helper}\n\thelper =\n\thelper = !gh auth git-credential\n"));
@@ -842,7 +728,6 @@ fn prepare_home(base: &Path) {
     link_keychain(base);
 }
 
-/** CLIs run with a space home as $HOME still find the Mac's login keychain */
 #[cfg(target_os = "macos")]
 fn link_keychain(base: &Path) {
     let kc = base.join("Library/Keychains");
@@ -855,7 +740,6 @@ fn link_keychain(base: &Path) {
     }
 }
 
-/** shims that run HOME-only CLIs with the space's home, for the ones installed */
 #[cfg(unix)]
 fn write_shims(dir: &Path, base: &Path) {
     let _ = std::fs::create_dir_all(dir);
@@ -881,7 +765,6 @@ fn write_shims(dir: &Path, base: &Path) {
 
 #[tauri::command]
 pub fn space_env(app: AppHandle, space: String, home: Option<String>) -> Vec<(String, String)> {
-    // its connected services (MCP servers) and their sign-ins, its own
     let mcp = ("PI_MCP_DIR".to_string(), crate::mcp::dir(&app, &space).display().to_string());
     let Some(base) = cli_home(&app, &space, home.clone()) else { return vec![mcp] };
     let own = home.as_deref().map_or(true, |h| h.trim().is_empty());
@@ -914,7 +797,6 @@ pub fn space_env(app: AppHandle, space: String, home: Option<String>) -> Vec<(St
         write_shims(&shims, &base);
         path.push(shims.display().to_string());
     }
-    // a wrapper setup the user already has (…/home next to …/bin): its commands first
     if let Some(bin) = base.parent().map(|p| p.join("bin")).filter(|p| !own && p.is_dir()) {
         path.insert(0, bin.display().to_string());
     }
@@ -926,9 +808,7 @@ pub fn space_env(app: AppHandle, space: String, home: Option<String>) -> Vec<(St
 
 #[derive(Serialize)]
 pub struct SpaceTools {
-    /** the space's CLI home (None: the Mac's own) */
     home: Option<String>,
-    /** GitHub user this space is logged in as */
     gh_user: Option<String>,
     git_name: Option<String>,
     git_email: Option<String>,
@@ -970,7 +850,6 @@ pub fn space_tools(app: AppHandle, space: String, home: Option<String>) -> Space
     }
 }
 
-/** Opens a terminal that logs this space in to GitHub (gh asks in the browser). */
 #[tauri::command]
 pub fn space_gh_login(app: AppHandle, space: String, home: Option<String>) -> Result<(), String> {
     let base = cli_home(&app, &space, home);
@@ -1008,7 +887,6 @@ fn open_gh_login(dir: &Path, gh: Option<PathBuf>) -> Result<(), String> {
     Command::new("/usr/bin/open").arg(&script).spawn().map(|_| ()).map_err(|e| e.to_string())
 }
 
-/** Sets the name and email this space commits with (empty: the one in ~/.gitconfig). */
 #[tauri::command(async)]
 pub fn space_git_identity(app: AppHandle, space: String, home: Option<String>, name: String, email: String) -> Result<(), String> {
     let base = cli_home(&app, &space, home.clone());
@@ -1034,19 +912,11 @@ pub fn space_git_identity(app: AppHandle, space: String, home: Option<String>, n
     Ok(())
 }
 
-// ───────────────── a workspace's terminal command
-// `work` (any name the user gives a space) in the user's own terminal opens a shell with that
-// space's logins, as its jobs have them: gh, git, ssh, cloud CLIs, and claude / codex configs of
-// its own, with the user's own shell files, PATH and tools otherwise. `work COMMAND …` runs one
-// command so. Like a hand-made "company shell", made by Ondra for every workspace.
-
-/** account and provider overrides a parent shell may carry: the space's own logins must win */
 const UNSET_VARS: &str = "GH_TOKEN GITHUB_TOKEN GH_ENTERPRISE_TOKEN GITHUB_ENTERPRISE_TOKEN GH_HOST GH_REPO \
 ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN ANTHROPIC_BASE_URL ANTHROPIC_PROFILE CLAUDE_CODE_OAUTH_TOKEN \
 OPENAI_API_KEY CODEX_API_KEY OPENAI_BASE_URL OPENAI_ORG_ID OPENAI_ORGANIZATION \
 GIT_AUTHOR_NAME GIT_AUTHOR_EMAIL GIT_COMMITTER_NAME GIT_COMMITTER_EMAIL GIT_CONFIG_COUNT GIT_CONFIG_PARAMETERS \
 AWS_PROFILE AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN SSH_AUTH_SOCK";
-/** the first line of every launcher Ondra writes: only such a file is ever replaced or removed */
 const LAUNCHER_MARK: &str = "# Ondra workspace shell";
 
 fn real_home() -> PathBuf {
@@ -1061,7 +931,6 @@ fn sq(s: &str) -> String {
 fn is_ours(p: &Path) -> bool {
     std::fs::read_to_string(p).map(|t| t.lines().nth(1) == Some(LAUNCHER_MARK)).unwrap_or(false)
 }
-/** a name a terminal command can have, and no command of the Mac's already has */
 fn check_command(command: &str) -> Result<(), String> {
     let ok = !command.is_empty() && command.len() <= 32 && command.starts_with(|c: char| c.is_ascii_lowercase()) && command.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' || c == '_');
     if !ok {
@@ -1080,7 +949,6 @@ fn check_command(command: &str) -> Result<(), String> {
     Ok(())
 }
 
-/** The launcher's text: the space's env (as its jobs get it), then the user's own shell. */
 fn launcher_text(label: &str, space: &str, base: &Path, env: &[(String, String)], folder: &str) -> String {
     let mut s = format!("#!/bin/zsh\n{LAUNCHER_MARK}: {label} ({space}). Ondra rewrites this file; change the workspace in Ondra.\nset -eu\nunset {UNSET_VARS}\n");
     let mut shims = Vec::new();
@@ -1108,7 +976,6 @@ fn launcher_text(label: &str, space: &str, base: &Path, env: &[(String, String)]
     s
 }
 
-/** The space's own zsh dotfiles: the user's own ones first, then its history and its PATH ahead. */
 fn write_zdotdir(base: &Path) -> std::io::Result<()> {
     let z = base.join(".zsh");
     std::fs::create_dir_all(&z)?;
@@ -1127,13 +994,10 @@ fn write_zdotdir(base: &Path) -> std::io::Result<()> {
 
 #[derive(Serialize)]
 pub struct SpaceCli {
-    /** where the command is */
     path: String,
-    /** ~/.local/bin isn't on the user's PATH: the command has to be typed with its path */
     off_path: bool,
 }
 
-/** Install (or update) the space's terminal command; a previous name of it goes. */
 #[tauri::command(async)]
 pub fn space_cli_install(app: AppHandle, space: String, home: Option<String>, command: String, label: String, folder: String, previous: Option<String>) -> Result<SpaceCli, String> {
     let command = command.trim().to_string();
@@ -1158,7 +1022,6 @@ pub fn space_cli_install(app: AppHandle, space: String, home: Option<String>, co
     Ok(SpaceCli { path: path.display().to_string(), off_path })
 }
 
-/** Remove a space's terminal command (only a launcher Ondra wrote). */
 #[tauri::command]
 pub fn space_cli_remove(command: String) {
     let p = launcher_path(command.trim());
@@ -1190,7 +1053,6 @@ mod cli_tests {
         assert!(check_command("Work").is_err());
         assert!(check_command("회사").is_err());
         assert!(check_command("").is_err());
-        // a command the Mac already has is never taken over
         assert!(check_command("ls").is_err());
     }
 }
@@ -1199,7 +1061,6 @@ mod cli_tests {
 mod cli_run_tests {
     use super::*;
 
-    /** runs the launcher for real: one command, and the shell's own start (zsh -i) */
     #[test]
     #[ignore]
     fn launcher_runs() {

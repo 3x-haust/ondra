@@ -1,9 +1,5 @@
-// `a11y`: accessibility checks on the page (WCAG 2.2 A/AA rules that can be checked from
-// the DOM), and `vitals`: the page's load and responsiveness numbers.
-
 import Foundation
 
-/// Our checks. Each violation: {id, impact, help, wcag, nodes:[{target:[css], html}]}.
 private let a11yJS = #"""
 (async (scopeSel) => {
   const root = scopeSel ? document.querySelector(scopeSel) : document.documentElement;

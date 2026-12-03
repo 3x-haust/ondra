@@ -1,5 +1,3 @@
-// Round forms: pie and donut (6 slices at most, the rest folds into 기타),
-// radar, polar area (Nightingale rose), radial bars, gauge and parliament.
 import { For, Show } from "solid-js";
 import { arc, pie as d3pie } from "d3-shape";
 import { defineViz } from "../registry";
@@ -11,8 +9,6 @@ import { t } from "../../../i18n";
 const unitOf = (b: any) => str(b.unit) || undefined;
 const TAU = Math.PI * 2;
 const partColor = (p: Part, i: number) => (p.other ? MUTED : series(i));
-
-// ───────────── pie and donut
 
 function PieChart(props: { b: any; hole: boolean }) {
   const b = props.b;
@@ -116,8 +112,6 @@ defineViz({
   examples: [{ label: "브라우저별 방문", unit: "명", items: BROWSERS }],
 });
 
-// ───────────── radar
-
 defineViz({
   type: "radar",
   family: "chart",
@@ -199,8 +193,6 @@ defineViz({
   ],
 });
 
-// ───────────── rose
-
 defineViz({
   type: "rose",
   family: "chart",
@@ -220,7 +212,7 @@ defineViz({
         {(w, h) => {
           const R = Math.min(h / 2 - 24, w / 2 - 40);
           const cx = w / 2, cy = h / 2;
-          const rr = (v: number) => Math.sqrt(v / max) * R; // area, not radius, carries the value
+          const rr = (v: number) => Math.sqrt(v / max) * R;
           const a0 = (i: number) => (i / n) * TAU;
           const lab = Math.max(0, ...cats.map((c) => tw(c)));
           const keep = (i: number) => lab < (TAU * (R + 14)) / n - 6 || i % Math.ceil((lab + 6) / ((TAU * (R + 14)) / n)) === 0;
@@ -265,8 +257,6 @@ defineViz({
     },
   ],
 });
-
-// ───────────── radial bars
 
 defineViz({
   type: "radialBars",
@@ -323,8 +313,6 @@ defineViz({
     },
   ],
 });
-
-// ───────────── gauge
 
 defineViz({
   type: "gauge",
@@ -398,8 +386,6 @@ defineViz({
     },
   ],
 });
-
-// ───────────── parliament
 
 defineViz({
   type: "parliament",

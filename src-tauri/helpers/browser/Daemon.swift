@@ -1,6 +1,3 @@
-// A session's daemon: one CDP connection, the session's tab(s), refs, logs, routes and the
-// live stream. The CLI talks to it over a Unix socket; commands run one at a time.
-
 import Foundation
 
 struct Config {
@@ -31,14 +28,12 @@ struct Route {
     let types: Set<String>
 }
 
-/// What the client sent.
 struct Request {
     let args: [String]
     let cwd: String
     let stdin: String?
 }
 
-/// One command's outcome: `data` for --json, `text` for people.
 struct Outcome {
     var data: JSON
     var text: String
@@ -53,9 +48,9 @@ final class Daemon {
     let q = DispatchQueue(label: "ondra-browser.commands", autoreleaseFrequency: .workItem)
     let lock = NSRecursiveLock()
 
-    var tabs: [String: Tab] = [:]          // by CDP session id
+    var tabs: [String: Tab] = [:]
     var active: Tab?
-    var tabIds: [String: Int] = [:]        // targetId → tN
+    var tabIds: [String: Int] = [:]
     var nextTabId = 1
     var routes: [Route] = []
     var media: [JSON] = []
@@ -63,27 +58,18 @@ final class Daemon {
     var extraHeaders: JSON = [:]
     var offline = false
     var viewport: JSON?
-    /// the size the panel shows this session's tab at, while someone watches there and the
-    /// job set no viewport of its own: the page fills the panel as in a real browser
     var fitted: JSON?
     var geo: JSON?
     var userAgent: String?
     var lastUse = nowMs()
-    /// when the tabs were last tidied (see `tidy`)
     var tidiedAt = 0.0
     var stream: StreamServer?
     var recorder: Recorder?
     var downloads: [String: JSON] = [:]
-    /// a popup our tab opened (sign-in with Google, payment, OAuth) → the tab that opened it
     var openers: [String: String] = [:]
-    /// said once, with the next command's own result (or the batch step's): the tab commands act
-    /// on changed by itself, a dialog was answered (guarded by `lock`: events add to it too)
     var notes: [String] = []
-    /// a popup our tab opened, not followed yet: (its target, the opener)
     var pendingPopup: (String, String)?
-    /// the answer for the next confirm or prompt (`dialog accept|dismiss`), once
     var dialogAnswer: (accept: Bool, text: String?)?
-    /// inode of the socket this daemon listens on
     var ownSocket: ino_t = 0
 
     init(config: Config) throws {
@@ -101,8 +87,6 @@ final class Daemon {
         try cdp.call("Target.setDiscoverTargets", ["discover": true])
         stream = try? StreamServer(daemon: self, port: config.streamPort)
     }
-
-    // ───────────── a browser of its own (no shared one given) ─────────────
 
     static func chromePath(_ config: Config) -> String? {
         var options: [String] = []
@@ -142,8 +126,6 @@ final class Daemon {
         return (p, port, profile)
     }
 
-    // ───────────── lifetime ─────────────
-
     func browserGone() {
         log("the browser connection closed")
         shutdown(code: 0)
@@ -181,14 +163,10 @@ final class Daemon {
         }
     }
 
-    /// A session sits idle most of the time while its job thinks. A headless browser never
-    /// feels memory pressure on its own, so after a quiet spell each of our tabs collects its
-    /// garbage and drops what it can rebuild (decoded images, caches): about a fifth of a
-    /// page's memory, with the page itself untouched. The daemon gives back its freed heap too.
     static let tidyAfterMs = 30_000.0
 
     func tidy() {
-        guard nowMs() - lastUse >= Daemon.tidyAfterMs else { return }  // a command came in meanwhile
+        guard nowMs() - lastUse >= Daemon.tidyAfterMs else { return }
         let mine = lock.withLock { Array(tabs.values) }.filter { !$0.gone }
         for t in mine {
             _ = try? cdp.call("HeapProfiler.collectGarbage", session: t.sessionId, timeout: 10)
@@ -196,8 +174,6 @@ final class Daemon {
         }
         malloc_zone_pressure_relief(nil, 0)
     }
-
-    // ───────────── events ─────────────
 
     func event(_ method: String, _ p: JSON, _ sid: String?) {
         if method == "Target.targetDestroyed" || method == "Target.detachedFromTarget" {
@@ -210,7 +186,6 @@ final class Daemon {
             }
             lock.unlock()
             if let a = active, dead.contains(where: { $0 === a }), let op = lock.withLock({ openers[a.targetId] }) {
-                // the popup finished (signed in, paid) and closed itself: back to the tab that opened it
                 q.async { self.popupClosed(a, opener: op) }
                 return
             }
@@ -226,9 +201,6 @@ final class Daemon {
         }
         if method == "Target.targetCreated", let info = p.obj("targetInfo"), info.str("type") == "page",
            let tid = info.str("targetId"), let op = info.str("openerId"), op == active?.targetId {
-            // window.open / target=_blank from the tab this session works in: Google's sign-in
-            // button and other OAuth flows finish in that popup, so commands and the panel follow it
-            // (at once inside a batch, so its later steps act on it too; else after this command)
             lock.withLock { pendingPopup = (tid, op) }
             q.async { self.followPending() }
             return
@@ -290,8 +262,6 @@ final class Daemon {
         }
     }
 
-    // ───────────── tabs ─────────────
-
     func pages() throws -> [JSON] {
         let r = try cdp.call("Target.getTargets")
         return (r.arr("targetInfos") as? [JSON] ?? []).filter { $0.str("type") == "page" && !($0.str("url") ?? "").hasPrefix("devtools://") }
@@ -311,7 +281,6 @@ final class Daemon {
         return tabs.values.first { $0.targetId == targetId }
     }
 
-    /// Attach to a page and set it up (domains, init scripts, routes, emulation).
     func attach(_ targetId: String) throws -> Tab {
         if let t = attached(targetId) { return t }
         let r = try cdp.call("Target.attachToTarget", ["targetId": targetId, "flatten": true])
@@ -372,8 +341,6 @@ final class Daemon {
         for t in all { try applySettings(t) }
     }
 
-    /// The panel shows the tab in a w×h area: lay the page out at that size (not when the
-    /// job set its own viewport or device).
     func fit(_ w: Int, _ h: Int) {
         let size: JSON = ["width": min(max(w, 320), 3840), "height": min(max(h, 200), 3840), "deviceScaleFactor": 1, "mobile": false]
         lock.lock()
@@ -386,7 +353,6 @@ final class Daemon {
         for t in all { _ = try? cdp.call("Emulation.setDeviceMetricsOverride", size, session: t.sessionId, timeout: 5) }
     }
 
-    /// Nobody watches any more: back to the browser's own size.
     func unfit() {
         lock.lock()
         let was = fitted != nil
@@ -418,9 +384,6 @@ final class Daemon {
         }
     }
 
-    /// A JS dialog blocks its page and every later command: answer it at once (Cancel to a
-    /// confirm or prompt unless `dialog accept` asked otherwise, OK to an alert or a "leave this
-    /// page?") and say what it showed.
     func answerDialog(_ tab: Tab, _ p: JSON) {
         let type = p.str("type") ?? "alert"
         let asks = type == "confirm" || type == "prompt"
@@ -434,7 +397,6 @@ final class Daemon {
         note(n)
     }
 
-    /// Follow a popup our tab opened, if one is waiting.
     func followPending() {
         guard let (tid, op) = lock.withLock({ () -> (String, String)? in defer { pendingPopup = nil }; return pendingPopup }) else { return }
         followPopup(tid, opener: op)
@@ -471,8 +433,6 @@ final class Daemon {
         return tab
     }
 
-    /// The tab commands act on. A pinned session keeps its own tab across daemons;
-    /// one whose tab was closed while it ran says so (tab_gone).
     func tab() throws -> Tab {
         if let a = active {
             if a.gone {
@@ -497,8 +457,6 @@ final class Daemon {
         return try newTab()
     }
 
-    // ───────────── page helpers ─────────────
-
     @discardableResult
     func navigate(_ tab: Tab, _ url: String, waitUntil: String, timeoutMs: Double = 25000) throws -> JSON {
         var target = url
@@ -517,14 +475,8 @@ final class Daemon {
         return info
     }
 
-    /// A bot check's page ("Just a moment…") that passes by itself and loads the site a few
-    /// seconds later: wait it out, about 15 s at most. It is over once its marker (a global its
-    /// script defines, the same in every language) is gone on two probes in a row. One that
-    /// passed but never moves on is loaded again once, unless someone is ticking its box (focus
-    /// in its frame) or it went somewhere. A note when it never cleared.
     func waitOutCheck(_ tab: Tab) -> String? {
         let start = nowMs(), until = start + 15000
-        // every probe races the time left: a stalled frame can hold an evaluate
         let probe = { (js: String) -> Any? in
             let left = (until - nowMs()) / 1000
             return left > 0 ? try? self.evalValue(tab, js, timeout: min(2, left)) : nil
@@ -550,10 +502,6 @@ final class Daemon {
         return "the site's own bot check has not passed by itself (15 s): the page is still its check page"
     }
 
-    /// Wait for a lifecycle event of the page's load. A redirect or a script that navigates
-    /// again starts a new loader: then the newest one counts. `navigatedFrom` (the count of
-    /// navigations before ours) lets the document's readyState answer too, once a new
-    /// document is in.
     func waitLifecycle(_ tab: Tab, loader: String?, until: String, timeoutMs: Double, navigatedFrom: Int? = nil) throws {
         let name: String
         switch until.lowercased() {
@@ -571,7 +519,6 @@ final class Daemon {
                     return s.contains(name) || (name == "networkIdle" && s.contains("networkAlmostIdle") && tab.inflight.isEmpty)
                 }
                 let navigated = navigatedFrom.map { tab.navigations > $0 } ?? true
-                // the newest loader counts only once a new document came in after ours
                 let followed = loader != nil && navigated && tab.loaderId != loader && has(tab.loaderId)
                 return (has(loader ?? tab.loaderId) || followed, navigated)
             }
@@ -585,14 +532,10 @@ final class Daemon {
         }
     }
 
-    /// What is open and loaded now, to tell what an act started (see `settle`).
     func mark(_ tab: Tab) -> (open: Set<String>, navigations: Int) {
         tab.with { (tab.inflight, tab.navigations) }
     }
 
-    /// Wait until the page has answered an act: no DOM change for 150 ms and no request the act
-    /// started still open, for about a second at most; a page load it started, until the new
-    /// page's DOM is in.
     func settle(_ tab: Tab, since: (open: Set<String>, navigations: Int)) {
         let t0 = nowMs()
         let started = { tab.with { () -> (Bool, Bool) in
@@ -623,7 +566,6 @@ final class Daemon {
         return ["url": url, "title": v.str("title") ?? ""]
     }
 
-    /// Run JS in the page; the value (by value), or an error with the page's message.
     func evalValue(_ tab: Tab, _ expr: String, timeout: Double = 30, gesture: Bool = true) throws -> Any {
         let r = try cdp.call("Runtime.evaluate", ["expression": expr, "returnByValue": true, "awaitPromise": true,
                                                  "userGesture": gesture, "allowUnsafeEvalBlockedByCSP": true],
@@ -642,13 +584,11 @@ final class Daemon {
         return o.str("description") ?? NSNull()
     }
 
-    /// Call `fn` (a JS function source taking the element) on a remote object.
     func callOn(_ tab: Tab, _ objectId: String, _ fn: String, _ args: [Any] = [], byValue: Bool = true) throws -> JSON {
         let r = try cdp.call("Runtime.callFunctionOn", ["objectId": objectId, "functionDeclaration": fn,
                                                        "arguments": args.map { ["value": $0] }, "returnByValue": byValue,
                                                        "awaitPromise": true, "userGesture": true], session: tab.sessionId)
         if let ex = r.obj("exceptionDetails") {
-            // our own scripts' errors are messages for the reader: no "Error: ", no stack
             let d = ex.obj("exception")?.str("description") ?? ex.str("text") ?? "the script failed"
             let first = d.components(separatedBy: "\n    at ").first ?? d
             throw BrowserError(first.hasPrefix("Error: ") ? String(first.dropFirst(7)) : first)
@@ -656,8 +596,6 @@ final class Daemon {
         return r.obj("result") ?? [:]
     }
 
-    /// Stop taking new connections: remove the socket, but only while it is still this
-    /// daemon's (a newer one may already listen at the same path).
     @discardableResult
     func releaseSocket() -> Bool {
         let path = socketPath(config.session)
@@ -677,9 +615,6 @@ final class Daemon {
         FileHandle.standardError.write(Data("[\(Date())] \(s)\n".utf8))
     }
 
-    // ───────────── requests ─────────────
-
-    /// Commands that only report and so never wait behind a running one.
     static let quick: Set<String> = ["stream status", "session info", "session", "stream"]
 
     func handle(_ req: Request) -> JSON {
@@ -707,7 +642,6 @@ final class Daemon {
         }
     }
 
-    /// A reply with the notes gathered while it ran (a popup followed, a dialog answered).
     private func withNotes(_ data: JSON, _ text: String) -> (JSON, String) {
         guard let n = takeNotes() else { return (data, text) }
         var d = data
@@ -731,14 +665,12 @@ final class Daemon {
         var texts: [String] = []
         var allOk = true
         var paused: Int?
-        // a fill left a list open and the next steps answer it: (its target, what it read, arrows used)
         var picking: (target: String, value: String, arrows: Bool)?
         for (i, c) in cmds.enumerated() {
             let before = active.flatMap { $0.gone ? nil : ($0, mark($0)) }
             do {
                 let o = try run(c, req)
                 let more = i + 1 < cmds.count
-                // the next step acts on the page this one produced (fill and select wait themselves)
                 if more, let (t, m) = before, !t.gone, Daemon.acting.contains(c.first ?? "") { settle(t, since: m) }
                 followPending()
                 let (data, text) = withNotes(o.data, o.text)
@@ -746,7 +678,6 @@ final class Daemon {
                 texts.append(text)
                 var stop = data["pause"] != nil
                 if data.bool("pick") == true, c.count > 1, answersList(cmds, from: i + 1) {
-                    // not a stop: the next keys pick
                     stop = false
                     picking = (c[1], data.str("value") ?? "", false)
                     var r = data
@@ -756,7 +687,6 @@ final class Daemon {
                 } else if let p = picking {
                     if isKey(c, ["ArrowDown", "ArrowUp"]) { picking?.arrows = true } else {
                         picking = nil
-                        // the Enter that answered the list: read the field before anything is saved
                         if isKey(c, ["Enter"]), let now = fieldValue(p.target), p.arrows || now != p.value {
                             let pause = "Enter picked from the list: \(p.target) now reads \"\(clip(now, 200))\"; check it before going on"
                             rows[rows.count - 1]["result"] = data.merging(["pause": pause]) { $1 }
@@ -783,7 +713,6 @@ final class Daemon {
         return reply
     }
 
-    /// Commands that change the page: in a batch, the next step waits for the page to answer.
     static let acting: Set<String> = ["click", "dblclick", "hover", "type", "press", "key", "keyboard", "check", "uncheck",
                                       "upload", "drag", "scroll", "mouse", "focus", "back", "forward", "find"]
 
@@ -791,14 +720,12 @@ final class Daemon {
         (c.first == "press" || c.first == "key") && c.count > 1 && keys.contains(c[1])
     }
 
-    /// The steps from `i` answer an open list: arrow keys (or none), then Enter.
     private func answersList(_ cmds: [[String]], from i: Int) -> Bool {
         var j = i
         while j < cmds.count && isKey(cmds[j], ["ArrowDown", "ArrowUp"]) { j += 1 }
         return j < cmds.count && isKey(cmds[j], ["Enter"])
     }
 
-    /// What a field holds now; nil when it is gone (the page moved on).
     private func fieldValue(_ target: String) -> String? {
         guard let t = active, !t.gone, let el = try? element(t, target) else { return nil }
         defer { release(t, el) }
@@ -807,7 +734,6 @@ final class Daemon {
     }
 }
 
-/// Split a command line the way a shell would (quotes and backslashes; no expansion).
 func shellSplit(_ s: String) -> [String] {
     var out: [String] = []
     var cur = ""

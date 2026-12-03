@@ -1,6 +1,3 @@
-// Plays the recreated Ondra scenes once each as they come into view.
-// The HTML holds every scene's end state; with motion allowed (html.motion) a scene is
-// rewound to its first frame and played forward. Reduced motion or no JS: end states stay.
 (function () {
   "use strict";
   var doc = document.documentElement;
@@ -8,7 +5,6 @@
   var $ = function (s, el) { return (el || document).querySelector(s); };
   var $$ = function (s, el) { return Array.prototype.slice.call((el || document).querySelectorAll(s)); };
 
-  // ── a cancellable timeline per scene ──
   function runner() {
     var id = 0;
     return {
@@ -19,12 +15,10 @@
     };
   }
   var quiet = function () {};
-  // CSS scroll-driven animations (Chrome 115+, Safari 26+, Firefox 159+); same test as demo.css
   function scrollDriven() {
     return !!(window.CSS && CSS.supports && CSS.supports("animation-timeline: view()") && CSS.supports("animation-range: entry"));
   }
 
-  // ── data-seq: an element's earlier states; the markup holds the last one ──
   function prep(scene) {
     $$("[data-seq]", scene).forEach(function (el) {
       var txt = $(".txt", el);
@@ -61,7 +55,6 @@
     io.observe(el);
   }
 
-  // ── hero: tabs fold into one Main ──
   var TABS = [
     ["› Reading src/router.ts", "› Reading src/auth/session.ts", "› Editing src/router.ts", "$ pnpm vitest run auth", "ok:✓ 7 passed"],
     ["› Opening localhost:3000/pricing", "› Clicking “Upgrade”", "› Taking a screenshot", "dim:✗ button not found", "› Retrying…"],
@@ -102,7 +95,6 @@
     async function play() {
       var w = r.start();
       reset();
-      // the tab juggling: lines stream in, the eye jumps around, one tab waits
       var order = [];
       for (var k = 1; k < 5; k++) for (var i = 0; i < TABS.length; i++) if (TABS[i][k]) order.push([i, TABS[i][k]]);
       var looks = [0, 2, 3, 5, 2], li = 0, n = 38;
@@ -114,7 +106,6 @@
       }
       await w(500);
       tabs.forEach(function (t) { t.classList.remove("look"); });
-      // fold every tab into the middle
       var box = stage.getBoundingClientRect(), cx = box.left + box.width / 2, cy = box.top + box.height / 2;
       var shown = tabs.filter(function (t) { return t.offsetParent !== null; });
       shown.forEach(function (t, i) {
@@ -125,7 +116,6 @@
       await w(520 + shown.length * 28 - 120);
       stage.classList.add("app-in");
       await w(480);
-      // one message to Main
       typed.classList.add("caret");
       var text = Array.from(typed.getAttribute("data-text"));
       for (var c = 0; c < text.length; c++) { typed.textContent += text[c]; await w(text.length > 45 ? 22 : 30); }
@@ -153,7 +143,6 @@
     whenSeen(stage, function () { play().catch(quiet); }, 0.2);
   }
 
-  // ── verification: evidence checked line by line ──
   function proof(scene) {
     if (!motion) return;
     var w = runner().start();
@@ -176,7 +165,6 @@
     });
   }
 
-  // ── canvas: nodes appear depth by depth, lines draw, cards update ──
   function canvas(scene) {
     var grid = $(".cv-grid", scene), svg = $(".cv-lines", scene);
     var nodes = $$(".node", grid), byId = {};
@@ -213,7 +201,6 @@
     else window.addEventListener("resize", draw);
     if (document.fonts && document.fonts.ready) document.fonts.ready.then(draw);
     if (!motion) return;
-    // pinned and built by the scroll itself (demo.css, "scroll moments"): leave the end state to the CSS
     if (scrollDriven() && window.matchMedia("(min-width: 861px) and (min-height: 760px)").matches) { scene.classList.add("done"); return; }
 
     prep(scene); rewind(scene);
@@ -233,7 +220,6 @@
     }, 0.3);
   }
 
-  // ── decision card you can answer ──
   function decide(card) {
     var opts = $$(".dc-opt", card), input = $(".dc-input", card), after = $(".dc-after", card), pill = $(".dc-task .pill", card);
     var visible = false, sel = 0, answered = false;
@@ -297,7 +283,6 @@
     });
   }
 
-  // ── routines: runs tick in ──
   function routine(scene) {
     if (!motion) return;
     var w = runner().start();
@@ -310,7 +295,6 @@
     });
   }
 
-  // ── another Mac: the lid closes, the work goes on ──
   function macs(scene) {
     if (!motion) return;
     prep(scene); rewind(scene);
@@ -330,7 +314,6 @@
     }, 0.45);
   }
 
-  // ── real screenshots: tabs (view transition where supported) ──
   function realTabs() {
     var img = $("#real-img"), tabs = $$(".real-tabs [role=tab]");
     tabs.forEach(function (b) {
@@ -345,7 +328,6 @@
     });
   }
 
-  // ── intro video: its section shows once the file loads; it plays (muted) while in view ──
   function video() {
     var v = $("video[data-src]"); if (!v) return;
     var sec = v.closest("section");
@@ -362,7 +344,6 @@
     v.src = v.getAttribute("data-src");
   }
 
-  // ── section reveal fallback when CSS scroll-driven animations aren't there ──
   function reveals() {
     if (!motion || scrollDriven() || !("IntersectionObserver" in window)) return;
     var io = new IntersectionObserver(function (es) {

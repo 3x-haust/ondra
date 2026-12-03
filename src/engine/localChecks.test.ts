@@ -28,7 +28,6 @@ describe("local checks", () => {
     const released = checksCovering({ entries: [bash("node scripts/release.mjs notes.md --publish")] }, [notes], []);
     expect(released.map((r) => [r.check.name, r.ran])).toEqual([["release-notes", false]]);
     expect(checksOwed(released)[0]).toContain("안 돌렸어요: 릴리즈 노트는 한국어 글머리표로");
-    // ran it (its folder named, ~ or not): the last run decides
     const failed = checksCovering({ entries: [bash("node ~/data/checks/release-notes/check.mjs notes.md", false), bash("node scripts/release.mjs notes.md")] }, [notes], []);
     expect(failed).toEqual([{ check: notes, ran: true, ok: false }]);
     expect(checksOwed(failed)[0]).toContain("실패했어요");

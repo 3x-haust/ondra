@@ -1,10 +1,3 @@
-// `snapshot`: the page's accessibility tree as indented lines, with refs (`@e3`) for the
-// things a command can act on.
-//
-//   - role "name" [prop=value, ref=eN]: value
-//
-// Refs stay the same for the same element across snapshots of one page.
-
 import Foundation
 
 struct SnapOptions {
@@ -15,18 +8,14 @@ struct SnapOptions {
     var depth = Int.max
 }
 
-/// Roles that get a ref.
 let refRoles: Set<String> = [
     "link", "button", "textbox", "searchbox", "combobox", "checkbox", "radio", "switch", "slider",
     "spinbutton", "tab", "menuitem", "menuitemcheckbox", "menuitemradio", "option", "treeitem",
     "DisclosureTriangle", "heading", "listbox", "MenuListOption", "ToggleButton", "PopUpButton",
 ]
 
-/// Wrappers that say nothing on their own: their children take their place.
 private let hoisted: Set<String> = ["generic", "none", "GenericContainer", "Ignored", "IgnoredRole", "Section", "RootWebArea", "WebArea"]
 
-/// Elements a person can click that the accessibility tree calls plain (a div with a click
-/// handler or a pointer cursor). Each with why.
 private let clickableJS = #"""
 (() => {
   const els = [], why = [];
@@ -55,7 +44,6 @@ private let clickableJS = #"""
 })()
 """#
 
-/// The JS that finds one element by CSS, looking into open shadow roots too.
 let deepQueryJS = #"""
 (sel, all) => {
   const out = [];
@@ -83,7 +71,6 @@ let deepQueryJS = #"""
 """#
 
 extension Daemon {
-    /// The clickable plain elements: backend node id → why.
     private func clickables(_ tab: Tab) -> [Int: String] {
         guard let r = try? cdp.call("Runtime.evaluate", ["expression": clickableJS, "returnByValue": false], session: tab.sessionId),
               let obj = r.obj("result")?.str("objectId") else { return [:] }
@@ -103,7 +90,6 @@ extension Daemon {
         return out
     }
 
-    /// Every accessibility node of the page, frames included: id → node, and the root's id.
     func axTree(_ tab: Tab) throws -> ([String: JSON], String?) {
         let r = try cdp.call("Accessibility.getFullAXTree", session: tab.sessionId, timeout: 60)
         var nodes: [String: JSON] = [:]
@@ -113,7 +99,6 @@ extension Daemon {
             nodes[id] = n
             if root == nil && n.str("parentId") == nil { root = id }
         }
-        // same-process frames: graft each frame's tree under its <iframe>
         if let tree = try? cdp.call("Page.getFrameTree", session: tab.sessionId), let top = tree.obj("frameTree") {
             var frames: [String] = []
             func collect(_ f: JSON) {
@@ -238,7 +223,6 @@ extension Daemon {
             }
             if let why { line += " clickable [\(why)]" }
             let me = Line(depth: depth, text: line, hasRef: ref != nil, isText: false)
-            // text that only repeats the name or the value adds nothing
             let said = name.isEmpty && shownValue.isEmpty ? "" : name + "\u{1}" + shownValue
             for c in kids { build(c, depth + 1, said, into: &me.kids) }
             out.append(me)
@@ -266,9 +250,8 @@ extension Daemon {
             for k in l.kids { emit(k, parentKept: true, refDepth: refDepth) }
         }
         for l in top { emit(l, parentKept: false, refDepth: 0) }
-        // a hoisted wrapper leaves its children deeper than their new parent: re-indent
         var out: [String] = []
-        var stack: [(Int, Int)] = []  // (raw depth, shown depth)
+        var stack: [(Int, Int)] = []
         for raw in lines {
             let spaces = raw.prefix { $0 == " " }.count
             let d = spaces / 2
@@ -280,8 +263,6 @@ extension Daemon {
         return (out.joined(separator: "\n"), refsOut)
     }
 
-    /// A ref's element now. A node the page replaced is found again by its role and name
-    /// when exactly one matches, and only while the page is the one the ref was made on.
     func resolveRef(_ tab: Tab, _ ref: String) throws -> String {
         let (found, resets, staleUpTo) = tab.with { (tab.refs[ref], tab.refResets, tab.staleUpTo) }
         let stale = "\(ref) is stale: the page changed (navigated or reloaded) since the snapshot that made it; take a new snapshot and use its refs"
@@ -295,7 +276,6 @@ extension Daemon {
             if connected { return oid }
         }
         let (nodes, _) = try axTree(tab)
-        // a new document came in meanwhile: its look-alike is not the element the ref named
         if tab.with({ tab.refResets }) != resets { throw BrowserError(stale) }
         let same = nodes.values.filter {
             $0.bool("ignored") != true && $0.obj("role")?.str("value") == entry.role
@@ -317,7 +297,6 @@ extension Daemon {
         return oid
     }
 
-    /// `@e3`, `e3`, `ref=e3`, or a CSS selector (also `text=…`, `xpath=…`): the element's remote object id.
     func element(_ tab: Tab, _ target: String) throws -> String {
         var t = target.trimmingCharacters(in: .whitespaces)
         if t.hasPrefix("ref=") { t = String(t.dropFirst(4)) }

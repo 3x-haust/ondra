@@ -67,14 +67,11 @@ describe("describeBrowser", () => {
     expect(b("snapshot -i").label).toBe("페이지 읽음");
     expect(b("screenshot /tmp/a.png")).toMatchObject({ label: "화면 캡처함", target: undefined });
     expect(b("set viewport 1440 900").target).toBe("1440×900");
-    // waiting for the page to load, not a quoted load state
     expect(b("wait --load networkidle")).toMatchObject({ label: "페이지 로드 기다림", now: "페이지 로드 기다리는 중", target: undefined });
     expect(b("wait --url https://acme.dev/done").target).toBe("acme.dev/done");
     expect(b("wait 1000")).toMatchObject({ label: "기다림", target: undefined });
-    // a chain: the step that does something, not the look around it
     expect(b("open https://acme.dev && ondra-browser --session s wait 1000 && ondra-browser snapshot -i")).toMatchObject({ label: "열었음", target: "acme.dev" });
     expect(b("cookies clear")).toMatchObject({ label: "브라우저 씀", action: "other" });
-    // browse, the skill's lean loop: its own verbs, and the step inside a `do` batch
     expect(b("browse open https://acme.dev/pricing")).toMatchObject({ label: "열었음", target: "acme.dev/pricing" });
     expect(b("/x/browser-use/browse read https://acme.dev/docs --section Auth")).toMatchObject({ label: "페이지 읽음", target: "acme.dev/docs" });
     expect(b(`browse do "fill @e3 kim" "click @e5" --read`)).toMatchObject({ label: "입력함", target: "‘kim’" });
@@ -97,7 +94,6 @@ describe("shell wrappers", () => {
     expect(d(`list=$(find . -name '*.html')`)).toMatchObject({ label: "파일 찾음", now: "파일 찾는 중" });
     expect(mainCommand(`list=$(find . -name '*.html')`)).toBe(`find . -name '*.html'`);
     expect(d("cd web && pnpm build").label).toBe("빌드함");
-    // what a read or a search looks at or for is not what runs
     expect(d(`rg -n "next build|pnpm install" package.json docs`).label).toBe("검색함");
     expect(d(`cat package.json | grep -n "tsc\\|lint"`).label).toBe("살펴봄");
     expect(d(`sed -n 1,40p scripts/build.sh`).label).toBe("살펴봄");
@@ -113,7 +109,6 @@ describe("shell wrappers", () => {
     expect(unwrapCommand("out=`git rev-parse HEAD`")).toBe("git rev-parse HEAD");
     expect(unwrapCommand("echo $(date)")).toBe("echo $(date)");
     expect(unwrapCommand("FOO=1")).toBe("");
-    // shell syntax never becomes the verb
     expect(d("x=$(./weird)").label).toBe("weird 실행함");
     expect(d(`"$BIN" --all`).label).toBe("명령 실행함");
     setState("settings", "language", "en");
@@ -143,7 +138,6 @@ describe("mainCommand", () => {
 describe("nowText", () => {
   it("keeps the stored Korean line in Korean and shows it in English", () => {
     setState("settings", "language", "ko");
-    // stored lines are Korean whatever the app's language
     expect(d("python3 tool.py").nowKo).toBe("tool.py 실행 중");
     expect(nowText("router.ts 읽는 중")).toBe("router.ts 읽는 중");
     setState("settings", "language", "en");
@@ -156,7 +150,6 @@ describe("nowText", () => {
     expect(nowText("서브에이전트 1개 기다리는 중")).toBe("Waiting for 1 subagent");
     expect(nowText("서브에이전트 3개 기다리는 중")).toBe("Waiting for 3 subagents");
     expect(nowText("백그라운드 명령 1개 기다리는 중")).toBe("Waiting for 1 background command");
-    // what the model wrote stays as written
     expect(nowText("프로 요금제 결제 버튼을 누르는 중")).toBe("프로 요금제 결제 버튼을 누르는 중");
     expect(nowText("a | b")).toBe("a | b");
     setState("settings", "language", "ko");
@@ -167,7 +160,6 @@ describe("noteText", () => {
   it("shows Ondra's notes in the app's language and old wordings as today's", () => {
     setState("settings", "language", "ko");
     expect(noteText("main에 병합 · 워크트리 정리")).toBe("main에 병합 · 워크트리 정리");
-    // stored before the wording changed
     expect(noteText("main에 병합했어요")).toBe("main에 병합 · 워크트리 정리");
     expect(noteText("main에 합쳤어요")).toBe("main에 병합 · 워크트리 정리");
     expect(noteText('브랜치 feat/a는 "로그인 고치기" 일로 넘어갔어요')).toBe('브랜치 feat/a는 "로그인 고치기" 작업으로 넘어갔어요');
@@ -197,7 +189,6 @@ describe("noteText", () => {
     expect(noteText('"로그인 고치기" 작업으로 넘어가요')).toBe('Handing over to "로그인 고치기"');
     expect(noteText('"A" 일의 결과와 브랜치를 이어받아 새로 시작해요')).toBe('Continues from "A" with its results and branch');
     expect(noteText("PR #12 병합됨 · 워크트리 정리")).toBe("PR #12 merged · worktree removed");
-    // not one of Ondra's notes
     expect(noteText("그냥 메모")).toBe("그냥 메모");
     expect(noteText("a | b")).toBe("a | b");
     setState("settings", "language", "ko");
@@ -233,7 +224,6 @@ describe("cutTitle", () => {
     const c = cutTitle(long);
     expect(c.endsWith("…")).toBe(true);
     expect([...c].length).toBeLessThanOrEqual(80);
-    // the part before … is whole words of the original
     expect(long.startsWith(c.slice(0, -1))).toBe(true);
     expect(long[c.length - 1]).toBe(" ");
     expect(

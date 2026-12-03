@@ -24,7 +24,6 @@ describe("secret memory", () => {
     const stripe = state.memory.find((m) => m.key === pieceKey("p1", "STRIPE_KEY"))!;
     expect(stripe).toMatchObject({ scope: "project", project: "/Users/me/Deploy", space: "work", kind: "fact", by: "agent" });
     expect(state.memory.find((m) => m.key === pieceKey(undefined, "OPENAI_API_KEY"))?.scope).toBe("global");
-    // opening the page again adds nothing; a piece a job replaced isn't made again
     retireMemory(stripe.id, "m-better");
     expect(noteSecrets(saved, projects)).toBe(0);
   });

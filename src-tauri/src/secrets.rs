@@ -1,26 +1,9 @@
-//! Secrets: values a job's commands may use but the model never reads.
-//!
-//! The user enters a name and a value in Settings › 시크릿, for every job (global) or for one
-//! project. The value goes straight into the login keychain (service `ai.ondra.secret`, account
-//! `NAME` or `<project id>/NAME`); only the names are kept in `<data dir>/secrets.json`. A
-//! project's secret can also be written into that project's `.env` (KEY=value), so the app runs
-//! the same outside Ondra; it is never written there while `.env` isn't ignored by git, unless
-//! the user lets Ondra add it to `.gitignore` first.
-//!
-//! When a job's engine starts, `inject` reads the values here, in the native process, and puts
-//! the global ones and its project's (which win) in that engine's environment, so `$NAME` works
-//! in its commands. The page never gets a value back. `extensions/secrets.ts` (inside the
-//! engine) takes every value out of what the tools return before the model sees it.
-
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use tauri::AppHandle;
 
-/// The keychain service of the vault. A debug build run on its own data (`ONDRA_DATA_DIR`, a test
-/// copy) keeps its own vault there, so it never reads the user's: macOS would ask for their
-/// password, as it does for any build it doesn't know.
 #[cfg(not(windows))]
 fn service() -> String {
     service_for(if cfg!(debug_assertions) { std::env::var_os("ONDRA_DATA_DIR") } else { None })
@@ -32,12 +15,9 @@ fn service_for(data_dir: Option<std::ffi::OsString>) -> String {
         None => "ai.ondra.secret".into(),
     }
 }
-/// Set on a job's engine env: "1" (global secrets) or "p:<project id>" (global and that project's).
 pub const MARKER: &str = "ONDRA_SECRETS";
-/// What the engine is told: the names it holds (comma-separated).
 pub const NAMES: &str = "ONDRA_SECRET_NAMES";
 const MAX_VALUE: usize = 32 * 1024;
-/// The error the page answers with a question: `.env` would be committed.
 pub const NOT_IGNORED: &str = "ENV_NOT_IGNORED";
 
 #[derive(Default, Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -46,7 +26,6 @@ pub struct Saved {
     pub global: Vec<String>,
     #[serde(default)]
     pub projects: BTreeMap<String, Vec<String>>,
-    /// per project: keys of its .env the user deleted here, so the automatic import leaves them
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub skipped: BTreeMap<String, Vec<String>>,
 }
@@ -55,8 +34,6 @@ fn names_file(app: &AppHandle) -> PathBuf {
     crate::engine::data_dir(app).join("secrets.json")
 }
 
-/// A name a shell can use as a variable and that doesn't shadow what the engine, the shell or
-/// Ondra itself needs.
 pub fn valid_name(name: &str) -> Result<(), String> {
     let mut chars = name.chars();
     let ok_first = chars.next().is_some_and(|c| c.is_ascii_uppercase() || c == '_');
@@ -74,8 +51,6 @@ fn valid_project(id: &str) -> bool {
     !id.is_empty() && id.len() <= 80 && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
 }
 
-/// A project secret is "NAME" (typed here, or from the project's own .env) or "dir/sub:NAME"
-/// (from the .env of that folder inside the project): (folder, name).
 pub fn split_item(item: &str) -> (&str, &str) {
     item.rsplit_once(':').unwrap_or(("", item))
 }
@@ -91,7 +66,6 @@ pub fn valid_item(item: &str) -> bool {
     dir_ok && valid_name(name).is_ok()
 }
 
-/// Reads secrets.json; the first version kept a plain list of global names.
 fn parse(text: &str) -> Saved {
     let mut s = serde_json::from_str::<Saved>(text)
         .or_else(|_| serde_json::from_str::<Vec<String>>(text).map(|global| Saved { global, ..Default::default() }))
@@ -119,8 +93,6 @@ fn write_saved(app: &AppHandle, saved: &Saved) -> Result<(), String> {
     std::fs::write(&path, json).map_err(|e| format!("시크릿 목록을 저장하지 못했어요: {e}"))
 }
 
-/// Ondra's own items in the vault (the Discord bot token): an account no secret name can be
-/// (`@…`), so none is ever put in a job's environment or listed in Settings › 시크릿.
 pub fn vault_get(item: &str) -> Option<String> {
     debug_assert!(item.starts_with('@'));
     store::get(item)
@@ -129,8 +101,6 @@ pub fn vault_set(item: &str, value: &str) -> Result<(), String> {
     debug_assert!(item.starts_with('@'));
     store::set(item, value)
 }
-/// A saved secret's value (global `NAME` or a project's `<project id>/NAME`), for Ondra's own use
-/// in this process (moving it to the Discord token); never for the page or a model.
 pub fn saved_value(account: &str) -> Option<String> {
     if account.starts_with('@') || account.trim().is_empty() {
         return None;
@@ -149,10 +119,6 @@ fn account(project: Option<&str>, name: &str) -> String {
     }
 }
 
-/// Every secret value in one keychain item (service `ai.ondra.secret`, account `vault`, a JSON
-/// map from account to value), read once per run and kept in memory: macOS asks about an app's
-/// access once per item, so one item means one question at most (a dev build, re-signed on every
-/// rebuild, is asked again; a signed release isn't asked at all).
 #[cfg(target_os = "macos")]
 mod store {
     use security_framework::passwords::{get_generic_password, set_generic_password};
@@ -160,7 +126,6 @@ mod store {
     use std::sync::Mutex;
 
     const VAULT: &str = "vault";
-    /// errSecItemNotFound: no vault yet, which is an empty one
     const NOT_FOUND: i32 = -25300;
     static CACHE: Mutex<Option<BTreeMap<String, String>>> = Mutex::new(None);
 
@@ -172,7 +137,6 @@ mod store {
         let vault = match get_generic_password(&super::service(), VAULT) {
             Ok(bytes) => serde_json::from_slice(&bytes).map_err(|_| "키체인의 시크릿을 읽지 못했어요".to_string())?,
             Err(e) if e.code() == NOT_FOUND => BTreeMap::new(),
-            // denied or locked: nothing is written over what is there
             Err(e) => return Err(format!("키체인을 열지 못했어요: {e}")),
         };
         *cache = Some(vault.clone());
@@ -203,7 +167,6 @@ mod store {
     pub fn has(account: &str) -> bool {
         load().is_ok_and(|v| v.contains_key(account))
     }
-    /// The vault can be read (asking the user if macOS wants to).
     pub fn check() -> Result<(), String> {
         load().map(|_| ())
     }
@@ -252,8 +215,6 @@ mod store {
     pub fn delete(account: &str) -> Result<(), String> { change(|v| { v.remove(account); }) }
 }
 
-/// One Secret Service item per secret (service `ai.ondra.secret`, the account its name): the
-/// desktop's keyring asks once to unlock, not per item, and a failed read never rewrites the others.
 #[cfg(target_os = "linux")]
 mod store {
     use crate::providers::linux_keys::{clear, lookup, store};
@@ -271,7 +232,6 @@ mod store {
     pub fn has(account: &str) -> bool {
         get(account).is_some()
     }
-    /// The keyring can be written and read (unlocked, a Secret Service running).
     pub fn check() -> Result<(), String> {
         store(&super::service(), ".check", LABEL, "1").map_err(|e| format!("키링을 열지 못했어요: {e}"))
     }
@@ -281,9 +241,6 @@ mod store {
     }
 }
 
-// ───────────────── .env
-
-/// How a value is written in .env: bare when it is plain, else in double quotes.
 pub fn dotenv_value(value: &str) -> String {
     if !value.is_empty() && value.chars().all(|c| c.is_ascii_alphanumeric() || "_-./:@+=,%~".contains(c)) {
         return value.to_string();
@@ -304,7 +261,6 @@ pub fn dotenv_value(value: &str) -> String {
     out
 }
 
-/// The value a .env line holds for `name`, as dotenv tools read it (enough to compare).
 fn line_value(line: &str, name: &str) -> Option<String> {
     let t = line.trim_start();
     let t = t.strip_prefix("export ").map(str::trim_start).unwrap_or(t);
@@ -318,7 +274,6 @@ fn line_value(line: &str, name: &str) -> Option<String> {
     Some(rest.split(" #").next().unwrap_or("").trim().to_string())
 }
 
-/// `text` with `name` set to `value`: its line replaced where it is, else added at the end.
 pub fn dotenv_set(text: &str, name: &str, value: &str) -> String {
     let line = format!("{name}={}", dotenv_value(value));
     let mut found = false;
@@ -341,8 +296,6 @@ pub fn dotenv_set(text: &str, name: &str, value: &str) -> String {
     s
 }
 
-/// `text` without `name`'s line, when that line still holds `value` (a line the user changed by
-/// hand since is theirs and stays).
 pub fn dotenv_remove(text: &str, name: &str, value: &str) -> Option<String> {
     let mut removed = false;
     let kept: Vec<&str> = text
@@ -356,11 +309,9 @@ pub fn dotenv_remove(text: &str, name: &str, value: &str) -> Option<String> {
     removed.then(|| if kept.is_empty() { String::new() } else { format!("{}\n", kept.join("\n")) })
 }
 
-/// Whether git would commit `.env` in `folder`: inside a repo and not ignored.
 fn env_would_be_committed(folder: &Path) -> bool {
     let git = |args: &[&str]| Command::new("git").arg("-C").arg(folder).args(args).output();
     let in_repo = git(&["rev-parse", "--is-inside-work-tree"]).map(|o| o.status.success()).unwrap_or(false);
-    // check-ignore exits 0 when the path is ignored
     in_repo && !git(&["check-ignore", "-q", ".env"]).map(|o| o.status.success()).unwrap_or(false)
 }
 
@@ -389,9 +340,6 @@ fn write_env(folder: &Path, name: &str, value: &str, add_ignore: bool) -> Result
     std::fs::write(&path, dotenv_set(&text, name, value)).map_err(|e| format!(".env에 쓰지 못했어요: {e}"))
 }
 
-// ───────────────── finding what a project already has
-
-/// The project's own .env files, `.env` first so the more specific ones (.env.local, …) win.
 fn env_files(folder: &Path) -> Vec<PathBuf> {
     let mut files: Vec<PathBuf> = std::fs::read_dir(folder)
         .into_iter()
@@ -408,13 +356,10 @@ fn env_files(folder: &Path) -> Vec<PathBuf> {
     files
 }
 
-/// Folders not worth looking into for a project's own .env files.
 const SKIP_DIRS: &[&str] = &["node_modules", "target", "dist", "build", "out", "vendor", "venv", "__pycache__", "Pods", "DerivedData", "coverage", "bower_components", "jspm_packages", "site-packages"];
 const MAX_DEPTH: usize = 6;
 const MAX_DIRS: usize = 4000;
 
-/// The project folder and every folder under it that may hold a .env of its own, as (path from
-/// the project, absolute path). Hidden folders (.git, .next, …) and build output are skipped.
 pub fn env_dirs(root: &Path) -> Vec<(String, PathBuf)> {
     let mut out = vec![(String::new(), root.to_path_buf())];
     let mut queue = vec![(String::new(), root.to_path_buf(), 0usize)];
@@ -426,7 +371,6 @@ pub fn env_dirs(root: &Path) -> Vec<(String, PathBuf)> {
         let Ok(entries) = std::fs::read_dir(&dir) else { continue };
         for e in entries.flatten() {
             let Ok(kind) = e.file_type() else { continue };
-            // a link could lead out of the project or around in a circle
             if !kind.is_dir() || kind.is_symlink() {
                 continue;
             }
@@ -444,7 +388,6 @@ pub fn env_dirs(root: &Path) -> Vec<(String, PathBuf)> {
     out
 }
 
-/// KEY=value pairs of a .env text, in order.
 pub fn dotenv_pairs(text: &str) -> Vec<(String, String)> {
     text.lines()
         .filter_map(|l| {
@@ -463,17 +406,13 @@ pub fn dotenv_pairs(text: &str) -> Vec<(String, String)> {
         .collect()
 }
 
-/// Whether a key (or its value) looks like it holds a secret.
 pub fn looks_secret(key: &str, value: &str) -> bool {
     let k = key.to_ascii_uppercase();
     let words = ["KEY", "SECRET", "TOKEN", "PASSW", "PWD", "PRIVATE", "AUTH", "CREDENTIAL", "SESSION", "COOKIE", "DSN", "SIGNING", "WEBHOOK"];
-    // a connection string with a password in it (postgres://user:pass@host)
     let url_with_password = value.contains("://") && value.split("://").nth(1).is_some_and(|r| r.split('/').next().is_some_and(|h| h.contains(':') && h.contains('@')));
     words.iter().any(|w| k.contains(w)) || url_with_password
 }
 
-/// Each key the project's .env files set, with its last value (never sent to the page).
-/// Keyed by item ("NAME", "dir/sub:NAME"): the file it comes from and its value.
 fn found_in(folder: &Path) -> BTreeMap<String, (String, String)> {
     let mut out = BTreeMap::new();
     for (rel, dir) in env_dirs(folder) {
@@ -490,8 +429,6 @@ fn found_in(folder: &Path) -> BTreeMap<String, (String, String)> {
     out
 }
 
-/// The keys of a project's .env that the automatic import takes: secret-looking, usable as a
-/// name, not saved for it yet and not deleted here before.
 pub fn to_take(saved: &Saved, project: &str, found: &BTreeMap<String, (String, String)>) -> Vec<String> {
     let has = |map: &BTreeMap<String, Vec<String>>, n: &String| map.get(project).is_some_and(|l| l.contains(n));
     found
@@ -506,14 +443,9 @@ pub fn to_take(saved: &Saved, project: &str, found: &BTreeMap<String, (String, S
 #[serde(rename_all = "camelCase")]
 pub struct Synced {
     pub saved: Saved,
-    /// "project id/NAME" for each key taken this time
     pub added: Vec<String>,
 }
 
-/// Runs keychain work away from the main thread: a read can wait on macOS's access question for as
-/// long as the user takes (a dev build is asked on every rebuild), and on the main thread every
-/// window stops answering until then. One at a time, as on the main thread: the vault and
-/// secrets.json are read, changed and written back whole.
 pub async fn off_main<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> Result<T, String> {
     static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
     tauri::async_runtime::spawn_blocking(move || {
@@ -524,16 +456,12 @@ pub async fn off_main<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static)
     .map_err(|e| e.to_string())
 }
 
-/// Takes the keys, tokens and passwords this Mac's projects already keep in their .env files
-/// into the keychain as each project's secrets (the files stay as they are). Runs when Settings ›
-/// 시크릿 opens; values never leave this process.
 #[tauri::command]
 pub async fn secret_sync(app: AppHandle, projects: Vec<(String, String)>) -> Result<Synced, String> {
     off_main(move || sync_secrets(app, projects)).await?
 }
 
 fn sync_secrets(app: AppHandle, projects: Vec<(String, String)>) -> Result<Synced, String> {
-    // a vault that can't be opened (denied, locked) changes nothing
     store::check()?;
     let mut saved = read_saved(&app);
     let mut added = Vec::new();
@@ -542,7 +470,6 @@ fn sync_secrets(app: AppHandle, projects: Vec<(String, String)>) -> Result<Synce
         if !valid_project(&id) || !Path::new(&folder).is_dir() {
             continue;
         }
-        // listed but without a value (a vault that was reset): taken again
         if let Some(list) = saved.projects.get_mut(&id) {
             list.retain(|item| store::has(&account(Some(&id), item)));
         }
@@ -561,17 +488,11 @@ fn sync_secrets(app: AppHandle, projects: Vec<(String, String)>) -> Result<Synce
     Ok(Synced { saved, added })
 }
 
-// ───────────────── commands
-
-/// The saved names (never the values): global, and per project id.
-/// Under the same lock as the writes, so it never reads secrets.json while one rewrites it.
 #[tauri::command]
 pub async fn secret_list(app: AppHandle) -> Result<Saved, String> {
     off_main(move || read_saved(&app)).await
 }
 
-/// Saves (or replaces) one secret. The value goes to the keychain and, for a project when asked,
-/// its `.env`; nowhere else.
 #[tauri::command]
 pub async fn secret_set(
     app: AppHandle,
@@ -586,7 +507,6 @@ pub async fn secret_set(
         let app = app.clone();
         off_main(move || set_secret(app, name, value, project, folder, write_dotenv, add_ignore)).await??
     };
-    // a job already running (a password window waiting on it) gets it now
     crate::engine::push_secrets(app).await;
     Ok(saved)
 }
@@ -612,7 +532,6 @@ fn set_secret(
     if value.len() > MAX_VALUE {
         return Err("값이 너무 길어요 (32KB까지)".into());
     }
-    // .env first: when git would commit it, nothing is saved until the user answers
     if project.is_some() && write_dotenv.unwrap_or(false) {
         if let Some(folder) = folder.as_deref().filter(|f| !f.is_empty()) {
             write_env(Path::new(folder), &name, &value, add_ignore.unwrap_or(false))?;
@@ -638,7 +557,6 @@ fn set_secret(
     Ok(saved)
 }
 
-/// Removes one secret; for a project, also its `.env` line when that line still holds the value.
 #[tauri::command]
 pub async fn secret_delete(app: AppHandle, name: String, project: Option<String>, folder: Option<String>) -> Result<Saved, String> {
     off_main(move || delete_secret(app, name, project, folder)).await?
@@ -666,7 +584,6 @@ fn delete_secret(app: AppHandle, name: String, project: Option<String>, folder: 
                 list.retain(|n| n != &name);
             }
             saved.projects.retain(|_, l| !l.is_empty());
-            // still in its .env (a line changed by hand): the automatic import must not bring it back
             if folder.as_deref().is_some_and(|f| found_in(Path::new(f)).contains_key(&name)) {
                 let l = saved.skipped.entry(p.clone()).or_default();
                 if !l.contains(&name) {
@@ -680,22 +597,18 @@ fn delete_secret(app: AppHandle, name: String, project: Option<String>, folder: 
     Ok(saved)
 }
 
-/// One saved secret, where it lives: a project's item, or a global name (no project).
 #[derive(Serialize, Clone, Debug, PartialEq)]
 pub struct Place {
     pub project: Option<String>,
     pub item: String,
 }
 
-/// Saved secrets with the same value, shown as one.
 #[derive(Serialize, Debug, PartialEq)]
 pub struct Group {
-    /// the variable names they go by, without repeats
     pub names: Vec<String>,
     pub places: Vec<Place>,
 }
 
-/// Puts places with equal values together; `value` reads one (None: gone from the keychain, alone).
 pub fn group_by_value(places: Vec<Place>, value: impl Fn(&Place) -> Option<String>) -> Vec<Group> {
     use sha2::{Digest, Sha256};
     let mut groups: Vec<(Option<[u8; 32]>, Group)> = Vec::new();
@@ -717,8 +630,6 @@ pub fn group_by_value(places: Vec<Place>, value: impl Fn(&Place) -> Option<Strin
     out
 }
 
-/// Every saved secret (global and every project's), those with the same value together. Values
-/// are compared here and never sent.
 #[tauri::command]
 pub async fn secret_overview(app: AppHandle) -> Result<Vec<Group>, String> {
     off_main(move || overview(app)).await
@@ -733,9 +644,6 @@ fn overview(app: AppHandle) -> Vec<Group> {
     group_by_value(places, |pl| store::get(&account(pl.project.as_deref(), &pl.item)))
 }
 
-/// Which secrets a job gets, as (variable name, keychain account): the global ones, then its
-/// project's over them; of a project's items with the same name, the one nearest the project's
-/// top (its own .env, or typed here) wins. The rest are only hidden from output: `masked`.
 pub struct Chosen {
     pub set: Vec<(String, String)>,
     pub masked: Vec<(String, String)>,
@@ -746,7 +654,6 @@ pub fn chosen(saved: &Saved, project: Option<&str>) -> Chosen {
     let mut masked = Vec::new();
     if let Some(p) = project {
         let mut items: Vec<&String> = saved.projects.get(p).into_iter().flatten().collect();
-        // nearest first: no folder, then fewer levels, then by path
         items.sort_by_key(|i| {
             let d = split_item(i).0;
             (if d.is_empty() { 0 } else { d.matches('/').count() + 1 }, d.to_string())
@@ -769,27 +676,20 @@ pub fn chosen(saved: &Saved, project: Option<&str>) -> Chosen {
     Chosen { set: set.into_iter().map(|(n, (_, a))| (n, a)).collect(), masked }
 }
 
-/// What the engine is told about values it holds only to hide them: `VAR=label` pairs.
 pub const MASKS: &str = "ONDRA_SECRET_MASKS";
-/// Where in the project a set name comes from, when not its top folder: `NAME=dir` pairs.
 pub const DIRS: &str = "ONDRA_SECRET_DIRS";
 
-/// The folder inside a project a keychain account's item is from ("p1/Deploy/Front:KEY" → "Deploy/Front").
 fn dir_of(acct: &str) -> Option<&str> {
     let (_, item) = acct.split_once('/')?;
     Some(split_item(item).0).filter(|d| !d.is_empty())
 }
 
-/// For a job's engine (the env carries MARKER): adds each secret it gets that the keychain still
-/// has, plus the list of their names; the values it doesn't get as a variable (a deeper folder's
-/// key of the same name) go in as ONDRA_SECRET_MASK_n so they are hidden from output too.
 pub fn inject(app: &AppHandle, cmd: &mut Command, env: &[(String, String)]) {
     for (k, v) in engine_env(app, env).unwrap_or_default() {
         cmd.env(k, v);
     }
 }
 
-/// The variables a job's engine gets for its secrets (none without MARKER in `env`, its start env).
 pub fn engine_env(app: &AppHandle, env: &[(String, String)]) -> Option<Vec<(String, String)>> {
     let marker = env.iter().rev().find(|(k, _)| k == MARKER).map(|(_, v)| v.as_str())?;
     let project = marker.strip_prefix("p:").filter(|p| valid_project(p));
@@ -798,7 +698,6 @@ pub fn engine_env(app: &AppHandle, env: &[(String, String)]) -> Option<Vec<(Stri
     let mut held = Vec::new();
     let mut dirs = Vec::new();
     for (name, acct) in picked.set {
-        // a space's own env (set by the user for that space) wins over a secret of the same name
         if env.iter().any(|(k, _)| k == &name) {
             continue;
         }
@@ -849,7 +748,6 @@ mod tests {
         assert_eq!(g.len(), 4);
         assert_eq!(g[0].names, vec!["API_KEY", "OPENAI_KEY"]);
         assert_eq!(g[0].places.len(), 3);
-        // without a value nothing is merged
         assert_eq!(g.iter().filter(|x| x.names == ["GONE"]).count(), 2);
     }
 
@@ -880,7 +778,6 @@ mod tests {
         assert_eq!(c.set, vec![("A".into(), "A".into()), ("B".into(), "p1/B".into()), ("C".into(), "p1/C".into())]);
         assert_eq!(c.masked, vec![("B".into(), "B".into())]);
         assert_eq!(chosen(&s, None).set, vec![("A".into(), "A".into()), ("B".into(), "B".into())]);
-        // the project's own .env first, a deeper folder's key of the same name only hidden
         let s = parse(r#"{"projects":{"p1":["Deploy/Front:API_KEY","API_KEY","Deploy:API_KEY","Deploy/Front:WEB_TOKEN"]}}"#);
         let c = chosen(&s, Some("p1"));
         assert_eq!(c.set, vec![("API_KEY".into(), "p1/API_KEY".into()), ("WEB_TOKEN".into(), "p1/Deploy/Front:WEB_TOKEN".into())]);
@@ -938,11 +835,9 @@ mod tests {
         assert_eq!(dotenv_set(text, "STRIPE_KEY", "new"), "# keys\nSTRIPE_KEY=new\nPORT=3000\n");
         assert_eq!(dotenv_set(text, "NEW_KEY", "v w"), "# keys\nexport STRIPE_KEY=old\nPORT=3000\nNEW_KEY=\"v w\"\n");
         assert_eq!(dotenv_set("", "A", "1"), "A=1\n");
-        // a STRIPE_KEY_2 line is a different key
         assert_eq!(dotenv_set("STRIPE_KEY_2=x", "STRIPE_KEY", "y"), "STRIPE_KEY_2=x\nSTRIPE_KEY=y\n");
         let written = dotenv_set("PORT=3000\n", "TOKEN", "a \"q\" $x");
         assert_eq!(dotenv_remove(&written, "TOKEN", "a \"q\" $x").as_deref(), Some("PORT=3000\n"));
-        // changed by hand since: left alone
         assert_eq!(dotenv_remove("TOKEN=mine\n", "TOKEN", "ondra"), None);
     }
 }

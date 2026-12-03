@@ -23,7 +23,6 @@ describe("a workspace's terminal command", () => {
       return { path: `/Users/me/.local/bin/${cmd}`, off_path: false };
     });
     await ensureCommands();
-    // the user's own setup (a CLI home of theirs) gets none until named; 개인 never
     expect(install.mock.calls.map((c) => [c[0].id, c[1]])).toEqual([
       ["sp1", "work"],
       ["sp1", "work2"],
@@ -31,7 +30,6 @@ describe("a workspace's terminal command", () => {
     expect(state.spaces.find((s) => s.id === "sp1")!.command).toBe("work2");
     expect(await installCommand(state.spaces.find((s) => s.id === "sp2")!, "work")).toEqual({ error: "work은(는) 이미 있는 명령이에요" });
     expect(await installCommand(state.spaces.find((s) => s.id === "sp2")!, "work2")).toEqual({ error: "다른 워크스페이스가 쓰는 이름이에요" });
-    // renamed: the old one goes (natively, as previous)
     await installCommand(state.spaces.find((s) => s.id === "sp1")!, "office");
     expect(install).toHaveBeenLastCalledWith(expect.objectContaining({ id: "sp1" }), "office", "work2");
   });

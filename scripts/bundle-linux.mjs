@@ -12,10 +12,8 @@ export async function bundleLinux(root) {
   const tauri = join(root, "src-tauri");
   bundleEngine(process.env.ONDRA_ENGINE_DIST, "linux", arch, join(tauri, "resources/linux/engine"));
 
-  // The remote and dictation helpers each have their own workspace and locked dependencies.
   bundleCrate(root, "remote/host", "ondra-remote", triple);
   bundleCrate(root, "dictate", "ondra-dictate", triple);
-  // the browser tool and the Chrome it drives (Chrome for Testing has no ARM build here)
   await bundleBrowser({ root, triple, platform: { "x64": "linux64" }[arch] ?? null, bins: ["ondra-browser"], exe: "", log: (m) => console.log(`bundle: ${m}`) });
   writeAppNotices(undefined, { dictate: true });
 }

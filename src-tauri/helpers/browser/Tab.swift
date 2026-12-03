@@ -1,5 +1,3 @@
-// One page (tab) a session is attached to: what its events tell us, kept for commands.
-
 import Foundation
 
 struct RefEntry {
@@ -28,43 +26,32 @@ final class Tab {
     let sessionId: String
     let lock = NSLock()
 
-    // what the page is
     var url = ""
     var title = ""
     var mainFrameId: String?
-    /// lifecycle events seen, per loader
     var lifecycle: [String: Set<String>] = [:]
     var loaderId: String?
-    /// main-frame navigations committed so far (a wait can tell a new document from the old one)
     var navigations = 0
     var gone = false
 
-    // refs from looks: ref → node, node → ref
     var refs: [String: RefEntry] = [:]
     var refOf: [Int: String] = [:]
     var nextRef = 1
-    /// how often the refs were reset (a new document): a ref resolved across a reset is stale
     var refResets = 0
-    /// the highest ref handed out before the last reset: such a ref is stale, not unknown
     var staleUpTo = 0
 
-    // network
     var requests: [String: NetRequest] = [:]
     var order: [String] = []
     var inflight: Set<String> = []
     var lastNet = nowMs()
 
-    // logs
     var console: [JSON] = []
     var errors: [JSON] = []
 
-    /// the last snapshot's lines, per way of taking it (for --delta)
     var lastSnapshot: [String: [String]] = [:]
 
-    // input
     var mouse = (x: 0.0, y: 0.0)
 
-    // screencast
     var screencasting = false
     var lastFrame: (data: String, meta: JSON)?
 
@@ -86,7 +73,6 @@ final class Tab {
         nextRef = 1
     }
 
-    /// The ref for a node, made on first sight.
     func ref(for backendId: Int, role: String, name: String) -> String {
         if let r = refOf[backendId] {
             refs[r] = RefEntry(backendId: backendId, role: role, name: name)
@@ -99,7 +85,6 @@ final class Tab {
         return r
     }
 
-    /// Events for this tab's CDP session (called on the event queue).
     func handle(_ method: String, _ p: JSON) {
         lock.lock(); defer { lock.unlock() }
         switch method {
@@ -136,12 +121,10 @@ final class Tab {
             guard let id = p.str("requestId"), let r = p.obj("request") else { return }
             let type = p.str("type") ?? "Other"
             if requests[id] == nil { order.append(id) }
-            // a redirect reuses the id: keep the latest hop
             requests[id] = NetRequest(id: id, url: r.str("url") ?? "", method: r.str("method") ?? "GET", resourceType: type,
                                       headers: r.obj("headers") ?? [:], postData: r.str("postData"), timestamp: (p.dbl("wallTime") ?? Date().timeIntervalSince1970) * 1000)
             if type != "WebSocket" && type != "EventSource" { inflight.insert(id) }
             lastNet = nowMs()
-            // the newest 500 (a few page loads); each keeps its headers
             if order.count > 500 {
                 for old in order.prefix(order.count - 500) { requests[old] = nil }
                 order.removeFirst(order.count - 500)
@@ -169,7 +152,6 @@ final class Tab {
     }
 }
 
-/// A console argument as text, the way DevTools shows it briefly.
 func remoteText(_ o: JSON) -> String {
     if let v = o["value"] {
         if let s = v as? String { return s }

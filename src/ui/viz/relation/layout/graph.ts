@@ -1,5 +1,3 @@
-// Network layouts: a force layout run to rest (no animation), cluster ordering for
-// the adjacency matrix, the hierarchy behind edge bundling, and ego rings.
 import { forceCollide, forceLink, forceManyBody, forceSimulation, forceX, forceY } from "d3-force";
 import { arr, isObj, toNum, toStr } from "./text";
 
@@ -7,7 +5,6 @@ export interface GNode { id: string; label: string; group?: string; value?: numb
 interface GLink { from: string; to: string; value: number; em?: boolean; label?: string }
 export interface Graph { nodes: GNode[]; links: GLink[]; groups: string[]; directed: boolean }
 
-/** nodes + links, forgiving: ids from either side, unknown ends become nodes, duplicates merge (undirected) */
 export function cleanGraph(b: { nodes?: unknown; links?: unknown; edges?: unknown; directed?: unknown }): Graph {
   const nodes = new Map<string, GNode>();
   for (const n of arr(b.nodes)) {
@@ -42,10 +39,6 @@ export function degrees(g: Graph): Map<string, number> {
 
 interface Placed extends GNode { x: number; y: number; r: number; deg: number }
 
-/**
- * Force layout computed to rest and fitted into w×h (minus `pad`). Same input → same
- * picture: the start positions are a phyllotaxis and d3-force's jiggle is seeded.
- */
 export function forceLayout(g: Graph, w: number, h: number, opt: { pad?: number; rmin?: number; rmax?: number } = {}): Placed[] {
   const pad = opt.pad ?? 24;
   const deg = degrees(g);
@@ -54,7 +47,6 @@ export function forceLayout(g: Graph, w: number, h: number, opt: { pad?: number;
   const rmin = opt.rmin ?? 4;
   const rmax = opt.rmax ?? 11;
   const groups = g.groups;
-  // cluster anchors on a circle so groups sit apart
   const anchor = (n: GNode) => {
     const k = n.group ? groups.indexOf(n.group) : -1;
     if (k < 0 || groups.length < 2) return { x: 0, y: 0 };
@@ -83,7 +75,6 @@ export function forceLayout(g: Graph, w: number, h: number, opt: { pad?: number;
   return fitPoints(ns, w, h, pad);
 }
 
-/** scale points (keeping aspect) into the box */
 function fitPoints<T extends { x: number; y: number }>(ps: T[], w: number, h: number, pad: number): T[] {
   if (!ps.length) return ps;
   const xs = ps.map((p) => p.x);
@@ -100,7 +91,6 @@ function lcg(seed: number) {
   return () => ((s = (1664525 * s + 1013904223) % 4294967296) / 4294967296);
 }
 
-/** matrix order: by group (largest group first), inside a group by degree */
 export function matrixOrder(g: Graph): GNode[] {
   const deg = degrees(g);
   const gsize = new Map<string, number>();
@@ -113,7 +103,6 @@ export function matrixOrder(g: Graph): GNode[] {
   });
 }
 
-/** the two-level hierarchy (root → group → node) that edge bundling routes through */
 export function bundleTree(g: Graph): { name: string; children: { name: string; children: { name: string; id: string }[] }[] } {
   const groups = new Map<string, { name: string; id: string }[]>();
   for (const n of g.nodes) {
@@ -126,10 +115,6 @@ export function bundleTree(g: Graph): { name: string; children: { name: string; 
 
 interface EgoNode extends GNode { ring: number; angle: number; parent?: string; deg: number }
 
-/**
- * Ego network: the centre, its neighbours (ring 1) and, if `depth` is 2, their other
- * neighbours (ring 2) placed in the angular sector of the ring-1 node that reaches them.
- */
 export function egoLayout(g: Graph, center: string | undefined, depth = 2): { center: GNode | undefined; nodes: EgoNode[]; links: GLink[] } {
   const deg = degrees(g);
   const c = g.nodes.find((n) => n.id === center || n.label === center) ?? [...g.nodes].sort((a, b) => (deg.get(b.id) ?? 0) - (deg.get(a.id) ?? 0))[0];
@@ -153,7 +138,6 @@ export function egoLayout(g: Graph, center: string | undefined, depth = 2): { ce
       }
     }
   }
-  // ring-1 sectors sized by how many ring-2 nodes they carry
   const kids = new Map(ring1.map((id) => [id, [...parentOf.entries()].filter(([, p]) => p === id).map(([k]) => k)]));
   const weight = (id: string) => 1 + (kids.get(id)?.length ?? 0) * 0.8;
   const total = ring1.reduce((s, id) => s + weight(id), 0) || 1;

@@ -1,7 +1,3 @@
-// `a11y`: accessibility checks on the page (WCAG 2.2 A/AA rules that can be checked from
-// the DOM), and `vitals`: the page's load and responsiveness numbers. The scripts are the
-// Swift tool's (see build.rs).
-
 use crate::commands::{num, Args};
 use crate::daemon::{Daemon, Outcome};
 use crate::page_js::{A11Y_JS, VITALS_JS};

@@ -1,7 +1,3 @@
-//! Connected services (MCP servers), each workspace its own: a space's `mcp.json` and its sign-ins
-//! (`mcp-auth.json`) live in its data folder, which every engine of the space gets as `PI_MCP_DIR`.
-//! A client secret a server needs (Gmail, Slack: the user's own OAuth app) stays in the keychain
-//! and reaches that space's engines as an env var the config names, never the page.
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -9,23 +5,19 @@ use serde::Serialize;
 use serde_json::Value;
 use tauri::AppHandle;
 
-/** a space's MCP folder */
 pub fn dir(app: &AppHandle, space: &str) -> PathBuf {
     crate::tools::space_base(app, space).join("mcp")
 }
 
-/** the env var a server's client secret goes in: `ONDRA_MCP_SECRET_<SERVER>` */
 pub fn secret_var(server: &str) -> String {
     let name: String = server.chars().map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_uppercase() } else { '_' }).collect();
     format!("ONDRA_MCP_SECRET_{name}")
 }
 
-/** where a server's client secret is kept in the vault: one of Ondra's own items (`@…`, never a job's env), by its folder and name */
 fn account(dir: &Path, server: &str) -> String {
     format!("@mcp:{}:{server}", dir.display())
 }
 
-/** The client secrets this space's servers name (`${ONDRA_MCP_SECRET_*}`), from the keychain onto the command. */
 pub fn inject(cmd: &mut Command, env: &[(String, String)]) {
     let Some(dir) = env.iter().rev().find(|(k, _)| k == "PI_MCP_DIR").map(|(_, v)| PathBuf::from(v)) else { return };
     let Ok(text) = std::fs::read_to_string(dir.join("mcp.json")) else { return };
@@ -46,7 +38,6 @@ pub fn mcp_dir(app: AppHandle, space: String) -> String {
     dir(&app, &space).display().to_string()
 }
 
-/** The space's servers (`mcpServers` of its mcp.json), empty when it has none. */
 #[tauri::command]
 pub fn mcp_servers(app: AppHandle, space: String) -> Value {
     std::fs::read_to_string(dir(&app, &space).join("mcp.json"))
@@ -57,7 +48,6 @@ pub fn mcp_servers(app: AppHandle, space: String) -> Value {
         .unwrap_or_else(|| serde_json::json!({}))
 }
 
-/** Write the space's servers, keeping anything else its mcp.json holds. */
 #[tauri::command]
 pub fn mcp_save(app: AppHandle, space: String, servers: Value) -> Result<(), String> {
     if !servers.is_object() {
@@ -74,15 +64,12 @@ pub fn mcp_save(app: AppHandle, space: String, servers: Value) -> Result<(), Str
     std::fs::rename(&tmp, &path).map_err(|e| e.to_string())
 }
 
-/** Keep a server's client secret (the user's OAuth app) for this space. */
 #[tauri::command]
 pub async fn mcp_secret_set(app: AppHandle, space: String, server: String, value: String) -> Result<(), String> {
     let d = dir(&app, &space);
     crate::secrets::off_main(move || crate::secrets::vault_set(&account(&d, &server), value.trim())).await?
 }
 
-/** Use a saved secret (Settings › 시크릿, by name) as a server's client secret: the value moves
- * here, natively, so an agent that connects a service for the user never sees it. */
 #[tauri::command]
 pub async fn mcp_secret_from(app: AppHandle, space: String, server: String, name: String) -> Result<(), String> {
     let d = dir(&app, &space);
@@ -105,11 +92,6 @@ pub struct CliOut {
     out: String,
 }
 
-/**
- * The engine's `mcp` command for a space (`list --json`, `login <server>`, `logout <server>`): its
- * folder and secrets set, its output back. A sign-in opens the browser and waits for it (up to the
- * engine's own limit).
- */
 #[tauri::command]
 pub async fn mcp_cli(app: AppHandle, space: String, args: Vec<String>) -> Result<CliOut, String> {
     let allowed = matches!(args.first().map(String::as_str), Some("list" | "login" | "logout"));

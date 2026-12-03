@@ -1,4 +1,4 @@
-"""petkit: make an Ondra pet's GIFs from pictures found on the web, a sprite sheet, or one image.
+__doc__ = """petkit: make an Ondra pet's GIFs from pictures found on the web, a sprite sheet, or one image.
 
 usage (python3, needs Pillow: python3 -m pip install --user pillow):
   petkit.py clean  <in.gif|png|webp> <out.gif> [--height 96] [--tol 28] [--pixel] [--pixelate 48] [--ms 120] [--frames 0-7]
@@ -26,15 +26,10 @@ from pathlib import Path
 from PIL import Image, ImageDraw, ImageSequence
 
 ACTS = ["idle", "walk", "sit", "sleep", "fall", "drag", "happy", "alert", "sad", "work", "climb", "cling", "poke", "play", "greet"]
-# acts that must really move (arms, legs, face), not one picture slid, tilted or stretched around
 MOVING = ["walk", "happy", "alert", "work", "poke", "play", "greet", "climb"]
 
 
-# ───────────── reading
-
 def frames_of(path, pick=None):
-    """an animation's frames and their times: a GIF or animated WebP, or a folder of frame pictures
-    (in name order, 100 ms each; sprite-gen's frame folders, a video cut into PNGs)"""
     path = Path(path)
     out, ms = [], []
     if path.is_dir():
@@ -59,8 +54,6 @@ def parse_range(s):
     return int(a), int(b or a)
 
 
-# ───────────── background off
-
 def has_alpha(im):
     a = im.getchannel("A")
     w, h = im.size
@@ -79,14 +72,11 @@ def border_color(im):
     edge = [tuple(c[:3]) for c in edge if c[3] > 200]
     if not edge:
         return None
-    # the most common colour, rounded so noise in a JPEG-ish edge counts as one
     q = Counter((r // 8, g // 8, b // 8) for r, g, b in edge).most_common(1)[0][0]
     return tuple(v * 8 + 4 for v in q)
 
 
 def unbackground(im, tol):
-    """Flood-fill the border colour to transparent (only what touches the border, so the character's own
-    white eyes stay). An image already transparent at its corners is kept as it is."""
     if has_alpha(im):
         return im
     bg = border_color(im)
@@ -110,7 +100,6 @@ def unbackground(im, tol):
             if x < w - 1: stack.append((x + 1, y))
             if y > 0: stack.append((x, y - 1))
             if y < h - 1: stack.append((x, y + 1))
-    # a soft edge left over: pixels next to the cleared area and close to the background fade out
     for y in range(h):
         for x in range(w):
             c = px[x, y]
@@ -122,9 +111,6 @@ def unbackground(im, tol):
 
 
 def split_strip(im, count):
-    """a picture of several poses side by side (GPT's strip of an act), background already off: each pose
-    cut out (split where a column is empty), the `count` biggest kept in order, set on one canvas with
-    their feet on its bottom and centred, so the frames line up"""
     a = im.getchannel("A").point(lambda v: 255 if v > 40 else 0)
     w, h = im.size
     cols = [any(a.getpixel((x, y)) for y in range(0, h, 2)) for x in range(w)]
@@ -135,7 +121,6 @@ def split_strip(im, count):
         elif not on and start is not None:
             segs.append((start, x))
             start = None
-    # specks (a sparkle, a stray dot) are not poses: the biggest `count` pieces are
     sized = sorted(segs, key=lambda s: -sum(1 for x in range(s[0], s[1]) for y in range(0, h, 2) if a.getpixel((x, y))))
     keep = sorted(sized[:count]) if count else segs
     cuts = []
@@ -154,8 +139,6 @@ def split_strip(im, count):
         out.append(f)
     return out
 
-
-# ───────────── size, place, write
 
 def shared_box(frames):
     boxes = [f.getchannel("A").point(lambda a: 255 if a > 40 else 0).getbbox() for f in frames]
@@ -177,16 +160,12 @@ def fit(frames, height, pixel):
 
 
 def pixelate(frames, cells, colors=16):
-    """Found art made pixel art: shrunk to `cells` pixels high, a few shared colours, hard edges; scaled back
-    up later with NEAREST (fit with pixel=True). Transparency is kept as on/off."""
     w, h = frames[0].size
     size = (max(1, round(w * cells / h)), cells)
     small = [f.resize(size, Image.BOX) for f in frames]
-    # one palette for every frame, so colours don't flicker between frames
     strip = Image.new("RGB", (size[0] * len(small), size[1]))
     for i, f in enumerate(small):
         strip.paste(f.convert("RGB"), (i * size[0], 0))
-    # octree keeps small bright areas (cheeks, eyes) that median cut folds into the big ones
     pal = strip.quantize(colors=colors, method=Image.Quantize.FASTOCTREE)
     rgb = pal.getpalette()[: colors * 3]
     shades = [tuple(rgb[i : i + 3]) for i in range(0, len(rgb), 3)]
@@ -196,7 +175,6 @@ def pixelate(frames, cells, colors=16):
         q = f.convert("RGB").quantize(palette=pal, dither=Image.Dither.NONE).convert("RGBA")
         a = f.getchannel("A").point(lambda v: 255 if v >= 110 else 0)
         q.putalpha(a)
-        # a one-pixel outline in the darkest colour, where the character meets the background
         px, al = q.load(), a.load()
         W, H = q.size
         for y in range(H):
@@ -225,8 +203,6 @@ def write_gif(frames, ms, out):
     pal[0].save(out, save_all=True, append_images=pal[1:], duration=ms, loop=0, transparency=255, disposal=2, optimize=False)
     return out
 
-
-# ───────────── one picture, every act
 
 def canvas_for(img, head=0.45, side=0.25):
     w, h = img.size
@@ -259,7 +235,7 @@ def acts_from(img, only=None):
     img = img.copy()
     w, h = img.size
     cw, ch = canvas_for(img)
-    u = h / 24  # one "step" of movement, scaled to the picture
+    u = h / 24
     acts = {}
     acts["idle"] = ([place(img, cw, ch, sy=s, sx=2 - s)[0] for s in (1.0, 0.975, 1.0, 0.975)], [420] * 4)
     acts["walk"] = ([place(img, cw, ch, dy=-u * b, rot=r)[0] for b, r in ((0, -3), (1, 0), (0, 3), (1, 0))], [150] * 4)
@@ -311,7 +287,6 @@ def acts_from(img, only=None):
         d.polygon([(lx + u, ch - lh), (lx + lw - u, ch - lh), (lx + lw, ch - 1), (lx, ch - 1)], fill=(120, 128, 140, 255), outline=(70, 76, 88, 255))
         work.append(c)
     acts["work"] = (work, [160] * 4)
-    # clicked: a quick wiggle and a heart
     poke = []
     for i, rot in enumerate((-7, 7, -4, 4)):
         c, (x, y, iw, ih) = place(img, cw, ch, rot=rot, sy=0.96, sx=1.03)
@@ -323,18 +298,13 @@ def acts_from(img, only=None):
         d.polygon([(hx - r, hy + r * 0.6), (hx + r, hy + r * 0.6), (hx, hy + r * 1.8)], fill=(240, 90, 120, 255))
         poke.append(c)
     acts["poke"] = (poke, [120, 120, 140, 160])
-    # nothing going on: looks one way, the other, stretches up
     acts["play"] = ([place(img, cw, ch, rot=-6, dx=-u)[0], place(img, cw, ch, rot=6, dx=u)[0], place(img, cw, ch, sy=1.07, sx=0.95)[0], place(img, cw, ch)[0]], [500, 500, 600, 300])
-    # on a wall (turned by the app): a step bob, and holding still
     acts["climb"] = ([place(img, cw, ch, dy=-u * b, rot=r)[0] for b, r in ((0, -2), (1, 2))], [180, 180])
     acts["cling"] = ([place(img, cw, ch, sy=0.98)[0], place(img, cw, ch)[0]], [900, 900])
     return {k: v for k, v in acts.items() if not only or k in only}
 
 
-# ───────────── check
-
 def shape(f, n=40):
-    """the character cut to itself and squeezed to n×n: sliding and stretching taken away"""
     box = f.getchannel("A").point(lambda v: 255 if v > 64 else 0).getbbox()
     if not box:
         return None
@@ -343,7 +313,6 @@ def shape(f, n=40):
 
 
 def unlike(p, q):
-    """the share of the character's pixels that differ between two shapes"""
     on = diff = 0
     for x, y in zip(p, q):
         if x[3] > 64 or y[3] > 64:
@@ -357,8 +326,6 @@ MIN_POSE_CHANGE = 0.12
 
 
 def pose_change(frames):
-    """how much the drawing itself changes (0: one picture slid, tilted or stretched around; arms and
-    legs moving: 0.15 or more): for each frame, how unlike the first it is however the first is turned"""
     frames = [f.convert("RGBA") for f in frames]
     base = frames[0]
     turned = [shape(base.rotate(a, resample=Image.BILINEAR, expand=True)) for a in range(-14, 15, 2)]
@@ -493,7 +460,6 @@ def main():
         only = set(x for x in a.only.split(",") if x)
         out = Path(a.out)
         for act, (frames, ms) in acts_from(img, only).items():
-            # every act on one canvas size, feet on the bottom
             write_gif(frames, ms, out / f"{act}.gif")
             print(f"{act}: {out / (act + '.gif')} ({len(frames)} frames)")
         return

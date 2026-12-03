@@ -2,7 +2,6 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const native = vi.hoisted(() => ({ openExternal: vi.fn(async () => {}), revealPath: vi.fn(async () => {}) }));
 vi.mock("../lib/native", async (orig) => ({ ...(await orig<typeof import("../lib/native")>()), ...native }));
-// the menu host draws JSX (a DOM this node run doesn't have)
 vi.mock("./taskMenu", () => ({ openMenuAt: vi.fn() }));
 
 import { setState } from "../state/store";

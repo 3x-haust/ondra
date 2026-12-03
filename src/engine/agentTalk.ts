@@ -1,15 +1,9 @@
-// The Discord agent's talk for a channel whose place is a workspace of this device, while another
-// device holds the bot (engine/agentPlaces.ts talkHost): that device passes the user's words on with
-// what main is told (agentSay), asks its small questions here (agentOneShot), and posts what this
-// device's main says. Main runs here on this device's accounts; its discord tool goes to the device
-// that holds the bot (discordHands.ts).
 import type { CaptainMessage, SpaceId } from "../state/types";
 import { AGENT_CHAT, ownSpaces, state } from "../state/store";
 import { holding } from "./agentHub";
 import { onJobEndNote, throwThought } from "./captain";
 import { oneShot } from "./aside";
 
-/** per Discord channel: how main's line about a job's end is written there, as the holding device last said */
 const endNotes = new Map<string, string>();
 
 const str = (v: unknown, most = 200_000) => (typeof v === "string" ? v.slice(0, most) : undefined);
@@ -20,7 +14,6 @@ const ownSpace = (v: unknown): SpaceId => {
   return space;
 };
 
-/** where on Discord the words came from, as far as it checks out */
 export function discordOf(v: unknown): CaptainMessage["discord"] | undefined {
   const d = (v ?? {}) as Record<string, unknown>;
   const channel = snowflake(d.channel);
@@ -30,7 +23,6 @@ export function discordOf(v: unknown): CaptainMessage["discord"] | undefined {
   return { channel, message: snowflake(d.message) ?? "", ...(also.length ? { also } : {}), ...(interaction ? { interaction } : {}) };
 }
 
-/** the user's words from Discord for the agent's chat here: the id of the reply the holding device watches */
 export function agentSay(o: unknown): string {
   const a = (o ?? {}) as Record<string, unknown>;
   const space = ownSpace(a.space);
@@ -43,7 +35,6 @@ export function agentSay(o: unknown): string {
   return throwThought(text, space, { project: AGENT_CHAT, note: str(a.note), discord, ids: { me: id(a.me), reply: id(a.reply) } });
 }
 
-/** a small question of the agent's (its talk with others, reading an answer): asked here, on this device's accounts */
 export async function agentOneShot(o: unknown): Promise<string> {
   const a = (o ?? {}) as Record<string, unknown>;
   const space = ownSpace(a.space);
@@ -52,5 +43,4 @@ export async function agentOneShot(o: unknown): Promise<string> {
   return oneShot(space, "~", prompt);
 }
 
-// a job the agent's chat here started ended: its line goes to Discord written as the holding device said
 onJobEndNote((t) => (!holding() && t.agent?.channel ? endNotes.get(t.agent.channel) : undefined));

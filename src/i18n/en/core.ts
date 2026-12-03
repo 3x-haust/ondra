@@ -1,4 +1,3 @@
-// shared words, and words whose English depends on where they sit ("일시정지|action")
 export default {
   "일시정지": "Paused",
   "워크스페이스": "Workspaces",

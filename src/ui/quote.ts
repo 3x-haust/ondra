@@ -1,4 +1,3 @@
-/** A selection from a reply as a Markdown quote. */
 export const asQuote = (text: string) =>
   text
     .trim()
@@ -6,7 +5,6 @@ export const asQuote = (text: string) =>
     .map((l) => (l.trim() ? `> ${l}` : ">"))
     .join("\n");
 
-/** The quotes a message starts with ("> …" paragraphs), and what was said after them. */
 export function splitQuotes(text: string): { quotes: string[]; rest: string } {
   const quotes: string[] = [];
   const paras = text.split(/\n{2,}/);
@@ -19,5 +17,4 @@ export function splitQuotes(text: string): { quotes: string[]; rest: string } {
   return { quotes: quotes.filter(Boolean), rest: paras.slice(i).join("\n\n") };
 }
 
-/** What is sent: the quotes first, then the words about them. */
 export const withQuotes = (quotes: string[], text: string) => [...quotes.map(asQuote), text.trim()].filter(Boolean).join("\n\n");

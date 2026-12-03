@@ -1,8 +1,3 @@
-// Settings › 루틴, and the card main shows in the chat when it proposes one. A routine is a prompt,
-// a project and a "when"; its runs are ordinary jobs (engine/routines.ts). The project picker holds
-// this Mac's projects and the other Macs' ones: a routine on another device's project runs there.
-// An alarm is a routine with no job: its words, a time and a repeat (no project, no way of running);
-// when it rings the chat gets a line (AlarmLine) and the Mac a notice with a sound.
 import { createContext, createMemo, createSignal, For, Show, useContext } from "solid-js";
 import { projectById, projectsShown, state } from "../state/store";
 import type { Route, Routine, RoutineEvent, RoutineWhen, SpaceId } from "../state/types";
@@ -15,9 +10,7 @@ import { EmptyState, PageHead, Switch_ } from "./Settings";
 import { setAgentPart } from "./agentPart";
 import { createSpacePick, SpacePick } from "./SpacePick";
 
-/** the routine the page opens with (a chat card's 수정) */
 export const [editing, setEditing] = createSignal<string | null>(null);
-/** A routine opened from a card: the Discord agent's in the agent's 루틴, the rest in Settings › 루틴. */
 const openRoutine = (id: string) => {
   setEditing(id);
   if (routineById(id)?.agent) setAgentPart("routines"), setView({ name: "agent" });
@@ -33,23 +26,16 @@ const localInput = (at: number) => {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 };
 
-/** what the routines page reads and changes: this device's routines, or a connected device's
- *  (views/FarRoutines.tsx), so the page is the same for both */
 export interface RoutineSource {
-  /** that device's workspaces to pick from (none: this device's own, as SpacePick has them) */
   spaces?: () => { id: string; label: string }[];
-  /** the routines of a workspace, the one being made among them */
   list: (space: SpaceId) => Routine[];
-  /** its state: next time, last run, off */
   line: (r: Routine) => string;
   projectName: (id: string) => string | undefined;
   projects: (space: SpaceId) => { id: string; label: string }[];
   save: (id: string, patch: Partial<Routine>) => void;
-  /** a routine being made: kept until 저장 */
   add: (d: Parameters<typeof addRoutine>[0]) => string;
   remove: (id: string) => void;
   run: (id: string) => void;
-  /** its last run, to open (none: not here) */
   last?: (r: Routine) => (() => void) | undefined;
 }
 
@@ -73,7 +59,6 @@ const localRoutines: RoutineSource = {
 const Source = createContext<RoutineSource>(localRoutines);
 export const RoutineSourceOf = Source.Provider;
 
-/** The form for one routine: what, where, when, how. Saves into a copy until 저장. */
 function Editor(props: { r: Routine; onDone: () => void }) {
   const src = useContext(Source);
   const r = props.r;
@@ -112,7 +97,6 @@ function Editor(props: { r: Routine; onDone: () => void }) {
     const w = when();
     if (!w || problem()) return;
     if (alarm) {
-      // an alarm's name is its words; it stays in the chat it was set in
       src.save(r.id, { title: prompt().trim().slice(0, 80), prompt: prompt().trim(), when: w, snoozeAt: undefined, ...(r.draft ? { draft: false, enabled: true } : {}) });
       toast(t("알람 «{name}»: {when}", { name: prompt().trim().slice(0, 40), when: describeWhen(w) }));
       return props.onDone();
@@ -194,10 +178,8 @@ function Editor(props: { r: Routine; onDone: () => void }) {
   );
 }
 
-/** the form closed: a draft made here goes (one main proposed stays as its card) */
 const stopEditing = (r: Routine, src: RoutineSource = localRoutines) => (r.draft && !r.from ? src.remove(r.id) : undefined, setEditing(null));
 
-/** One routine's row: on/off, name, when · where · next, and its actions. */
 export function RoutineRow(props: { r: Routine }) {
   const src = useContext(Source);
   const r = () => props.r;
@@ -241,22 +223,17 @@ export function RoutinesSettings() {
   return <RoutinesPage src={localRoutines} />;
 }
 
-/** Settings › 루틴, of this device or a connected one (`src`) */
 export function RoutinesPage(props: { src: RoutineSource }) {
   const src = props.src;
-  // opened on a routine (a chat card's 수정): its workspace
   const [space, setSpace] = createSpacePick(() => routineById(editing() ?? "")?.space ?? state.space);
-  // that device's: the one picked while it has it, else its first
   const [farSpace, setFarSpace] = createSignal<SpaceId>();
   const spaceNow = () => (src.spaces ? (src.spaces().find((x) => x.id === farSpace()) ?? src.spaces()[0])?.id ?? "" : space());
-  // another workspace picked: the form open in this one closes
   const pick = (id: string) => {
     const r = src.list(spaceNow()).find((x) => x.id === editing());
     if (r) stopEditing(r, src);
     if (src.spaces) setFarSpace(id);
     else setSpace(id);
   };
-  // the Discord agent's are in its tab
   const list = () => src.list(spaceNow());
   const add = () => setEditing(src.add({ space: spaceNow(), title: "", prompt: "", when: { kind: "daily", time: "09:00", days: [1, 2, 3, 4, 5] }, mode: "continue", draft: true }));
   const addAlarm = () => setEditing(src.add({ space: spaceNow(), title: "", prompt: "", when: { kind: "once", at: Date.now() + 3_600_000 }, mode: "fresh", quiet: false, alarm: true, draft: true }));
@@ -286,7 +263,6 @@ export function RoutinesPage(props: { src: RoutineSource }) {
   );
 }
 
-/** In the chat: the alarm main set (already on), to change or drop. */
 function AlarmCard(props: { r: Routine }) {
   const r = () => props.r;
   return (
@@ -306,7 +282,6 @@ function AlarmCard(props: { r: Routine }) {
   );
 }
 
-/** In the chat: an alarm that rang, its words as they were set, and a snooze. */
 export function AlarmLine(props: { route: Extract<Route, { kind: "alarm" }> }) {
   const a = () => props.route;
   const r = () => routineById(a().routineId);
@@ -332,7 +307,6 @@ export function AlarmLine(props: { route: Extract<Route, { kind: "alarm" }> }) {
   );
 }
 
-/** In the chat: the routine main proposed, to save as it is, change first, or drop. */
 export function RoutineCard(props: { id: string; alarm?: boolean }) {
   const r = () => routineById(props.id);
   const where = () => (r()?.project ? projectById(r()!.project)?.name : undefined);

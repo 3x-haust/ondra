@@ -1,20 +1,3 @@
-// Host background computer use: the TypeScript side of the `ondra-cuhost` helper.
-//
-// This drives the signed Swift helper (src-tauri/helpers/cuhost.swift) that operates
-// one app on the USER'S OWN Mac entirely in the background: Accessibility tree +
-// actions, pid-targeted events as a fallback, and ScreenCaptureKit window-only
-// captures. It never activates an app, never moves the cursor, never posts to the
-// global session. The helper reports the frontmost app / key window / mouse before
-// and after every action; this module refuses any action whose result shows those
-// changed, instead of papering over it.
-//
-// Two independently testable pieces live here:
-//   - envelope(): validates one helper response (version 1, {ok,result|error}).
-//   - HostObservation: a compact, stable-id AX tree with full / delta / unchanged
-//     observations and id-based ref resolution — the token-saving core, so later
-//     steps send only what changed.
-// ComputerHostHelper spawns the process and matches responses to requests by id.
-
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { finalKind, messengerApp, searchLike, sendKey } from "./computer-final";
 import { renderTree, screenDelta, screenQuery, screenText, type ScreenLine } from "./computer-screen";
@@ -29,7 +12,6 @@ export type HostEnv = {
   frontmostApp: string | null;
   frontmostPid: number;
   frontmostKeyWindow?: string;
-  /** CGWindowID of the frontmost app's front window; compared instead of the title when present. */
   frontmostWindowId?: number;
   mouse: { x: number; y: number };
 };
@@ -37,7 +19,6 @@ export type HostResult = Record<string, unknown>;
 
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 
-/** Parse and validate one helper response line. Never surfaces raw helper text as instructions. */
 export function envelope(value: unknown): { id: unknown; result: HostResult } {
   if (!isRecord(value) || value.version !== 1 || typeof value.ok !== "boolean") throw new Error("Malformed host envelope");
   if (!value.ok) {
@@ -53,10 +34,8 @@ export class HostHelperError extends Error {
   constructor(readonly code: string, message: string) { super(`${code}: ${message}`); this.name = "HostHelperError"; }
 }
 
-/** The background invariant: frontmost app, key window and mouse must be unchanged. */
 export function backgroundPreserved(before: HostEnv | undefined, after: HostEnv | undefined): boolean {
   if (!before || !after) return false;
-  // A window title can change on its own (a terminal spinner); the window id cannot.
   const keySame = before.frontmostWindowId !== undefined && after.frontmostWindowId !== undefined
     ? before.frontmostWindowId === after.frontmostWindowId
     : (before.frontmostKeyWindow ?? null) === (after.frontmostKeyWindow ?? null);
@@ -67,9 +46,7 @@ export function backgroundPreserved(before: HostEnv | undefined, after: HostEnv 
 export type HostFrame = { x: number; y: number; width: number; height: number };
 export type HostImage = {
   mimeType: "image/png"; data: string; width: number; height: number;
-  /** The captured window's frame; coordinate actions use pixels of this image. */
   frame?: HostFrame;
-  /** Stage Manager strip thumbnail: not to scale, so its pixels must not be used as coordinates. */
   staged?: boolean;
 };
 
@@ -91,7 +68,6 @@ function validateNode(node: unknown, depth: number): HostNode {
 
 export type HostSnapshot = {
   epoch: string;
-  /** full: the whole screen · delta: only what changed since base_epoch · unchanged · query: only matching lines */
   kind: "full" | "delta" | "unchanged" | "query";
   base_epoch?: string;
   text: string;
@@ -101,7 +77,6 @@ export type HostSnapshot = {
 const encoder = new TextEncoder();
 const MAX_SCREEN = 40 * 1024;
 
-/** Cut a long screen at a line boundary, saying how to see the rest. */
 function cap(text: string): string {
   if (encoder.encode(text).length <= MAX_SCREEN) return text;
   const lines = text.split("\n");
@@ -110,12 +85,6 @@ function cap(text: string): string {
   return `${lines.slice(0, n).join("\n")}\n… ${lines.length - n} more lines not shown: observe {query} for what you need, or scroll`;
 }
 
-/**
- * One app's observation history. The helper gives each element a stable structural id;
- * here each id gets a short session number ([12]) that the model uses as a ref. The model
- * is shown the whole screen once, then only what changed since what it last saw.
- * A ref is valid while its element is on the current screen.
- */
 export class HostObservation {
   private revision = 0;
   private epoch = "";
@@ -126,7 +95,6 @@ export class HostObservation {
   private byNumber = new Map<number, string>();
   private lines: ScreenLine[] = [];
   private shown?: { epoch: string; lines: ScreenLine[] };
-  /** how each element looks now (role and name), and how it looked when the model last saw it */
   private looks = new Map<string, string>();
   private seen = new Map<string, string>();
 
@@ -136,10 +104,6 @@ export class HostObservation {
     return n;
   }
 
-  /**
-   * Take a new tree. show false: an intermediate state of a batch (refs update, nothing is
-   * shown and the model's view is kept). query: show only matching lines, keeping the view.
-   */
   accept(rawTree: unknown, options: boolean | { full?: boolean; show?: boolean; query?: string } = {}): HostSnapshot & { changed: boolean } {
     const o = typeof options === "boolean" ? { full: options } : options;
     const tree = validateNode(rawTree, 0);
@@ -158,7 +122,6 @@ export class HostObservation {
     this.epoch = epoch;
     if (o.query !== undefined) {
       const found = screenQuery(this.lines, o.query);
-      // the lines it was shown are what it saw of those elements now
       for (const m of found.text.matchAll(/\[(\d+)\]/g)) {
         const id = this.byNumber.get(Number(m[1]));
         if (id && looks.has(id)) this.seen.set(id, looks.get(id)!);
@@ -178,7 +141,6 @@ export class HostObservation {
     return { ...out, changed };
   }
 
-  /** The helper id for a ref the model gave ([12], 12 or "12"), if its element is on the current screen. */
   resolve(ref: unknown): string {
     if (!this.tree || !this.ids.size) throw new Error("No current screen; observe first");
     const s = String(ref ?? "").trim().replace(/^\[|\]$/g, "");
@@ -189,12 +151,6 @@ export class HostObservation {
 
   currentEpoch(): string { return this.epoch; }
 
-  /**
-   * What the element a ref names must still look like when the action runs (its role and name),
-   * for the helper to check at that moment. A ref whose element looks different now from when
-   * the model saw it (a list moved, a reused row shows another row) is refused here: the model
-   * meant the one it saw. `located`: found by name just now, so the current look is the one meant.
-   */
   expect(ref: unknown, located = false): { role: string; name: string } {
     const id = this.resolve(ref);
     const now = this.looks.get(id) ?? "";
@@ -214,15 +170,11 @@ export class HostObservation {
     return id && this.tree ? find(this.tree) : undefined;
   }
 
-  /** What an element is called, for showing the step to the user: its own title or
-   *  description, else the first text inside it ("보내기"). */
   label(ref: string): string | undefined {
     const node = this.find(ref);
     return node && nodeName(node);
   }
 
-  /** Which screen this is, for the user's step line: the window's title, with the page's first
-   *  heading when it adds something ("Instagram · 받은 메시지함"). */
   screen(): string | undefined {
     const say = (v: unknown) => typeof v === "string" && v.trim() ? v.replace(/\s+/g, " ").trim() : undefined;
     const first = (n: HostNode, role: string): HostNode | undefined =>
@@ -238,25 +190,15 @@ export class HostObservation {
     return parts.length ? parts.join(" · ").slice(0, 80) : undefined;
   }
 
-  /** The helper id of the window on screen (the root of the tree), for checking which window a
-   *  menu command or shortcut would act on. */
   windowId(): string | undefined { return this.tree?.role === "AXWindow" ? this.tree.id : undefined; }
 
-  /** The ref number the model sees for a helper id. */
   refOf(id: string): number { return this.number(id); }
 
-  /** Whether a line of the current screen has this text (case and spacing aside). */
   has(phrase: string): boolean {
     const p = squash(phrase);
     return !!p && this.lines.some((l) => squash(l.text).includes(p));
   }
 
-  /**
-   * The element called `phrase` on the current screen, for a step that names it instead of
-   * giving a ref (it may only have appeared after an earlier step). Its own name (title,
-   * description, placeholder, a text's value) counts most, then the text inside it; a control
-   * wins over the text inside it, and for typing a field wins. Several equally good: `tied`.
-   */
   locate(phrase: string, typing = false): { id?: string; tied: string[] } {
     const p = squash(phrase);
     if (!this.tree || !p) return { tied: [] };
@@ -265,7 +207,6 @@ export class HostObservation {
     const walk = (n: HostNode, up: HostNode[]) => {
       if (n.role !== "AXWindow") {
         const own = [n.title, n.desc, n.placeholder, n.role === "AXStaticText" || TEXT_ROLES.has(n.role) ? n.value : undefined,
-          // a tooltip names an icon button better than its symbol's description does
           n.help]
           .filter((v): v is string => typeof v === "string").map(squash);
         const acts = ACTING.has(n.role) || Array.isArray(n.actions);
@@ -279,7 +220,6 @@ export class HostObservation {
       for (const c of n.children ?? []) walk(c, [...up, n]);
     };
     walk(this.tree, []);
-    // a button's own text is the button
     const acting = new Set(hits.filter((h) => h.acts).map((h) => h.n));
     const kept = hits.filter((h) => !h.up.some((a) => acting.has(a)));
     if (!kept.length) return { tied: [] };
@@ -288,17 +228,14 @@ export class HostObservation {
     return top.length === 1 ? { id: top[0].n.id, tied: [] } : { tied: top.map((h) => h.n.id) };
   }
 
-  /** A screen line for a helper id, as the model reads it ([12] button "Send"). */
   lineOf(id: string): string {
     const ref = this.number(id);
     const l = this.lines.find((x) => x.ref === ref);
     return l ? `[${ref}] ${l.text}` : `[${ref}]`;
   }
 
-  /** Whether the element is a button ([12] or helper id). */
   isButton(ref: string): boolean { return this.find(ref)?.role === "AXButton"; }
 
-  /** Whether a button with this name is on the current screen. */
   hasButton(name: string): boolean {
     const walk = (n: HostNode): boolean =>
       (n.role === "AXButton" && [n.title, n.desc].some((v) => typeof v === "string" && v.replace(/\s+/g, " ").trim() === name)) ||
@@ -306,10 +243,8 @@ export class HostObservation {
     return !!this.tree && walk(this.tree);
   }
 
-  /** The element a ref or helper id names on the current screen. */
   node(ref: string): HostNode | undefined { return this.find(ref); }
 
-  /** The element that has keyboard focus, as the app reports it (the deepest one). */
   focused(): HostNode | undefined {
     let hit: HostNode | undefined;
     const walk = (n: HostNode) => { if (n.focused === true) hit = n; for (const c of n.children ?? []) walk(c); };
@@ -317,12 +252,6 @@ export class HostObservation {
     return hit;
   }
 
-  /**
-   * The name of the control a press on this element works, when it is one that does
-   * something by itself (a button, a link, a menu item, anything listing AXPress): the text
-   * or icon inside a button counts as the button. Rows and cells are not: a chat or an order
-   * named "결제" is opened, not paid.
-   */
   pressName(ref: string): string | undefined {
     if (!this.tree) return undefined;
     const target = this.find(ref);
@@ -337,7 +266,6 @@ export class HostObservation {
     return owner ? this.label(owner.id) : undefined;
   }
 
-  /** Refs can't be trusted until the next observation, which is shown whole. */
   invalidate(): void { this.ids = new Set(); this.shown = undefined; this.seen = new Map(); }
   reset(): void {
     this.epoch = ""; this.tree = undefined; this.raw = ""; this.ids = new Set(); this.lines = []; this.shown = undefined;
@@ -345,7 +273,6 @@ export class HostObservation {
   }
 }
 
-/** An element's name: its own title, description or placeholder, else the first text inside it. */
 function nodeName(node: HostNode): string | undefined {
   const text = (n: HostNode) => [n.title, n.desc, n.placeholder].find((v): v is string => typeof v === "string" && !!v.trim());
   const inner = (n: HostNode, depth: number): string | undefined => {
@@ -357,36 +284,27 @@ function nodeName(node: HostNode): string | undefined {
     return undefined;
   };
   const name = text(node) ?? (node.role === "AXStaticText" && typeof node.value === "string" && node.value.trim() ? node.value : undefined) ?? inner(node, 0);
-  // whole characters only: the helper compares the name it is sent as a prefix of the live one
   return name ? Array.from(name.replace(/\s+/g, " ").trim().normalize("NFC")).slice(0, 80).join("") : undefined;
 }
 
-/** How an element looks, to tell whether a ref still names the element the model saw. */
 const lookOf = (n: HostNode) => `${n.role}|${nodeName(n) ?? ""}`;
 
 const squash = (s: string) => s.replace(/\s+/g, " ").trim().toLowerCase().normalize("NFC");
 const TEXT_ROLES = new Set(["AXTextField", "AXTextArea", "AXComboBox", "AXSearchField"]);
-// what a press makes happen by itself, and what a press only opens or selects
 const PRESSABLE = new Set(["AXButton", "AXLink", "AXMenuItem", "AXMenuButton"]);
 const ROWISH = new Set(["AXRow", "AXCell", "AXOutline", "AXTable", "AXList"]);
-/** a field a message is written in: a text input that does not search */
 const messageField = (n: HostNode | undefined) => !!n && TEXT_ROLES.has(n.role) && n.role !== "AXComboBox" && !searchLike(n);
 const ACTING = new Set(["AXButton", "AXLink", "AXMenuItem", "AXMenuBarItem", "AXCheckBox", "AXRadioButton", "AXPopUpButton",
   "AXMenuButton", "AXComboBox", "AXTextField", "AXTextArea", "AXSearchField", "AXCell", "AXRow", "AXTab", "AXDisclosureTriangle", "AXSlider", "AXIncrementor"]);
 
-/** how long a step's `find` waits for its element to come up, and a `wait` by default / at most (ms) */
 export const FIND_MS = 3000;
 export const WAIT_MS = 5000;
 export const WAIT_MAX_MS = 15000;
-/** between two reads of the screen while waiting (ms) */
 const POLL_MS = 120;
-/** the most a wait holds for the app to say it changed before it reads the screen anyway (some changes say nothing) */
 const CHANGE_MS = 500;
 
 type Pending = { id: string; resolve: (r: HostResult) => void; reject: (e: Error) => void };
 
-/** What a session drives: the Mac helper below, or the Windows adapter (computer-windows.ts),
- *  which answers the same ops over cua-driver. */
 export interface HostHelper {
   start(): void;
   request(op: string, params?: Record<string, unknown>, signal?: AbortSignal): Promise<HostResult>;
@@ -394,14 +312,12 @@ export interface HostHelper {
   stop(): void;
 }
 
-/** Spawns and talks to one `ondra-cuhost` process, one request in flight at a time. */
 export class ComputerHostHelper implements HostHelper {
   private child?: ChildProcessWithoutNullStreams;
   private buffer = "";
   private pending?: Pending;
   private seq = 0;
   private closed = false;
-  /** the saved secrets it holds, by name: those it started with, then those sent since */
   private readonly secrets = new Map<string, string>();
 
   constructor(private readonly command: string, private readonly args: string[] = []) {}
@@ -442,20 +358,16 @@ export class ComputerHostHelper implements HostHelper {
     const id = String(++this.seq);
     return new Promise<HostResult>((resolve, reject) => {
       this.pending = { id, resolve, reject };
-      // Keep the slot until its reply arrives; a cancelled request must not consume
-      // the next request's response or let an approval overtake an unfinished act. The helper is
-      // told, so it stops waiting (a settle, a wait for a change) and answers at once.
       const onAbort = () => {
         if (this.pending?.id !== id) return;
         reject(new Error("Aborted"));
-        try { this.child?.stdin.write(JSON.stringify({ op: "cancel", target: id }) + "\n"); } catch { /* closing */ }
+        try { this.child?.stdin.write(JSON.stringify({ op: "cancel", target: id }) + "\n"); } catch {  }
       };
       signal?.addEventListener("abort", onAbort, { once: true });
       this.child!.stdin.write(JSON.stringify({ id, op, ...params }) + "\n");
     });
   }
 
-  /** A secret saved after it started (Ondra hands it to the engine, extensions/secrets.ts): given to it before it is filled. */
   async takeSecret(name: string, signal?: AbortSignal): Promise<void> {
     const value = process.env[name];
     if (!value || this.secrets.get(name) === value || !savedNames().includes(name)) return;
@@ -463,20 +375,15 @@ export class ComputerHostHelper implements HostHelper {
     this.secrets.set(name, value);
   }
 
-  stop(): void { this.closed = true; try { this.child?.stdin.end(); } catch { /* closing */ } this.child?.kill(); this.child = undefined; }
+  stop(): void { this.closed = true; try { this.child?.stdin.end(); } catch {  } this.child?.kill(); this.child = undefined; }
 }
 
 const savedNames = () => (process.env.ONDRA_SECRET_NAMES ?? "").split(",").filter(Boolean);
 
-/** How long stop waits for the helper's release: its worst case is a quit grace (1.2 s), a kill
- *  (≤2 s) and the copy's cleanup. */
 export const RELEASE_WAIT_MS = 8000;
 
-/** One app in one background host session. */
 export type HostAction = { kind: string; ref?: unknown; epoch?: string } & Record<string, unknown>;
-/** Ask the user on a card. title: what kind of yes it is (a secure step when left out). */
 export type HostConfirm = (summary: string, signal?: AbortSignal, title?: string) => Promise<boolean>;
-/** the card's title for a step that sends or pays */
 export const FINAL_TITLE = "보내거나 결제할까요?";
 const clip = (s: string, n = 300) => { const t = s.replace(/\s+/g, " ").trim(); return t.length > n ? `${t.slice(0, n)}…` : t; };
 
@@ -486,12 +393,8 @@ export class ComputerHostSession {
   private started = false;
   private stopped = false;
   private busy = false;
-  // A button whose press took the screen away (a prompt, a dialog, a new page); if the same
-  // button comes back once something else was pressed, the prompt may have swallowed the press.
   private pressedAway?: string;
-  /** the names the app goes by: as start was given it, and the bundle it opened */
   private apps: string[] = [];
-  /** text this job typed into a message box and has not sent: where, and what */
   private box?: { id?: string; text: string };
 
   constructor(private readonly helper: HostHelper) {}
@@ -505,7 +408,6 @@ export class ComputerHostSession {
     if (this.started) throw new Error("Host session already started; use another session for another app");
     this.started = true;
     const launched = await this.helper.request("launch", { app }, signal);
-    // the user moving the mouse or typing while it started is theirs, not the launch's
     if (launched.backgroundPreserved === false && launched.userInput !== true) throw new Error("Launch changed the foreground: the app came to the front as it started, so it cannot be used in the background. Start it once more at most; if it does this again, report it as not verifiable here");
     const pid = launched.pid;
     if (typeof pid !== "number") throw new Error("Host launch returned no pid");
@@ -517,8 +419,6 @@ export class ComputerHostSession {
       ...("kind" in (observed as object) ? { observation: observed } : observed) };
   }
 
-  /** List exact running-app windows, then select one of that listing's opaque refs.
-   *  The original app stays alive until stop, including when the target is another pid. */
   async targets(app: string, signal?: AbortSignal): Promise<HostResult> {
     return this.guard(() => this.helper.request("targets", { app }, signal));
   }
@@ -551,7 +451,6 @@ export class ComputerHostSession {
     });
   }
 
-  /** Which screen the app is on, from the last observation (for the user's step line). */
   screen(): string | undefined { return this.obs.screen(); }
 
   async observe(full: boolean, signal?: AbortSignal, query?: string): Promise<HostSnapshot> {
@@ -575,20 +474,13 @@ export class ComputerHostSession {
     });
   }
 
-  /** One action, then re-observe, in a single helper round trip. Refuses to proceed if the action moved the foreground. */
   async act(action: HostAction, signal?: AbortSignal, confirm?: HostConfirm): Promise<HostResult> {
     return this.guard(() => this.once(action, true, signal, confirm));
   }
 
-  /**
-   * Several actions in order, as one call: each settles before the next, refs are checked
-   * against the screen as it is at that step, and the first failure stops the rest. Returns
-   * what each step did and the screen once, as a change from what the model last saw.
-   */
   async steps(actions: HostAction[], signal?: AbortSignal, confirm?: HostConfirm): Promise<HostResult> {
     return this.guard(async () => {
       const done: Record<string, unknown>[] = [];
-      // one yes covers the call: the card says what comes after, and each held action still runs only as held
       let granted = false;
       for (let i = 0; i < actions.length; i++) {
         const ask: HostConfirm | undefined = confirm && (async (summary, sig, title) => {
@@ -608,8 +500,6 @@ export class ComputerHostSession {
           const { observation, observationError, ...step } = r;
           done.push(step);
           if (i === actions.length - 1) return { steps: done, ...(observation ? { observation } : { observationError }) };
-          // a window came up: later steps that name elements by ref were aimed at the screen
-          // before it (steps that find by name, or wait, still read the screen as it is)
           const opened = isRecord(step.action) && Array.isArray(step.action.opened) ? step.action.opened as { title?: string; kind: string }[] : [];
           if (opened.length && actions.slice(i + 1).some((a) => a.ref !== undefined || (isRecord(a.from) && a.from.ref !== undefined))) {
             const what = opened.map((w) => `${w.kind}${w.title ? ` “${w.title}”` : ""}`).join(", ");
@@ -617,7 +507,6 @@ export class ComputerHostSession {
               skipped: actions.length - i - 1, observation: await this.showNow(signal) };
           }
         } catch (e) {
-          // what has happened so far stays done; show the screen as it is now
           const error = (e as Error).message;
           const r = await this.helper.request("observe", { pid: this.requirePid(), full: false }, signal).catch(() => undefined);
           const observation = r?.tree !== undefined ? (({ changed: _, ...snap }) => snap)(this.obs.accept(r.tree, {})) : undefined;
@@ -628,26 +517,22 @@ export class ComputerHostSession {
     });
   }
 
-  /** A step as a confirmation card names it: its kind, the element's name, the secret's name. */
   private describe(a: HostAction): string {
     const name = a.ref !== undefined ? this.obs.label(String(a.ref)) : typeof a.find === "string" ? a.find.trim() : undefined;
     return [a.kind, name ? `「${name}」` : "", typeof a.secret === "string" ? a.secret : ""].filter(Boolean).join(" ");
   }
 
-  /** Read the screen again without showing it (refs and `find` see it; the model's view stays). */
   private async refresh(signal?: AbortSignal): Promise<void> {
     const r = await this.helper.request("observe", { pid: this.requirePid(), full: false }, signal);
     if (r.tree !== undefined) this.obs.accept(r.tree, { show: false });
   }
 
-  /** The screen now, as a change from what the model last saw. */
   private async showNow(signal?: AbortSignal): Promise<HostSnapshot> {
     const r = await this.helper.request("observe", { pid: this.requirePid(), full: false }, signal);
     const { changed: _, ...snap } = this.obs.accept(r.tree, {});
     return snap;
   }
 
-  /** Ask `test` of the screen, reading it again between tries, until it answers or `ms` pass. */
   private async until<T>(test: () => T | undefined, ms: number, signal?: AbortSignal): Promise<T | undefined> {
     const end = Date.now() + ms;
     for (;;) {
@@ -658,10 +543,8 @@ export class ComputerHostSession {
     }
   }
 
-  /** a helper that can't say when the app changed (an older one): it reads on a clock instead */
   private noChanges = false;
 
-  /** Until the app says something changed on screen (then a read sees it at once), or `ms` pass. */
   private async nextChange(ms: number, signal?: AbortSignal): Promise<void> {
     if (signal?.aborted) throw new Error("Computer operation cancelled");
     if (!this.noChanges) {
@@ -675,7 +558,6 @@ export class ComputerHostSession {
     });
   }
 
-  /** A step that names its element (find) instead of a ref: the element, once it is on screen. */
   private async locate(action: HostAction, signal?: AbortSignal): Promise<HostAction> {
     if (action.find === undefined) return action;
     if (action.ref !== undefined) throw new Error("a step takes ref or find, not both");
@@ -689,11 +571,6 @@ export class ComputerHostSession {
     return { ...rest, ref: this.obs.refOf(got.id), located: true };
   }
 
-  /**
-   * wait {for, gone?, seconds?}: until that text is on screen (or gone), read again and again.
-   * wait {seconds} alone pauses (a remote screen redrawing, an app settling): jobs waited for a
-   * text that never comes instead, and every such pause ended as a failed step.
-   */
   private async waitFor(action: HostAction, signal?: AbortSignal): Promise<HostResult> {
     const phrase = typeof action.for === "string" ? action.for.trim() : "";
     const ms = Math.min(WAIT_MAX_MS, Math.max(200, typeof action.seconds === "number" ? action.seconds * 1000 : WAIT_MS));
@@ -715,7 +592,6 @@ export class ComputerHostSession {
     const ref = action.ref ?? (isRecord(action.from) ? action.from.ref : undefined);
     const label = ref !== undefined ? this.obs.label(String(ref)) : undefined;
     const button = action.kind === "click" && ref !== undefined && this.obs.isButton(String(ref)) ? label : undefined;
-    // a step that sends or pays waits for the user's yes, whatever way it was asked for
     const final = this.finalStep(action);
     if (final) {
       if (!confirm) throw new Error("APPROVAL_UNAVAILABLE: this step sends or pays, and only the user's yes on a card lets it; no card can be shown here, so nothing was sent. Ask the user to do this step");
@@ -732,7 +608,6 @@ export class ComputerHostSession {
         if (!confirm) throw new Error("APPROVAL_UNAVAILABLE: confirm this action in the app; nothing was sent");
         if (await confirm(prepared.summary, signal) !== true) throw new Error("APPROVAL_DENIED: nothing was sent");
         if (signal?.aborted || this.stopped) throw new Error("Computer operation cancelled");
-        // The helper executes the held action, not new parameters supplied after approval.
         r = await this.helper.request("commit-approval", { approval: prepared.approval }, signal);
       } finally {
         await this.helper.request("cancel-approval").catch(() => undefined);
@@ -740,14 +615,12 @@ export class ComputerHostSession {
     } else {
       r = await this.helper.request("act", { pid: this.requirePid(), action: translated }, signal);
     }
-    // the user's own mouse or keys moved things: theirs, not the action's
     if (r.backgroundPreserved === false && r.userInput !== true) {
       this.obs.invalidate();
       throw new Error(r.selfActivated
         ? "The app brought itself to the front and the user's app could not be put back in front; observe, and tell the user if they need to switch back"
         : "Action changed the foreground or cursor; this cannot be done in the background");
     }
-    // what it typed into a chat's message box waits there to be sent; a send takes it away
     if (final) this.box = undefined;
     else if (typedInto) {
       const text = String(action.kind === "type" ? action.text ?? "" : action.value ?? "");
@@ -762,18 +635,15 @@ export class ComputerHostSession {
       }
       if (button && seen.changed && !this.obs.hasButton(button)) this.pressedAway = button;
     }
-    // a dialog, sheet or window the action brought up, with its buttons: answerable at once
     const opened = Array.isArray(r.openedWindows) ? r.openedWindows.filter(isRecord).slice(0, 4).map((w) => ({
       kind: typeof w.kind === "string" ? w.kind : "window", ...(typeof w.title === "string" ? { title: w.title } : {}),
       buttons: Array.isArray(w.buttons) ? w.buttons.filter((b): b is string => typeof b === "string").slice(0, 8) : [],
     })) : [];
-    // Delivery is not success: an unchanged tree after the action means it probably did nothing.
     const effect = action.kind === "fill-secret" ? "delivered" : seen ? (seen.changed ? "changed" : "no_change") : "unknown";
     const observation = seen && show ? (({ changed: _, ...snap }) => snap)(seen) : undefined;
     return {
       kind: action.kind, ...(ref !== undefined ? { ref: String(ref).replace(/^\[|\]$/g, "") } : {}),
       action: { ok: true, effect, ...(typeof r.via === "string" ? { via: r.via } : {}),
-        // what the field holds afterwards: the text typed checked in it, a value read back
         ...(typeof r.typed === "string" ? { typed: r.typed } : {}),
         ...(Array.isArray(r.keys) && r.keys.length ? { keys: r.keys.filter((k): k is string => typeof k === "string") } : {}),
         ...(r.verified === false ? { verified: false, ...(typeof r.valueNow === "string" ? { valueNow: r.valueNow } : {}) } : {}),
@@ -789,30 +659,18 @@ export class ComputerHostSession {
     };
   }
 
-  /** A type or set-value into a message box (a text field that doesn't search): that box, by
-   *  its helper id when known. In a chat app, typing with no field named counts too. */
   private typedInto(action: HostAction): { id?: string } | undefined {
     if (action.kind !== "type" && action.kind !== "set-value") return undefined;
     const node = action.ref !== undefined ? this.obs.node(String(action.ref)) : this.obs.focused();
-    // typing with no field named, into a chat app that doesn't say where focus is: it may be the box
     if (!node) return action.ref === undefined && messengerApp(...this.apps) ? {} : undefined;
     return messageField(node) ? { id: node.id } : undefined;
   }
 
-  /**
-   * What the card says when this step would send or pay; undefined for any other step.
-   * A press on a control named like Send or Pay (전송, 보내기, 결제…), by ref, find, its
-   * accessibility action, a key aimed at it or a menu command; and, in a chat app, what
-   * sends the message box: Return there, a line break typed into it, or a click by
-   * position while it holds unsent text.
-   */
   private finalStep(action: HostAction): string | undefined {
     if (this.target?.kind !== "app") return undefined;
     const where = [this.apps[0], this.obs.screen()].filter(Boolean).join(" · ");
     const chat = messengerApp(...this.apps);
     const focused = this.obs.focused();
-    // what would go: the box it typed into as the app shows it now, else what it typed, else a
-    // focused box with words in it (the user's own unsent draft counts: it would go too)
     const shown = (n: HostNode | undefined) => (messageField(n) && typeof n!.value === "string" && n!.value.trim() ? n!.value : undefined);
     const text = (this.box?.id ? shown(this.obs.node(this.box.id)) : undefined) ?? this.box?.text ?? (chat ? shown(focused) : undefined);
     const words = text ? `\n보낼 글: “${clip(text)}”` : "";
@@ -837,7 +695,6 @@ export class ComputerHostSession {
         const key = String(action.key ?? "").toLowerCase();
         const onIt = (sendKey(key, action.modifiers) || key === "space") && focused ? press(this.obs.pressName(focused.id)) : undefined;
         if (onIt || !chat || !sendKey(key, action.modifiers)) return onIt;
-        // Return goes where focus is: in the message box (or, unreported, wherever it typed last)
         const inBox = focused ? messageField(focused) && (!!shown(focused) || (!!this.box && (!this.box.id || this.box.id === focused.id))) : !!this.box;
         return inBox ? `${where}: 메시지 칸에서 ${key === "enter" ? "Enter" : "Return"} — 칸의 글이 보내져요${words}` : undefined;
       }
@@ -854,21 +711,17 @@ export class ComputerHostSession {
 
   private translate(action: HostAction): Record<string, unknown> {
     const located = action.located === true;
-    // the element and what it must still look like when the action runs
     const at = (r: unknown) => ({ ref: this.obs.resolve(r), expect: this.obs.expect(r, located) });
     switch (action.kind) {
-      // AXPress first; a view that ignores it gets a pointer click addressed to its window
       case "click": return {
         kind: "press-action", ...at(action.ref), action: "AXPress", fallbackClick: true,
         count: action.count === 2 ? 2 : 1, button: action.button === "right" ? "right" : "left",
         ...(action.pointer === true ? { pointer: true } : {}),
       };
-      // an accessibility action the element lists (Increment, Confirm, Pick, …), no events at all
       case "action": {
         const name = String(action.name ?? "").trim();
         if (!/^(AX)?[A-Za-z]{2,40}$/.test(name)) throw new Error("action needs the name of an action the element lists");
         const ax = name.startsWith("AX") ? name : `AX${name}`;
-        // raising puts the target window over the user's: the app is driven where it is
         if (ax === "AXRaise") throw new Error("Raise would bring the window in front of the user's; act on it where it is (click, set-value, action)");
         return { kind: "press-action", ...at(action.ref), action: ax };
       }
@@ -887,17 +740,13 @@ export class ComputerHostSession {
         return { kind: "menu", path, ...(window ? { window } : {}) };
       }
       case "type": {
-        // paste: through the clipboard (saved and put back), for a field that takes text no other way
         const paste = action.paste === true ? { paste: true } : {};
         return action.ref !== undefined ? { kind: "type", ...at(action.ref), text: String(action.text ?? ""), ...paste } : { kind: "type", text: String(action.text ?? ""), ...paste };
       }
-      // a ⌘ chord may run as its menu item: on the window the model is looking at, or not at all
       case "press": {
         const window = this.obs.windowId();
         return { kind: "press", key: String(action.key), modifiers: action.modifiers ?? [], ...(window ? { window } : {}) };
       }
-      // Coordinates are pixels of the latest look of this window; the helper refuses
-      // them if there was no look or the window moved since.
       case "click-at": return { kind: "click-at", x: pixel(action.x, "x"), y: pixel(action.y, "y"), button: action.button ?? "left", count: action.count ?? 1 };
       case "scroll": {
         const where = action.ref !== undefined ? at(action.ref) : { x: pixel(action.x, "x"), y: pixel(action.y, "y") };
@@ -924,10 +773,6 @@ export class ComputerHostSession {
     if (this.stopped) return { stopped: true };
     this.stopped = true;
     this.obs.reset();
-    // A copy the job opened is quit (killed after a short grace if it ignores that), a real app
-    // it opened is quit, the user's own app is hidden again. The wait outlasts the helper's own
-    // worst case, so it is not cut off midway; even if it were, the helper's exit path ends
-    // whatever it still holds.
     if (this.target !== undefined) {
       const pid = this.target.kind === "approval" ? this.target.home : this.target.pid;
       let timer: ReturnType<typeof setTimeout> | undefined;

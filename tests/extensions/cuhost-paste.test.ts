@@ -1,6 +1,3 @@
-// The paste fallback borrows the user's clipboard: it is saved whole first, the text is written
-// only if the user has not copied anything since, and the clipboard is put back afterwards unless
-// the user copied something newer meanwhile. Checked on a private pasteboard, never the user's.
 import { describe, expect, it } from "vitest";
 import { decl, hasSwift, runSwift } from "./cuhost-swift";
 

@@ -1,31 +1,22 @@
-// A wait on GitHub CI, as progress: which run a waiting command watches, how far
-// each of its jobs is, and how long they usually take. Pure; ui/CiProgress.tsx polls.
 import { describeCommand } from "./describe";
 
-/** What a waiting command watches: one run by id, or the checks of a PR ("" = the folder's branch). */
 export interface CiTarget {
   run?: string;
   pr?: string;
-  /** owner/name, when the command names it (-R, a URL); else the job's folder decides */
   repo?: string;
 }
 
-/** Flags of gh run / gh pr checks that take a value: what follows them isn't the id. */
 const VALUED = new Set(["--job", "-j", "--json", "-q", "--jq", "-t", "--template", "-R", "--repo", "-i", "--interval", "-a", "--attempt", "--exit-status-flag"]);
 
 const repoOf = (s: string) => s.replace(/^(?:https?:\/\/)?github\.com\//, "").replace(/\.git$/, "");
 
-/** The run (or PR) a command waits on, if it waits on one. */
 export function ciTarget(cmd: string): CiTarget | undefined {
-  // a variable that holds the id (`R=45578109180; … gh run view $R`) reads as its value
   const vars = new Map<string, string>();
   for (const m of cmd.matchAll(/(?:^|[\s;&|(])([A-Za-z_]\w*)=(['"]?)([\w./:-]+)\2(?=[\s;&|)]|$)/g)) vars.set(m[1], m[3]);
   const c = cmd.replace(/\$\{([A-Za-z_]\w*)\}|\$([A-Za-z_]\w*)/g, (all, a, b) => vars.get(a ?? b) ?? all);
   const named = c.match(/(?:^|\s)(?:-R|--repo)(?:\s+|=)(['"]?)((?:https?:\/\/)?(?:github\.com\/)?[\w.-]+\/[\w.-]+)\1(?=\s|$|[;&|)])/)?.[2];
   const repo = named ? repoOf(named) : undefined;
-  // a run's URL or API path names both the repo and the run
   const url = c.match(/(?:github\.com\/|repos\/)([\w.-]+\/[\w.-]+)\/actions\/runs\/(\d+)/);
-  // what is quoted is a jq filter or a format, never the id; separators end the gh command
   const bare = c.replace(/'[^']*'|"[^"]*"/g, "''");
   const args = (re: RegExp) => {
     const m = bare.match(re);
@@ -56,12 +47,10 @@ export function ciTarget(cmd: string): CiTarget | undefined {
   return undefined;
 }
 
-/** A command its row names as waiting on CI (describe.ts), on a run or PR it names: the row can show that run. */
 export function waitsOnCi(cmd: string): boolean {
   return describeCommand(cmd).nowKo === "GitHub 빌드 기다리는 중" && !!ciTarget(cmd);
 }
 
-/** The runs a PR's checks come from, by their links (one per workflow). */
 export function runsOfChecks(raw: string): { run: string; repo: string }[] {
   const out = new Map<string, { run: string; repo: string }>();
   try {
@@ -100,14 +89,12 @@ export interface CiRun {
   jobs: CiJob[];
 }
 
-// gh writes a time not reached yet as year 1
 const at = (s: unknown) => {
   const n = typeof s === "string" ? Date.parse(s) : NaN;
   return n > 0 ? n : undefined;
 };
 const low = (s: unknown) => String(s ?? "").toLowerCase();
 
-/** `gh run view --json jobs,status,conclusion,workflowName,createdAt`, made plain. */
 export function parseRun(raw: string): CiRun | undefined {
   let j: Record<string, any>;
   try {
@@ -135,7 +122,6 @@ export function jobState(j: Pick<CiJob, "status" | "conclusion">): JobState {
   return "failed";
 }
 
-/** "Run actions/checkout@df4cb1c0…" reads "actions/checkout": the pinned ref says nothing */
 export function stepName(s: string): string {
   return s
     .replace(/^(Post )?Run ([\w.-]+\/[\w./-]+)@\S+$/, (_, post, action) => `${post ?? ""}${action}`)
@@ -145,17 +131,12 @@ export function stepName(s: string): string {
 export interface JobLine {
   name: string;
   state: JobState;
-  /** running: the step it is on; failed: the step that failed */
   step?: string;
-  /** running: how long so far; finished: how long it took */
   ms?: number;
-  /** how long it usually takes, from recent successful runs */
   typical?: number;
-  /** running with a typical time: how far along, 0–1 (past the typical time stays at 1) */
   frac?: number;
 }
 
-/** One line per job of the runs, in GitHub's order. */
 export function jobLines(runs: CiRun[], typical: (workflow: string, job: string) => number | undefined, now: number): JobLine[] {
   const out: JobLine[] = [];
   for (const r of runs) {
@@ -165,7 +146,6 @@ export function jobLines(runs: CiRun[], typical: (workflow: string, job: string)
       const usual = typical(r.workflow, j.name);
       if (usual) line.typical = usual;
       if (state === "running") {
-        // between two steps none is in progress: the last one it finished
         const s = j.steps.find((x) => x.status === "in_progress") ?? [...j.steps].reverse().find((x) => x.status === "completed");
         if (s) line.step = stepName(s.name);
         if (j.startedAt) line.ms = Math.max(0, now - j.startedAt);
@@ -181,13 +161,8 @@ export function jobLines(runs: CiRun[], typical: (workflow: string, job: string)
   return out;
 }
 
-/** every run has finished: nothing more will change */
 export const settledRuns = (runs: CiRun[]) => runs.length > 0 && runs.every((r) => r.status === "completed");
 
-/**
- * How long each job usually takes, by name: the median of its successful runs
- * (one slow or cached run doesn't move it). Jobs without a clean start and end are left out.
- */
 export function typicalMs(runs: { jobs: CiJob[] }[]): Map<string, number> {
   const by = new Map<string, number[]>();
   for (const r of runs) {
@@ -205,7 +180,6 @@ export function typicalMs(runs: { jobs: CiJob[] }[]): Map<string, number> {
   return out;
 }
 
-/** The run ids `gh run list --json databaseId` gives. */
 export function runIds(raw: string): string[] {
   try {
     const list = JSON.parse(raw);

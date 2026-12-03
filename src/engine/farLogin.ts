@@ -1,7 +1,3 @@
-// Signing in to a model service on this device from a connected device's Settings (views/Login.tsx
-// farLogin there): this device's engine signs in for one of its accounts; what it says is kept until
-// that device reads it, and what it asks is answered from there. Ends when that device closes it or
-// leaves it alone for a while.
 import { uid } from "../state/store";
 
 interface Session {
@@ -27,7 +23,6 @@ export async function farLoginOp(v: unknown): Promise<unknown> {
   sweep();
   const o = (v ?? {}) as Record<string, unknown>;
   if (o.op === "open") {
-    // an account here, or one being added (it exists once signed in): an id as this app makes them
     need(typeof o.account === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(o.account));
     need(sessions.size < 8);
     const { localLogin } = await import("../views/Login");

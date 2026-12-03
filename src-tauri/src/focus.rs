@@ -1,25 +1,12 @@
-//! Focus guard: when an app that a job started comes to the front by itself,
-//! give the front back to the app the user had. Only apps a job started count:
-//! ones running under a job's process, or launched just now by a job's command
-//! that names them. Any other app coming forward is the user's doing and is
-//! left alone, whatever the jobs are running. An app the user brings back
-//! right after a restore is theirs from then on.
-
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-/// A tool call counts as "just now" for this long after it ends: apps opened
-/// by a short command (`open`, `simctl launch`) show their window a moment later.
 const TOOL_GRACE: Duration = Duration::from_secs(3);
-/// An app launched this long ago or less still counts as just launched.
 const LAUNCH_WINDOW: Duration = Duration::from_secs(60);
-/// The app coming back this soon after a restore, with the user's input, means they want it.
 const INSIST_WINDOW: Duration = Duration::from_secs(10);
-/// Once the user wants an app, leave it alone this long.
 const USER_KEEPS: Duration = Duration::from_secs(120);
-/// Restores per app inside `INSIST_WINDOW` before giving up on an app that keeps coming back.
 const MAX_RESTORES: usize = 3;
 
 static ENABLED: AtomicBool = AtomicBool::new(true);
@@ -28,23 +15,16 @@ pub fn set_enabled(on: bool) {
     ENABLED.store(on, Ordering::Relaxed);
 }
 
-/// What one activation looks like, gathered where it happens.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Signals {
     pub enabled: bool,
-    /// The app is Ondra, or there is no previous app to give the front back to.
     pub skip: bool,
-    /// Seconds since the last mouse button press / modifier change / key press.
     pub since_click: f64,
     pub since_flags: f64,
     pub since_key: f64,
-    /// The app's process descends from a job's engine process.
     pub from_job: bool,
-    /// The app was launched just now, while a job's command that names it ran.
     pub launched_by_tool: bool,
-    /// We gave the front back from this app a moment ago.
     pub restored_lately: usize,
-    /// The user took this app back after a restore, not long ago.
     pub user_keeps: bool,
 }
 
@@ -52,7 +32,6 @@ pub struct Signals {
 pub enum Verdict {
     Leave,
     Restore,
-    /// The user brought the app back after a restore: keep it theirs.
     UserTook,
 }
 
@@ -60,12 +39,10 @@ pub fn decide(s: &Signals) -> Verdict {
     if !s.enabled || s.skip || s.user_keeps {
         return Verdict::Leave;
     }
-    // a click or ⌘-Tab right before: the user switched
     if s.since_click < 1.0 || s.since_flags < 0.4 {
         return if s.restored_lately > 0 { Verdict::UserTook } else { Verdict::Leave };
     }
     if s.restored_lately > 0 {
-        // back right after a restore: typed in Spotlight or a launcher, or the app won't stay behind
         if s.since_key < 1.0 {
             return Verdict::UserTook;
         }
@@ -80,7 +57,6 @@ pub fn decide(s: &Signals) -> Verdict {
     }
 }
 
-/// Tool calls of jobs, as start/end times and their arguments (lowercased), kept for a couple of minutes.
 #[derive(Default)]
 struct Tools {
     running: HashMap<String, (Instant, String)>,
@@ -91,7 +67,6 @@ impl Tools {
     fn prune(&mut self, now: Instant) {
         self.done.retain(|(_, end, _)| now.duration_since(*end) < LAUNCH_WINDOW + TOOL_GRACE);
     }
-    /// A call that ran at `at` (or just before) and names one of `names`.
     fn named_at(&self, at: Instant, names: &[String]) -> bool {
         let names_it = |cmd: &str| names.iter().any(|n| n.len() >= 3 && cmd.contains(n.as_str()));
         self.running.values().any(|(start, cmd)| *start <= at + TOOL_GRACE && names_it(cmd))
@@ -99,7 +74,6 @@ impl Tools {
     }
 }
 
-/// What a command would call an app: its name, bundle id, executable, and the tool that starts it.
 pub fn app_names(name: &str, bundle: &str, exe: &str) -> Vec<String> {
     let mut v: Vec<String> = [name, bundle, exe].iter().map(|s| s.trim().to_lowercase()).filter(|s| !s.is_empty()).collect();
     if bundle.eq_ignore_ascii_case("com.apple.iphonesimulator") {
@@ -115,7 +89,6 @@ fn tools<R>(f: impl FnOnce(&mut Tools) -> R) -> R {
     f(g.get_or_insert_with(Tools::default))
 }
 
-/// Called from the engine's event stream: a job's tool call started (with its arguments) or ended.
 pub fn tool(job: &str, call: &str, start: Option<&str>) {
     let key = format!("{job}\u{0}{call}");
     let now = Instant::now();
@@ -129,7 +102,6 @@ pub fn tool(job: &str, call: &str, start: Option<&str>) {
     });
 }
 
-/// A job's engine process ended: its calls are over.
 pub fn job_gone(job: &str) {
     let prefix = format!("{job}\u{0}");
     let now = Instant::now();
@@ -143,7 +115,6 @@ pub fn job_gone(job: &str) {
     });
 }
 
-/// Watch only the engine event types that matter here.
 pub fn on_event(job: &str, ev: &serde_json::Value) {
     let start = match ev.get("type").and_then(|v| v.as_str()) {
         Some("tool_execution_start") => true,
@@ -156,12 +127,10 @@ pub fn on_event(job: &str, ev: &serde_json::Value) {
     }
 }
 
-/// What the last restore did, for checks.
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct Restored {
     pub app: String,
     pub back_to: String,
-    /// From the app coming forward until the user's app was front again.
     pub ms: Option<u128>,
 }
 
@@ -199,7 +168,6 @@ mod imp {
     unsafe extern "C" {
         fn CGEventSourceSecondsSinceLastEventType(state: i32, kind: u32) -> f64;
     }
-    // kCGEventSourceStateCombinedSessionState and event types
     const SESSION: i32 = 0;
     const LEFT_DOWN: u32 = 1;
     const RIGHT_DOWN: u32 = 3;
@@ -222,10 +190,6 @@ mod imp {
         fn CFRelease(cf: *const std::ffi::c_void);
     }
 
-    /// Bring the user's app back to the front. An app that isn't in front can't activate another
-    /// one (macOS 14's cooperative activation drops the request, and "ignoring other apps" is
-    /// gone), so the user's app is asked through Accessibility to come forward itself, which
-    /// macOS takes from the background; a plain activation stays as the fallback.
     fn bring_back(back: &NSRunningApplication) -> bool {
         let pid = back.processIdentifier();
         let attr = objc2_foundation::NSString::from_str("AXFrontmost");
@@ -253,7 +217,6 @@ mod imp {
         (n == size).then_some(info.pbi_ppid as i32)
     }
 
-    /// Whether `pid` is one of `roots` or below one of them.
     pub fn descends(pid: i32, roots: &[i32]) -> bool {
         let mut p = pid;
         for _ in 0..64 {
@@ -270,10 +233,8 @@ mod imp {
 
     struct State {
         front: Option<i32>,
-        /// pid → restore times
         restored: HashMap<i32, Vec<Instant>>,
         user_keeps: HashMap<i32, Instant>,
-        /// pid of the app we gave the front back to, the job app's name, and when it came forward
         pending: Option<(i32, String, Instant)>,
     }
 
@@ -340,8 +301,6 @@ mod imp {
         }
     }
 
-    /// Start watching. Runs on the main thread (the observer fires there).
-    /// `roots` gives the pids of the jobs' engine processes.
     pub fn install(roots: impl Fn() -> Vec<i32> + 'static) {
         let ws = NSWorkspace::sharedWorkspace();
         let front = ws.frontmostApplication().map(|a| a.processIdentifier());
@@ -357,7 +316,6 @@ mod imp {
             }
         });
         let token = unsafe { ws.notificationCenter().addObserverForName_object_queue_usingBlock(Some(NSWorkspaceDidActivateApplicationNotification), None, None, &block) };
-        // watch for the app's whole life
         std::mem::forget(token);
     }
 }
@@ -378,7 +336,6 @@ mod tests {
 
     #[test]
     fn any_other_app_is_the_users_even_while_jobs_work() {
-        // switched by a gesture, a hotkey, a notification or a slow launch: no click right before
         assert_eq!(decide(&Signals { from_job: false, ..job() }), Verdict::Leave);
     }
 

@@ -1,15 +1,6 @@
-// A board as a drawing program: the agent writes a little JavaScript that calls
-// drawing functions (box, pen, path, arc, text, part, ...), so it can draw what the
-// thing looks like, with loops and arithmetic, instead of placing fixed shapes.
-//
-// The program never runs in the app. It runs in QuickJS compiled to WebAssembly: a
-// separate interpreter with no window, no network, no files, no app functions, only
-// the drawing functions below (plain JS inside it), a time limit and a memory limit.
-// What comes back is data (a list of marks), checked here before anything is drawn.
 import type { QuickJSWASMModule } from "quickjs-emscripten-core";
 import { DIMS, MATERIALS, TONES, type Board, type Part, type Shape, type Tone } from "./parse";
 
-/** the drawing functions, inside the sandbox */
 const PRELUDE = String.raw`
 "use strict";
 const __o = { title: "", w: 800, h: 450, steps: [], marks: [], parts: [], error: "" };
@@ -294,19 +285,16 @@ function part(name, shape, dims, at, o) {
 function __pt3(p) { p = p || []; return [__n(p[0]), __n(p[1]), __n(p[2])]; }
 `;
 
-/** colour words a program may use; anything else must be a #hex */
 const COLORS: Record<string, string> = {
   red: "#e5534b", orange: "#f0883e", yellow: "#f2c94c", green: "#3fa66a", teal: "#2aa198", sky: "#4ba3e3", blue: "#2f6fdb",
   purple: "#8957e5", pink: "#e06aa6", brown: "#a0673d", tan: "#d9a877", gray: "#8b8f98", grey: "#8b8f98",
 };
-/** the same words on a 3D part: the colour such a thing has (a green board, not a candy green) */
 const REAL: Record<string, string> = {
   red: "#b3362f", orange: "#d9772b", yellow: "#e2b33c", green: "#1f6b3e", teal: "#1d7f78", sky: "#5c9fd6", blue: "#24509e",
   purple: "#5d3f9e", pink: "#d77fa8", brown: "#6e4a2f", tan: "#c9a37a", gray: "#7c8088", grey: "#7c8088", black: "#202226", white: "#eeeeec",
 };
 const HEX = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i;
 
-/** a mark's colour: one of the app's tones, or a colour word / #hex turned into a checked #hex */
 function paint(c: unknown): { tone: Tone; color?: string } {
   const v = String(c ?? "").trim().toLowerCase();
   if (!v) return { tone: "ink" };
@@ -329,7 +317,6 @@ const PATH = /^[MmLlHhVvCcSsQqTtAaZz0-9.,\s+\-eE]*$/;
 const num = (v: unknown, lo = -5000, hi = 5000) => (typeof v === "number" && Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : 0);
 const str = (v: unknown, n: number) => (typeof v === "string" && v ? v.slice(0, n) : undefined);
 
-/** a path's rough length (for how long the pen takes): the distance between the numbers it visits */
 function pathLength(d: string): number {
   const ns = (d.match(/-?\d*\.?\d+(?:e[-+]?\d+)?/gi) ?? []).map(Number);
   let len = 0;
@@ -337,7 +324,6 @@ function pathLength(d: string): number {
   return Math.max(40, Math.min(4000, len));
 }
 
-/** what the program made, checked: only known kinds, finite numbers in range, short strings, real colours */
 export function boardOf(raw: any): Board {
   const b: Board = { w: 800, h: 450, steps: [], marks: [], parts: [], problems: [] };
   if (typeof raw?.title === "string" && raw.title) b.title = raw.title.slice(0, 120);
@@ -419,18 +405,15 @@ export function boardOf(raw: any): Board {
   return b;
 }
 
-/** an icon's name as lucide spells it: "Server", "fileText", "file text" → "server", "file-text" */
 export function iconName(v: unknown): string | undefined {
   const s = String(v ?? "").trim().replace(/([a-z0-9])([A-Z])/g, "$1-$2").replace(/[\s_]+/g, "-").toLowerCase();
   return /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(s) && s.length <= 40 ? s : undefined;
 }
 
-/** Is this board a program (calls like `box(…)`, statements), not the line form? */
 export function isProgram(src: string): boolean {
   return /^\s*(?:title|step|size|box|circle|ellipse|line|arrow|curve|pen|poly|path|arc|text|highlight|dot|part|chip|row|connect|label|bars|cells|panel|icon|travel|count|pulse)\s*\(/m.test(src) || /^\s*(?:const|let|var|for|function|if)\b/m.test(src);
 }
 
-/** the part of a program that is complete so far: up to the last line that ends outside any bracket, string or comment */
 export function completePart(src: string): string {
   let depth = 0, end = 0;
   let q: string | null = null;
@@ -439,7 +422,7 @@ export function completePart(src: string): string {
     if (q) {
       if (c === "\\") i++;
       else if (c === q) q = null;
-      else if (c === "\n" && q !== "`") q = null; // a broken quote ends with its line
+      else if (c === "\n" && q !== "`") q = null;
       continue;
     }
     if (c === "/" && src[i + 1] === "/") { const nl = src.indexOf("\n", i); if (nl < 0) break; i = nl - 1; continue; }
@@ -454,7 +437,6 @@ export function completePart(src: string): string {
 
 let engine: Promise<QuickJSWASMModule> | undefined;
 let ready: QuickJSWASMModule | undefined;
-/** load the interpreter (once, on the first program board) */
 export function loadEngine(): Promise<QuickJSWASMModule> {
   engine ??= import("quickjs-emscripten-core").then(async ({ newQuickJSWASMModuleFromVariant }) => {
     const variant = await import("@jitl/quickjs-singlefile-browser-release-sync");
@@ -465,10 +447,6 @@ export function loadEngine(): Promise<QuickJSWASMModule> {
 }
 export const engineReady = () => ready;
 
-/**
- * Run a program in a fresh sandbox and read back what it drew; undefined until the
- * interpreter has loaded. `broken`: it didn't parse, so nothing of it ran.
- */
 export function runProgram(code: string): { board: Board; broken: boolean } | undefined {
   if (!ready) return undefined;
   const rt = ready.newRuntime();
@@ -490,7 +468,6 @@ export function runProgram(code: string): { board: Board; broken: boolean } | un
       broken = e?.name === "SyntaxError";
       run.error.dispose();
     } else run.value.dispose();
-    // lines that run over other shapes go around them, once everything is drawn
     const routed = vm.evalCode("try { __reroute(); } catch (e) {}", "route.js");
     if (routed.error) routed.error.dispose();
     else routed.value.dispose();

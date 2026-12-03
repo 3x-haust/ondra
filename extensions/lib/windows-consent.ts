@@ -1,36 +1,8 @@
-// Who may let an agent use a Windows app: only the person at that PC.
-//
-// Threat model. Ondra on Windows is often a worker for a paired Mac: the job's project UI, its
-// cards (ctx.ui.confirm), Discord and the bridge may all be answered from another device. A "yes"
-// on any of them proves that someone with access to the project agreed, not that the person at
-// the PC did, so none of them can open a Windows app to an agent. ONDRA_PERMISSION=full does not
-// either: it is a setting of the project, not an answer from the PC.
-//
-// The grant is made here, from a local verifier's answer only:
-//   - Windows Hello (UserConsentVerifier) shows its prompt on this PC's own screen and needs the
-//     user's face, finger or PIN. A remote client cannot answer it, and neither can the agent:
-//     a plain Allow/Deny dialog could be clicked by the agent's own shell (SendKeys, UI
-//     Automation run as the same user), a PIN or a finger cannot.
-//   - The verifier is a child process this module spawns itself, from System32, with its script
-//     inline and the prompt text in its environment (never spliced into the script). Its answer
-//     comes back on that child's stdout and must carry a nonce made for that one request.
-//   - Grants live only in this process's memory: no file, setting, environment variable or tool
-//     argument can create one, and nothing passed in from outside is ever taken as an approval.
-//
-// Scope: one grant is for one app, in one agent session, and covers only the process it opened.
-// It ends when the computer session stops, when the agent session ends or is replaced, after
-// 15 minutes unused, and at the latest 2 hours after it was given. After a refusal the same app is
-// not asked about again for 2 minutes, so a remote job cannot keep a prompt up on the PC.
-//
-// Out of scope: an agent that already runs unrestricted shell commands on the PC can drive apps
-// with its own tools; that is governed by Ondra's command permissions, not by this gate.
-
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { win32 } from "node:path";
 
 export type Verdict = "verified" | "denied" | "unavailable" | "failed";
-/** Asks the person at this PC; resolves with what the local verifier said. */
 export type LocalVerifier = (message: string, signal?: AbortSignal) => Promise<{ verdict: Verdict; detail?: string }>;
 
 export const GRANT_IDLE_MS = 15 * 60_000;
@@ -45,7 +17,6 @@ export class ConsentError extends Error {
   }
 }
 
-/** The name a grant is kept under: case, a trailing .exe and outer spaces aside. */
 export function appKey(app: string): string {
   return app.trim().toLowerCase().replace(/\.exe$/, "");
 }
@@ -60,16 +31,11 @@ export class WindowsConsentGate {
 
   constructor(private readonly verify: LocalVerifier, private readonly now: () => number = Date.now) {}
 
-  /** A new agent session: whatever the last one was granted is gone. */
   setSession(id: string): void {
     if (id !== this.session) this.revokeAll();
     this.session = id;
   }
 
-  /**
-   * The grant for this app in this session, asking the person at the PC when there is none.
-   * Only the local verifier's exact "verified" makes one.
-   */
   async ensure(app: string, signal?: AbortSignal): Promise<void> {
     const key = appKey(app);
     if (!key || !this.session) throw new ConsentError("APPROVAL_UNAVAILABLE", "no agent session to grant Windows app access to");
@@ -78,7 +44,6 @@ export class WindowsConsentGate {
     if (refused !== undefined && this.now() - refused < DENY_COOLDOWN_MS) {
       throw new ConsentError("APPROVAL_DENIED", `the person at this PC refused ${app} a moment ago; ask the user before trying again`);
     }
-    // one prompt on the PC at a time
     while (this.asking) await this.asking.catch(() => undefined);
     if (this.valid(key)) return;
     const session = this.session;
@@ -103,14 +68,12 @@ export class WindowsConsentGate {
       : `the approval prompt on this PC failed${answer?.detail ? ` (${answer.detail})` : ""}; nothing was opened`);
   }
 
-  /** The process an approved start opened: the grant covers it and nothing else. */
   bind(app: string, pid: number): void {
     const g = this.grants.get(appKey(app));
     if (!g || !this.valid(appKey(app))) throw new ConsentError("APPROVAL_REQUIRED", `${app} is not approved on this PC`);
     g.pids.add(pid);
   }
 
-  /** Throws unless this app is approved in this session for this process. Counts as use. */
   check(app: string, pid: number): void {
     const key = appKey(app);
     const g = this.grants.get(key);
@@ -136,17 +99,11 @@ export class WindowsConsentGate {
   }
 }
 
-/** What the prompt on the PC says. The app name comes from the agent: shown as text only, cut short. */
 export function promptFor(app: string): string {
   const name = app.replace(/[\x00-\x1f\x7f\u2028\u2029]/g, " ").replace(/\s+/g, " ").trim().slice(0, 80);
   return `Ondra 에이전트가 이 PC에서 「${name}」 앱을 보고 조작하도록 허용할까요? 이 작업이 멈출 때까지(최대 2시간)만 허용되고, 직접 시킨 일일 때만 허용하세요.`;
 }
 
-// Windows PowerShell 5.1 ships with every Windows 10/11 and can reach WinRT. The prompt text and
-// the nonce come in through the environment, so nothing the agent wrote is ever parsed as script.
-// It uses only the language and .NET, no cmdlet from a module: a module of the same name in the
-// user's own module folder (which the agent can write to) would load first. -NoProfile keeps the
-// user's profile scripts out, and PSModulePath is cut down to Windows' own modules.
 const HELLO_SCRIPT = String.raw`
 $ErrorActionPreference = 'Stop'
 $nonce = $env:ONDRA_CONSENT_NONCE
@@ -165,13 +122,11 @@ try {
 } catch { [Console]::Out.WriteLine("ONDRA-CONSENT $nonce failed $($_.Exception.GetType().Name)") }
 `;
 
-/** System32's Windows PowerShell, from the Windows directory (not PATH, not the working directory). */
 export function systemPowerShell(env: Readonly<Record<string, string | undefined>> = process.env): string {
   const root = [env.SystemRoot, env.windir].find((d): d is string => !!d && /^[A-Za-z]:\\[^"<>|?*]*$/.test(d)) ?? "C:\\Windows";
   return win32.join(root, "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
 }
 
-/** Reads the verifier's one answer line for this nonce. Anything else is a failure, never a yes. */
 export function parseHelloOutput(stdout: string, nonce: string): { verdict: Verdict; detail?: string } {
   const lines = stdout.split(/\r?\n/).map((l) => l.trim()).filter((l) => l.startsWith("ONDRA-CONSENT "));
   if (lines.length !== 1) return { verdict: "failed", detail: "no answer from Windows Hello" };
@@ -182,7 +137,6 @@ export function parseHelloOutput(stdout: string, nonce: string): { verdict: Verd
   return { verdict: "failed", detail: value || undefined };
 }
 
-/** The verifier's environment: the engine's own, Windows' module folder only, and this request. */
 export function helloEnv(env: Readonly<Record<string, string | undefined>>, nonce: string, message: string): Record<string, string> {
   const out: Record<string, string> = {};
   for (const [k, v] of Object.entries(env)) if (v !== undefined && !/^(PSModulePath|ONDRA_CONSENT_.*)$/i.test(k)) out[k] = v;
@@ -192,7 +146,6 @@ export function helloEnv(env: Readonly<Record<string, string | undefined>>, nonc
   return out;
 }
 
-/** The real verifier: Windows Hello on this PC. */
 export const windowsHello: LocalVerifier = (message, signal) => new Promise((resolve) => {
   const nonce = randomBytes(16).toString("hex");
   const encoded = Buffer.from(HELLO_SCRIPT, "utf16le").toString("base64");

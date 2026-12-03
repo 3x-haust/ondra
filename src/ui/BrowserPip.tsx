@@ -1,9 +1,3 @@
-// A job's browser, floating in a corner while it works (picture-in-picture):
-// the live page, small, while you are in that job with its browser tab not showing. Clicking it opens the browser tab;
-// × keeps it closed for that job; Settings can keep it from showing at all.
-// It moves like a thing you hold: drag it anywhere, let go and it carries on in the direction
-// you threw it to the nearest corner (a flick crosses the window), easing in without overshoot.
-// It grows in from its corner and shrinks away when the job is done or it is closed.
 import { createEffect, createMemo, createSignal, onCleanup, onMount, Show } from "solid-js";
 import { state } from "../state/store";
 import type { Task } from "../state/types";
@@ -26,14 +20,11 @@ const store = (c: Corner) => {
   try {
     localStorage.setItem(KEY, c);
   } catch {
-    /* it starts in the default corner next time */
   }
 };
-/** jobs whose preview was closed here: they stay closed (for this run of the app) */
 const [closed, setClosed] = createSignal<ReadonlySet<string>>(new Set());
 
 const calm = () => window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
-/** the app's own curve for things that slide or pop in: quick, then settles, no overshoot */
 const EASE = "cubic-bezier(0.32, 0.72, 0, 1)";
 
 export function BrowserPip() {
@@ -41,14 +32,12 @@ export function BrowserPip() {
   const job = createMemo(() =>
     state.settings.browserPip === false ? undefined : pipJob(state.tasks.filter((x) => x.space === state.space), closed(), ((v) => (v.name === "task" ? v.id : undefined))(view())),
   );
-  // its own browser tab is on screen already: no second copy of it
   const onScreen = () => {
     const j = job();
     const v = view();
     return !!j && v.name === "task" && v.id === j.id && panelOpen() && panelTab() === "browser" && !panelShared();
   };
   const want = createMemo(() => (onScreen() ? undefined : job()));
-  // the job on screen: kept a moment after it goes, so it can shrink away instead of vanishing
   const [shown, setShown] = createSignal<Task>();
   const [leaving, setLeaving] = createSignal(false);
   let gone: number | undefined;
@@ -61,7 +50,6 @@ export function BrowserPip() {
     gone = window.setTimeout(() => (setShown(undefined), setLeaving(false)), calm() ? 0 : 200);
   });
   onCleanup(() => clearTimeout(gone));
-  // the stream runs only while the preview is up
   const live = useBrowserStream(() => want(), { fps: 5 });
   const site = () => live.url().replace(/^https?:\/\//, "").replace(/\/$/, "");
 
@@ -77,7 +65,6 @@ export function BrowserPip() {
     if (j) setClosed((s) => new Set([...s, j.id]));
   };
 
-  // ── where it sits: one transform, so every move (a drag, a throw, a resize) is the same motion ──
   let el: HTMLDivElement | undefined;
   const size = () => ({ w: window.innerWidth, h: window.innerHeight, ph: el?.offsetHeight ?? PIP_W * 0.625 });
   const spotOf = (c: Corner) => {
@@ -90,7 +77,6 @@ export function BrowserPip() {
     at = p;
     if (el) el.style.transform = `translate3d(${p.x}px, ${p.y}px, 0) scale(${scale})`;
   };
-  /** glide from where it is to a corner, starting at the speed it was let go with */
   const settle = (c: Corner) => {
     const to = spotOf(c);
     const from = at;
@@ -107,9 +93,6 @@ export function BrowserPip() {
   onMount(() => window.addEventListener("resize", onResize));
   onCleanup(() => window.removeEventListener("resize", onResize));
 
-  // grow in from its corner when it (re)appears, once it is on the page: a node fresh from its
-  // template has no height to place it by, and an animation started on it never runs (it stays at
-  // its first frame, unseen, taking the clicks meant for what is under it)
   const enter = (node: HTMLDivElement) => {
     el = node;
     onMount(() => {
@@ -126,9 +109,6 @@ export function BrowserPip() {
       );
     });
   };
-  // shrinking away holds its end (unseen) till it is gone; back before that (the job flickered
-  // out and in), that end is dropped and it shows again: never left on screen unseen, taking the
-  // clicks meant for what is under it
   let out: Animation | undefined;
   createEffect(() => {
     if (!leaving()) {
@@ -144,7 +124,6 @@ export function BrowserPip() {
     );
   });
 
-  // ── drag: it follows the pointer exactly; let go and it is thrown to a corner ──
   const [dragging, setDragging] = createSignal(false);
   let press: { x: number; y: number; ox: number; oy: number; id: number } | undefined;
   let trail: { x: number; y: number; t: number }[] = [];
@@ -171,7 +150,7 @@ export function BrowserPip() {
     setDragging(false);
     const first = trail[0];
     const dt = Math.max(16, e.timeStamp - first.t);
-    const v = { x: (e.clientX - first.x) / dt, y: (e.clientY - first.y) / dt }; // px per ms
+    const v = { x: (e.clientX - first.x) / dt, y: (e.clientY - first.y) / dt };
     const s = size();
     const end = projectRelease({ x: at.x + PIP_W / 2, y: at.y + s.ph / 2 }, v);
     const c = nearestCorner(end.x, end.y, s.w, s.h);

@@ -3,7 +3,6 @@
   details[open] > summary::before { content: ''; position: fixed; inset: 0; z-index: 10; cursor: default }
   details ul { position: absolute; z-index: 11; background: #fff; border: 1px solid #999; margin: 0 }
 </style></head><body>
-<!-- an open filter menu: its summary spreads a fixed catcher over the window -->
 <details open><summary>Size</summary><ul><li>S</li><li>M</li><li>L</li></ul></details>
 <p style="margin-top: 140px"><button id="sort">Sort</button></p>
 <script>window.hits = { sort: 0 }; sort.addEventListener('click', () => hits.sort++);</script>

@@ -1,5 +1,4 @@
 #!/bin/sh
-# Take back the AppArmor profile postinst.sh wrote (on remove and purge, not on upgrade).
 case "$1" in
   remove|purge)
     if [ -f /etc/apparmor.d/ondra-chrome ]; then

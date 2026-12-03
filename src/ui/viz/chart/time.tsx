@@ -1,5 +1,3 @@
-// Change over time: line, step, area (plain, stacked, 100%, stream), forecast
-// fan, surplus/deficit, cumulative, burn-up/down and small multiples.
 import { For, Show } from "solid-js";
 import { area, curveLinear, curveMonotoneX, curveStepAfter, line } from "d3-shape";
 import { defineViz } from "../registry";
@@ -16,19 +14,14 @@ export interface LS {
   values: (number | null)[];
   color: string;
   dash?: boolean;
-  /** wash under the line (opacity) */
   area?: number;
-  /** drawn behind, no end label (guides: plan, projection) */
   quiet?: boolean;
-  /** drawn behind and thinner, still labelled (not the emphasised series) */
   muted?: boolean;
-  /** extra tooltip text for point i */
   note?: (i: number) => string;
 }
 interface Ev { x: unknown; label: string; series?: string }
 const curveOf = (c?: string) => (c === "step" ? curveStepAfter : c === "smooth" ? curveMonotoneX : curveLinear);
 
-/** where an x value (label, number or date) falls in xs */
 function xIndex(xs: X, v: unknown): number {
   const kind = xKind(xs);
   if (kind === "cat") return xs.findIndex((x) => String(x) === String(v));
@@ -47,10 +40,6 @@ const targetOf = (g: unknown): { value: number; label: string } | null => {
   return null;
 };
 
-/**
- * The shared line plot: gridlines, lines (with washes, bands, markers), a target
- * rule, events, direct end labels that never overlap, and a crosshair.
- */
 function LinePlot(props: {
   label?: string;
   unit?: string;
@@ -63,7 +52,6 @@ function LinePlot(props: {
   markers?: boolean;
   curve?: string;
   zero?: "auto" | "always";
-  /** "name" for several series, "value" for one, or none */
   ends?: "name" | "value" | "none";
   legend?: { label: string; color: string; dash?: boolean }[];
   extraTip?: (i: number) => TipRow[];
@@ -88,7 +76,6 @@ function LinePlot(props: {
         const top = rules().length ? 26 : 10;
         const bottom = 26;
         const y = makeY(dom, top, h - bottom, { log, unit: props.unit });
-        // end labels: their room at the right
         const endText = (l: LS) => {
           const last = [...l.values].reverse().find((v) => v !== null) ?? null;
           return ends() === "value" ? fmtV(last, props.unit) : l.label;
@@ -126,11 +113,9 @@ function LinePlot(props: {
           for (let i = l.values.length - 1; i >= 0; i--) if (ys(l.values[i]) !== null) return i;
           return -1;
         };
-        // labels at the right end, spread apart; a leader line when moved
         const named = ls.filter((l) => !l.quiet && lastIdx(l) >= 0);
         const wantY = named.map((l) => ys(l.values[lastIdx(l)])!);
         const gotY = dodge(wantY, 15, b.y0 + 4, b.y0 + b.ih);
-        // events
         const ruleEvs = rules()
           .map((e) => ({ e, i: xIndex(props.x, e.x) }))
           .filter((r) => r.i >= 0);
@@ -233,7 +218,6 @@ function LinePlot(props: {
   );
 }
 
-/** the series of a block as lines: fixed colours, emphasis greys the rest */
 const toLines = (ss: Series[], wash?: number): LS[] => {
   const anyEm = ss.some((s) => s.em);
   return ss.map((s, i) => ({ label: s.label, values: s.values, color: colorOf(i, s.em, anyEm), dash: s.dash, muted: anyEm && !s.em, area: wash }));
@@ -319,8 +303,6 @@ defineViz({
   ],
 });
 
-// ───────────── stacked areas
-
 function StackPlot(props: { b: any; mode: "stack" | "percent" | "stream" }) {
   const d = () => normSeries(props.b);
   const unit = () => str(props.b.unit) || undefined;
@@ -351,7 +333,6 @@ function StackPlot(props: { b: any; mode: "stack" | "percent" | "stream" }) {
             .y1((i) => ys(st[k][i][1]))
             .curve(cv)(d().x.map((_, i) => i)) ?? "";
         const totals = d().x.map((_, i) => ss().reduce((n, s) => n + (s.values[i] ?? 0), 0));
-        // a name inside its band, where the band is thickest and the text fits
         const inLabels = ss().map((s, k) => {
           let best = -1, th = 0;
           d().x.forEach((_, i) => {
@@ -446,8 +427,6 @@ defineViz({
   ],
 });
 
-// ───────────── forecast fan
-
 defineViz({
   type: "fan",
   family: "chart",
@@ -459,7 +438,6 @@ defineViz({
     const pad = (v: unknown) => Array.from({ length: n }, (_, i) => toNum(arr(v)[i]));
     const actual = pad(b.values ?? b.actual);
     const fc = pad(b.forecast);
-    // the forecast starts from the last actual point so the two lines meet
     const lastA = actual.reduce<number>((k, v, i) => (v !== null ? i : k), -1);
     if (lastA >= 0 && fc[lastA] === null && fc.some((v) => v !== null)) fc[lastA] = actual[lastA];
     const lo = pad(b.lo), hi = pad(b.hi), lo2 = pad(b.lo2), hi2 = pad(b.hi2);
@@ -507,8 +485,6 @@ defineViz({
     },
   ],
 });
-
-// ───────────── surplus / deficit
 
 defineViz({
   type: "surplus",
@@ -576,8 +552,6 @@ defineViz({
   ],
 });
 
-// ───────────── cumulative and burn charts
-
 defineViz({
   type: "cumulative",
   family: "chart",
@@ -611,7 +585,6 @@ function Burn(props: { b: any; mode: "up" | "down" }) {
   const at = (v: unknown, i: number) => toNum(arr(v)[i]);
   const unit = str(b.unit) || undefined;
   const scope = x.map((_, i) => at(b.scope, i));
-  // scope carries forward over days it wasn't given
   for (let i = 1; i < n; i++) if (scope[i] === null && scope[i - 1] !== null) scope[i] = scope[i - 1];
   const done = x.map((_, i) => at(b.done, i));
   let main: (number | null)[];
@@ -622,7 +595,6 @@ function Burn(props: { b: any; mode: "up" | "down" }) {
   const startV = props.mode === "down" ? (main[first] ?? scope[0] ?? 0) : 0;
   const endV = props.mode === "down" ? 0 : (scope[n - 1] ?? scope.find((v) => v !== null) ?? 0);
   const ideal = b.ideal === false ? null : x.map((_, i) => startV + ((endV - startV) * i) / Math.max(1, n - 1));
-  // projection at the pace so far
   let proj: (number | null)[] | null = null;
   if (b.projection !== false && lastMain > first && first >= 0 && lastMain < n - 1) {
     const pace = (main[lastMain]! - main[first]!) / (lastMain - first);
@@ -662,8 +634,6 @@ defineViz({
   render: (b: any) => <Burn b={b} mode="down" />,
   examples: [{ label: "스프린트 24 남은 일", unit: "pt", x: SPRINT_X, remaining: [40, 38, 33, 33, 29, 25, 26, null, null, null] }],
 });
-
-// ───────────── small multiples
 
 defineViz({
   type: "smallMultiples",

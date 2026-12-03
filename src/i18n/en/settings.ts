@@ -1,5 +1,4 @@
 export default {
-  // secrets
   "시크릿": "Secrets",
   "API 키와 비밀번호를 작업이 쓰되, 에이전트는 값을 보지 못하게 해요": "API keys and passwords jobs can use without the agent seeing the values",
   "적용 범위": "Applies to",
@@ -16,7 +15,6 @@ export default {
   ".env가 .gitignore에 없어요": ".env isn't in .gitignore",
   ".gitignore에 추가": "Add to .gitignore",
   ".env 빼고 저장": "Save without .env",
-  // general
   "테마": "Theme",
   "화면 크기": "Zoom",
   "{a} 크게 · {b} 작게": "{a} bigger · {b} smaller",
@@ -73,7 +71,6 @@ export default {
   "{v} 설치": "Install {v}",
   "지금 다시 시작": "Restart now",
 
-  // workspace sheet
   "새 워크스페이스": "New workspace",
   "취소": "Cancel",
   "저장": "Save",
@@ -119,13 +116,11 @@ export default {
   "{name}에서 {space} 워크스페이스를 옮겨 왔어요": "Moved the {space} workspace here from {name}",
   "삭제": "Delete",
 
-  // accounts
   "계정 이름": "Account name",
   "{p} · 이 기기의 기본 로그인": "{p} · this device's default sign-in",
   "사용 기록 없음": "No usage yet",
   "캐시 적중률": "Cache hit rate",
   "캐시 {p}%": "Cache {p}%",
-  // the account card: plan windows (as the composer shows them) and cache
   "캐시 적중 {p}%": "Cache hit {p}%",
   "{w} {n}% 사용": "{w} {n}% used",
   "5시간": "5h",
@@ -163,7 +158,6 @@ export default {
   "계정 추가": "Add account",
   "계정 없음": "No accounts",
 
-  // import
   "가져오기": "Import",
   "가져왔어요 · {parts}": "Imported · {parts}",
   "새로 가져올 것 없음": "Nothing new to import",
@@ -187,7 +181,6 @@ export default {
   "여는 중": "Opening",
   "이어받기": "Continue",
 
-  // permissions
   "권한": "Permissions",
   "준비됨": "Ready",
   "구성 요소": "Components",
@@ -206,7 +199,6 @@ export default {
   "허용 필요": "Needs access",
   "앱 화면 캡처에 필요": "Needed to capture app screens",
 
-  // shortcuts
   "모두 기본값으로": "Reset all",
   "기본값으로 되돌렸어요": "Shortcuts reset",
   "기본값으로": "Reset",
@@ -237,7 +229,6 @@ export default {
   'throw.sh "요청"': 'throw.sh "request"',
   "앱으로 돌아가기": "Back to app",
 
-  // skills
   "스킬": "Skills",
   "기본": "Built-in",
   "수정됨": "Edited",
@@ -265,7 +256,6 @@ export default {
   "본문": "Body",
   "# 릴리스 노트\n\n1. 지난 태그 이후 커밋을 봐요\n2. ...": "# Release notes\n\n1. Read the commits since the last tag\n2. ...",
 
-  // hooks
   "훅": "Hooks",
   "훅 없음": "No hooks",
   "저장하지 못했어요 · {e}": "Couldn't save · {e}",
@@ -292,7 +282,6 @@ export default {
   "작업이 시작될 때": "When a task starts",
   "답이 끝날 때": "When a reply ends",
 
-  // tools
   "켜진 도구 {n}개 · {tok} 토큰": "{n} tool on · {tok} tokens|{n} tools on · {tok} tokens",
   "켜진 도구가 요청마다 쓰는 토큰": "Tokens the tools in use add to each request",
   "켜짐 {on} · 전체 {n}": "{on} on · {n} total",
@@ -327,7 +316,6 @@ export default {
   "시뮬레이터와 에뮬레이터를 켜고, 화면을 찍고, 눌러요": "Starts simulators and emulators, takes screenshots, taps",
   "도구 검색": "Search tools",
   "항상 켜짐": "Always on",
-  // an open tool row
   "텍스트 파일과 이미지(jpg, png, gif, webp, bmp)를 읽어요. 긴 파일은 나눠서 읽어요": "Reads text files and images (jpg, png, gif, webp, bmp). Long files are read in parts",
   "작업 폴더에서 셸 명령을 실행하고 출력을 받아요. 기본 시간 제한은 없어요": "Runs a shell command in the working folder and returns its output. No time limit by default",
   "파일에서 정확히 같은 부분을 찾아 바꿔요. 한 번에 여러 곳을 바꿀 수 있어요": "Replaces exact text in a file, in several places at once if needed",
@@ -344,7 +332,6 @@ export default {
   "웹 페이지를 받아 읽을 수 있는 글로 바꿔요": "Fetches a web page as readable text",
   "iOS 시뮬레이터와 Android 에뮬레이터를 켜고, 화면을 찍고, 누르고, 글자를 입력해요": "Starts iOS simulators and Android emulators, takes screenshots, taps and types",
 
-  // skills: one line for the bundled ones
   "브라우저로 사이트를 열고 다뤄요": "Opens and works with sites in a browser",
   "끝내기 전에 바뀐 코드를 설계와 코드 두 관점으로 검토해요": "Reviews the changes for design and code before a task is done",
   "Mac 앱을 뒤에서 조작해요": "Works Mac apps in the background",
@@ -368,7 +355,6 @@ export default {
   "사이트와 화면을 디자인해요": "Designs sites and screens",
   "공식 로고로 아키텍처·스택 다이어그램을 그려요": "Draws architecture and stack diagrams with official logos",
 
-  // pdf viewer
   "문서 탐색": "Document navigation",
   "이전 페이지": "Previous page",
   "페이지": "Page",
@@ -389,7 +375,6 @@ export default {
   "PDF를 열지 못했어요 · 원본 보기로 열 수 있어요": "Couldn't open the PDF · Open the original instead",
   "PDF 파일이 없어요": "No PDF file",
   "열기": "Open",
-  // direct connections
   "직접 연결|provider": "Direct connection",
   "OpenAI 호환": "OpenAI-compatible",
   "Anthropic 호환": "Anthropic-compatible",
@@ -438,7 +423,6 @@ export default {
   "models.json을 읽을 수 없어요": "Can't read models.json",
   "모델 {n}개": "{n} model|{n} models",
   "연결 삭제": "Delete connection",
-  // Settings › 연결
   "연결 관리": "Manage connections",
   "{ago}부터 연결 안 됨": "Offline since {ago}",
   "연결이 끊겨서 다시 연결하는 중": "Disconnected, reconnecting",
@@ -493,7 +477,6 @@ export default {
   "거절": "Refuse",
   "{name}에 연결되지 않았어요": "Not connected to {name}",
   "{name} 연결이 끊겼어요": "Lost the connection to {name}",
-  // connections: disconnect for now, or remove for good (both sides)
   "연결 끊음": "Disconnected",
   "그 기기에서 연결을 끊었어요": "That device disconnected this one",
   "{name}을(를) 제거할까요?": "Remove {name}?",
@@ -516,7 +499,6 @@ export default {
   "다시 보이기": "Show again",
   "목록에서 숨기기": "Hide from list",
   "{name} 프로젝트를 숨겼어요": "Hid {name}",
-  // settings, round 3: page heads, rows, search, empty states
   "화면, 새 작업, 작업 방식을 정해요": "How the app looks and how tasks start and run",
   "워크스페이스마다 쓸 AI 계정과 모델을 연결해요": "Connect the AI accounts and models each workspace uses",
   "작업이 쓸 수 있는 도구를 켜고 꺼요": "Turn the tools tasks can use on and off",
@@ -555,7 +537,6 @@ export default {
   "스킬 다듬기 제안이 있어요": "A skill suggestion is ready",
   "스킬이 그새 바뀌어서 적용하지 못했어요": "The skill changed since, so it wasn't applied",
   "{name} 스킬을 고쳤어요": "Changed the {name} skill",
-  // routines
   "({time}에 하려던 실행이에요. 기기가 잠들어 있었어요.)": "(This run was due at {time}. The device was asleep.)",
   "GitHub 사건은 프로젝트가 필요해요": "A GitHub trigger needs a project",
   "GitHub에서 일이 생기면": "When something happens on GitHub",
@@ -616,7 +597,6 @@ export default {
   "할 일. 예: 열린 PR을 보고 리뷰가 필요한 것만 정리해 줘": "What to do. E.g. go through open PRs and list the ones that need a review",
   "할 일을 적어 주세요": "Write what to do",
   "확인 못 함: {why}": "Couldn't check: {why}",
-  // alarms (a routine that only shows its words)
   "오늘 {time}": "Today {time}",
   "내일 {time}": "Tomorrow {time}",
   "알람": "Alarm",

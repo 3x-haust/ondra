@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run a known-source macOS calibration; never accepts an external executable."""
+__doc__ = """Run a known-source macOS calibration; never accepts an external executable."""
 import argparse
 from datetime import datetime, timezone
 import hashlib
@@ -48,7 +48,6 @@ def main():
                     try:
                         returncode = process.wait(timeout=timeout)
                     except subprocess.TimeoutExpired:
-                        # debugserver starts a separate session; a process-group kill misses it.
                         try:
                             rows = subprocess.check_output(["/bin/ps", "-axo", "pid=,ppid="], text=True, timeout=5)
                             parents = {int(pid): int(ppid) for pid, ppid in (row.split() for row in rows.splitlines())}

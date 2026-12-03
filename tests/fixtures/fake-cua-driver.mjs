@@ -1,10 +1,3 @@
-// A stand-in for `cua-driver mcp` (Windows): newline-delimited JSON-RPC 2.0 on stdio, with one
-// Notepad-like window. Every tools/call is appended to FAKE_CUA_LOG as a JSON line.
-//   FAKE_CUA_TOOLS   comma-separated tools to offer (default: all below)
-//   FAKE_CUA_SHOTS   picture sizes for successive screenshots, e.g. "1280x960,640x480"
-//   FAKE_CUA_REFUSE  a tool that answers background_unavailable
-//   FAKE_CUA_NAME    the name launch_app reports
-//   FAKE_CUA_RAISE   "1": the launched window ends up above the user's
 import { appendFileSync } from "node:fs";
 
 const ALL = {

@@ -1,4 +1,3 @@
-// Run with ONDRA_ENGINE_BIN and PI_PACKAGE_DIR to check the shipped RPC engine.
 import { spawn } from "node:child_process";
 import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -10,7 +9,6 @@ const engine = process.env.ONDRA_ENGINE_BIN;
 const root = resolve(".");
 const bundled = readdirSync(join(root, "skills")).sort().map((name) => join(root, "skills", name, "SKILL.md")).filter(existsSync);
 
-// No credentials, personal settings, external calls or model responses are used.
 describe.skipIf(!engine)("skill loading in the RPC engine", () => {
   for (const [role, prompt] of [["main", CAPTAIN_SYSTEM], ["task", TASK_SYSTEM], ["subagent", SUB_SYSTEM]]) {
     it(`${role}: keeps the catalog out and reads only the selected skill and reference`, async () => {

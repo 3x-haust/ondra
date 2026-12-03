@@ -1,7 +1,3 @@
-// A picture an agent drew as SVG (a ```svg block in its answer), made safe to put in the page:
-// only drawing elements and attributes stay (no script, no foreignObject, no outside links,
-// no event handlers), and its colours become the app's own tokens so it sits right in either theme.
-
 const ELEMENTS = new Set([
   "svg", "g", "defs", "title", "desc", "path", "rect", "circle", "ellipse", "line", "polyline", "polygon",
   "text", "tspan", "marker", "lineargradient", "radialgradient", "stop", "clippath", "mask", "pattern", "symbol", "use",
@@ -17,7 +13,6 @@ const ATTRS = new Set([
 ]);
 const PAINT = new Set(["fill", "stroke", "stop-color"]);
 
-/** Hue (0–360), saturation and lightness (0–1) of a literal CSS colour, or null when it isn't one. */
 export function hsl(value: string): { h: number; s: number; l: number } | null {
   const v = value.trim().toLowerCase();
   let r: number, g: number, b: number;
@@ -39,10 +34,6 @@ export function hsl(value: string): { h: number; s: number; l: number } | null {
   return { h: (h + 360) % 360, s, l };
 }
 
-/**
- * The app token a literal colour stands in for. Greys go by lightness (dark → surfaces, light → ink),
- * colours by hue to the app's own accents. `text` paints are always ink, so words stay readable.
- */
 export function tokenColor(value: string, prop: string, text = false): string | null {
   const c = hsl(value);
   if (!c) return null;
@@ -51,7 +42,6 @@ export function tokenColor(value: string, prop: string, text = false): string | 
     if (prop === "stroke") return c.l < 0.5 ? "var(--line-strong)" : "var(--ink-3)";
     return c.l < 0.2 ? "var(--surface)" : c.l < 0.45 ? "var(--card)" : c.l < 0.75 ? "var(--muted)" : "var(--ink)";
   }
-  // a dark, muted colour (a blue-grey box) is a surface, not an accent
   if (prop === "fill" && c.l < 0.4 && c.s < 0.45) return "var(--card)";
   return hueToken(c.h, prop !== "fill" || c.l > 0.35);
 }
@@ -62,7 +52,6 @@ function hueToken(h: number, strong: boolean): string {
 
 const URL_OK = (v: string) => !/url\(/i.test(v) || /^url\(\s*#[\w-]+\s*\)$/i.test(v.trim());
 
-/** Keep only what draws; returns the cleaned markup, or null when nothing drawable is left. */
 export function safeSvg(src: string): string | null {
   if (src.length > 80_000 || typeof DOMParser === "undefined") return null;
   const doc = new DOMParser().parseFromString(src.trim(), "image/svg+xml");
@@ -84,7 +73,6 @@ export function safeSvg(src: string): string | null {
       const n = a.name.toLowerCase();
       const v = a.value;
       if (n === "style") {
-        // a style attribute keeps only paint and font size, as attributes
         for (const decl of v.split(";")) {
           const [k, ...rest] = decl.split(":");
           const key = k?.trim().toLowerCase(), val = rest.join(":").trim();
@@ -97,7 +85,6 @@ export function safeSvg(src: string): string | null {
         el.removeAttribute(a.name);
         continue;
       }
-      // links only to its own parts (<use href="#a">)
       if ((n === "href" || n === "xlink:href") && !v.startsWith("#")) el.removeAttribute(a.name);
     }
     for (const p of PAINT) {
@@ -108,7 +95,6 @@ export function safeSvg(src: string): string | null {
     return true;
   };
   if (!walk(root, false)) return null;
-  // words on a coloured box (white on blue) stay light in both themes; on a plain box they are ink
   const strong = /^var\(--(accent|ok|warn|bad|live|merged)\)$/;
   const boxes = [...root.querySelectorAll("rect")].filter((r) => !r.closest("defs,marker,pattern,clipPath,mask"));
   for (const tx of root.querySelectorAll("text")) {
@@ -128,7 +114,6 @@ export function safeSvg(src: string): string | null {
       else if (!onColour && f === "var(--white)") el.setAttribute("fill", "var(--ink)");
     }
   }
-  // the drawn text sits in the app's font; the picture scales to the column
   if (!root.getAttribute("viewBox") && root.getAttribute("width") && root.getAttribute("height")) {
     root.setAttribute("viewBox", `0 0 ${parseFloat(root.getAttribute("width")!)} ${parseFloat(root.getAttribute("height")!)}`);
   }

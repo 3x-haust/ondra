@@ -1,12 +1,3 @@
-// cua-driver (trycua/cua, libs/cua-driver, MIT) for Windows computer use: one pinned release,
-// downloaded on first use from its GitHub release and checked against the SHA-256 pinned here
-// before anything in it is unpacked. Nothing is bundled with Ondra or committed to the repo, and
-// only the driver archive is fetched: never its separately licensed (AGPL) perception extension.
-//
-// To move to another release: take the new `*-windows-{x86_64,arm64}-binary.zip` hashes from the
-// release's SHA256SUMS (and the GitHub asset digests), check them against each other, update
-// CUA_DRIVER and the version in scripts/notices.mjs, and run the Windows checks before merging.
-
 import { createHash, randomBytes } from "node:crypto";
 import { execFile } from "node:child_process";
 import { createWriteStream, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
@@ -23,7 +14,6 @@ export const CUA_DRIVER = {
   } as Record<string, DriverAsset>,
 };
 
-/** The archive for this machine, or undefined on an architecture upstream does not build. */
 export function driverAsset(arch: string = process.arch): DriverAsset | undefined {
   return CUA_DRIVER.assets[arch];
 }
@@ -32,17 +22,14 @@ export function driverUrl(asset: DriverAsset): string {
   return `https://github.com/trycua/cua/releases/download/${CUA_DRIVER.tag}/${asset.name}`;
 }
 
-/** The marker written once an unpacked copy came from an archive with the pinned hash. */
 const MARKER = ".ondra-verified";
 
 export type InstallDeps = {
   fetch: (url: string, init: { signal?: AbortSignal; redirect: "follow" }) => Promise<{ ok: boolean; status: number; body: AsyncIterable<Uint8Array> | null }>;
-  /** Unpack a zip into an empty folder. */
   extract: (zip: string, into: string) => Promise<void>;
   sleep: (ms: number) => Promise<void>;
 };
 
-/** Windows' own bsdtar (System32\tar.exe, Windows 10 1803 and later) reads zip archives. */
 function systemTar(): string {
   const root = [process.env.SystemRoot, process.env.windir].find((d): d is string => !!d && /^[A-Za-z]:\\/.test(d)) ?? "C:\\Windows";
   return win32.join(root, "System32", "tar.exe");
@@ -63,7 +50,6 @@ export class DriverInstallError extends Error {
   }
 }
 
-/** Download into `file`, hashing as it comes; never more bytes than the pinned size. */
 async function download(url: string, file: string, asset: DriverAsset, deps: InstallDeps, signal?: AbortSignal): Promise<string> {
   let res: Awaited<ReturnType<InstallDeps["fetch"]>>;
   try { res = await deps.fetch(url, { signal, redirect: "follow" }); }
@@ -97,11 +83,6 @@ function installed(dir: string, asset: DriverAsset): string | undefined {
 
 const inFlight = new Map<string, Promise<string>>();
 
-/**
- * The pinned cua-driver.exe under `root` (one folder per version), downloading and checking it
- * the first time. A copy is used only if its folder says it came from the pinned archive; a
- * download whose size or hash differs is deleted and nothing is unpacked.
- */
 export function ensureCuaDriver(root: string, opts: { arch?: string; deps?: Partial<InstallDeps>; signal?: AbortSignal } = {}): Promise<string> {
   const asset = driverAsset(opts.arch);
   if (!asset) return Promise.reject(new DriverInstallError("UNSUPPORTED_ARCH", `cua-driver has no Windows build for ${opts.arch ?? process.arch}`));
@@ -113,7 +94,6 @@ export function ensureCuaDriver(root: string, opts: { arch?: string; deps?: Part
   const deps = { ...defaultDeps, ...opts.deps };
   const work = (async () => {
     mkdirSync(root, { recursive: true });
-    // a hidden staging folder beside the final one, so the swap is a rename on the same disk
     const stage = join(root, `.${CUA_DRIVER.version}.${process.pid}.${randomBytes(4).toString("hex")}.tmp`);
     mkdirSync(stage);
     try {
@@ -124,7 +104,6 @@ export function ensureCuaDriver(root: string, opts: { arch?: string; deps?: Part
       await deps.extract(zip, out);
       if (!existsSync(join(out, "cua-driver.exe"))) throw new DriverInstallError("BAD_ARCHIVE", `${asset.name} has no cua-driver.exe`);
       writeFileSync(join(out, MARKER), `${asset.sha256}\n`);
-      // Defender holds a new executable while it scans it: the rename is retried for a while
       for (let attempt = 0; ; attempt++) {
         try {
           if (existsSync(dir) && !installed(dir, asset)) rmSync(dir, { recursive: true, force: true });

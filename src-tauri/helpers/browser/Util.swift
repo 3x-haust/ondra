@@ -1,5 +1,3 @@
-// Shared pieces of ondra-browser: errors, JSON, paths, globs, small helpers.
-
 import Foundation
 
 typealias JSON = [String: Any]
@@ -18,8 +16,6 @@ func jsonData(_ value: Any, pretty: Bool = false) -> Data {
 
 func jsonString(_ value: Any, pretty: Bool = false) -> String {
     var s = String(decoding: jsonData(value, pretty: pretty), as: UTF8.self)
-    // JSONSerialization indents with two spaces after a colon space: keep it, but
-    // print `"key": value` rather than `"key" : value`
     if pretty { s = s.replacingOccurrences(of: "\" : ", with: "\": ") }
     return s
 }
@@ -49,9 +45,6 @@ extension Dictionary where Key == String, Value == Any {
     func arr(_ k: String) -> [Any]? { self[k] as? [Any] }
 }
 
-// ───────────── where sessions live ─────────────
-
-/// Sockets and session state. Short on purpose: a Unix socket path holds at most 104 bytes.
 let baseDir: String = {
     let dir = "/tmp/ondra-browser-\(getuid())"
     try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
@@ -82,9 +75,6 @@ func writeState(_ session: String, _ state: JSON) {
     rename(tmp, path)
 }
 
-// ───────────── text ─────────────
-
-/// `*` matches any run of characters (slashes too), `?` one character. Case-insensitive.
 func globMatch(_ pattern: String, _ text: String) -> Bool {
     let p = Array(pattern.lowercased().replacingOccurrences(of: "**", with: "*")), t = Array(text.lowercased())
     var pi = 0, ti = 0, star = -1, mark = 0
@@ -108,7 +98,6 @@ func quoteForSnapshot(_ s: String) -> String {
         .replacingOccurrences(of: "\n", with: " ")
 }
 
-/// A path given by the client, made absolute against the client's working directory.
 func absolutePath(_ p: String, cwd: String) -> String {
     let expanded = (p as NSString).expandingTildeInPath
     if expanded.hasPrefix("/") { return expanded }
@@ -119,7 +108,6 @@ func nowMs() -> Double { Date().timeIntervalSince1970 * 1000 }
 
 func sleepMs(_ ms: Double) { usleep(useconds_t(max(0, ms) * 1000)) }
 
-/// Poll `check` until it returns a value or the time is up.
 func poll<T>(timeoutMs: Double, everyMs: Double = 100, what: String, _ check: () throws -> T?) throws -> T {
     let until = nowMs() + timeoutMs
     while true {

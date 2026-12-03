@@ -1,5 +1,3 @@
-// Comparison with bars: grouped, stacked, 100%, diverging, Likert, bar + line,
-// population pyramid, waterfall and Pareto.
 import { For } from "solid-js";
 import { scaleLinear } from "d3-scale";
 import { defineViz } from "../registry";
@@ -21,7 +19,6 @@ function Grouped(props: { b: any; mode: "group" | "stack" | "percent" }) {
   const slots = mode === "group" ? ss.length : 1;
   const orient = autoOrient(b.dir, cats, slots);
   const single = ss.length === 1;
-  // one series: emphasis by item (items[].highlight) or the series colour
   const emItems = new Set(arr<any>(b.items).map((it, i) => (it?.highlight || it?.em ? i : -1)).filter((i) => i >= 0));
   const anyEm = ss.some((s) => s.em);
   const segs: Seg[] = [];
@@ -158,8 +155,6 @@ defineViz({
   ],
 });
 
-// ───────────── diverging
-
 defineViz({
   type: "diverging",
   family: "chart",
@@ -244,8 +239,6 @@ defineViz({
   ],
 });
 
-// ───────────── population pyramid
-
 defineViz({
   type: "popPyramid",
   family: "chart",
@@ -270,7 +263,7 @@ defineViz({
           const xs = scaleLinear().domain([0, max]).range([0, half]).nice(3);
           const ticks = xs.ticks(w < 460 ? 2 : 4).filter((t) => t > 0);
           const bt = rh - 4;
-          const y = (c: number) => (n - 1 - c) * rh + 4; // first item at the bottom
+          const y = (c: number) => (n - 1 - c) * rh + 4;
           return (
             <>
               <g class="viz-axis">
@@ -317,8 +310,6 @@ defineViz({
     },
   ],
 });
-
-// ───────────── waterfall, pareto
 
 defineViz({
   type: "waterfall",

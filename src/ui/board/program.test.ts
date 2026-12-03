@@ -52,7 +52,6 @@ describe("drawing helpers", () => {
     expect(kinds.slice(0, 3)).toEqual(["box", "box", "arrow"]);
     const [a, b] = out.board.marks as any[];
     const arrow = out.board.marks[2] as any;
-    // the arrow runs between the two tags' edges, not their centres
     expect(arrow.pts[0][0]).toBeGreaterThan(a.x + a.w);
     expect(arrow.pts[1][0]).toBeLessThan(b.x);
     expect((out.board.marks[out.board.marks.length - 1] as any).text).toBe("20");
@@ -69,7 +68,6 @@ describe("drawing helpers", () => {
       'box(300, 0, 120, 50, { label: "혼자" })\n',
     )!;
     const [frame, first, , , alone] = headings(out.board.marks) as any[];
-    // its 20px name ends above the first tag inside it
     expect(frame.labelY + 10).toBeLessThanOrEqual(first.y);
     expect(alone.labelY).toBeUndefined();
   });
@@ -109,12 +107,10 @@ pulse(b)`)!;
     expect(out.board.marks[0]).toMatchObject({ name: "laptop", size: 48, label: "노트북" });
     expect(out.board.marks[3]).toMatchObject({ kind: "travel", curve: true, label: "GET /", tone: "accent" });
     expect(out.board.marks[4]).toMatchObject({ from: 0, to: 120, unit: "ms" });
-    // a bad icon name or a way with no points is dropped
     expect(boardOf({ marks: [{ kind: "icon", name: "<script>", x: 0, y: 0 }, { kind: "travel", pts: [[0, 0]] }] }).marks).toEqual([]);
   });
   it("a connect goes around the shapes between its ends, its label off them too", async () => {
     await loadEngine();
-    // the picture that showed it: 기준선 → 벤치 bowed over 최적화, which sits between them
     const draw = (avoid: string) => runProgram(`size(900, 500)
 const base = icon("gauge", 100, 160, { label: "기준선" })
 const opt = icon("scissors", 400, 140, { label: "최적화" })
@@ -125,7 +121,6 @@ connect(base, bench, { bend: -30, label: "전후 비교"${avoid} })`)!.board;
     const over = (b: any) => {
       const r = box(b.marks[1]);
       const way = b.marks[4].pts as [number, number][];
-      // the stroke through its points, roughly: the points and the halfway between them
       const pts = way.flatMap((p, i) => (i ? [[(p[0] + way[i - 1][0]) / 2, (p[1] + way[i - 1][1]) / 2], p] : [p]));
       return pts.some(([x, y]) => x >= r[0] && x <= r[0] + r[2] && y >= r[1] && y <= r[1] + r[3]);
     };
@@ -133,7 +128,6 @@ connect(base, bench, { bend: -30, label: "전후 비교"${avoid} })`)!.board;
     const routed = draw("");
     expect(over(routed)).toBe(false);
     expect(routed.marks[4]).toMatchObject({ kind: "curve", label: "전후 비교" });
-    // one with nothing in its way stays as drawn
     expect((routed.marks[3] as any).pts).toEqual((draw(", avoid: false").marks[3] as any).pts);
   });
 });

@@ -1,5 +1,3 @@
-// Every command a session runs.
-
 use crate::daemon::{Daemon, Outcome, Request, Route};
 use crate::page_js::{FIELD_JS, LOCATE_JS, PICKED_JS, PICK_JS};
 use crate::snapshot::SnapOptions;
@@ -10,7 +8,6 @@ use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-/// Options pulled out of a command's words: `--flag value`, `--flag`, and the rest in order.
 #[derive(Default)]
 pub struct Args {
     pub pos: Vec<String>,
@@ -37,7 +34,6 @@ fn short(w: &str) -> Option<&'static str> {
 }
 
 impl Args {
-    /// `VALUED` names take the next word as their value.
     pub fn new(words: &[String]) -> Args {
         let mut a = Args::default();
         let mut i = 0;
@@ -101,7 +97,6 @@ fn nav_outcome(info: Json) -> Outcome {
     Outcome::new(Value::Object(info), text)
 }
 
-/// Swift's `"\(double)"`: whole numbers keep one decimal place.
 pub fn num(v: f64) -> String {
     if v.is_finite() && v == v.trunc() && v.abs() < 1e15 {
         format!("{v:.1}")
@@ -110,7 +105,6 @@ pub fn num(v: f64) -> String {
     }
 }
 
-/// A JSON value as the Swift tool prints it for people: strings bare, the rest as JSON.
 pub fn plain(v: &Value) -> String {
     match v {
         Value::String(s) => s.clone(),
@@ -157,7 +151,6 @@ impl Daemon {
                     o.depth = d;
                 }
                 let (text, refs) = self.snapshot(&t, &o)?;
-                // --delta: only what changed since the last snapshot taken the same way
                 let key = format!("{}{}{}{}{}", o.compact, o.interactive, o.selector.clone().unwrap_or_default(), o.urls, o.depth);
                 let lines: Vec<String> = text.split('\n').map(String::from).collect();
                 let prev = t.s().last_snapshot.insert(key, lines.clone());
@@ -478,7 +471,6 @@ impl Daemon {
             "stream" => self.stream_command(&a),
             "session" => Ok(self.session_info()),
             "dialog" => {
-                // dialogs are answered as they open; this sets the answer for the next confirm or prompt
                 match a.pos(0) {
                     Some("accept") => {
                         let text = (a.pos.len() > 1).then(|| a.rest(1));
@@ -494,7 +486,6 @@ impl Daemon {
             }
             "auth" => self.auth(&a),
             "close" | "quit" | "exit" => {
-                // the reply goes out first; then the session ends (a shared browser and its tabs stay)
                 self.release_port();
                 self.later(|d| {
                     sleep_ms(200.0);
@@ -505,8 +496,6 @@ impl Daemon {
             _ => err(format!("Unknown command: {cmd} (ondra-browser --help lists them)")),
         }
     }
-
-    // ───────────── elements ─────────────
 
     pub fn release(&self, tab: &Tab, oid: &str) {
         self.cdp.send("Runtime.releaseObject", obj!({ "objectId": oid }), Some(&tab.session_id));
@@ -543,7 +532,6 @@ impl Daemon {
         Ok((v.dbl("clientWidth").unwrap_or(1280.0) / 2.0, v.dbl("clientHeight").unwrap_or(800.0) / 2.0))
     }
 
-    /// `buttons` 0 means: the pressed button's own (for mousePressed), else none given.
     pub fn mouse(&self, tab: &Tab, kind: &str, x: f64, y: f64, button: Option<&str>, clicks: i64, buttons: i64) -> Res<()> {
         let button = button.unwrap_or("none");
         let mut p = obj!({ "type": kind, "x": x, "y": y, "button": button, "clickCount": clicks });
@@ -557,7 +545,6 @@ impl Daemon {
         Ok(())
     }
 
-    /// Where `LOCATE_JS` says a press on the element lands (page coordinates), or why it can't.
     pub fn locate(&self, tab: &Tab, el: &str, target: &str, stay: bool) -> Res<Spot> {
         let r = self.call_on(tab, el, LOCATE_JS, vec![json!({ "stay": stay })], true)?;
         let r = r.obj("value").cloned().unwrap_or_default();
@@ -576,7 +563,6 @@ impl Daemon {
         if let Some(c) = r.obj("cover") {
             return Err(cover_message(c, target));
         }
-        // in a frame of another site the page can't say where its frame sits: the old way
         if r.bool("crossFrame") == Some(true) {
             let (x, y) = self.point(tab, el)?;
             return Ok(Spot { x, y, ..Default::default() });
@@ -584,9 +570,6 @@ impl Daemon {
         Ok(Spot { x: r.dbl("x").unwrap_or(0.0), y: r.dbl("y").unwrap_or(0.0), checked: r.bool("checked"), ..Default::default() })
     }
 
-    /// Pick options of a native <select> (see `PICK_JS`), let the page answer, and read the
-    /// list back: the page may put another choice there (an error), or rebuild the list or
-    /// load again (a pause: neither done nor failed). No values: the <option> itself.
     pub fn pick(&self, tab: &Tab, el: &str, vals: &[String], target: &str) -> Res<(String, Vec<Value>, Option<String>)> {
         let since = self.mark(tab);
         let want = self.call_on(tab, el, PICK_JS, vec![json!(vals)], true)?.get("value").and_then(|v| v.as_array()).cloned().unwrap_or_default();
@@ -610,14 +593,10 @@ impl Daemon {
         self.click_as(tab, el, count, "the element", true)
     }
 
-    /// Press the element where it shows: `count` clicks, or with 0 only the mouse over it.
-    /// A note for the reply when something else was pressed first, and a pause when the press
-    /// may not have done what it should (a hidden box that stayed as it was).
     pub fn click_as(&self, tab: &Tab, el: &str, count: i64, target: &str, watch: bool) -> Res<Said> {
         let mut spot = self.locate(tab, el, target, false)?;
         let mut note = None;
         if let Some(menu) = spot.menu.clone() {
-            // a native menu's catcher: pressing it only closes the menu, then the element is free
             self.mouse(tab, "mouseMoved", spot.x, spot.y, None, 0, 0)?;
             self.mouse(tab, "mousePressed", spot.x, spot.y, Some("left"), 1, 0)?;
             self.mouse(tab, "mouseReleased", spot.x, spot.y, Some("left"), 1, 0)?;
@@ -629,7 +608,6 @@ impl Daemon {
             }
         }
         if spot.option {
-            // an <option> of a closed list has no box: a click on it is a pick
             let (names, _, pause) = self.pick(tab, el, &[], target)?;
             return Ok((pause.is_none().then(|| format!("picked {names} in its list")), pause));
         }
@@ -637,7 +615,6 @@ impl Daemon {
         if count == 0 {
             return Ok((note, None));
         }
-        // some pages draw a layer on hover: look again before pressing
         sleep_ms(80.0);
         let again = self.locate(tab, el, target, true)?;
         if again.menu.is_none() && !again.option && ((again.x - spot.x).abs() >= 1.0 || (again.y - spot.y).abs() >= 1.0) {
@@ -649,7 +626,6 @@ impl Daemon {
             self.mouse(tab, "mouseReleased", spot.x, spot.y, Some("left"), i, 0)?;
         }
         let Some(was) = spot.checked.filter(|_| watch) else { return Ok((note, None)) };
-        // a hidden box pressed on its face: it should change (a second press could undo a slow one)
         let until = now_ms() + 1000.0;
         loop {
             sleep_ms(100.0);
@@ -697,7 +673,6 @@ impl Daemon {
         Ok((None, None))
     }
 
-    /// No typing into a password field: sign-in goes through `auth login`.
     pub fn guard_password(&self, tab: &Tab, el: &str) -> Res<()> {
         let pw = self.on(tab, el, "function(){return this.tagName==='INPUT'&&this.type==='password'}").ok().and_then(|v| v.as_bool()).unwrap_or(false);
         if pw {
@@ -706,10 +681,8 @@ impl Daemon {
         Ok(())
     }
 
-    /// Type the text in the way a person would: focus, select what is there, insert.
     pub fn type_in(&self, tab: &Tab, el: &str, text: &str) -> Res<()> {
         self.focus(tab, el)?;
-        // clear what is there the way a person would (select all, delete), so frameworks see it
         self.call_on(tab, el, CLEAR_JS, vec![], true)?;
         self.call("Input.dispatchKeyEvent", obj!({ "type": "keyDown", "key": "Backspace", "code": "Backspace", "windowsVirtualKeyCode": 8 }), tab)?;
         self.call("Input.dispatchKeyEvent", obj!({ "type": "keyUp", "key": "Backspace", "code": "Backspace", "windowsVirtualKeyCode": 8 }), tab)?;
@@ -719,8 +692,6 @@ impl Daemon {
         Ok(())
     }
 
-    /// Type the text in; a field that did not take the keys (a script resets it) gets it
-    /// through its own setter, and the page is told.
     pub fn fill(&self, tab: &Tab, el: &str, text: &str) -> Res<()> {
         self.type_in(tab, el, text)?;
         let r = self.call_on(tab, el, FIELD_JS, vec![json!(text), json!(false)], true)?;
@@ -730,9 +701,6 @@ impl Daemon {
         Ok(())
     }
 
-    /// `fill`: type the text in, then read back what the field holds (see `FIELD_JS`), and again
-    /// once the page has settled. The reply says what it reads; a field that rewrote the text,
-    /// or opened a list to pick from, pauses; one that did not take it is an error.
     pub fn fill_checked(&self, tab: &Tab, el: &str, text: &str, target: &str) -> Res<Outcome> {
         let since = self.mark(tab);
         self.type_in(tab, el, text)?;
@@ -756,7 +724,6 @@ impl Daemon {
                 r.str("shows").unwrap_or_default()
             ));
         }
-        // the keys did not take: put the text in with the field's own setter
         if r.str("verdict") == Some("bad") && r.bool("locked") != Some(true) {
             r = read(true)?;
         }
@@ -828,8 +795,6 @@ impl Daemon {
         Ok(())
     }
 
-    // ───────────── wait ─────────────
-
     fn wait(&self, a: &Args) -> Res<Outcome> {
         let t = self.tab()?;
         let timeout = a.ms("timeout", 25000.0);
@@ -899,8 +864,6 @@ impl Daemon {
         Ok(Outcome::done())
     }
 
-    // ───────────── get / find ─────────────
-
     fn get(&self, a: &Args) -> Res<Outcome> {
         let t = self.tab()?;
         let what = a.pos(0).unwrap_or_default();
@@ -963,8 +926,6 @@ impl Daemon {
         }
     }
 
-    /// `find <locator> <value> <action> [text]`: role, text, label, placeholder, alt, title,
-    /// testid, first, last, nth.
     fn find(&self, a: &Args) -> Res<Outcome> {
         let t = self.tab()?;
         let mut p: std::collections::VecDeque<String> = a.pos.iter().cloned().collect();
@@ -1013,7 +974,6 @@ impl Daemon {
                     })
                     .collect();
                 hits.sort_by_key(|n| n.int("backendDOMNodeId").unwrap_or(0));
-                // the exact name first when there is one
                 let pick = hits.iter().find(|n| Some(name_of(n)) == want).or(hits.first()).copied();
                 let Some(b) = pick.and_then(|n| n.int("backendDOMNodeId")) else {
                     return err(format!("no {value}{} on the page", want.map(|w| format!(" named \"{w}\"")).unwrap_or_default()));
@@ -1066,8 +1026,6 @@ impl Daemon {
         self.release(&t, &el);
         r
     }
-
-    // ───────────── settings ─────────────
 
     fn setting(&self, a: &Args) -> Res<Outcome> {
         let what = a.pos(0).unwrap_or_default();
@@ -1149,8 +1107,6 @@ impl Daemon {
         }
         Ok(())
     }
-
-    // ───────────── network ─────────────
 
     fn network(&self, a: &Args) -> Res<Outcome> {
         let sub = a.pos(0).unwrap_or_default();
@@ -1254,8 +1210,6 @@ impl Daemon {
         }
     }
 
-    // ───────────── cookies / storage ─────────────
-
     fn cookies(&self, a: &Args) -> Res<Outcome> {
         let sub = a.pos(0).unwrap_or("get");
         let list_of = |r: Json| -> Vec<Value> { r.arr("cookies").cloned().unwrap_or_default() };
@@ -1344,8 +1298,6 @@ impl Daemon {
         Ok(Outcome::new(json!({ "result": v }), text))
     }
 
-    // ───────────── tabs ─────────────
-
     fn tab_command(&self, a: &Args) -> Res<Outcome> {
         let sub = a.pos(0).unwrap_or("list");
         let by_number = |s: &str| -> Res<String> {
@@ -1422,8 +1374,6 @@ impl Daemon {
         }
     }
 
-    // ───────────── session / stream ─────────────
-
     fn session_info(&self) -> Outcome {
         let tab = self.active().map(|t| json!({ "targetId": t.target_id, "url": t.url() }));
         let d = json!({ "session": self.config.session, "pid": std::process::id(), "active": true, "cdp": self.cdp.endpoint, "tab": tab, "stream": self.stream().map(|s| s.port), "pinned": self.config.pin });
@@ -1466,15 +1416,12 @@ impl Daemon {
         }
     }
 
-    // ───────────── downloads ─────────────
-
     fn download(&self, t: &Arc<Tab>, sel: &str, path: &str, timeout_ms: f64) -> Res<Outcome> {
         let dir = base_dir().join(format!("dl-{}", std::process::id()));
         let _ = std::fs::create_dir_all(&dir);
         self.cdp.call("Browser.setDownloadBehavior", obj!({ "behavior": "allowAndName", "downloadPath": dir.display().to_string(), "eventsEnabled": true }), None, 30.0)?;
         self.st().downloads.clear();
         let r = self.download_into(t, sel, path, timeout_ms, &dir);
-        // the browser is shared: its downloads go back where they were, whatever happened here
         let _ = self.cdp.call("Browser.setDownloadBehavior", obj!({ "behavior": "default" }), None, 30.0);
         r
     }
@@ -1495,7 +1442,6 @@ impl Daemon {
         let _ = std::fs::remove_file(path);
         let from = dir.join(guid);
         if std::fs::rename(&from, path).is_err() {
-            // another drive: copy, then remove
             std::fs::copy(&from, path).map_err(|e| e.to_string())?;
             let _ = std::fs::remove_file(&from);
         }
@@ -1508,10 +1454,8 @@ const CLEAR_JS: &str = r#"function() {
   if (typeof this.select === 'function') this.select();
 }"#;
 
-/// A note for the reply, and a pause (a batch stops after it): what an act says besides done.
 pub type Said = (Option<String>, Option<String>);
 
-/// A command's outcome with what its act said.
 pub fn said(mut o: Outcome, (note, pause): Said) -> Outcome {
     if let Some(n) = note {
         o.text += &format!("\n→ {n}");
@@ -1524,14 +1468,11 @@ pub fn said(mut o: Outcome, (note, pause): Said) -> Outcome {
     o
 }
 
-/// Where a press lands (see `Daemon::locate`).
 #[derive(Default)]
 pub struct Spot {
     pub x: f64,
     pub y: f64,
-    /// a hidden checkbox or radio pressed on its face: whether it was checked before
     pub checked: Option<bool>,
-    /// an open menu's catcher over the window: its name
     pub menu: Option<String>,
     pub option: bool,
 }

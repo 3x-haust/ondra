@@ -4,7 +4,6 @@ type HereDoc = { delimiter: Word; stripTabs: boolean; argv: string[] };
 const SHELL = /^(?:sh|bash|zsh|dash)$/;
 const basename = (word: string) => word.slice(word.lastIndexOf("/") + 1);
 
-/** Remove literal command prefixes, not arbitrary argument data. */
 function executable(argv: string[]): string[] {
   let i = 0;
   while (i < argv.length) {
@@ -39,11 +38,6 @@ function shellInput(argv: string[]): { code?: string; stdin: boolean } {
   return { stdin: true };
 }
 
-/**
- * Visit literal executable words, shell -c/stdin programs and substitutions.
- * This is a syntax scan, not evaluation: aliases, generated code, variables and
- * external scripts are not resolved. It is not a shell sandbox.
- */
 export function visitShellCommands(source: string, visit: (argv: string[]) => void): void {
   let at = 0;
 
@@ -86,7 +80,6 @@ export function visitShellCommands(source: string, visit: (argv: string[]) => vo
         continue;
       }
       if (!delimiter && quote !== "'" && substitution()) {
-        // Do not accidentally join literal pieces into a different executable.
         text += "\0";
         continue;
       }
@@ -123,7 +116,6 @@ export function visitShellCommands(source: string, visit: (argv: string[]) => vo
       let body = source.slice(start, end);
       if (doc.stripTabs) body = body.replace(/^\t+/gm, "");
       if (!doc.delimiter.quoted) {
-        // Unquoted heredocs expand substitutions even inside apparent quotes.
         const resume = at;
         at = start;
         while (at < end) {

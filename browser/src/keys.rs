@@ -1,5 +1,3 @@
-// Key names (`Enter`, `Control+a`, `Shift+Tab`) → CDP key events.
-
 use crate::util::Res;
 
 #[derive(Clone)]
@@ -44,7 +42,6 @@ fn named(name: &str) -> Option<KeyDef> {
     })
 }
 
-/// One key without modifiers: a name from the table, or one character.
 pub fn key_def(name: &str) -> Option<KeyDef> {
     if let Some(d) = named(name) {
         return Some(d);
@@ -82,7 +79,6 @@ pub fn key_def(name: &str) -> Option<KeyDef> {
     Some(def(&s, "", 0, Some(&s)))
 }
 
-/// CDP modifier bits: Alt 1, Control 2, Meta 4, Shift 8. `ControlOrMeta` is Control off macOS.
 pub fn modifier_bit(name: &str) -> Option<i64> {
     match name.to_lowercase().as_str() {
         "alt" | "option" => Some(1),
@@ -94,10 +90,8 @@ pub fn modifier_bit(name: &str) -> Option<i64> {
     }
 }
 
-/// `Control+Shift+a` → (modifiers, key). The last part is the key.
 pub fn parse_combo(combo: &str) -> Res<(i64, KeyDef)> {
     let mut parts: Vec<String> = combo.split('+').map(String::from).collect();
-    // "+" itself, or "Control++"
     if combo.ends_with("++") || combo == "+" {
         parts.truncate(parts.len().saturating_sub(2));
         parts.push("+".into());
@@ -111,7 +105,6 @@ pub fn parse_combo(combo: &str) -> Res<(i64, KeyDef)> {
     Ok((mods, d))
 }
 
-/// The editing command Chrome would run for a shortcut (CDP does not map them itself).
 pub fn editing_command(mods: i64, d: &KeyDef) -> Option<String> {
     if mods & 6 == 0 || mods & 1 != 0 {
         return None;

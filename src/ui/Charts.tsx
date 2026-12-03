@@ -1,16 +1,3 @@
-// Diagrams people use at work, drawn the way they expect them:
-//   flow    → flowchart (start/end pills, step boxes, decision diamonds, yes/no)
-//   deps    → dependency / call graph (groups as clusters, cycles in red)
-//   classes → UML class diagram (fields · methods, extends ▷, implements ▷ dashed, has ◆)
-//   er      → ER diagram (tables with PK/FK columns, 1 / N at the line ends)
-//   arch    → architecture topology (zones, services, DB cylinders, queues, async dashed)
-// One layout for all of them (dagre, layered): node sizes are measured first and
-// edge labels get their own space in the layout, so nothing is drawn over a box.
-// Reading rules (same in every diagram):
-//   · lines carry their verb on the line, on a knocked-out label
-//   · a state is color AND a word on the box (새로 · 바뀜 · 없앰 · 위험 · 안 씀)
-//   · "em" marks the main path: it stays strong, the other lines step back
-//   · too wide for the column → the other direction, never a shrunken picture
 import { Icon } from "./Icon";
 import { copyVisual, saveVisual, viewVisual } from "./exportVisual";
 import { brandMark } from "./brandLogo";
@@ -19,7 +6,6 @@ import { createMemo, For, type JSX, Show } from "solid-js";
 import { previewFile } from "../state/ui";
 import { t as tr } from "../i18n";
 
-/** new/changed/gone: what this work did · risk: watch out · off: there, but not used */
 export type State = "new" | "changed" | "gone" | "risk" | "off" | undefined;
 type Box = { x: number; y: number; w: number; h: number };
 type LNode = { id: string; w: number; h: number; parent?: string };
@@ -33,17 +19,14 @@ type Laid = {
   h: number;
 };
 
-// ───────────── type sizes (the CSS uses the same numbers)
-const FT = 14; // box title
-const FN = 12.5; // box note
-const FL = 12.5; // line label
-const LH = 22; // line label height
-const LP = 16; // line label side padding (both sides)
-/** the chat column a picture has to fit (wider → try the other direction) */
+const FT = 14;
+const FN = 12.5;
+const FL = 12.5;
+const LH = 22;
+const LP = 16;
 const MAXW = 660;
 const TAG: Record<string, string> = { new: "새로", changed: "바뀜", gone: "없앰", risk: "위험", off: "안 씀" };
 
-// ───────────── text measuring (same fonts as the CSS)
 let ctx: CanvasRenderingContext2D | null = null;
 const family = () => (typeof document !== "undefined" ? getComputedStyle(document.body).fontFamily : "sans-serif");
 const MONO = "ui-monospace, SFMono-Regular, Menlo, monospace";
@@ -55,11 +38,9 @@ export function textW(s: string, size = 13, weight = 500, mono = false): number 
 }
 const cut = (s: string, n = 42) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 const labelW = (s: string) => textW(s, FL, 500) + LP;
-/** the state word, in the app's language */
 const tag = (s: State) => (s && TAG[s] ? tr(TAG[s]) : "");
 const chipW = (s: State) => (tag(s) ? textW(tag(s), 11, 600) + 14 : 0);
 
-// ───────────── layout
 function lay(nodes: LNode[], edges: LEdge[], clusters: { id: string; label: string }[], opt: { dir?: "TB" | "LR"; nodesep?: number; ranksep?: number; onLines?: boolean } = {}): Laid {
   const g = new graphlib.Graph({ compound: clusters.length > 0, multigraph: true });
   g.setGraph({ rankdir: opt.dir ?? "TB", nodesep: opt.nodesep ?? 32, ranksep: opt.ranksep ?? 52, edgesep: 20, marginx: 16, marginy: clusters.length ? 34 : 18 });
@@ -72,7 +53,6 @@ function lay(nodes: LNode[], edges: LEdge[], clusters: { id: string; label: stri
   }
   for (const e of edges) {
     if (!ids.has(e.from) || !ids.has(e.to)) continue;
-    // onLines: lines go box to box without detours through label slots; the labels are placed on them afterwards
     g.setEdge(e.from, e.to, e.label && !opt.onLines ? { label: e.label, width: labelW(e.label) + 6, height: LH + 4, labelpos: "c" } : {}, e.id);
   }
   layout(g);
@@ -94,12 +74,10 @@ function lay(nodes: LNode[], edges: LEdge[], clusters: { id: string; label: stri
   return frame(out, placeLabels(out, blocked, true));
 }
 
-/** shift everything to a margin and measure the canvas */
 function frame(out: Laid, extra: Box[] = [], m = 14): Laid {
   const all = [...out.nodes.values(), ...out.clusters.values()];
   const pts = out.edges.flatMap((e) => e.points);
   const labs = [...extra, ...out.edges.filter((e) => e.label && e.lx !== undefined).map((e) => ({ x: e.lx! - labelW(e.label!) / 2, y: e.ly! - LH / 2, w: labelW(e.label!), h: LH }))];
-  // the state chip sits on a box's top edge, 10px above it
   const boxes = [...all, ...labs, ...[...out.nodes.values()].map((b) => ({ ...b, y: b.y - 12, w: b.w + 16, h: 12 }))];
   if (!boxes.length && !pts.length) return out;
   const minX = Math.min(...boxes.map((b) => b.x), ...pts.map((p) => p.x));
@@ -117,11 +95,9 @@ function frame(out: Laid, extra: Box[] = [], m = 14): Laid {
   return out;
 }
 
-/** the agent's direction if it gave one; otherwise the preferred one, or the other when that fits the column better */
 function fit(make: (dir: "TB" | "LR") => Laid, dir: "TB" | "LR" | undefined, pref: "TB" | "LR"): Laid {
   if (dir) return make(dir);
   const a = make(pref);
-  // a little smaller is fine (≥ 86%: 14px type stays ≥ 12px)
   if (a.w * 0.86 <= MAXW) return a;
   const b = make(pref === "LR" ? "TB" : "LR");
   const sa = Math.min(1, MAXW / a.w), sb = Math.min(1, MAXW / b.w);
@@ -130,11 +106,6 @@ function fit(make: (dir: "TB" | "LR") => Laid, dir: "TB" | "LR" | undefined, pre
 
 const hits = (r: Box, o: Box) => r.x < o.x + o.w && r.x + r.w > o.x && r.y < o.y + o.h && r.y + r.h > o.y;
 
-/**
- * Line labels on drawn lines: on the segment that has room for them, away from
- * boxes and from each other (knocked out, so the line under them never cuts a word).
- */
-/** how many of these segments run through the box (sampled; lines here are short and few) */
 function crossings(r: Box, segs: [Pt, Pt][]) {
   let n = 0;
   for (const [a, b] of segs) {
@@ -184,20 +155,10 @@ function placeLabels(out: Laid, blocked: Box[], onLine = false) {
   return placed;
 }
 
-/**
- * Architecture tiers. Each zone is one tier in the order given, users first and
- * outside systems last. LR: tiers are columns; TB: tiers are rows (laid out as
- * rows, then turned for LR). Boxes in a tier follow their neighbours (fewer
- * crossings), every line leaves its box at its own port, runs in its own
- * channel between tiers, and lines that skip tiers go around the outside.
- */
 type TNode = LNode & { first?: boolean };
 function layTiers(nodes: TNode[], edges: LEdge[], zones: { id: string; label: string }[], dir: "TB" | "LR"): Laid {
   const lr = dir === "LR";
   const HEAD = 30;
-  // zone padding along the tiers (row space y) and across a tier (row space x). The zone's
-  // name sits top-left: above the column in LR, beside the row's first box in TB, so
-  // lines coming into a box never run through it
   const padM: [number, number] = [14, 14];
   const padCOf = (t: string): [number, number] => (lr ? [HEAD, 14] : [textW(zones.find((z) => z.id === t)?.label ?? "", 12.5, 600) + 30, 16]);
   const dim = (n: TNode) => (lr ? { w: n.h, h: n.w } : { w: n.w, h: n.h });
@@ -225,7 +186,6 @@ function layTiers(nodes: TNode[], edges: LEdge[], zones: { id: string; label: st
     });
   };
   rows.forEach(place);
-  // three sweeps of barycenter ordering; chains inside a tier keep the order given
   for (let pass = 0; pass < 3; pass++)
     for (const r of pass % 2 ? [...rows].reverse() : rows) {
       if (es.some((e) => row.get(e.from) === row.get(e.to) && r.some((n) => n.id === e.from))) continue;
@@ -238,7 +198,6 @@ function layTiers(nodes: TNode[], edges: LEdge[], zones: { id: string; label: st
       r.splice(0, r.length, ...keep.map((k) => k.n));
       place(r);
     }
-  // final positions (row space)
   const GAP = lr ? Math.min(200, Math.max(92, ...es.filter((e) => e.label && row.get(e.from) !== row.get(e.to)).map((e) => labelW(e.label!) + 40))) : 66;
   const box = new Map<string, Box>();
   const clusters = new Map<string, Box>();
@@ -266,7 +225,6 @@ function layTiers(nodes: TNode[], edges: LEdge[], zones: { id: string; label: st
   });
   const allBoxes = [...box.values(), ...clusters.values()];
   const minX = Math.min(...allBoxes.map((b) => b.x)), maxX = Math.max(...allBoxes.map((b) => b.x + b.w));
-  // ports: every line gets its own spot on the side it leaves from
   type Side = "top" | "bot" | "left" | "right";
   const ends = new Map<string, { e: string; other: string; side: Side }[]>();
   const add = (n: string, e: string, other: string, side: Side) => ends.set(n, [...(ends.get(n) ?? []), { e, other, side }]);
@@ -299,7 +257,6 @@ function layTiers(nodes: TNode[], edges: LEdge[], zones: { id: string; label: st
     if (side === "left") return { x: b.x, y: b.y + b.h / 2 + o };
     return { x: b.x + b.w, y: b.y + b.h / 2 + o };
   };
-  // channels: the gap after tier i (i = -1 is above the first) holds each crossing line at its own height
   const slots = new Map<number, string[]>();
   const want = (gap: number, key: string) => slots.set(gap, [...(slots.get(gap) ?? []), key]);
   const plans: { e: LEdge; p1: Pt; p2: Pt; kind: "adj" | "skip" | "side" | "loop"; g1?: number; g2?: number }[] = [];
@@ -350,7 +307,6 @@ function layTiers(nodes: TNode[], edges: LEdge[], zones: { id: string; label: st
     }
     routed.push({ ...e, points: pts });
   }
-  // LR: the same picture turned (rows → columns)
   const T = (b: Box): Box => (lr ? { x: b.y, y: b.x, w: b.h, h: b.w } : b);
   const out: Laid = { nodes: new Map(), clusters: new Map(), edges: [], w: 0, h: 0 };
   for (const [k, b] of box) out.nodes.set(k, T(b));
@@ -362,7 +318,6 @@ function layTiers(nodes: TNode[], edges: LEdge[], zones: { id: string; label: st
   return frame(out, labs, 16);
 }
 
-/** a line through the layout points with softly rounded corners */
 function pathOf(p: Pt[]): string {
   if (p.length < 2) return "";
   let d = `M${p[0].x},${p[0].y}`;
@@ -381,7 +336,6 @@ function pathOf(p: Pt[]): string {
   return `${d} L${z.x},${z.y}`;
 }
 
-/** text a little way along the line from one end (for 1 / N, 1 / *) */
 function endPoint(p: Pt[], atEnd: boolean) {
   const a = atEnd ? p[p.length - 1] : p[0];
   const b = atEnd ? p[p.length - 2] : p[1];
@@ -390,14 +344,11 @@ function endPoint(p: Pt[], atEnd: boolean) {
   return { x: a.x + (dx / d) * 16 + (dy / d) * 10, y: a.y + (dy / d) * 16 - (dx / d) * 10 + 4.5 };
 }
 
-/** the state word on a box's top-right edge, so the color always comes with a word */
-/** band: inside a header band of that height (tables, classes) instead */
 function Chip(props: { s: State; b: Box; inset?: number; band?: number }) {
   return (
     <Show when={tag(props.s)}>
       {(t) => {
         const w = chipW(props.s);
-        // on the top-right corner, partly outside: clear of the lines that come in at the middle
         const x = props.band ? props.b.x + props.b.w - w - (props.inset ?? 8) : props.b.x + props.b.w - w * 0.62;
         return (
           <g class={`ch-chip st-${props.s}`}>
@@ -418,7 +369,6 @@ const marker = (end: string | undefined, cls: string | undefined) => {
 };
 
 let seq = 0;
-/** the frame every diagram shares: markers, clusters, edges, labels; nodes come from `node` */
 function Frame(props: { label?: string; laid: Laid; clusterLabels?: Map<string, string>; node: (id: string, b: Box) => JSX.Element; cls?: string; em?: boolean }) {
   const id = `c${++seq}`;
   let svgEl!: SVGSVGElement;
@@ -478,7 +428,6 @@ function Frame(props: { label?: string; laid: Laid; clusterLabels?: Map<string, 
               const w = labelW(e.label!);
               return (
                 <g class={`ch-elabel ${e.cls ?? ""}`}>
-                  {/* knocked out: page color, then the card's own tint on top (the card's color is see-through in dark) */}
                   <rect x={e.lx! - w / 2} y={e.ly! - LH / 2} width={w} height={LH} rx={LH / 2} class="ch-ko" />
                   <rect x={e.lx! - w / 2} y={e.ly! - LH / 2} width={w} height={LH} rx={LH / 2} />
                   <text x={e.lx!} y={e.ly! + 4.4} text-anchor="middle">{e.label}</text>
@@ -500,7 +449,6 @@ const openRef = (ref?: string) => {
 const nodeCls = (s: State, em?: boolean) => `${s ? `st-${s}` : ""}${em ? " em" : ""}`;
 const edgeCls = (...c: (string | false | undefined)[]) => c.filter(Boolean).join(" ");
 
-// ───────────── state machine (status lifecycle, reducer, connection states)
 export type StateNode = { id: string; label?: string; note?: string; final?: boolean; state?: State; em?: boolean };
 export type StateEdge = { from: string; to: string; event?: string; guard?: string; state?: State; em?: boolean };
 export function States(props: { label?: string; initial?: string; states: StateNode[]; transitions?: StateEdge[]; dir?: "TB" | "LR" }) {
@@ -549,7 +497,6 @@ export function States(props: { label?: string; initial?: string; states: StateN
   );
 }
 
-// ───────────── flowchart
 export type FlowNode = { id: string; label: string; kind?: "start" | "end" | "step" | "decision" | "io" | "sub"; note?: string; state?: State; ref?: string; em?: boolean };
 export function Flow(props: { label?: string; nodes: FlowNode[]; edges?: { from: string; to: string; label?: string; em?: boolean }[]; dir?: "TB" | "LR" }) {
   const laid = createMemo(() => {
@@ -563,7 +510,6 @@ export function Flow(props: { label?: string; nodes: FlowNode[]; edges?: { from:
     const edges = (props.edges ?? []).map((e, i) => ({ id: `e${i}`, from: e.from, to: e.to, label: e.label, end: "arrow", cls: edgeCls(tone(e.label), e.em && "em") }));
     const labelled = edges.some((e) => e.label);
     if (!labelled) return fit((dir) => lay(nodes, edges, [], { dir, ranksep: 46 }), props.dir, "TB");
-    // the gap between two rows holds every label of the lines crossing it, each at its own height
     return fit((dir) => {
       const first = lay(nodes, edges, [], { dir, ranksep: 46, onLines: true });
       const at = (id: string) => { const b = first.nodes.get(id); return b ? Math.round(dir === "LR" ? b.x : b.y) : 0; };
@@ -603,11 +549,9 @@ export function Flow(props: { label?: string; nodes: FlowNode[]; edges?: { from:
   );
 }
 
-// ───────────── dependency / call graph
 export type DepNode = { id: string; label: string; group?: string; note?: string; state?: State; ref?: string; em?: boolean };
 export function Deps(props: { label?: string; nodes: DepNode[]; edges?: { from: string; to: string; label?: string; kind?: "call" | "import" | "data"; em?: boolean }[]; dir?: "TB" | "LR" }) {
   const edges = () => props.edges ?? [];
-  // cycles: edges inside a strongly connected part (Tarjan)
   const cyclic = createMemo(() => {
     const adj = new Map<string, string[]>();
     for (const e of edges()) adj.set(e.from, [...(adj.get(e.from) ?? []), e.to]);
@@ -640,7 +584,6 @@ export function Deps(props: { label?: string; nodes: DepNode[]; edges?: { from: 
       w: Math.max(textW(cut(n.label, 34), 13, 500, true) + chipW(n.state), n.note ? textW(cut(n.note, 36), FN, 400) : 0) + 30,
       h: n.note ? 56 : 40,
     }));
-    // a cycle is red AND says so on the line; an unlabeled import says what it is
     const es = edges().map((e, i) => {
       const cyc = cyclic().has(`${e.from}>${e.to}`);
       const label = cyc ? (e.label ? `${e.label} · ${tr("순환")}` : tr("순환")) : e.label ?? (e.kind === "import" ? "import" : undefined);
@@ -672,10 +615,8 @@ export function Deps(props: { label?: string; nodes: DepNode[]; edges?: { from: 
   );
 }
 
-// ───────────── UML class diagram
 export type UmlClass = { name: string; kind?: "class" | "interface" | "enum" | "type" | "abstract"; fields?: string[]; methods?: string[]; state?: State; ref?: string; em?: boolean };
 export type UmlRel = { from: string; to: string; kind: "extends" | "implements" | "has" | "owns" | "uses"; label?: string; card?: [string?, string?]; em?: boolean };
-/** what a UML line means, said on the line when the agent gave no verb */
 const REL: Record<UmlRel["kind"], string> = { extends: "상속", implements: "구현", owns: "소유", has: "포함", uses: "사용|uml" };
 export function Classes(props: { label?: string; classes: UmlClass[]; relations?: UmlRel[]; dir?: "TB" | "LR" }) {
   const HEAD = 34, LINE = 19, PAD = 8;
@@ -688,7 +629,6 @@ export function Classes(props: { label?: string; classes: UmlClass[]; relations?
     const es = (props.relations ?? []).map((r, i) => {
       const label = r.label ?? tr(REL[r.kind]);
       const em = r.em && "em";
-      // UML: the arrow head sits on the parent/interface; the diamond on the owner
       if (r.kind === "extends" || r.kind === "implements") return { id: `r${i}`, from: r.from, to: r.to, end: "tri", cls: edgeCls(r.kind, em), label };
       if (r.kind === "has" || r.kind === "owns") return { id: `r${i}`, from: r.from, to: r.to, start: r.kind === "owns" ? "dia" : "odia", cls: edgeCls(r.kind, em), label, ends: r.card };
       return { id: `r${i}`, from: r.from, to: r.to, end: "open", cls: edgeCls("uses", em), label, ends: r.card };
@@ -728,7 +668,6 @@ export function Classes(props: { label?: string; classes: UmlClass[]; relations?
   );
 }
 
-// ───────────── ER diagram
 export type ErTable = { name: string; columns: { name: string; type?: string; pk?: boolean; fk?: boolean; null?: boolean }[]; state?: State; note?: string; em?: boolean };
 export function Er(props: { label?: string; tables: ErTable[]; relations?: { from: string; to: string; card?: "1-1" | "1-n" | "n-1" | "n-n"; label?: string; em?: boolean }[]; dir?: "TB" | "LR" }) {
   const HEAD = 34, ROW = 22;
@@ -776,12 +715,7 @@ export function Er(props: { label?: string; tables: ErTable[]; relations?: { fro
   );
 }
 
-// ───────────── architecture topology
 export type ArchNode = { id: string; label: string; zone?: string; kind?: "user" | "app" | "service" | "function" | "db" | "cache" | "queue" | "storage" | "external" | "gateway"; note?: string; state?: State; ref?: string; logo?: string; em?: boolean };
-/**
- * a node's logo: named (any simple-icons slug or brand title), or found from its label / note
- * ("Postgres", "Redis", "Node · 3 pods"). The glyph first, the brand's own mark when it comes.
- */
 const archLogo = (n: ArchNode) => brandMark(n);
 const KIND_TAG: Record<string, string> = { user: "사용자", app: "앱", service: "서비스", function: "함수", db: "DB", cache: "캐시", queue: "큐", storage: "저장소", external: "외부", gateway: "게이트웨이" };
 export function Arch(props: { label?: string; zones?: { id: string; label: string }[]; nodes: ArchNode[]; edges?: { from: string; to: string; label?: string; async?: boolean; em?: boolean }[]; dir?: "TB" | "LR" }) {
@@ -838,7 +772,6 @@ export function Arch(props: { label?: string; zones?: { id: string; label: strin
                     >
                       {(o) => (
                         <>
-                          {/* a mark for each theme when the source has two; a mark of one tone turns over on that tone */}
                           <image href={o().light} x={x0 - 1} y={ty + 23} width={18} height={18} preserveAspectRatio="xMidYMid meet" class={`ch-logo-img ${o().dark ? "for-light" : o().tone ? `tone-${o().tone}` : ""}`} />
                           <Show when={o().dark}>{(d) => <image href={d()} x={x0 - 1} y={ty + 23} width={18} height={18} preserveAspectRatio="xMidYMid meet" class="ch-logo-img for-dark" />}</Show>
                         </>

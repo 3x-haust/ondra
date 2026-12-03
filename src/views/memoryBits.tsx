@@ -1,5 +1,3 @@
-// Small pieces the memory tree and side share: badges on a piece, outcome of a
-// finished job, dates, where a cited file is on disk.
 import { awaitsMerge } from "../state/needs";
 import { Show } from "solid-js";
 import { expand } from "../engine/rpc";
@@ -13,10 +11,8 @@ import { lang, t } from "../i18n";
 export const tilde = (p: string) => p.replace(/^\/Users\/[^/]+/, "~");
 export const base = (p: string) => p.split("/").filter(Boolean).pop() ?? p;
 
-/** shown with t() */
 export const OUTCOME: Record<Outcome, string> = { done: "완료", failed: "실패", stopped: "중단", review: "병합 필요", discarded: "버림" };
 export type Outcome = JournalEntry["outcome"] | "review" | "discarded";
-/** how a finished job ended, as it stands now: a job still waiting to be merged is in review, one whose changes were thrown away is 버림 */
 export function outcomeOf(e: JournalEntry): Outcome {
   const task = state.tasks.find((x) => x.id === e.taskId);
   if (task && discarded(task)) return "discarded";
@@ -26,27 +22,23 @@ export function outcomeOf(e: JournalEntry): Outcome {
 
 export { agoIn } from "../ui/bits";
 
-/** "11월 5일 14:32" / "Nov 5, 14:32" (year added when it isn't this year) */
 export function stampOf(at: number) {
   const d = new Date(at);
   const year = d.getFullYear() === new Date().getFullYear() ? undefined : "numeric";
   return d.toLocaleString(lang() === "en" ? "en-US" : "ko-KR", { year, month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false });
 }
 
-/** a cited code file, as a path on disk (cites are relative to the piece's project or space) */
 export function citePath(m: Memory, c: string) {
   if (c.startsWith("/") || c.startsWith("~")) return expand(c);
   const root = m.project ? expand(m.project) : m.space ? expand(state.spaces.find((s) => s.id === m.space)?.folder ?? "") : "";
   return root ? `${root.replace(/\/$/, "")}/${c.replace(/^\.\//, "")}` : c;
 }
 
-/** the task log entry a piece was learned from */
 export function learnedIn(m: Memory): JournalEntry | undefined {
   const list = state.journal ?? [];
   return list.find((e) => e.learned?.includes(m.id)) ?? (m.taskId ? list.find((e) => e.taskId === m.taskId) : undefined);
 }
 
-/** compact marks on a piece: path rule, skill, cited files, how often it was used, the user's own */
 export function Badges(props: { m: Memory; globs?: boolean; cites?: boolean }) {
   const m = () => props.m;
   return (
@@ -59,7 +51,6 @@ export function Badges(props: { m: Memory; globs?: boolean; cites?: boolean }) {
       </Show>
       <Show when={m().skill}><span class="mb-i" title={`${t("스킬")} · ${m().skill}`}><Icon name="skill" size={12} /></span></Show>
       <Show when={props.cites && m().cites?.length}><span class="mb-i" title={m().cites!.join("\n")}><Icon name="file" size={12} /></span></Show>
-      {/* how often it came up, in words: "2번 쓰임" */}
       <Show when={m().uses > 0}><span class="mb-n">{t("{n}번 쓰임", { n: m().uses })}</span></Show>
       <Show when={userOwned(m())}><span class="mb-i mb-user" title={t("직접 쓴 메모리")} aria-label={t("직접 쓴 메모리")} role="img"><Icon name="lock" size={12} /></span></Show>
     </span>

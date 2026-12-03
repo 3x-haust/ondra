@@ -22,12 +22,10 @@ describe("a spec's tickets are one piece of work", () => {
       { kind: "new", title: "딴 일", task: "unrelated" },
     ], "x");
     const [spec, t1, t2, t3, other] = out.map((r) => taskById((r as { taskId: string }).taskId)!);
-    // flat: a ticket after a ticket is still under the spec
     expect([t1.group, t2.group, t3.group]).toEqual([spec.id, spec.id, spec.id]);
     expect(spec.group).toBeUndefined();
     expect(other.group).toBeUndefined();
     expect(groupOf(t2).map((x) => x.id)).toEqual([spec.id, t1.id, t2.id, t3.id]);
-    // the sidebar lists them under the spec
     expect(carriedOn(t3)?.id).toBe(spec.id);
     expect(lineHead(t2).id).toBe(spec.id);
   });
@@ -35,7 +33,6 @@ describe("a spec's tickets are one piece of work", () => {
   it("a fork main starts when a job ends joins that job's group", async () => {
     setState("tasks", [job("spec", "done"), job("t1", "done", { group: "spec" })]);
     setState("captain", [{ id: "c1", at: 1, space: "home", from: "captain", pending: true, after: "t1" }]);
-    // main is answering c1 (t1's end): applyRoutes sees it through the message being answered
     const { mainAnswering } = await import("./captain");
     mainAnswering("home", "c1");
     const out = await applyRoutes("home", [{ kind: "new", title: "④ 배포", task: "deploy" }], "Fork t1 finished.", undefined, false);
@@ -61,7 +58,6 @@ describe("a spec's tickets are one piece of work", () => {
       job("t2", "queued", { group: "spec", after: ["t1"] }),
     ]);
     expect(groupGoing(taskById("t1")!)).toBe(true);
-    // a step whose step failed never starts: it isn't going
     setState("tasks", (l) => l.map((x) => (x.id === "t1" ? { ...x, status: "failed" as const } : x)));
     expect(stillGoing(taskById("t2")!)).toBe(false);
     expect(groupGoing(taskById("t1")!)).toBe(false);

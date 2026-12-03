@@ -1,17 +1,3 @@
-// Render a film page to MP4 with real motion blur.
-// Each worker renders a contiguous run of frames, SUB sub-frames apiece, and pipes PNGs to its own ffmpeg, which
-// averages each frame's sub-frames (tmix + select) into a near-lossless segment. Segments are joined and the
-// sound is muxed in a final x264 pass (BT.709, faststart).
-// Hard cuts listed in window.__film.CUTS (seconds) keep every sub-frame on its own frame's side of the cut, so a
-// cut never double-exposes the two shots.
-//
-// usage: node export-film.mjs <film.html> <out.mp4> [--dur 30] [--ar h|v|s] [--fps 30] [--sub 10] [--workers 5]
-//                             [--start 0] [--wav sound.wav]
-//   --dur     seconds to render (default: the page's __film.D minus --start)
-//   --start   render a clip from this time (check fast parts before a full render)
-//   --sub     sub-frames per frame (1 = no blur; 8–10 for fast camera moves)
-// The page must expose window.__film = { D, render(t), exportMode(ar) } (see film.html).
-// Needs playwright (resolved from the current project, or `npm i playwright` in a scratch folder) and ffmpeg.
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
 
@@ -32,7 +18,6 @@ const wav = opt('wav');
 const url = 'file://' + path.resolve(html);
 
 async function open() {
-  // deterministic rendering: no threaded animation, every compositor stage before a capture, sRGB, no hinting
   const b = await chromium.launch({ args: ['--deterministic-mode', '--run-all-compositor-stages-before-draw', '--disable-threaded-animation',
     '--disable-threaded-scrolling', '--font-render-hinting=none', '--force-color-profile=srgb', '--hide-scrollbars'] });
   const p = await b.newPage({ viewport: { width: W, height: H } });
@@ -47,7 +32,6 @@ async function open() {
 const probe = await open();
 const D = await probe.p.evaluate(() => window.__film.D);
 const CUTS = (await probe.p.evaluate(() => window.__film.CUTS || [])).slice().sort((x, y) => x - y); await probe.b.close();
-// the last cut at or before time x (or -Infinity)
 const cutBefore = x => { let c = -Infinity; for (const k of CUTS) if (k <= x + 1e-9) c = k; return c; };
 const DUR = +opt('dur', (D - START).toFixed(3));
 const NF = Math.round(DUR * FPS), per = Math.ceil(NF / WORKERS);
@@ -62,7 +46,6 @@ async function worker(w) {
     '-vf', vf, '-r', String(FPS), '-c:v', 'libx264', '-crf', '6', '-preset', 'fast', '-pix_fmt', 'yuv444p', seg], { stdio: ['pipe', 'inherit', 'inherit'] });
   const { b, p, errors } = await open();
   for (let f = f0; f < f1; f++) for (let i = 0; i < SUB; i++) {
-    // sub-frames sit inside the frame's interval and end on the frame's own time
     const tf = START + f / FPS;
     let t = START + (f * SUB + i - (SUB - 1)) / (FPS * SUB);
     t = Math.max(t, cutBefore(tf), 0);
