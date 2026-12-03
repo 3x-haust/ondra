@@ -42,6 +42,10 @@ pub struct TabState {
     pub refs: HashMap<String, RefEntry>,
     pub ref_of: HashMap<i64, String>,
     pub next_ref: i64,
+    /// how often the refs were reset (a new document): a ref resolved across a reset is stale
+    pub ref_resets: i64,
+    /// the highest ref handed out before the last reset: such a ref is stale, not unknown
+    pub stale_up_to: i64,
     pub requests: HashMap<String, NetRequest>,
     pub order: Vec<String>,
     pub inflight: HashSet<String>,
@@ -111,6 +115,8 @@ impl Tab {
                 if let Some(l) = f.str("loaderId") {
                     s.loader_id = Some(l.into());
                 }
+                s.stale_up_to = s.stale_up_to.max(s.next_ref - 1);
+                s.ref_resets += 1;
                 s.refs.clear();
                 s.ref_of.clear();
                 s.next_ref = 1;

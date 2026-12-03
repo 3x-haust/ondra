@@ -1,0 +1,9 @@
+<!doctype html><html lang="en"><head><title>Dialogs</title></head><body>
+<!-- JS dialogs block the page until answered -->
+<button id="del">Delete</button> <button id="warn">Warn</button> <button id="other">Other</button>
+<p id="out"></p>
+<script>
+  del.addEventListener('click', () => { out.textContent = confirm('Delete this draft?') ? 'deleted' : 'kept'; });
+  warn.addEventListener('click', () => { alert('Saved offline'); out.textContent = 'warned'; });
+  other.addEventListener('click', () => { out.textContent = 'other'; });
+</script></body></html>
