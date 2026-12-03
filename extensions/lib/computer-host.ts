@@ -303,8 +303,17 @@ const CHANGE_MS = 500;
 
 type Pending = { id: string; resolve: (r: HostResult) => void; reject: (e: Error) => void };
 
+/** What a session drives: the Mac helper below, or the Windows adapter (computer-windows.ts),
+ *  which answers the same ops over cua-driver. */
+export interface HostHelper {
+  start(): void;
+  request(op: string, params?: Record<string, unknown>, signal?: AbortSignal): Promise<HostResult>;
+  takeSecret(name: string, signal?: AbortSignal): Promise<void>;
+  stop(): void;
+}
+
 /** Spawns and talks to one `ondra-cuhost` process, one request in flight at a time. */
-export class ComputerHostHelper {
+export class ComputerHostHelper implements HostHelper {
   private child?: ChildProcessWithoutNullStreams;
   private buffer = "";
   private pending?: Pending;
@@ -390,7 +399,7 @@ export class ComputerHostSession {
   // button comes back once something else was pressed, the prompt may have swallowed the press.
   private pressedAway?: string;
 
-  constructor(private readonly helper: ComputerHostHelper) {}
+  constructor(private readonly helper: HostHelper) {}
 
   private asEnv(result: HostResult): HostEnv | undefined {
     const e = result.env;
