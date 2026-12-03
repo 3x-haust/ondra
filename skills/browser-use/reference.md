@@ -159,9 +159,9 @@ ondra-browser mouse move 600 400; ondra-browser mouse wheel 300                 
 These guard sites against automation, so the aim is to let the user get on
 with their own work, not to defeat them.
 
-- Many clear themselves: a "checking your browser" page usually passes in a few
-  seconds. Wait for something of the real page (`browse do "wait --text …"`) or
-  open it once more.
+- Many clear themselves: `open` waits out a "checking your browser" page (up
+  to 15 s, loading it again once if it passed but stayed). If it says the
+  check has not passed by itself, it is one of the ones below.
 - A single "I'm not a robot" checkbox on a site the user is using themselves:
   click it once, as a person would, and look at the result.
 - Anything more (picture grids, puzzles, typed letters, audio), or the box

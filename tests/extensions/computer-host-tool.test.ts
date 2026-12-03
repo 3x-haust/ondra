@@ -28,7 +28,11 @@ process.stdin.on("data", c => { buf += c; let nl;
     if (r.op === "launch" && r.app === "Nope") { process.stdout.write(JSON.stringify({ version: 1, id: r.id, ok: false, error: { code: "LAUNCH_FAILED", message: "app not found" } }) + "\\n"); continue; }
     if (r.op === "launch") res = { pid: 4242, ...(r.app === "Installed" ? { path: "/Applications/Installed.app" } : {}), ...(r.app === "Remote" ? { mode: "background:sandboxed" } : r.app === "Guarded" ? { mode: "background:native+guard" } : {}), env: ENV, backgroundPreserved: true };
     else if (r.op === "observe") res = { tree: tree("a"), env: ENV };
-    else if (r.op === "act") res = { actionMs: 5, env: ENV, backgroundPreserved: true, tree: tree(r.action.kind === "set-value" ? r.action.value : "a") };
+    else if (r.op === "act") res = { actionMs: 5, env: ENV, backgroundPreserved: true, tree: tree(r.action.kind === "set-value" ? r.action.value : r.action.kind === "type" && r.action.text !== "lost" ? r.action.text : "a"),
+      ...(r.action.kind === "type" ? (r.action.paste ? { via: "paste", typed: "complete", clipboardRestored: false } : r.action.text.includes("\\n") ? { via: "keys", keys: ["return"] } : { via: "ax-insert", typed: r.action.text === "lost" ? "unchanged" : "complete" }) : {}),
+      ...(r.action.kind === "set-value" && r.action.value === "7" ? { via: "ax", verified: false, valueNow: "17" } : {}),
+      ...(r.action.kind === "press" && r.action.modifiers.includes("cmd") ? { via: "menu-shortcut", menuItem: "Save" } : {}),
+      ...(r.action.kind === "press-action" && r.action.count === 2 ? { via: "ax", openedWindows: [{ kind: "dialog", title: "Delete?", buttons: ["Delete", "Cancel"] }] } : {}) };
     else if (r.op === "look") res = { matchedTree: ${JSON.stringify(matchedTree)}, image: { mimeType: "image/png", data: ${JSON.stringify(png)}, width: 1, height: 1 }, env: ENV };
     else res = { env: ENV };
     process.stdout.write(JSON.stringify({ version: 1, id: r.id, ok: true, result: res }) + "\\n");
@@ -69,6 +73,31 @@ describe("computer tool — host background mode", () => {
     expect(look.content[1].type).toBe("image");
     const stopped = data(await call({ action: "stop" }));
     expect(stopped.stopped).toBe(true);
+  });
+
+  it("says what the field holds after typing or a value write, not only that it was sent", async () => {
+    const { call } = load();
+    await call({ action: "start", app: "TextEdit" });
+    expect(text(await call({ action: "act", input: { kind: "type", ref: 2, text: "안녕" } }))).toMatch(/^type \[2\]: done \(ax-insert\), screen changed; the field holds the text\n/);
+    expect(text(await call({ action: "act", input: { kind: "type", ref: 2, text: "lost" } }))).toMatch(/^type \[2\]: done \(ax-insert\), screen changed; the field did not change, so the text went nowhere/);
+    expect(text(await call({ action: "act", input: { kind: "type", ref: 2, text: "a\nb" } }))).toContain("its line breaks and tabs went as the return key");
+    expect(text(await call({ action: "act", input: { kind: "type", ref: 2, text: "붙여", paste: true } }))).toMatch(/^type \[2\]: done \(paste\), screen changed; the field holds the text; the user copied something meanwhile, so their clipboard was left as they set it/);
+    expect(text(await call({ action: "act", input: { kind: "set-value", ref: 2, value: "7" } }))).toMatch(/^set-value \[2\]: done \(ax\), screen changed; but the field reads “17” now, not that value/);
+    await call({ action: "stop" });
+  });
+
+  it("says a ⌘ chord ran as the app's menu item", async () => {
+    const { call } = load();
+    await call({ action: "start", app: "TextEdit" });
+    expect(text(await call({ action: "act", input: { kind: "press", key: "s", modifiers: ["cmd"] } }))).toMatch(/^press: done \(menu-shortcut: its menu item “Save”\), /);
+    await call({ action: "stop" });
+  });
+
+  it("names a window the action brought up, with its buttons", async () => {
+    const { call } = load();
+    await call({ action: "start", app: "TextEdit" });
+    expect(text(await call({ action: "act", input: { kind: "click", ref: 3, count: 2 } }))).toMatch(/^click \[3\] “Go”: done \(ax\), [^\n]*; it brought up a dialog “Delete\?” with buttons “Delete”, “Cancel”\n/);
+    await call({ action: "stop" });
   });
 
   it("a flow done once is saved and done again in one call, opening the app and filling its values", async () => {
@@ -158,6 +187,13 @@ describe("computer tool — host background mode", () => {
     expect(tool).toMatchObject({ name: "computer", exposure: "deferred", executionMode: "sequential" });
     expect(tool.parameters.properties.action.enum).toEqual(["start", "observe", "look", "act", "targets", "target", "resume", "stop", "save", "run"]);
     expect(tool.description).not.toMatch(/guest|isolated/i);
+  });
+
+  it("teaches sending a chat message with the named send button, never Return", () => {
+    const { tool } = load();
+    expect(tool.description).not.toMatch(/type, press return/);
+    expect(tool.description).toMatch(/click its send button by name/);
+    expect(tool.description).toMatch(/never with Return/);
   });
 
   it("refuses to start when the helper is not bundled", async () => {

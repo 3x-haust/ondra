@@ -1,6 +1,7 @@
 // Every command a session runs.
 
 use crate::daemon::{Daemon, Outcome, Request, Route};
+use crate::page_js::{FIELD_JS, LOCATE_JS, PICKED_JS, PICK_JS};
 use crate::snapshot::SnapOptions;
 use crate::tab::Tab;
 use crate::util::*;
@@ -93,7 +94,10 @@ pub fn err<T>(s: impl Into<String>) -> Res<T> {
 }
 
 fn nav_outcome(info: Json) -> Outcome {
-    let text = format!("✓ {}\n  {}", info.str("title").unwrap_or_default(), info.str("url").unwrap_or_default());
+    let mut text = format!("✓ {}\n  {}", info.str("title").unwrap_or_default(), info.str("url").unwrap_or_default());
+    if let Some(n) = info.str("note") {
+        text += &format!("\n→ {n}");
+    }
     Outcome::new(Value::Object(info), text)
 }
 
@@ -211,10 +215,9 @@ impl Daemon {
                 let Some(sel) = a.pos(0) else { return err(format!("usage: {cmd} <selector|@ref>")) };
                 let t = self.tab()?;
                 let el = self.element(&t, sel)?;
-                let r = self.act(&t, &el, cmd, &a);
+                let r = self.act(&t, &el, cmd, &a, sel);
                 self.release(&t, &el);
-                r?;
-                Ok(Outcome::done())
+                Ok(said(Outcome::done(), r?))
             }
             "fill" | "type" => {
                 if a.pos.is_empty() {
@@ -226,15 +229,14 @@ impl Daemon {
                 let r = (|| {
                     self.guard_password(&t, &el)?;
                     if cmd == "fill" {
-                        self.fill(&t, &el, &text)
-                    } else {
-                        self.focus(&t, &el)?;
-                        self.type_keys(&t, &text)
+                        return self.fill_checked(&t, &el, &text, &a.pos[0]);
                     }
+                    self.focus(&t, &el)?;
+                    self.type_keys(&t, &text)?;
+                    Ok(Outcome::done())
                 })();
                 self.release(&t, &el);
-                r?;
-                Ok(Outcome::done())
+                r
             }
             "press" | "key" => {
                 let Some(k) = a.pos(0) else { return err("usage: press <key>") };
@@ -265,10 +267,10 @@ impl Daemon {
                 }
                 let t = self.tab()?;
                 let el = self.element(&t, &a.pos[0])?;
-                let r = self.call_on(&t, &el, SELECT_JS, vec![json!(a.pos[1..])], true);
+                let r = self.pick(&t, &el, &a.pos[1..], &a.pos[0]);
                 self.release(&t, &el);
-                let r = r?;
-                Ok(Outcome::data(json!({ "selected": r.get("value").cloned().unwrap_or(json!([])) })))
+                let (names, values, pause) = r?;
+                Ok(said(Outcome::new(json!({ "selected": values }), format!("✓ selected {names}")), (None, pause)))
             }
             "upload" => {
                 if a.pos.len() < 2 {
@@ -475,6 +477,21 @@ impl Daemon {
             "record" => self.record(&a, req),
             "stream" => self.stream_command(&a),
             "session" => Ok(self.session_info()),
+            "dialog" => {
+                // dialogs are answered as they open; this sets the answer for the next confirm or prompt
+                match a.pos(0) {
+                    Some("accept") => {
+                        let text = (a.pos.len() > 1).then(|| a.rest(1));
+                        self.st().dialog_answer = Some((true, text));
+                        Ok(Outcome::new(json!({ "next": "accept" }), "✓ the next confirm or prompt is answered OK"))
+                    }
+                    Some("dismiss") => {
+                        self.st().dialog_answer = Some((false, None));
+                        Ok(Outcome::new(json!({ "next": "dismiss" }), "✓ the next confirm or prompt is answered Cancel"))
+                    }
+                    _ => err("usage: dialog accept [prompt text] | dialog dismiss"),
+                }
+            }
             "auth" => self.auth(&a),
             "close" | "quit" | "exit" => {
                 // the reply goes out first; then the session ends (a shared browser and its tabs stay)
@@ -540,14 +557,113 @@ impl Daemon {
         Ok(())
     }
 
-    pub fn click(&self, tab: &Tab, el: &str, count: i64) -> Res<()> {
-        let (x, y) = self.point(tab, el)?;
-        self.mouse(tab, "mouseMoved", x, y, None, 0, 0)?;
-        for i in 1..=count {
-            self.mouse(tab, "mousePressed", x, y, Some("left"), i, 0)?;
-            self.mouse(tab, "mouseReleased", x, y, Some("left"), i, 0)?;
+    /// Where `LOCATE_JS` says a press on the element lands (page coordinates), or why it can't.
+    pub fn locate(&self, tab: &Tab, el: &str, target: &str, stay: bool) -> Res<Spot> {
+        let r = self.call_on(tab, el, LOCATE_JS, vec![json!({ "stay": stay })], true)?;
+        let r = r.obj("value").cloned().unwrap_or_default();
+        if r.bool("gone") == Some(true) {
+            return err(format!("{target} was replaced by the page before it could be pressed; take a fresh snapshot"));
         }
-        Ok(())
+        if r.bool("option") == Some(true) {
+            return Ok(Spot { option: true, ..Default::default() });
+        }
+        if let Some(c) = r.obj("catcher") {
+            return Ok(Spot { x: c.dbl("x").unwrap_or(0.0), y: c.dbl("y").unwrap_or(0.0), menu: Some(c.str("menu").unwrap_or_default().into()), ..Default::default() });
+        }
+        if r.bool("none") == Some(true) {
+            return err("Element is not visible (it has no size on screen)");
+        }
+        if let Some(c) = r.obj("cover") {
+            return Err(cover_message(c, target));
+        }
+        // in a frame of another site the page can't say where its frame sits: the old way
+        if r.bool("crossFrame") == Some(true) {
+            let (x, y) = self.point(tab, el)?;
+            return Ok(Spot { x, y, ..Default::default() });
+        }
+        Ok(Spot { x: r.dbl("x").unwrap_or(0.0), y: r.dbl("y").unwrap_or(0.0), checked: r.bool("checked"), ..Default::default() })
+    }
+
+    /// Pick options of a native <select> (see `PICK_JS`), let the page answer, and read the
+    /// list back: the page may put another choice there (an error), or rebuild the list or
+    /// load again (a pause: neither done nor failed). No values: the <option> itself.
+    pub fn pick(&self, tab: &Tab, el: &str, vals: &[String], target: &str) -> Res<(String, Vec<Value>, Option<String>)> {
+        let since = self.mark(tab);
+        let want = self.call_on(tab, el, PICK_JS, vec![json!(vals)], true)?.get("value").and_then(|v| v.as_array()).cloned().unwrap_or_default();
+        let text = |v: &Value| v.get("text").and_then(|t| t.as_str()).unwrap_or_default().to_string();
+        let value = |v: &Value| v.get("value").cloned().unwrap_or(json!(""));
+        let names = want.iter().map(|v| format!("\"{}\"", text(v))).collect::<Vec<_>>().join(", ");
+        let values: Vec<Value> = want.iter().map(value).collect();
+        self.settle(tab, &since);
+        let back = self.call_on(tab, el, PICKED_JS, vec![], true).ok().and_then(|r| r.obj("value").cloned());
+        let Some(now) = back.filter(|b| b.bool("gone") != Some(true)).and_then(|b| b.arr("now").cloned()) else {
+            return Ok((names.clone(), values, Some(format!("picked {names} in {target}; then the page rebuilt the list or loaded again: take a fresh snapshot"))));
+        };
+        if now.iter().map(value).collect::<Vec<_>>() != values {
+            let holds = now.iter().map(|v| format!("\"{}\"", text(v))).collect::<Vec<_>>().join(", ");
+            return err(format!("picked {names} in {target}, but it now holds {}: the page put another choice there", if holds.is_empty() { "nothing" } else { &holds }));
+        }
+        Ok((names, values, None))
+    }
+
+    pub fn click(&self, tab: &Tab, el: &str, count: i64) -> Res<Said> {
+        self.click_as(tab, el, count, "the element", true)
+    }
+
+    /// Press the element where it shows: `count` clicks, or with 0 only the mouse over it.
+    /// A note for the reply when something else was pressed first, and a pause when the press
+    /// may not have done what it should (a hidden box that stayed as it was).
+    pub fn click_as(&self, tab: &Tab, el: &str, count: i64, target: &str, watch: bool) -> Res<Said> {
+        let mut spot = self.locate(tab, el, target, false)?;
+        let mut note = None;
+        if let Some(menu) = spot.menu.clone() {
+            // a native menu's catcher: pressing it only closes the menu, then the element is free
+            self.mouse(tab, "mouseMoved", spot.x, spot.y, None, 0, 0)?;
+            self.mouse(tab, "mousePressed", spot.x, spot.y, Some("left"), 1, 0)?;
+            self.mouse(tab, "mouseReleased", spot.x, spot.y, Some("left"), 1, 0)?;
+            note = Some(format!("closed the open menu \"{menu}\" first"));
+            sleep_ms(100.0);
+            spot = self.locate(tab, el, target, false)?;
+            if spot.menu.is_some() {
+                return err(format!("{target} is behind an open menu that did not close: press Escape first"));
+            }
+        }
+        if spot.option {
+            // an <option> of a closed list has no box: a click on it is a pick
+            let (names, _, pause) = self.pick(tab, el, &[], target)?;
+            return Ok((pause.is_none().then(|| format!("picked {names} in its list")), pause));
+        }
+        self.mouse(tab, "mouseMoved", spot.x, spot.y, None, 0, 0)?;
+        if count == 0 {
+            return Ok((note, None));
+        }
+        // some pages draw a layer on hover: look again before pressing
+        sleep_ms(80.0);
+        let again = self.locate(tab, el, target, true)?;
+        if again.menu.is_none() && !again.option && ((again.x - spot.x).abs() >= 1.0 || (again.y - spot.y).abs() >= 1.0) {
+            (spot.x, spot.y) = (again.x, again.y);
+            self.mouse(tab, "mouseMoved", spot.x, spot.y, None, 0, 0)?;
+        }
+        for i in 1..=count {
+            self.mouse(tab, "mousePressed", spot.x, spot.y, Some("left"), i, 0)?;
+            self.mouse(tab, "mouseReleased", spot.x, spot.y, Some("left"), i, 0)?;
+        }
+        let Some(was) = spot.checked.filter(|_| watch) else { return Ok((note, None)) };
+        // a hidden box pressed on its face: it should change (a second press could undo a slow one)
+        let until = now_ms() + 1000.0;
+        loop {
+            sleep_ms(100.0);
+            let now = self.on(tab, el, "function(){return this.isConnected ? this.checked : null}").ok();
+            match now.as_ref().and_then(|v| v.as_bool()) {
+                Some(b) if b != was => return Ok((note, None)),
+                Some(_) => {}
+                None => return Ok((note, Some(format!("pressed {target}; the page rebuilt it: take a fresh snapshot")))),
+            }
+            if now_ms() >= until {
+                break;
+            }
+        }
+        Ok((note, Some(format!("pressed {target}, but the box is still {} (slow, or its drawing is not wired to it): look before going on", if was { "on" } else { "off" }))))
     }
 
     pub fn focus(&self, tab: &Tab, el: &str) -> Res<()> {
@@ -555,14 +671,11 @@ impl Daemon {
         Ok(())
     }
 
-    pub fn act(&self, tab: &Tab, el: &str, cmd: &str, _a: &Args) -> Res<()> {
+    pub fn act(&self, tab: &Tab, el: &str, cmd: &str, _a: &Args, target: &str) -> Res<Said> {
         match cmd {
-            "click" => self.click(tab, el, 1)?,
-            "dblclick" => self.click(tab, el, 2)?,
-            "hover" => {
-                let (x, y) = self.point(tab, el)?;
-                self.mouse(tab, "mouseMoved", x, y, None, 0, 0)?;
-            }
+            "click" => return self.click_as(tab, el, 1, target, true),
+            "dblclick" => return self.click_as(tab, el, 2, target, true),
+            "hover" => return self.click_as(tab, el, 0, target, true),
             "focus" => self.focus(tab, el)?,
             "scrollintoview" | "scrollIntoView" => {
                 self.call_on(tab, el, "function(){ this.scrollIntoView({block:'center', inline:'nearest'}) }", vec![], true)?;
@@ -573,7 +686,7 @@ impl Daemon {
                 };
                 let want = cmd == "check";
                 if checked()? != want {
-                    self.click(tab, el, 1)?;
+                    self.click_as(tab, el, 1, target, false)?;
                     if checked()? != want {
                         self.call_on(tab, el, "function(){ (this.matches('input')?this:this.querySelector('input')||this).click() }", vec![], true)?;
                     }
@@ -581,7 +694,7 @@ impl Daemon {
             }
             _ => {}
         }
-        Ok(())
+        Ok((None, None))
     }
 
     /// No typing into a password field: sign-in goes through `auth login`.
@@ -593,7 +706,8 @@ impl Daemon {
         Ok(())
     }
 
-    pub fn fill(&self, tab: &Tab, el: &str, text: &str) -> Res<()> {
+    /// Type the text in the way a person would: focus, select what is there, insert.
+    pub fn type_in(&self, tab: &Tab, el: &str, text: &str) -> Res<()> {
         self.focus(tab, el)?;
         // clear what is there the way a person would (select all, delete), so frameworks see it
         self.call_on(tab, el, CLEAR_JS, vec![], true)?;
@@ -602,9 +716,70 @@ impl Daemon {
         if !text.is_empty() {
             self.call("Input.insertText", obj!({ "text": text }), tab)?;
         }
-        // a field that kept its old value (a script resets it): set it and say so to the page
-        self.call_on(tab, el, SET_VALUE_JS, vec![json!(text)], true)?;
         Ok(())
+    }
+
+    /// Type the text in; a field that did not take the keys (a script resets it) gets it
+    /// through its own setter, and the page is told.
+    pub fn fill(&self, tab: &Tab, el: &str, text: &str) -> Res<()> {
+        self.type_in(tab, el, text)?;
+        let r = self.call_on(tab, el, FIELD_JS, vec![json!(text), json!(false)], true)?;
+        if r.obj("value").and_then(|v| v.str("verdict")) == Some("bad") {
+            self.call_on(tab, el, FIELD_JS, vec![json!(text), json!(true)], true)?;
+        }
+        Ok(())
+    }
+
+    /// `fill`: type the text in, then read back what the field holds (see `FIELD_JS`), and again
+    /// once the page has settled. The reply says what it reads; a field that rewrote the text,
+    /// or opened a list to pick from, pauses; one that did not take it is an error.
+    pub fn fill_checked(&self, tab: &Tab, el: &str, text: &str, target: &str) -> Res<Outcome> {
+        let since = self.mark(tab);
+        self.type_in(tab, el, text)?;
+        let read = |set: bool| -> Res<Json> { Ok(self.call_on(tab, el, FIELD_JS, vec![json!(text), json!(set)], true)?.obj("value").cloned().unwrap_or_default()) };
+        let shown = |r: &Json| -> String {
+            let v = r.str("value").unwrap_or_default();
+            if r.bool("password") == Some(true) {
+                "•".repeat(v.chars().count())
+            } else {
+                clip(v, 200)
+            }
+        };
+        let mut r = read(false)?;
+        if r.bool("gone") == Some(true) {
+            return Ok(said(Outcome::done(), (None, Some(format!("the page rebuilt {target} while it was typed into: take a fresh snapshot")))));
+        }
+        if r.bool("field") != Some(true) {
+            return err(format!(
+                "{target} is not a text field ({}); the text did not go in. It shows \"{}\". Click the editor in it, then press the keys (keyboard type …)",
+                r.str("what").unwrap_or_default(),
+                r.str("shows").unwrap_or_default()
+            ));
+        }
+        // the keys did not take: put the text in with the field's own setter
+        if r.str("verdict") == Some("bad") && r.bool("locked") != Some(true) {
+            r = read(true)?;
+        }
+        if r.str("verdict") == Some("bad") {
+            return err(format!("{target} did not take the text: it reads \"{}\". Read-only or a custom editor: click it, then press the keys", shown(&r)));
+        }
+        self.settle(tab, &since);
+        let Some(again) = read(false).ok().filter(|x| x.bool("gone") != Some(true) && x.bool("field") == Some(true)) else {
+            return Ok(said(Outcome::done(), (None, Some(format!("typed into {target}; then the page rebuilt it or loaded again: take a fresh snapshot")))));
+        };
+        let v = shown(&again);
+        if again.str("value") != r.str("value") && again.str("verdict") == Some("bad") {
+            return err(format!("typed into {target}, but after settling it reads \"{v}\": the page put another value there"));
+        }
+        if again.str("verdict") == Some("unsure") {
+            let p = format!("typed \"{text}\" into {target} and the field rewrote it: it reads \"{v}\"; check it before going on");
+            return Ok(said(Outcome::data(json!({ "value": v })), (None, Some(p))));
+        }
+        if again.bool("list") == Some(true) {
+            let p = format!("typed into {target} (it reads \"{v}\") and a list of choices is open under it: pick one (click it, or ArrowDown then Enter)");
+            return Ok(said(Outcome::data(json!({ "value": v, "pick": true })), (None, Some(p))));
+        }
+        Ok(Outcome::new(json!({ "value": v }), format!("✓ typed into {target}; it now reads \"{v}\"")))
     }
 
     pub fn key_event(&self, tab: &Tab, kind: &str, def: &crate::keys::KeyDef, mods: i64) -> Res<()> {
@@ -867,10 +1042,13 @@ impl Daemon {
         let Some(el) = el else { return err(format!("find {how} {value}: nothing matches")) };
         let r = (|| {
             match action.as_str() {
-                "click" | "dblclick" | "hover" | "focus" | "check" | "uncheck" | "scrollintoview" => self.act(&t, &el, &action, a)?,
+                "click" | "dblclick" | "hover" | "focus" | "check" | "uncheck" | "scrollintoview" => {
+                    let s = self.act(&t, &el, &action, a, &format!("find {how} {value}"))?;
+                    return Ok(said(Outcome::done(), s));
+                }
                 "fill" => {
                     self.guard_password(&t, &el)?;
-                    self.fill(&t, &el, &text)?;
+                    return self.fill_checked(&t, &el, &text, &format!("find {how} {value}"));
                 }
                 "type" => {
                     self.guard_password(&t, &el)?;
@@ -1325,34 +1503,53 @@ impl Daemon {
     }
 }
 
-const SELECT_JS: &str = r#"function(vals) {
-  const s = this.tagName === 'SELECT' ? this : this.querySelector('select');
-  if (!s) throw new Error('not a <select>');
-  const picked = [];
-  for (const o of s.options) {
-    const hit = vals.some(v => o.value === v || o.label.trim() === v || o.textContent.trim() === v);
-    if (hit && (s.multiple || !picked.length)) { o.selected = true; picked.push(o.value); } else if (s.multiple) o.selected = false;
-  }
-  if (!picked.length) throw new Error('no option matches ' + vals.join(', '));
-  if (!s.multiple) s.value = picked[0];
-  s.dispatchEvent(new Event('input', { bubbles: true }));
-  s.dispatchEvent(new Event('change', { bubbles: true }));
-  return picked;
-}"#;
-
 const CLEAR_JS: &str = r#"function() {
   if (this.isContentEditable) { const r = document.createRange(); r.selectNodeContents(this); const s = getSelection(); s.removeAllRanges(); s.addRange(r); return; }
   if (typeof this.select === 'function') this.select();
 }"#;
 
-const SET_VALUE_JS: &str = r#"function(v) {
-  if (this.isContentEditable || !('value' in this) || this.value === v) return;
-  const proto = this.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
-  const set = Object.getOwnPropertyDescriptor(proto, 'value')?.set;
-  set ? set.call(this, v) : (this.value = v);
-  this.dispatchEvent(new Event('input', { bubbles: true }));
-  this.dispatchEvent(new Event('change', { bubbles: true }));
-}"#;
+/// A note for the reply, and a pause (a batch stops after it): what an act says besides done.
+pub type Said = (Option<String>, Option<String>);
+
+/// A command's outcome with what its act said.
+pub fn said(mut o: Outcome, (note, pause): Said) -> Outcome {
+    if let Some(n) = note {
+        o.text += &format!("\n→ {n}");
+        o.data["note"] = json!(n);
+    }
+    if let Some(p) = pause {
+        o.text = format!("⏸ {p}");
+        o.data["pause"] = json!(p);
+    }
+    o
+}
+
+/// Where a press lands (see `Daemon::locate`).
+#[derive(Default)]
+pub struct Spot {
+    pub x: f64,
+    pub y: f64,
+    /// a hidden checkbox or radio pressed on its face: whether it was checked before
+    pub checked: Option<bool>,
+    /// an open menu's catcher over the window: its name
+    pub menu: Option<String>,
+    pub option: bool,
+}
+
+pub fn cover_message(c: &Json, target: &str) -> String {
+    if c.bool("page") != Some(true) {
+        return format!("{target} is covered by {} where it shows: act on that first (close it, press Escape, or scroll it away), not {target} again", c.str("what").unwrap_or("another element"));
+    }
+    let mut what = c.str("what").unwrap_or("a layer").to_string();
+    if let Some(d) = c.obj("dialog") {
+        what = format!("dialog \"{}\"", d.str("name").unwrap_or_default());
+        let buttons: Vec<String> = d.arr("buttons").map(|b| b.iter().filter_map(|x| x.as_str()).map(|x| format!("\"{x}\"")).collect()).unwrap_or_default();
+        if !buttons.is_empty() {
+            what += &format!(" (buttons: {})", buttons.join(", "));
+        }
+    }
+    format!("{target} is behind a layer over the whole page: {what}. That is the next thing to act on (one of its buttons, Escape, or its close button); don't click {target} again until it is gone")
+}
 
 #[derive(Clone, Copy)]
 pub struct Rect {

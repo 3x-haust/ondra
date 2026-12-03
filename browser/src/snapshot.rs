@@ -339,9 +339,19 @@ impl Daemon {
     }
 
     /// A ref's element now. A node the page replaced is found again by its role and name
-    /// when exactly one matches.
+    /// when exactly one matches, and only while the page is the one the ref was made on.
     fn resolve_ref(&self, tab: &Tab, r: &str) -> Res<String> {
-        let Some(entry) = tab.s().refs.get(r).cloned() else { return Err(format!("Unknown ref: {r}")) };
+        let (found, resets, stale_up_to) = {
+            let s = tab.s();
+            (s.refs.get(r).cloned(), s.ref_resets, s.stale_up_to)
+        };
+        let stale = || format!("{r} is stale: the page changed (navigated or reloaded) since the snapshot that made it; take a new snapshot and use its refs");
+        let Some(entry) = found else {
+            if r[1..].parse::<i64>().is_ok_and(|n| n <= stale_up_to) {
+                return Err(stale());
+            }
+            return Err(format!("Unknown ref: {r} (take a snapshot: refs come from it)"));
+        };
         if let Ok(x) = self.call("DOM.resolveNode", obj!({ "backendNodeId": entry.backend_id }), tab) {
             if let Some(oid) = x.obj("object").and_then(|o| o.str("objectId")) {
                 let connected = self.on(tab, oid, "function(){return this.isConnected}").ok().and_then(|v| v.as_bool()).unwrap_or(true);
@@ -351,6 +361,10 @@ impl Daemon {
             }
         }
         let (nodes, _) = self.ax_tree(tab)?;
+        // a new document came in meanwhile: its look-alike is not the element the ref named
+        if tab.s().ref_resets != resets {
+            return Err(stale());
+        }
         let same: Vec<&Json> = nodes
             .values()
             .filter(|n| n.bool("ignored") != Some(true) && n.obj("role").and_then(|x| x.str("value")) == Some(entry.role.as_str()) && name_of(n).trim() == entry.name && n.int("backendDOMNodeId").is_some())
@@ -364,6 +378,9 @@ impl Daemon {
         let b = same[0].int("backendDOMNodeId").unwrap();
         {
             let mut s = tab.s();
+            if s.ref_resets != resets {
+                return Err(stale());
+            }
             s.ref_of.remove(&entry.backend_id);
             s.ref_of.insert(b, r.into());
             s.refs.insert(r.into(), RefEntry { backend_id: b, role: entry.role.clone(), name: entry.name.clone() });

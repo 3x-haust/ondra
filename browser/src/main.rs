@@ -79,6 +79,9 @@ Wait
   wait --load load|domcontentloaded|networkidle
   wait --text <text> | wait --url <pattern> | wait --fn <js>      (--timeout <ms>, default 25000)
 
+Dialogs  (an alert, confirm or prompt is answered as it opens: OK to an alert, Cancel otherwise)
+  dialog accept [prompt text] | dialog dismiss  the answer for the next confirm or prompt
+
 Tabs and session
   tab [list] | tab new [url] | tab <tN> | tab close [tN]
   session list | session info
@@ -122,6 +125,7 @@ fn usage(cmd: &str) -> Option<&'static str> {
         "get" => "get url|title|text <sel>|html <sel>|value <sel>|attr <name> <sel>|count <css>|box <sel>|styles <sel>",
         "screenshot" => "screenshot [path] [--full] [--selector <css>]",
         "tab" => "tab [list] | tab new [url] | tab <tN> | tab close [tN]",
+        "dialog" => "dialog accept [prompt text] | dialog dismiss   (the answer for the next confirm or prompt; otherwise Cancel)",
         "network" => "network route <glob> [--abort|--body <json>] [--resource-type <csv>] | network unroute [glob] | network requests [--clear] [--filter t] [--type xhr,fetch] [--method GET] [--status 400-599] | network request <id>",
         "find" => "find role|text|label|placeholder|alt|title|testid <value> [click|fill|type|hover|focus|check|uncheck|text] [text] [--name <n>] [--exact]; find first|last <css> [action]; find nth <n> <css> [action]",
         "auth" => "auth login <site> --credential-provider keychain [--url <login page>] [--no-navigate] [--item <account>] [--username-selector css] [--password-selector css] [--submit-selector css]",

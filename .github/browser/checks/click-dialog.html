@@ -1,0 +1,12 @@
+<!doctype html><html lang="en"><head><title>Consent</title>
+<style>
+  #shade { position: fixed; inset: 0; background: rgba(0,0,0,.5); z-index: 100 }
+  #cookies { position: fixed; left: 50%; top: 40%; transform: translate(-50%, -50%); background: #fff; padding: 20px; z-index: 101 }
+</style></head><body>
+<h1>Plans</h1>
+<p><a id="pricing" href="#pricing-page">Pricing</a></p>
+<!-- a consent manager's filter over the whole page, with its dialog -->
+<div id="shade"></div>
+<div id="cookies" role="dialog" aria-labelledby="ct"><h2 id="ct">Cookie settings</h2>
+  <p>We use cookies.</p><button>Accept all</button> <button>Reject</button></div>
+</body></html>

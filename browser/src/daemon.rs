@@ -7,7 +7,8 @@ use crate::stream::{Recorder, StreamServer};
 use crate::tab::Tab;
 use crate::util::*;
 use serde_json::{json, Value};
-use std::collections::HashMap;
+use crate::page_js::{FIELD_JS, SETTLE_JS};
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::process::{Child, Stdio};
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
@@ -92,8 +93,13 @@ pub struct DState {
     pub downloads: HashMap<String, Json>,
     /// a popup our tab opened (sign-in with Google, payment, OAuth) → the tab that opened it
     pub openers: HashMap<String, String>,
-    /// said once, after the next command's own result: the tab commands act on changed by itself
-    pub tab_note: Option<String>,
+    /// said once, with the next command's own result (or the batch step's): the tab commands act
+    /// on changed by itself, a dialog was answered
+    pub notes: Vec<String>,
+    /// a popup our tab opened, not followed yet: (its target, the opener)
+    pub pending_popup: Option<(String, String)>,
+    /// the answer for the next confirm or prompt (`dialog accept|dismiss`), once
+    pub dialog_answer: Option<(bool, Option<String>)>,
     pub last_use: f64,
     /// when the tabs were last tidied (see `tidy`)
     pub tidied_at: f64,
@@ -308,8 +314,9 @@ impl Daemon {
                     if Some(op) == active_tid.as_deref() {
                         // window.open / target=_blank from the tab this session works in: Google's sign-in
                         // button and other OAuth flows finish in that popup, so commands and the panel follow it
-                        let (tid, op) = (tid.to_string(), op.to_string());
-                        self.later(move |d| d.follow_popup(&tid, &op));
+                        // (at once inside a batch, so its later steps act on it too; else after this command)
+                        self.st().pending_popup = Some((tid.to_string(), op.to_string()));
+                        self.later(|d| d.follow_pending());
                     }
                 }
             }
@@ -352,6 +359,10 @@ impl Daemon {
             if let Some(r) = self.recorder.lock().unwrap().as_ref() {
                 r.frame(data);
             }
+            return;
+        }
+        if method == "Page.javascriptDialogOpening" {
+            self.answer_dialog(&tab, p);
             return;
         }
         tab.handle(method, p);
@@ -539,6 +550,44 @@ impl Daemon {
         }
     }
 
+    pub fn note(&self, s: String) {
+        self.st().notes.push(s);
+    }
+
+    pub fn take_notes(&self) -> Option<String> {
+        let notes = std::mem::take(&mut self.st().notes);
+        (!notes.is_empty()).then(|| notes.join("; "))
+    }
+
+    /// A JS dialog blocks its page and every later command: answer it at once (Cancel to a
+    /// confirm or prompt unless `dialog accept` asked otherwise, OK to an alert or a "leave this
+    /// page?") and say what it showed.
+    fn answer_dialog(&self, tab: &Tab, p: &Json) {
+        let kind = p.str("type").unwrap_or("alert");
+        let asks = kind == "confirm" || kind == "prompt";
+        let want = if asks { self.st().dialog_answer.take() } else { None };
+        let accept = !asks || want.as_ref().is_some_and(|w| w.0);
+        let mut params = obj!({ "accept": accept });
+        if accept && kind == "prompt" {
+            let text = want.and_then(|w| w.1).or_else(|| p.str("defaultPrompt").map(String::from)).unwrap_or_default();
+            params.insert("promptText".into(), json!(text));
+        }
+        self.cdp.send("Page.handleJavaScriptDialog", params, Some(&tab.session_id));
+        let mut n = format!("the page showed a{} {kind} dialog \"{}\", answered {}", if kind == "alert" { "n" } else { "" }, clip(p.str("message").unwrap_or_default(), 200), if accept { "OK" } else { "Cancel" });
+        if !accept {
+            n += " (to answer OK: `dialog accept` before the step that opens it)";
+        }
+        self.note(n);
+    }
+
+    /// Follow a popup our tab opened, if one is waiting.
+    pub fn follow_pending(&self) {
+        let pending = self.st().pending_popup.take();
+        if let Some((tid, op)) = pending {
+            self.follow_popup(&tid, &op);
+        }
+    }
+
     fn follow_popup(&self, target_id: &str, opener: &str) {
         let Some(from) = self.active() else { return };
         if from.target_id != opener || from.gone() {
@@ -551,7 +600,7 @@ impl Daemon {
         let _ = self.wait_lifecycle(&tab, None, "domcontentloaded", 8000.0, None);
         let url = tab.url();
         let (o, t) = (self.tab_number(opener), self.tab_number(target_id));
-        self.st().tab_note = Some(format!("→ t{o} opened a popup, t{t} {url}; commands now act on it (take a fresh snapshot). When it closes they go back to t{o}."));
+        self.note(format!("t{o} opened a popup, t{t} {url}; commands now act on it (take a fresh snapshot). When it closes they go back to t{o}."));
     }
 
     fn popup_closed(&self, popup: &Arc<Tab>, opener: &str) {
@@ -561,7 +610,8 @@ impl Daemon {
         }
         if let Some(back) = self.attached(opener).filter(|b| !b.gone()) {
             self.make_active(&back);
-            self.st().tab_note = Some(format!("→ the popup closed; commands act on t{} again (take a fresh snapshot).", self.tab_number(opener)));
+            let n = format!("the popup closed; commands act on t{} again (take a fresh snapshot).", self.tab_number(opener));
+            self.note(n);
             return;
         }
         if let Some(s) = self.stream() {
@@ -628,7 +678,54 @@ impl Daemon {
         if let Some(loader) = r.str("loaderId") {
             self.wait_lifecycle(tab, Some(loader), wait_until, timeout_ms, Some(before))?;
         }
-        self.page_info(tab)
+        let note = self.wait_out_check(tab);
+        let mut info = self.page_info(tab)?;
+        if let Some(n) = note {
+            info.insert("note".into(), json!(n));
+        }
+        Ok(info)
+    }
+
+    /// A bot check's page ("Just a moment…") that passes by itself and loads the site a few
+    /// seconds later: wait it out, about 15 s at most. It is over once its marker (a global its
+    /// script defines, the same in every language) is gone on two probes in a row. One that
+    /// passed but never moves on is loaded again once, unless someone is ticking its box (focus
+    /// in its frame) or it went somewhere. A note when it never cleared.
+    pub fn wait_out_check(&self, tab: &Tab) -> Option<String> {
+        let start = now_ms();
+        let until = start + 15000.0;
+        // every probe races the time left: a stalled frame can hold an evaluate
+        let probe = |js: &str| -> Option<bool> {
+            let left = (until - now_ms()) / 1000.0;
+            if left <= 0.0 {
+                return None;
+            }
+            self.eval_value_t(tab, js, left.min(2.0)).ok().and_then(|v| v.as_bool())
+        };
+        let up = "typeof window._cf_chl_opt !== 'undefined'";
+        if probe(up) != Some(true) {
+            return None;
+        }
+        let first = tab.url();
+        let (mut clear, mut reloaded) = (0, false);
+        while now_ms() < until {
+            sleep_ms(500.0);
+            if probe(up) == Some(false) {
+                clear += 1;
+            } else {
+                clear = 0;
+            }
+            if clear >= 2 {
+                let _ = self.wait_lifecycle(tab, None, "domcontentloaded", (until - now_ms()).max(1000.0), None);
+                return None;
+            }
+            if !reloaded && now_ms() - start > 5000.0 && tab.url() == first && probe("document.readyState === 'complete' && !(document.activeElement && document.activeElement.tagName === 'IFRAME')") == Some(true) {
+                reloaded = true;
+                let _ = self.cdp.call("Page.reload", Json::new(), Some(&tab.session_id), 30.0);
+                sleep_ms(300.0);
+            }
+        }
+        Some("the site's own bot check has not passed by itself (15 s): the page is still its check page".into())
     }
 
     /// Wait for a lifecycle event of the page's load. A redirect or a script that navigates
@@ -673,6 +770,45 @@ impl Daemon {
         })
     }
 
+    /// What is open and loaded now, to tell what an act started (see `settle`).
+    pub fn mark(&self, tab: &Tab) -> (HashSet<String>, i64) {
+        let s = tab.s();
+        (s.inflight.clone(), s.navigations)
+    }
+
+    /// Wait until the page has answered an act: no DOM change for 150 ms and no request the act
+    /// started still open, for about a second at most; a page load it started, until the new
+    /// page's DOM is in.
+    pub fn settle(&self, tab: &Tab, since: &(HashSet<String>, i64)) {
+        let t0 = now_ms();
+        let started = || {
+            let s = tab.s();
+            let open: Vec<&String> = s.inflight.iter().filter(|id| !since.0.contains(*id)).collect();
+            (!open.is_empty(), open.iter().any(|id| s.requests.get(*id).is_some_and(|r| r.resource_type == "Document")))
+        };
+        let navigated = || tab.s().navigations > since.1;
+        loop {
+            let left = (1000.0 - (now_ms() - t0)).max(150.0);
+            let _ = self.eval_value_t(tab, &format!("({SETTLE_JS})(150, {})", left as i64), 5.0);
+            if navigated() {
+                break;
+            }
+            let (open, page) = started();
+            if page {
+                let _ = poll(10000.0, 50.0, "the page the act opened", || Ok((navigated() || !started().1).then_some(())));
+                sleep_ms(100.0);
+                break;
+            }
+            if !open || now_ms() - t0 >= 1000.0 {
+                break;
+            }
+            sleep_ms(50.0);
+        }
+        if navigated() {
+            let _ = self.wait_lifecycle(tab, None, "domcontentloaded", 10000.0, None);
+        }
+    }
+
     pub fn page_info(&self, tab: &Tab) -> Res<Json> {
         let v = self.eval_value(tab, "({url: location.href, title: document.title})")?;
         let v = v.as_object().cloned().unwrap_or_default();
@@ -715,7 +851,10 @@ impl Daemon {
             tab,
         )?;
         if let Some(ex) = r.obj("exceptionDetails") {
-            return Err(exception_text(ex));
+            // our own scripts' errors are messages for the reader: no "Error: ", no stack
+            let d = exception_text(ex);
+            let first = d.split("\n    at ").next().unwrap_or(&d);
+            return Err(first.strip_prefix("Error: ").unwrap_or(first).to_string());
         }
         Ok(r.obj("result").cloned().unwrap_or_default())
     }
@@ -746,13 +885,30 @@ impl Daemon {
         }
         match self.run(&req.args, req) {
             Ok(o) => {
-                let mut text = o.text;
-                if let Some(n) = self.st().tab_note.take() {
-                    text += &format!("\n{n}");
-                }
-                json!({ "success": true, "data": o.data, "text": text })
+                let (data, text) = self.with_notes(o.data, o.text);
+                json!({ "success": true, "data": data, "text": text })
             }
-            Err(e) => json!({ "success": false, "error": e }),
+            Err(e) => json!({ "success": false, "error": self.error_with_notes(e) }),
+        }
+    }
+
+    /// A reply with the notes gathered while it ran (a popup followed, a dialog answered).
+    fn with_notes(&self, mut data: Value, text: String) -> (Value, String) {
+        let Some(n) = self.take_notes() else { return (data, text) };
+        let all = match data.get("note").and_then(|v| v.as_str()) {
+            Some(old) => format!("{old}; {n}"),
+            None => n.clone(),
+        };
+        if data.is_object() {
+            data["note"] = json!(all);
+        }
+        (data, format!("{text}\n→ {n}"))
+    }
+
+    fn error_with_notes(&self, e: String) -> String {
+        match self.take_notes() {
+            Some(n) => format!("{e}\n→ {n}"),
+            None => e,
         }
     }
 
@@ -781,14 +937,62 @@ impl Daemon {
             }
         }
         let (mut rows, mut texts, mut all_ok) = (Vec::new(), Vec::new(), true);
-        for c in cmds {
-            match self.run(&c, req) {
+        let mut paused = None;
+        // a fill left a list open and the next steps answer it: (its target, what it read, arrows used)
+        let mut picking: Option<(String, String, bool)> = None;
+        for (i, c) in cmds.iter().enumerate() {
+            let before = self.active().filter(|t| !t.gone()).map(|t| {
+                let m = self.mark(&t);
+                (t, m)
+            });
+            match self.run(c, req) {
                 Ok(o) => {
-                    rows.push(json!({ "command": c, "success": true, "result": o.data, "error": null }));
-                    texts.push(o.text);
+                    let more = i + 1 < cmds.len();
+                    // the next step acts on the page this one produced (fill and select wait themselves)
+                    if let (true, Some((t, m))) = (more, &before) {
+                        if !t.gone() && ACTING.contains(&c.first().map(String::as_str).unwrap_or_default()) {
+                            self.settle(t, m);
+                        }
+                    }
+                    self.follow_pending();
+                    let (mut data, mut text) = self.with_notes(o.data, o.text);
+                    let mut stop = data.get("pause").is_some();
+                    if data.get("pick").and_then(|v| v.as_bool()) == Some(true) && c.len() > 1 && answers_list(&cmds, i + 1) {
+                        // not a stop: the next keys pick
+                        stop = false;
+                        let v = data.get("value").and_then(|v| v.as_str()).unwrap_or_default().to_string();
+                        if let Some(m) = data.as_object_mut() {
+                            m.remove("pause");
+                        }
+                        text = format!("✓ typed into {}; it reads \"{v}\" and its list is open", c[1]);
+                        picking = Some((c[1].clone(), v, false));
+                    } else if let Some((target, value, arrows)) = picking.clone() {
+                        if is_key(c, &["ArrowDown", "ArrowUp"]) {
+                            picking = Some((target, value, true));
+                        } else {
+                            picking = None;
+                            // the Enter that answered the list: read the field before anything is saved
+                            if is_key(c, &["Enter"]) {
+                                if let Some(now) = self.field_value(&target).filter(|now| arrows || *now != value) {
+                                    let pause = format!("Enter picked from the list: {target} now reads \"{}\"; check it before going on", clip(&now, 200));
+                                    data["pause"] = json!(pause);
+                                    text = format!("⏸ {pause}");
+                                    stop = true;
+                                }
+                            }
+                        }
+                    }
+                    rows.push(json!({ "command": c, "success": true, "result": data, "error": null }));
+                    texts.push(text);
+                    if stop && more {
+                        paused = Some(i + 1);
+                        texts.push(format!("⏸ stopped after step {} of {}: the steps after it did not run", i + 1, cmds.len()));
+                        break;
+                    }
                 }
                 Err(e) => {
                     all_ok = false;
+                    let e = self.error_with_notes(e);
                     texts.push(format!("✗ {e}"));
                     rows.push(json!({ "command": c, "success": false, "result": null, "error": e }));
                     if bail {
@@ -797,8 +1001,38 @@ impl Daemon {
                 }
             }
         }
-        json!({ "success": all_ok, "data": rows, "text": texts.join("\n"), "batch": true })
+        let mut reply = json!({ "success": all_ok, "data": rows, "text": texts.join("\n"), "batch": true });
+        if let Some(p) = paused {
+            reply["paused"] = json!(p);
+        }
+        reply
     }
+
+    /// What a field holds now; None when it is gone (the page moved on).
+    fn field_value(&self, target: &str) -> Option<String> {
+        let t = self.active().filter(|t| !t.gone())?;
+        let el = self.element(&t, target).ok()?;
+        let r = self.call_on(&t, &el, FIELD_JS, vec![json!(""), json!(false)], true);
+        self.release(&t, &el);
+        let r = r.ok()?.obj("value").cloned()?;
+        (r.bool("field") == Some(true)).then(|| r.str("value").unwrap_or_default().to_string())
+    }
+}
+
+/// Commands that change the page: in a batch, the next step waits for the page to answer.
+const ACTING: &[&str] = &["click", "dblclick", "hover", "type", "press", "key", "keyboard", "check", "uncheck", "upload", "drag", "scroll", "mouse", "focus", "back", "forward", "find"];
+
+fn is_key(c: &[String], keys: &[&str]) -> bool {
+    matches!(c.first().map(String::as_str), Some("press" | "key")) && c.len() > 1 && keys.contains(&c[1].as_str())
+}
+
+/// The steps from `i` answer an open list: arrow keys (or none), then Enter.
+fn answers_list(cmds: &[Vec<String>], i: usize) -> bool {
+    let mut j = i;
+    while j < cmds.len() && is_key(&cmds[j], &["ArrowDown", "ArrowUp"]) {
+        j += 1;
+    }
+    j < cmds.len() && is_key(&cmds[j], &["Enter"])
 }
 
 pub fn exception_text(ex: &Json) -> String {

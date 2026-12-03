@@ -1,0 +1,8 @@
+<!doctype html><html lang="en"><head><title>Steps</title></head><body>
+<!-- buttons whose page changes a moment after the press: the next step must see the new form -->
+<div id="step"><button id="go">Next</button> <button id="fetchgo">Next (asks the server)</button></div>
+<script>
+  const swap = (id) => { step.innerHTML = `<label>Code <input id="${id}"></label>`; };
+  go.addEventListener('click', () => setTimeout(() => swap('new'), 100));
+  fetchgo.addEventListener('click', () => fetch('/slow?ms=300').then(() => swap('fetched')));
+</script></body></html>

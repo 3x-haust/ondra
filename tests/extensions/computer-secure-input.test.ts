@@ -17,7 +17,8 @@ let secure = false, selected = false, held, filled = false;
 const late = {};
 const tree = () => ({id: "w", role: "AXWindow", children: [
   {id: "f", role: "AXTextField", subrole: "AXSecureTextField", secure: true},
-  {id: "b", role: "AXButton", title: filled ? "Continue" : "Allow", actions: ["AXPress"]}
+  {id: "b", role: "AXButton", title: "Allow", actions: ["AXPress"]},
+  {id: "s", role: "AXStaticText", value: filled ? "Filled" : "Empty"}
 ]});
 for await (const line of createInterface({input: process.stdin})) {
   const req = JSON.parse(line);
@@ -95,7 +96,7 @@ describe("computer secure input", () => {
     expect(confirm).toHaveBeenCalledWith("보안 동작을 허용할까요?", "Agent · Permission · fill-secret · LOGIN_SECRET", {signal: undefined, timeout: 600_000});
     expect(result.content[0].text).toContain("password replacement accepted");
     expect(result.content[0].text).toContain("Login or approval is not yet verified");
-    expect(current.requests().find(r => r.op === "prepare").action).toEqual({kind: "fill-secret", ref: "f", secret: "LOGIN_SECRET"});
+    expect(current.requests().find(r => r.op === "prepare").action).toEqual({kind: "fill-secret", ref: "f", expect: {role: "AXTextField", name: ""}, secret: "LOGIN_SECRET"});
     expect(current.requests().find(r => r.op === "commit-approval")).toEqual({id: "4", op: "commit-approval", approval: "once"});
     expect(JSON.stringify([result, confirm.mock.calls, current.requests()])).not.toContain("q!");
   });

@@ -10,8 +10,9 @@
                                  with a url, opens it first (light), all in one call
   browse do "<cmd>" ["<cmd>" ...] [--read [read options]]
                                  ondra-browser commands in one batch (stops at the first
-                                 failure), wait for the page to settle, then `look` (on the
-                                 same page only what changed), or `read` with --read
+                                 failure, or with ⏸ at a step to check first), wait for the
+                                 page to settle, then `look` (on the same page only what
+                                 changed), or `read` with --read
   browse visuals on|off          on: images, fonts, media, ads and animations come back
                                  (reloads the page); off: blocked again from the next page
   browse shot <file.png> [--full]
@@ -433,19 +434,28 @@ def show_look(st, url, title, lines, full=False, fold=True):
     st["last"] = {"url": url, "lines": lines}
 
 
-def fail(rows, quiet_ok=True):
-    """Print failures (and the output of commands that print something); True if one failed."""
+def fail(rows, quiet_ok=True, total=None):
+    """Print failures, pauses and notes (and the output of commands that print something);
+    True if one failed. `total`: the steps asked for, to say when the batch stopped early."""
     bad = False
     for cmd, ok, res in rows:
+        said = " ".join(cmd)[:120]
         if not ok:
             bad = True
-            print(f"✗ {' '.join(cmd)[:120]}: {res}")
+            print(f"✗ {said}: {res}")
+            continue
+        if isinstance(res, dict) and res.get("note"):
+            print(f"→ {said}: {str(res['note']).removeprefix('→ ')}")
+        if isinstance(res, dict) and res.get("pause"):
+            print(f"⏸ {said}: {res['pause']}")
         elif not quiet_ok and isinstance(res, dict):
             r = {k: v for k, v in res.items() if k not in ("lifecycle", "origin", "targetId")}
             if cmd and cmd[0] == "eval":
                 print(json.dumps(r.get("result"), ensure_ascii=False)[:4000])
             elif cmd and cmd[0] == "get":
                 print(" ".join(str(v) for v in r.values())[:4000])
+    if total and len(rows) < total:
+        print(f"stopped after step {len(rows)} of {total}: the steps after it did not run")
     return bad
 
 
@@ -554,7 +564,7 @@ def cmd_do(argv):
     acted = [r for r in rows if r[0][:2] not in (["network", "route"], ["network", "unroute"]) and r[0][:1] != ["set"]]
     setup_done(st)
     save_state(st)
-    if fail(acted, quiet_ok=False):
+    if fail(acted, quiet_ok=False, total=len(cmds)):
         sys.exit(1)
 
 

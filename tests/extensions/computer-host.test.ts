@@ -146,6 +146,37 @@ process.stdin.on("data", c => {
   });
 });
 
+describe("a cancelled request", () => {
+  it("tells the helper, which stops waiting and answers it at once, so the next request is not held up", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "cuhost-cancel-"));
+    const path = join(dir, "h.mjs");
+    // answers a slow request only when it is cancelled (or after 5 s)
+    writeFileSync(path, `
+let buf = "", slow;
+const answer = (id, result) => process.stdout.write(JSON.stringify({ version: 1, id, ok: true, result }) + "\\n");
+process.stdin.setEncoding("utf8");
+process.stdin.on("data", c => { buf += c; let nl;
+  while ((nl = buf.indexOf("\\n")) >= 0) { const line = buf.slice(0, nl); buf = buf.slice(nl + 1); if (!line.trim()) continue;
+    const req = JSON.parse(line);
+    if (req.op === "cancel") { if (slow && req.target === slow.id) { clearTimeout(slow.t); answer(slow.id, { changed: false }); slow = undefined; } continue; }
+    if (req.op === "changes") { const id = req.id; slow = { id, t: setTimeout(() => answer(id, { changed: false }), 5000) }; continue; }
+    answer(req.id, { echoed: req.op });
+  }
+});
+`);
+    const helper = new ComputerHostHelper(process.execPath, [path]);
+    helper.start();
+    const controller = new AbortController();
+    const t0 = Date.now();
+    const waiting = helper.request("changes", { pid: 1, ms: 2000 }, controller.signal);
+    setTimeout(() => controller.abort(), 50);
+    await expect(waiting).rejects.toThrow("Aborted");
+    await vi.waitFor(async () => { expect((await helper.request("frontmost")).echoed).toBe("frontmost"); }, { timeout: 2000, interval: 20 });
+    expect(Date.now() - t0).toBeLessThan(2000);
+    helper.stop();
+  });
+});
+
 describe("ComputerHostSession actions", () => {
   // A fake helper that records each act request and answers with a tree whose
   // report text changes only when the request asks it to (changes: true).
@@ -203,7 +234,7 @@ process.stdin.on("data", c => {
     expect(same.action.effect).toBe("no_change");
     expect(acts(log)).toEqual([
       { kind: "drag", from: { x: 40, y: 100 }, to: { x: 300, y: 220 } },
-      { kind: "drag", from: { ref: "e2" }, to: { ref: "e3" } },
+      { kind: "drag", from: { ref: "e2", expect: { role: "AXGroup", name: "pad" } }, to: { ref: "e3", expect: { role: "AXGroup", name: "bin" } } },
     ]);
     await session.stop();
   });
@@ -221,7 +252,7 @@ process.stdin.on("data", c => {
     await expect(session.act({ kind: "scroll", ref: 3, direction: "down" })).resolves.toBeDefined();
     expect(acts(log)).toEqual([
       { kind: "drag", from: { x: 1, y: 2 }, to: { x: 3, y: 4 } },
-      { kind: "scroll", ref: "e2", direction: "down", amount: 3 },
+      { kind: "scroll", ref: "e2", expect: { role: "AXGroup", name: "pad" }, direction: "down", amount: 3 },
     ]);
     await session.stop();
   });
@@ -303,7 +334,9 @@ process.stdin.on("data", c => {
     expect(r.action).toMatchObject({ via: "menu", raisedOverUser: true, orderRestored: true });
     await expect(session.act({ kind: "menu", path: [] })).rejects.toThrow("menu needs path");
     await expect(session.act({ kind: "menu", path: ["a", "b", "c", "d", "e", "f", "g"] })).rejects.toThrow("menu needs path");
-    expect(acts(log)).toEqual([{ kind: "menu", path: ["Sheet", "Navigate", "To Next Sheet"] }]);
+    // a ⌘ chord, which the helper may run as its menu item, names the window too
+    await session.act({ kind: "press", key: "s", modifiers: ["cmd"] });
+    expect(acts(log)).toEqual([{ kind: "menu", path: ["Sheet", "Navigate", "To Next Sheet"], window: "w" }, { kind: "press", key: "s", modifiers: ["cmd"], window: "w" }]);
     await session.stop();
   });
 });
@@ -463,14 +496,18 @@ process.stdin.on("data", c => { buf += c; let nl;
 
   it("opens a chat, waits for its field, types, sends and waits for the message, in one call", async () => {
     const { session, log } = await open();
+    const confirm = vi.fn(async () => true);
     const r = await session.steps([
       { kind: "click", find: "행동대장들" },
       { kind: "wait", for: "전송" },
       { kind: "set-value", find: "메시지", value: "지금 감" },
       { kind: "click", find: "전송" },
       { kind: "wait", for: "지금 감" },
-    ]) as Record<string, any>;
+    ], undefined, confirm) as Record<string, any>;
     expect(r.failed).toBeUndefined();
+    // the send waited for the user's yes, on a card naming the button and the words that go
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(confirm.mock.calls[0]).toEqual(["Chat · Chat: 「전송」 누르기\n보낼 글: “지금 감” (then: wait)", undefined, "보내거나 결제할까요?"]);
     // the row itself is clicked (not the text in it), the field and the button found once they appeared
     expect(readFileSync(log, "utf8").trim().split("\n").map((l) => JSON.parse(l)).map((a) => [a.kind, a.ref])).toEqual([["press-action", "r1"], ["set-value", "in"], ["press-action", "send"]]);
     expect(r.steps.filter((s: any) => s.kind === "wait").map((s: any) => s.wait.for)).toEqual(["전송", "지금 감"]);
@@ -498,5 +535,137 @@ process.stdin.on("data", c => { buf += c; let nl;
     expect(r.steps[0]).toMatchObject({ kind: "wait", wait: { paused: true } });
     expect(Date.now() - t0).toBeGreaterThanOrEqual(350);
     await session.stop();
+  });
+});
+
+describe("a ref names the element the model saw", () => {
+  const list = (first: string): HostNode => ({ id: "w", role: "AXWindow", children: [
+    { id: "r1", role: "AXRow", children: [{ id: "r1t", role: "AXStaticText", value: first }] },
+    { id: "b", role: "AXButton", title: "Delete", actions: ["AXPress"] },
+  ] });
+
+  it("sends how the element looked, and refuses a ref whose element now shows something else", () => {
+    const obs = new HostObservation();
+    obs.accept(list("엄마"), true);
+    expect(obs.expect(2)).toEqual({ role: "AXRow", name: "엄마" });
+    expect(obs.expect(4)).toEqual({ role: "AXButton", name: "Delete" });
+    // a re-read the model has not seen: the reused row now shows another chat
+    obs.accept(list("회사 단톡"), { show: false });
+    expect(() => obs.expect(2)).toThrow(/^REF_CHANGED: \[2\] was row “엄마” when you saw it and is row “회사 단톡” now/);
+    expect(obs.expect(4)).toEqual({ role: "AXButton", name: "Delete" });
+    // found by name just now: what is there now is what was meant
+    expect(obs.expect(2, true)).toEqual({ role: "AXRow", name: "회사 단톡" });
+    // once shown, the new look is what the model saw
+    obs.accept(list("회사 단톡"), false);
+    expect(obs.expect(2)).toEqual({ role: "AXRow", name: "회사 단톡" });
+  });
+
+  it("a batch stops at a step whose ref moved under it, before it is sent", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "cuhost-moved-"));
+    const path = join(dir, "h.mjs"), log = join(dir, "acts.jsonl");
+    writeFileSync(path, `
+import { appendFileSync } from "node:fs";
+const env = { frontmostApp: "a", frontmostPid: 1, frontmostWindowId: 5, mouse: { x: 1, y: 2 } };
+let rows = ["엄마", "아빠"], buf = "";
+const tree = () => ({ id: "w", role: "AXWindow", children: [
+  ...rows.map((r, i) => ({ id: "r" + i, role: "AXRow", children: [{ id: "t" + i, role: "AXStaticText", value: r }] })),
+  { id: "new", role: "AXButton", title: "New chat", actions: ["AXPress"] } ] });
+process.stdin.setEncoding("utf8");
+process.stdin.on("data", c => { buf += c; let nl;
+  while ((nl = buf.indexOf("\\n")) >= 0) { const line = buf.slice(0, nl); buf = buf.slice(nl + 1); if (!line.trim()) continue;
+    const req = JSON.parse(line); let result = { env };
+    if (req.op === "launch") result = { pid: 42, env, backgroundPreserved: true };
+    if (req.op === "observe") result = { tree: tree(), env };
+    if (req.op === "act") {
+      appendFileSync(${JSON.stringify(log)}, JSON.stringify(req.action) + "\\n");
+      // a new chat goes on top, and the app's (structural) ids stay with the places
+      if (req.action.ref === "new") rows = ["새 대화", ...rows];
+      result = { tree: tree(), env, backgroundPreserved: true, via: "ax" };
+    }
+    process.stdout.write(JSON.stringify({ version: 1, id: req.id, ok: true, result }) + "\\n");
+  }
+});
+`);
+    const helper = new ComputerHostHelper(process.execPath, [path]);
+    helper.start();
+    const session = new ComputerHostSession(helper);
+    await session.start("Chat");
+    const r = await session.steps([{ kind: "click", ref: 6 }, { kind: "click", ref: 2 }, { kind: "click", ref: 4 }]) as Record<string, any>;
+    expect(r).toMatchObject({ failed: { step: 2 }, skipped: 1 });
+    expect(r.failed.error).toMatch(/^REF_CHANGED: \[2\] was row “엄마” when you saw it and is row “새 대화” now/);
+    const sent = readFileSync(log, "utf8").trim().split("\n").map((l) => JSON.parse(l));
+    expect(sent).toEqual([{ kind: "press-action", ref: "new", expect: { role: "AXButton", name: "New chat" }, action: "AXPress", fallbackClick: true, count: 1, button: "left" }]);
+    // by name it finds the one it means, wherever it moved
+    const again = await session.steps([{ kind: "click", find: "엄마" }]) as Record<string, any>;
+    expect(again.failed).toBeUndefined();
+    expect(JSON.parse(readFileSync(log, "utf8").trim().split("\n").at(-1)!)).toMatchObject({ ref: "r1", expect: { role: "AXRow", name: "엄마" } });
+    await session.stop();
+  });
+});
+
+describe("windows an action brought up", () => {
+  function sheetHelper(): { path: string; log: string } {
+    const dir = mkdtempSync(join(tmpdir(), "cuhost-sheet-"));
+    const path = join(dir, "h.mjs"), log = join(dir, "acts.jsonl");
+    writeFileSync(path, `
+import { appendFileSync } from "node:fs";
+const env = { frontmostApp: "a", frontmostPid: 1, frontmostWindowId: 5, mouse: { x: 1, y: 2 } };
+let sheet = false, buf = "";
+const tree = () => ({ id: "w", role: "AXWindow", title: "Doc", children: [
+  { id: "close", role: "AXButton", title: "Close", actions: ["AXPress"] },
+  { id: "title", role: "AXTextField", title: "Title", value: "", settable: true },
+  ...(sheet ? [{ id: "sh", role: "AXSheet", children: [
+    { id: "save", role: "AXButton", title: "Save", actions: ["AXPress"] }, { id: "dont", role: "AXButton", title: "Don't Save", actions: ["AXPress"] } ] }] : []) ] });
+process.stdin.setEncoding("utf8");
+process.stdin.on("data", c => { buf += c; let nl;
+  while ((nl = buf.indexOf("\\n")) >= 0) { const line = buf.slice(0, nl); buf = buf.slice(nl + 1); if (!line.trim()) continue;
+    const req = JSON.parse(line); let result = { env };
+    if (req.op === "launch") result = { pid: 42, env, backgroundPreserved: true };
+    if (req.op === "observe") result = { tree: tree(), env };
+    if (req.op === "act") {
+      appendFileSync(${JSON.stringify(log)}, JSON.stringify(req.action) + "\\n");
+      const opens = req.action.ref === "close" && !sheet;
+      if (opens) sheet = true;
+      if (req.action.ref === "dont") sheet = false;
+      result = { tree: tree(), env, backgroundPreserved: true, via: "ax",
+        ...(opens ? { openedWindows: [{ kind: "sheet", title: "Save changes?", buttons: ["Save", "Don't Save"] }] } : {}) };
+    }
+    process.stdout.write(JSON.stringify({ version: 1, id: req.id, ok: true, result }) + "\\n");
+  }
+});
+`);
+    return { path, log };
+  }
+
+  it("names it with its buttons, and stops the steps that named elements of the screen before it", async () => {
+    const { path, log } = sheetHelper();
+    const helper = new ComputerHostHelper(process.execPath, [path]);
+    helper.start();
+    const session = new ComputerHostSession(helper);
+    await session.start("Doc");
+    const r = await session.steps([{ kind: "click", ref: 2 }, { kind: "set-value", ref: 3, value: "x" }]) as Record<string, any>;
+    expect(r.steps[0].action.opened).toEqual([{ kind: "sheet", title: "Save changes?", buttons: ["Save", "Don't Save"] }]);
+    expect(r).toMatchObject({ halted: { step: 1 }, skipped: 1 });
+    expect(r.halted.why).toBe("a sheet “Save changes?” came up, and the steps after it named elements of the screen before it");
+    expect(r.observation.text).toContain('button "Don\'t Save"');
+    expect(readFileSync(log, "utf8").trim().split("\n").map((l) => JSON.parse(l).ref)).toEqual(["close"]);
+    // steps that find by name read the screen as it is: they go on
+    await session.steps([{ kind: "click", find: "Don't Save" }]);
+    const on = await session.steps([{ kind: "click", ref: 2 }, { kind: "click", find: "Don't Save" }]) as Record<string, any>;
+    expect(on.halted).toBeUndefined();
+    expect(on.failed).toBeUndefined();
+    await session.stop();
+  });
+});
+
+describe("tooltips", () => {
+  it("are shown as the element's tip, and find an icon button by them", () => {
+    const obs = new HostObservation();
+    const out = obs.accept({ id: "w", role: "AXWindow", children: [
+      { id: "trash", role: "AXButton", desc: "trash", help: "Delete everything", actions: ["AXPress"] },
+      { id: "ins", role: "AXButton", title: "Insert Row", help: "Adds a row at the top", actions: ["AXPress"] },
+    ] }, true);
+    expect(out.text).toBe('[1] window\n  [2] button "trash" tip "Delete everything"\n  [3] button "Insert Row" tip "Adds a row at the top"');
+    expect(obs.locate("delete everything")).toEqual({ id: "trash", tied: [] });
   });
 });

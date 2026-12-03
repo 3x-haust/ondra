@@ -1,0 +1,30 @@
+<!doctype html><html lang="en"><head><title>Hover and shadow</title>
+<style>
+  html { scroll-behavior: smooth }
+  .card { position: relative; width: 300px; padding: 20px; border: 1px solid #999 }
+  .card button { width: 260px; height: 40px }
+  .quick { position: absolute; left: 100px; top: 20px; width: 100px; height: 40px; background: #333; color: #fff }
+  .tall { height: 3000px }
+</style></head><body>
+<!-- a card that draws a "Quick view" layer over the middle of its button on hover -->
+<div class="card" id="card"><button id="add">Add</button></div>
+<!-- a button inside an open shadow root -->
+<x-panel id="panel"></x-panel>
+<div class="tall"></div>
+<!-- far down a smooth-scrolling page -->
+<button id="down">Far button</button>
+<div class="tall"></div>
+<script>
+  window.hits = { add: 0, quick: 0, inner: 0, down: 0 };
+  add.addEventListener('click', () => hits.add++);
+  down.addEventListener('click', () => hits.down++);
+  card.addEventListener('mouseenter', () => {
+    if (card.querySelector('.quick')) return;
+    const q = document.createElement('div'); q.className = 'quick'; q.textContent = 'Quick view';
+    q.addEventListener('click', () => hits.quick++);
+    card.appendChild(q);
+  });
+  customElements.define('x-panel', class extends HTMLElement {
+    constructor() { super(); const s = this.attachShadow({ mode: 'open' }); s.innerHTML = '<p>Inside <button id="inner">Shadow button</button></p>'; s.getElementById('inner').addEventListener('click', () => hits.inner++); }
+  });
+</script></body></html>

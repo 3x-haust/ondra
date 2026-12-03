@@ -59,7 +59,7 @@ extension Daemon {
             guard let url = a.pos.first else { throw BrowserError("usage: open <url>") }
             let t = try tab()
             let info = try navigate(t, url, waitUntil: a["wait-until"] ?? "load", timeoutMs: a.ms("timeout", 25000))
-            return Outcome(info, "✓ \(info.str("title") ?? "")\n  \(info.str("url") ?? "")")
+            return said(info, "✓ \(info.str("title") ?? "")\n  \(info.str("url") ?? "")", note: info.str("note"), pause: nil)
         case "back", "forward":
             let t = try tab()
             let h = try cdp.call("Page.getNavigationHistory", session: t.sessionId)
@@ -128,8 +128,8 @@ extension Daemon {
             let t = try tab()
             let el = try element(t, sel)
             defer { release(t, el) }
-            try act(t, el, cmd, a)
-            return Outcome()
+            let (note, pause) = try act(t, el, cmd, a, target: sel)
+            return said(note: note, pause: pause)
         case "fill", "type":
             guard a.pos.count >= 1 else { throw BrowserError("usage: \(cmd) <selector|@ref> <text>") }
             let t = try tab()
@@ -137,7 +137,8 @@ extension Daemon {
             defer { release(t, el) }
             let text = a.pos.dropFirst().joined(separator: " ")
             try guardPassword(t, el)
-            if cmd == "fill" { try fill(t, el, text) } else { try focus(t, el); try typeKeys(t, text) }
+            if cmd == "fill" { return try fillChecked(t, el, text, target: a.pos[0]) }
+            try focus(t, el); try typeKeys(t, text)
             return Outcome()
         case "press", "key":
             guard let k = a.pos.first else { throw BrowserError("usage: press <key>") }
@@ -162,23 +163,8 @@ extension Daemon {
             let t = try tab()
             let el = try element(t, a.pos[0])
             defer { release(t, el) }
-            let r = try callOn(t, el, """
-            function(vals) {
-              const s = this.tagName === 'SELECT' ? this : this.querySelector('select');
-              if (!s) throw new Error('not a <select>');
-              const picked = [];
-              for (const o of s.options) {
-                const hit = vals.some(v => o.value === v || o.label.trim() === v || o.textContent.trim() === v);
-                if (hit && (s.multiple || !picked.length)) { o.selected = true; picked.push(o.value); } else if (s.multiple) o.selected = false;
-              }
-              if (!picked.length) throw new Error('no option matches ' + vals.join(', '));
-              if (!s.multiple) s.value = picked[0];
-              s.dispatchEvent(new Event('input', { bubbles: true }));
-              s.dispatchEvent(new Event('change', { bubbles: true }));
-              return picked;
-            }
-            """, [Array(a.pos.dropFirst())])
-            return Outcome(["selected": r["value"] ?? []])
+            let p = try pick(t, el, Array(a.pos.dropFirst()), target: a.pos[0])
+            return said(["selected": p.values], "✓ selected \(p.names)", note: nil, pause: p.pause)
         case "upload":
             guard a.pos.count >= 2 else { throw BrowserError("usage: upload <selector|@ref> <files...>") }
             let t = try tab()
@@ -327,6 +313,18 @@ extension Daemon {
 
         case "tab", "tabs":
             return try tabCommand(a)
+        case "dialog":
+            // dialogs are answered as they open; this sets the answer for the next confirm or prompt
+            switch a.pos.first {
+            case "accept":
+                let text = a.pos.count > 1 ? a.pos.dropFirst().joined(separator: " ") : nil
+                lock.withLock { dialogAnswer = (true, text) }
+                return Outcome(["next": "accept"], "✓ the next confirm or prompt is answered OK")
+            case "dismiss":
+                lock.withLock { dialogAnswer = (false, nil) }
+                return Outcome(["next": "dismiss"], "✓ the next confirm or prompt is answered Cancel")
+            default: throw BrowserError("usage: dialog accept [prompt text] | dialog dismiss")
+            }
         case "record":
             return try record(a, req)
         case "stream":
@@ -380,39 +378,139 @@ extension Daemon {
         tab.with { tab.mouse = (x, y) }
     }
 
-    func click(_ tab: Tab, _ el: String, count: Int = 1) throws {
-        let (x, y) = try point(tab, el)
-        try mouse(tab, "mouseMoved", x, y)
-        for i in 1...count {
-            try mouse(tab, "mousePressed", x, y, button: "left", clicks: i)
-            try mouse(tab, "mouseReleased", x, y, button: "left", clicks: i)
+    /// Where `locateJS` says a press on the element lands (page coordinates), or why it can't.
+    struct Spot {
+        var x = 0.0, y = 0.0
+        /// a hidden checkbox or radio pressed on its face: whether it was checked before
+        var checked: Bool?
+        /// an open menu's catcher over the window: its name
+        var menu: String?
+        var option = false
+    }
+
+    func locate(_ tab: Tab, _ el: String, _ target: String, stay: Bool = false) throws -> Spot {
+        let r = try callOn(tab, el, locateJS, [["stay": stay]])["value"] as? JSON ?? [:]
+        if r.bool("gone") == true { throw BrowserError("\(target) was replaced by the page before it could be pressed; take a fresh snapshot") }
+        if r.bool("option") == true { var s = Spot(); s.option = true; return s }
+        if let c = r.obj("catcher") { return Spot(x: c.dbl("x") ?? 0, y: c.dbl("y") ?? 0, menu: c.str("menu") ?? "") }
+        if r.bool("none") == true { throw BrowserError("Element is not visible (it has no size on screen)") }
+        if let c = r.obj("cover") { throw BrowserError(coverMessage(c, target)) }
+        // in a frame of another site the page can't say where its frame sits: the old way
+        if r.bool("crossFrame") == true { let (x, y) = try point(tab, el); return Spot(x: x, y: y) }
+        return Spot(x: r.dbl("x") ?? 0, y: r.dbl("y") ?? 0, checked: r.bool("checked"))
+    }
+
+    func coverMessage(_ c: JSON, _ target: String) -> String {
+        guard c.bool("page") == true else {
+            return "\(target) is covered by \(c.str("what") ?? "another element") where it shows: act on that first (close it, press Escape, or scroll it away), not \(target) again"
         }
+        var what = c.str("what") ?? "a layer"
+        if let d = c.obj("dialog") {
+            what = "dialog \"\(d.str("name") ?? "")\""
+            let buttons = (d.arr("buttons") as? [String] ?? []).map { "\"\($0)\"" }
+            if !buttons.isEmpty { what += " (buttons: \(buttons.joined(separator: ", ")))" }
+        }
+        return "\(target) is behind a layer over the whole page: \(what). That is the next thing to act on (one of its buttons, Escape, or its close button); don't click \(target) again until it is gone"
+    }
+
+    /// Press the element where it shows: `count` clicks, or with 0 only the mouse over it.
+    /// A note for the reply when something else was pressed first, and a pause when the press
+    /// may not have done what it should (a hidden box that stayed as it was).
+    @discardableResult
+    func click(_ tab: Tab, _ el: String, count: Int = 1, target: String = "the element", watch: Bool = true) throws -> (note: String?, pause: String?) {
+        var spot = try locate(tab, el, target)
+        var note: String?
+        if let menu = spot.menu {
+            // a native menu's catcher: pressing it only closes the menu, then the element is free
+            try mouse(tab, "mouseMoved", spot.x, spot.y)
+            try mouse(tab, "mousePressed", spot.x, spot.y, button: "left", clicks: 1)
+            try mouse(tab, "mouseReleased", spot.x, spot.y, button: "left", clicks: 1)
+            note = "closed the open menu \"\(menu)\" first"
+            sleepMs(100)
+            spot = try locate(tab, el, target)
+            if spot.menu != nil { throw BrowserError("\(target) is behind an open menu that did not close: press Escape first") }
+        }
+        if spot.option {
+            // an <option> of a closed list has no box: a click on it is a pick
+            let p = try pick(tab, el, [], target: target)
+            return (p.pause == nil ? "picked \(p.names) in its list" : nil, p.pause)
+        }
+        try mouse(tab, "mouseMoved", spot.x, spot.y)
+        if count == 0 { return (note, nil) }
+        // some pages draw a layer on hover: look again before pressing
+        sleepMs(80)
+        let again = try locate(tab, el, target, stay: true)
+        if again.menu == nil && !again.option && (abs(again.x - spot.x) >= 1 || abs(again.y - spot.y) >= 1) {
+            spot.x = again.x; spot.y = again.y
+            try mouse(tab, "mouseMoved", spot.x, spot.y)
+        }
+        for i in 1...count {
+            try mouse(tab, "mousePressed", spot.x, spot.y, button: "left", clicks: i)
+            try mouse(tab, "mouseReleased", spot.x, spot.y, button: "left", clicks: i)
+        }
+        guard watch, let was = spot.checked else { return (note, nil) }
+        // a hidden box pressed on its face: it should change (a second press could undo a slow one)
+        let until = nowMs() + 1000
+        repeat {
+            sleepMs(100)
+            let now = (try? callOn(tab, el, "function(){return this.isConnected ? this.checked : null}"))?["value"]
+            if let b = now as? Bool, b != was { return (note, nil) }
+            if !(now is Bool) { return (note, "pressed \(target); the page rebuilt it: take a fresh snapshot") }
+        } while nowMs() < until
+        return (note, "pressed \(target), but the box is still \(was ? "on" : "off") (slow, or its drawing is not wired to it): look before going on")
+    }
+
+    /// Pick options of a native <select> (see `pickJS`), let the page answer, and read the
+    /// list back: the page may put another choice there (an error), or rebuild the list or
+    /// load again (a pause: neither done nor failed). No values: the <option> itself.
+    func pick(_ tab: Tab, _ el: String, _ vals: [String], target: String) throws -> (names: String, values: [Any], pause: String?) {
+        let since = mark(tab)
+        let want = try callOn(tab, el, pickJS, [vals])["value"] as? [JSON] ?? []
+        let names = want.map { "\"\($0.str("text") ?? "")\"" }.joined(separator: ", ")
+        let values: [Any] = want.map { $0.str("value") ?? "" }
+        settle(tab, since: since)
+        let back = (try? callOn(tab, el, pickedJS))?["value"] as? JSON
+        guard let back, back.bool("gone") != true, let now = back.arr("now") as? [JSON] else {
+            return (names, values, "picked \(names) in \(target); then the page rebuilt the list or loaded again: take a fresh snapshot")
+        }
+        if now.map({ $0.str("value") ?? "" }) != want.map({ $0.str("value") ?? "" }) {
+            let holds = now.map { "\"\($0.str("text") ?? "")\"" }.joined(separator: ", ")
+            throw BrowserError("picked \(names) in \(target), but it now holds \(holds.isEmpty ? "nothing" : holds): the page put another choice there")
+        }
+        return (names, values, nil)
+    }
+
+    /// A command's outcome with a note or a pause (`batch` stops after a pause).
+    func said(_ data: JSON = [:], _ text: String = "✓ Done", note: String?, pause: String?) -> Outcome {
+        var d = data, t = text
+        if let note { d["note"] = note; t += "\n→ \(note)" }
+        if let pause { d["pause"] = pause; t = "⏸ \(pause)" }
+        return Outcome(d, t)
     }
 
     func focus(_ tab: Tab, _ el: String) throws {
         _ = try callOn(tab, el, "function(){ this.scrollIntoView({block:'center', inline:'nearest'}); this.focus(); }")
     }
 
-    func act(_ tab: Tab, _ el: String, _ cmd: String, _ a: Args) throws {
+    func act(_ tab: Tab, _ el: String, _ cmd: String, _ a: Args, target: String = "the element") throws -> (note: String?, pause: String?) {
         switch cmd {
-        case "click": try click(tab, el, count: 1)
-        case "dblclick": try click(tab, el, count: 2)
-        case "hover":
-            let (x, y) = try point(tab, el)
-            try mouse(tab, "mouseMoved", x, y)
+        case "click": return try click(tab, el, count: 1, target: target)
+        case "dblclick": return try click(tab, el, count: 2, target: target)
+        case "hover": return try click(tab, el, count: 0, target: target)
         case "focus": try focus(tab, el)
         case "scrollintoview", "scrollIntoView":
             _ = try callOn(tab, el, "function(){ this.scrollIntoView({block:'center', inline:'nearest'}) }")
         case "check", "uncheck":
             let checked = { (try self.callOn(tab, el, "function(){return !!(this.checked || this.getAttribute('aria-checked')==='true' || (this.querySelector&&this.querySelector('input:checked')))}"))["value"] as? Bool ?? false }
             if try checked() != (cmd == "check") {
-                try click(tab, el)
+                try click(tab, el, target: target, watch: false)
                 if try checked() != (cmd == "check") {
                     _ = try callOn(tab, el, "function(){ (this.matches('input')?this:this.querySelector('input')||this).click() }")
                 }
             }
         default: break
         }
+        return (nil, nil)
     }
 
     /// No typing into a password field: sign-in goes through `auth login`.
@@ -421,7 +519,8 @@ extension Daemon {
         if pw { throw BrowserError("That is a password field: sign in with `ondra-browser auth login <site> --credential-provider keychain --no-navigate --url <login page>`") }
     }
 
-    func fill(_ tab: Tab, _ el: String, _ text: String) throws {
+    /// Type the text in the way a person would: focus, select what is there, insert.
+    func typeIn(_ tab: Tab, _ el: String, _ text: String) throws {
         try focus(tab, el)
         // clear what is there the way a person would (select all, delete), so frameworks see it
         _ = try callOn(tab, el, """
@@ -433,17 +532,53 @@ extension Daemon {
         try cdp.call("Input.dispatchKeyEvent", ["type": "keyDown", "key": "Backspace", "code": "Backspace", "windowsVirtualKeyCode": 8], session: tab.sessionId)
         try cdp.call("Input.dispatchKeyEvent", ["type": "keyUp", "key": "Backspace", "code": "Backspace", "windowsVirtualKeyCode": 8], session: tab.sessionId)
         if !text.isEmpty { try cdp.call("Input.insertText", ["text": text], session: tab.sessionId) }
-        // a field that kept its old value (a script resets it): set it and say so to the page
-        _ = try callOn(tab, el, """
-        function(v) {
-          if (this.isContentEditable || !('value' in this) || this.value === v) return;
-          const proto = this.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
-          const set = Object.getOwnPropertyDescriptor(proto, 'value')?.set;
-          set ? set.call(this, v) : (this.value = v);
-          this.dispatchEvent(new Event('input', { bubbles: true }));
-          this.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+
+    /// Type the text in; a field that did not take the keys (a script resets it) gets it
+    /// through its own setter, and the page is told.
+    func fill(_ tab: Tab, _ el: String, _ text: String) throws {
+        try typeIn(tab, el, text)
+        if (try callOn(tab, el, fieldJS, [text, false])["value"] as? JSON)?.str("verdict") == "bad" {
+            _ = try callOn(tab, el, fieldJS, [text, true])
         }
-        """, [text])
+    }
+
+    /// `fill`: type the text in, then read back what the field holds (see `fieldJS`), and again
+    /// once the page has settled. The reply says what it reads; a field that rewrote the text,
+    /// or opened a list to pick from, pauses; one that did not take it is an error.
+    func fillChecked(_ tab: Tab, _ el: String, _ text: String, target: String) throws -> Outcome {
+        let since = mark(tab)
+        try typeIn(tab, el, text)
+        let read = { (set: Bool) throws -> JSON in try self.callOn(tab, el, fieldJS, [text, set])["value"] as? JSON ?? [:] }
+        let shown = { (r: JSON) -> String in
+            let v = r.str("value") ?? ""
+            return r.bool("password") == true ? String(repeating: "•", count: v.count) : clip(v, 200)
+        }
+        var r = try read(false)
+        if r.bool("gone") == true { return said(note: nil, pause: "the page rebuilt \(target) while it was typed into: take a fresh snapshot") }
+        guard r.bool("field") == true else {
+            throw BrowserError("\(target) is not a text field (\(r.str("what") ?? "")); the text did not go in. It shows \"\(r.str("shows") ?? "")\". Click the editor in it, then press the keys (keyboard type …)")
+        }
+        // the keys did not take: put the text in with the field's own setter
+        if r.str("verdict") == "bad" && r.bool("locked") != true { r = try read(true) }
+        if r.str("verdict") == "bad" {
+            throw BrowserError("\(target) did not take the text: it reads \"\(shown(r))\". Read-only or a custom editor: click it, then press the keys")
+        }
+        settle(tab, since: since)
+        guard let again = try? read(false), again.bool("gone") != true, again.bool("field") == true else {
+            return said(note: nil, pause: "typed into \(target); then the page rebuilt it or loaded again: take a fresh snapshot")
+        }
+        let v = shown(again)
+        if again.str("value") != r.str("value") && again.str("verdict") == "bad" {
+            throw BrowserError("typed into \(target), but after settling it reads \"\(v)\": the page put another value there")
+        }
+        if again.str("verdict") == "unsure" {
+            return said(["value": v], note: nil, pause: "typed \"\(text)\" into \(target) and the field rewrote it: it reads \"\(v)\"; check it before going on")
+        }
+        if again.bool("list") == true {
+            return said(["value": v, "pick": true], note: nil, pause: "typed into \(target) (it reads \"\(v)\") and a list of choices is open under it: pick one (click it, or ArrowDown then Enter)")
+        }
+        return Outcome(["value": v], "✓ typed into \(target); it now reads \"\(v)\"")
     }
 
     func keyEvent(_ tab: Tab, _ type: String, _ def: KeyDef, _ mods: Int, text: String? = nil, commands: [String] = []) throws {
@@ -638,8 +773,9 @@ extension Daemon {
         defer { release(t, el) }
         switch action {
         case "click", "dblclick", "hover", "focus", "check", "uncheck", "scrollintoview":
-            try act(t, el, action, a)
-        case "fill": try guardPassword(t, el); try fill(t, el, text)
+            let (note, pause) = try act(t, el, action, a, target: "find \(how) \(value)")
+            return said(note: note, pause: pause)
+        case "fill": try guardPassword(t, el); return try fillChecked(t, el, text, target: "find \(how) \(value)")
         case "type": try guardPassword(t, el); try focus(t, el); try typeKeys(t, text)
         case "text":
             let s = try callOn(t, el, "function(){return (this.innerText ?? this.textContent ?? '').trim()}")["value"] as? String ?? ""

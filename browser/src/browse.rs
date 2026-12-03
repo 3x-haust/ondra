@@ -20,8 +20,9 @@ const DOC: &str = r#"browse: drive this job's browser tab in few, small, fast st
                                  with a url, opens it first (light), all in one call
   browse do "<cmd>" ["<cmd>" ...] [--read [read options]]
                                  ondra-browser commands in one batch (stops at the first
-                                 failure), wait for the page to settle, then `look` (on the
-                                 same page only what changed), or `read` with --read
+                                 failure, or with ⏸ at a step to check first), wait for the
+                                 page to settle, then `look` (on the same page only what
+                                 changed), or `read` with --read
   browse visuals on|off          on: images, fonts, media, ads and animations come back
                                  (reloads the page); off: blocked again from the next page
   browse shot <file.png> [--full]
@@ -927,13 +928,23 @@ fn take(s: &str, n: usize) -> String {
     s.chars().take(n).collect()
 }
 
-/// Print failures (and the output of commands that print something); true if one failed.
-fn fail(rows: &[Row], quiet_ok: bool) -> bool {
+/// Print failures, pauses and notes (and the output of commands that print something); true if
+/// one failed. `total`: the steps asked for, to say when the batch stopped early.
+fn fail(rows: &[Row], quiet_ok: bool, total: Option<usize>) -> bool {
     let mut bad = false;
     for (c, ok, res) in rows {
+        let said = take(&c.join(" "), 120);
         if !ok {
             bad = true;
-            println!("✗ {}: {}", take(&c.join(" "), 120), py_str(res));
+            println!("✗ {said}: {}", py_str(res));
+            continue;
+        }
+        if let Some(n) = res.get("note").filter(|n| truthy(n)) {
+            let n = py_str(n);
+            println!("→ {said}: {}", n.strip_prefix("→ ").unwrap_or(&n));
+        }
+        if let Some(p) = res.get("pause").filter(|p| truthy(p)) {
+            println!("⏸ {said}: {}", py_str(p));
         } else if !quiet_ok {
             if let Some(o) = res.as_object() {
                 let r: Map<String, Value> = o.iter().filter(|(k, _)| !["lifecycle", "origin", "targetId"].contains(&k.as_str())).map(|(k, v)| (k.clone(), v.clone())).collect();
@@ -944,6 +955,9 @@ fn fail(rows: &[Row], quiet_ok: bool) -> bool {
                 }
             }
         }
+    }
+    if let Some(total) = total.filter(|t| *t > 0 && rows.len() < *t) {
+        println!("stopped after step {} of {total}: the steps after it did not run", rows.len());
     }
     bad
 }
@@ -1056,7 +1070,7 @@ fn cmd_open(argv: &[String]) {
     let (rows, shown) = settled_look(&mut st, &pre, false, true, None);
     setup_done(&mut st);
     save_state(&st);
-    if fail(&opens(&rows), true) || !shown {
+    if fail(&opens(&rows), true, None) || !shown {
         std::process::exit(1);
     }
 }
@@ -1085,7 +1099,7 @@ fn cmd_look(argv: &[String]) {
         snap.push("-u".into());
     }
     let rows = batch(&[cmd(&["get", "title"]), cmd(&["get", "url"]), snap], true);
-    if fail(&rows, true) {
+    if fail(&rows, true, None) {
         std::process::exit(1);
     }
     let (url, title) = (field_str(&rows[1], "url"), field_str(&rows[0], "title"));
@@ -1141,7 +1155,7 @@ fn cmd_do(argv: &[String]) {
         .collect();
     setup_done(&mut st);
     save_state(&st);
-    if fail(&acted, false) {
+    if fail(&acted, false, Some(cmds.len())) {
         std::process::exit(1);
     }
 }
@@ -1206,13 +1220,13 @@ fn cmd_read(argv: &[String]) {
         let (rows, shown) = settled_look(&mut st, &pre, false, false, Some(&o));
         setup_done(&mut st);
         save_state(&st);
-        if fail(&opens(&rows), true) || !shown {
+        if fail(&opens(&rows), true, None) || !shown {
             std::process::exit(1);
         }
         return;
     }
     let rows = batch(&[vec!["eval".into(), read_js(&o)]], true);
-    if fail(&rows, true) {
+    if fail(&rows, true, None) {
         std::process::exit(1);
     }
     let r = field(&rows[0], "result");
@@ -1230,7 +1244,7 @@ fn cmd_visuals(argv: &[String]) {
         if ["http:", "https:", "file:"].iter().any(|p| url.starts_with(p)) {
             // load the page again with everything (a reload loses what was typed into it)
             let r = batch(&[cmd(&["open", &url, "--wait-until", "domcontentloaded"]), settle_cmd(&st)], false);
-            fail(&r[..1.min(r.len())], true);
+            fail(&r[..1.min(r.len())], true, None);
         }
         println!("visuals on: images, fonts, media, ads and animations load in this tab (page loaded again)");
     } else {
@@ -1253,7 +1267,7 @@ fn cmd_shot(argv: &[String]) {
     }
     shot.push(file.clone());
     let rows = batch(&[cmd(&["eval", wait_imgs]), shot], false);
-    if fail(&rows[1.min(rows.len())..], true) {
+    if fail(&rows[1.min(rows.len())..], true, None) {
         std::process::exit(1);
     }
     println!("saved {file}");

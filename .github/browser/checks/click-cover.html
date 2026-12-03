@@ -1,0 +1,25 @@
+<!doctype html><html lang="en"><head><title>Covers</title>
+<style>
+  body { margin: 0; font: 16px sans-serif }
+  .row { position: relative; width: 300px; margin: 20px }
+  #wide { width: 300px; height: 40px }
+  #badge { position: absolute; left: 100px; top: 0; width: 100px; height: 40px; background: #fc0 }
+  #banner { position: fixed; left: 0; right: 0; top: calc(50% - 100px); height: 200px; background: #def; z-index: 5 }
+  .tall { height: 2400px }
+  .card { position: relative; width: 300px; height: 120px; border: 1px solid #999; margin: 20px }
+  .card a::after { content: ''; position: absolute; inset: 0; z-index: 1 }
+  .card button { position: absolute; right: 10px; bottom: 10px }
+</style></head><body>
+<!-- a partial cover over the button's middle -->
+<div class="row"><button id="wide">Add to cart</button><div id="badge">Sale</div></div>
+<!-- a card link stretched over the card by an absolute ::after: pressing it would follow the link -->
+<div class="card"><a href="#went">Blue shirt</a><button id="save">Save</button></div>
+<div class="tall"></div>
+<!-- a box pinned over the middle of the window, and a button below the fold that centring puts under it -->
+<div id="banner">Free shipping over $50</div>
+<button id="far">Checkout</button>
+<div class="tall"></div>
+<script>
+  window.hits = { wide: 0, badge: 0, save: 0, banner: 0, far: 0 };
+  for (const id of Object.keys(hits)) document.getElementById(id).addEventListener('click', () => hits[id]++);
+</script></body></html>
