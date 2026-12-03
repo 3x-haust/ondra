@@ -562,6 +562,12 @@ fn clean(root: &Path, keep: &[Component]) {
             let _ = std::fs::remove_dir_all(home.join(v));
         }
     }
+    for e in std::fs::read_dir(root).into_iter().flatten().flatten() {
+        let n = e.file_name().to_string_lossy().into_owned();
+        if !n.starts_with('.') && e.path().is_dir() && !keep.iter().any(|c| c.name == n) {
+            let _ = std::fs::remove_dir_all(e.path());
+        }
+    }
     for e in std::fs::read_dir(root.join(".downloads")).into_iter().flatten().flatten() {
         let n = e.file_name().to_string_lossy().into_owned();
         if !keep.iter().any(|c| n == format!("{}-{}.part", c.name, c.version)) {

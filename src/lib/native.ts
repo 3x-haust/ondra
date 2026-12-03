@@ -261,7 +261,7 @@ export const onDictate = (fn: (ev: Record<string, unknown>) => void): Promise<Un
 export const permissionGuide = (pane: "accessibility" | "screen", title: string, sub: string) => call<void>("permission_guide", { pane, title, sub });
 export const devWorkerEnv: Env = [];
 export const workerEnv = async (workerId: string, space?: string) => {
-  if (workerId !== "tools") await componentGate("chrome");
+  if (workerId !== "tools") await Promise.all([componentGate("chrome"), componentGate("cef")]);
   const env = await call<Env>("worker_env", { workerId, space: space ?? null }, []);
   return (import.meta.env.DEV || import.meta.env.VITE_TEST_HOOKS === "1") && devWorkerEnv.length ? [...env, ...devWorkerEnv] : env;
 };
@@ -360,6 +360,7 @@ export const chromeExtensionRemove = (id: string) => call<void>("chrome_extensio
 export const browserTabShow = (workerId: string, space: string | undefined, r: { x: number; y: number; w: number; h: number }) =>
   call<boolean>("browser_tab_show", { workerId, space: space ?? null, ...r }, false);
 export const browserTabHide = () => call<void>("browser_tab_hide", {}, undefined);
+export const browserTabAlive = (workerId: string, space: string | undefined) => call<boolean>("browser_tab_alive", { workerId, space: space ?? null }, false);
 export const inBrowserShare = (space: string, url?: string) => call<void>("inbrowser_share", { url: url ?? null, space });
 export const inBrowserGo = (action: "open" | "back" | "forward" | "reload", space: string, url?: string) => call<void>("inbrowser_go", { action, url: url ?? null, space });
 export const onInBrowserPage = (f: (p: { url: string; loading: boolean; space: string }) => void): Promise<UnlistenFn> =>

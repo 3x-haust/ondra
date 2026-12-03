@@ -121,18 +121,32 @@ fn keychain_account(service: &str) -> Option<String> {
     Some(line.trim().trim_matches('"').to_string())
 }
 
-fn source_key(service: &str) -> Result<[u8; 16], String> {
+#[derive(Clone, Copy)]
+struct Keys {
+    v10: [u8; 16],
+    v11: [u8; 16],
+}
+
+fn keys(secret: &[u8]) -> Keys {
+    Keys { v10: derive(secret, b"saltysalt"), v11: derive(secret, b"pepper") }
+}
+
+fn source_key(service: &str) -> Result<Keys, String> {
     let account = keychain_account(service).ok_or_else(|| format!("키체인에 {service} 항목이 없어요"))?;
     let secret = security_framework::passwords::get_generic_password(service, &account).map_err(|_| "키체인 접근을 허락하지 않았어요".to_string())?;
-    Ok(derive(&secret))
+    Ok(keys(&secret))
 }
 
 fn unhex(h: &str) -> Vec<u8> {
     (0..h.len() / 2).filter_map(|i| u8::from_str_radix(h.get(i * 2..i * 2 + 2)?, 16).ok()).collect()
 }
 
-fn decrypt(key: &[u8; 16], blob: &[u8]) -> Option<Vec<u8>> {
-    let body = blob.strip_prefix(b"v10")?;
+fn decrypt(keys: &Keys, blob: &[u8]) -> Option<Vec<u8>> {
+    let (key, body) = match blob.get(..3)? {
+        b"v10" => (&keys.v10, &blob[3..]),
+        b"v11" => (&keys.v11, &blob[3..]),
+        _ => return None,
+    };
     Decryptor::new(key.into(), &[b' '; 16].into()).decrypt_padded_vec_mut::<Pkcs7>(body).ok()
 }
 
@@ -142,7 +156,7 @@ struct Login {
     password: String,
 }
 
-fn read_logins(profile: &Path, key: &[u8; 16]) -> Vec<Login> {
+fn read_logins(profile: &Path, key: &Keys) -> Vec<Login> {
     let mut out: Vec<Login> = vec![];
     for f in ["Login Data", "Login Data For Account"] {
         for row in sqlite(&profile.join(f), "select origin_url u, username_value n, hex(password_value) p from logins where blacklisted_by_user = 0 and signon_realm like 'http%'") {
@@ -158,9 +172,11 @@ fn read_logins(profile: &Path, key: &[u8; 16]) -> Vec<Login> {
     out
 }
 
-fn own_key() -> Option<[u8; 16]> {
-    let secret = if cfg!(debug_assertions) { None } else { security_framework::passwords::get_generic_password("Ondra Safe Storage", "Ondra").ok() };
-    secret.map(|s| derive(&s))
+fn own_key() -> Option<Keys> {
+    if cfg!(debug_assertions) {
+        return Some(keys(b"mock_password"));
+    }
+    security_framework::passwords::get_generic_password("Ondra Safe Storage", "Ondra").ok().map(|s| keys(&s))
 }
 
 fn host_matches(realm: &str, host: &str) -> bool {
@@ -172,7 +188,7 @@ pub fn saved_login(profile: &Path, host: &str, account: Option<&str>) -> Option<
     login_with(profile, host, account, &own_key()?)
 }
 
-fn login_with(profile: &Path, host: &str, account: Option<&str>, key: &[u8; 16]) -> Option<(String, String)> {
+fn login_with(profile: &Path, host: &str, account: Option<&str>, key: &Keys) -> Option<(String, String)> {
     let mut best: Option<(i64, String, String)> = None;
     for f in ["Login Data", "Login Data For Account"] {
         for row in sqlite(&profile.join(f), "select signon_realm r, username_value n, hex(password_value) p, date_last_used u from logins where blacklisted_by_user = 0") {
@@ -192,7 +208,7 @@ fn login_with(profile: &Path, host: &str, account: Option<&str>, key: &[u8; 16])
     best.map(|(_, u, p)| (u, p))
 }
 
-fn read_cookies(profile: &Path, key: &[u8; 16]) -> Vec<Value> {
+fn read_cookies(profile: &Path, key: &Keys) -> Vec<Value> {
     let db = profile.join("Cookies");
     let version: u64 = sqlite(&db, "select value v from meta where key = 'version'").first().and_then(|v| v.get("v")).and_then(|v| v.as_str().and_then(|s| s.parse().ok()).or(v.as_u64())).unwrap_or(0);
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0);
@@ -248,6 +264,10 @@ fn add_passwords(app: &AppHandle, profile: &str, logins: &[Login]) -> Result<usi
     crate::chrome_relay::with_tab(app, profile, Some("chrome://password-manager/passwords"), |cdp, session| {
         Ok(cdp.eval(session, &script)?.as_u64().unwrap_or(0) as usize)
     })
+}
+
+pub fn add_cookie_values(app: &AppHandle, profile: &str, cookies: &[Value]) -> Result<usize, String> {
+    add_cookies(app, profile, cookies)
 }
 
 fn add_cookies(app: &AppHandle, profile: &str, cookies: &[Value]) -> Result<usize, String> {
@@ -312,14 +332,19 @@ pub fn import(app: &AppHandle, space: &str, source: &str, cookies: bool, passwor
     import_dir(app, space, &dir, key, cookies, passwords, extensions)
 }
 
-fn derive(secret: &[u8]) -> [u8; 16] {
+fn derive(secret: &[u8], salt: &[u8]) -> [u8; 16] {
     let mut key = [0u8; 16];
-    ring::pbkdf2::derive(ring::pbkdf2::PBKDF2_HMAC_SHA1, std::num::NonZeroU32::new(1003).unwrap(), b"saltysalt", secret, &mut key);
+    ring::pbkdf2::derive(ring::pbkdf2::PBKDF2_HMAC_SHA1, std::num::NonZeroU32::new(1003).unwrap(), salt, secret, &mut key);
     key
 }
 
-fn import_dir(app: &AppHandle, space: &str, dir: &Path, key: Option<[u8; 16]>, cookies: bool, passwords: bool, extensions: bool) -> Result<Imported, String> {
+fn import_dir(app: &AppHandle, space: &str, dir: &Path, key: Option<Keys>, cookies: bool, passwords: bool, extensions: bool) -> Result<Imported, String> {
     let profile = crate::chrome_profiles::active(app, space);
+    import_into(app, &profile, dir, key, cookies, passwords, extensions)
+}
+
+fn import_into(app: &AppHandle, profile: &str, dir: &Path, key: Option<Keys>, cookies: bool, passwords: bool, extensions: bool) -> Result<Imported, String> {
+    let profile = profile.to_string();
     let mut done = Imported::default();
     if let Some(key) = key {
         if cookies {
@@ -345,6 +370,28 @@ fn import_dir(app: &AppHandle, space: &str, dir: &Path, key: Option<[u8; 16]>, c
         }
     }
     Ok(done)
+}
+
+pub fn migrate_old_browser(app: &AppHandle) {
+    let root = crate::engine::data_dir(app).join("browser");
+    let Ok(list) = std::fs::read_dir(&root) else { return };
+    let mock = keys(b"mock_password");
+    for e in list.flatten() {
+        let path = e.path();
+        if !path.is_dir() {
+            let _ = std::fs::remove_file(&path);
+            continue;
+        }
+        let name = e.file_name().to_string_lossy().to_string();
+        let (profile, dir) = if name == "profile" { ("home".to_string(), path.join("Default")) } else { (crate::browser::space_key(&name), path.join("profile").join("Default")) };
+        let moved = !dir.is_dir() || import_into(app, &profile, &dir, Some(mock), true, true, false).is_ok_and(|d| d.skipped.is_empty());
+        if moved {
+            let _ = std::fs::remove_dir_all(&path);
+        }
+    }
+    if std::fs::read_dir(&root).is_ok_and(|mut d| d.next().is_none()) {
+        let _ = std::fs::remove_dir(&root);
+    }
 }
 
 fn crx_key(crx: &[u8], id: &str) -> Option<(String, usize)> {
@@ -529,7 +576,7 @@ pub async fn chrome_import(app: AppHandle, space: Option<String>, source: String
 #[tauri::command]
 pub async fn chrome_import_dir(app: AppHandle, space: Option<String>, dir: String, secret: String) -> Result<Imported, String> {
     let space = space.unwrap_or_default();
-    tauri::async_runtime::spawn_blocking(move || import_dir(&app, &space, Path::new(&dir), Some(derive(secret.as_bytes())), true, true, true)).await.map_err(|e| e.to_string())?
+    tauri::async_runtime::spawn_blocking(move || import_dir(&app, &space, Path::new(&dir), Some(keys(secret.as_bytes())), true, true, true)).await.map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -562,17 +609,20 @@ mod tests {
         let key = [7u8; 16];
         let enc = cbc::Encryptor::<aes::Aes128>::new(&key.into(), &[b' '; 16].into()).encrypt_padded_vec_mut::<Pkcs7>(b"hello");
         let blob = [b"v10".as_slice(), &enc].concat();
-        assert_eq!(decrypt(&key, &blob).as_deref(), Some(b"hello".as_slice()));
-        assert_eq!(decrypt(&key, b"v11abc"), None);
+        let both = Keys { v10: key, v11: [9u8; 16] };
+        assert_eq!(decrypt(&both, &blob).as_deref(), Some(b"hello".as_slice()));
+        assert_eq!(decrypt(&both, b"v11abc"), None);
+        let enc11 = cbc::Encryptor::<aes::Aes128>::new(&[9u8; 16].into(), &[b' '; 16].into()).encrypt_padded_vec_mut::<Pkcs7>(b"hi");
+        assert_eq!(decrypt(&both, &[b"v11".as_slice(), &enc11].concat()).as_deref(), Some(b"hi".as_slice()));
     }
 
     #[test]
     fn finds_saved_login() {
         let dir = std::env::temp_dir().join(format!("ondra-login-test-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        let key = derive(b"test-secret");
+        let key = keys(b"test-secret");
         let enc = |s: &str| {
-            let e = cbc::Encryptor::<aes::Aes128>::new(&key.into(), &[b' '; 16].into()).encrypt_padded_vec_mut::<Pkcs7>(s.as_bytes());
+            let e = cbc::Encryptor::<aes::Aes128>::new(&key.v10.into(), &[b' '; 16].into()).encrypt_padded_vec_mut::<Pkcs7>(s.as_bytes());
             [b"v10".as_slice(), &e].concat().iter().map(|b| format!("{b:02x}")).collect::<String>()
         };
         let sql = format!(

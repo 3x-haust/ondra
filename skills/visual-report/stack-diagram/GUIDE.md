@@ -4,7 +4,7 @@ A standalone architecture, stack or infra diagram file with official logos: self
 HTML, a PNG, a React/TSX component or a live artifact. Paths below (`scripts/`, `assets/`,
 `references/`) are relative to this folder, `visual-report/stack-diagram/`. Needs Python 3.9+
 and network access to fetch logos; PNG output also needs Playwright with Chromium (in Ondra,
-its bundled headless Chrome when Playwright isn't installed). MIT (see LICENSE); bundled fonts
+its built-in Chrome when Playwright isn't installed). MIT (see LICENSE); bundled fonts
 are SIL OFL 1.1.
 
 Produces engineering-drawing-style architecture diagrams: real logos on white tiles, labeled group boxes (like cloud-vendor VPC diagrams), orthogonal arrows with monospace labels, on a cool graph-paper background. One self-contained HTML file is the source of truth; PNG / TSX / artifact are derived from it.
@@ -16,7 +16,7 @@ Produces engineering-drawing-style architecture diagrams: real logos on white ti
 - Playwright + Chromium for `render_png.py`: `pip install playwright && python3 -m playwright install --with-deps chromium`
 
 > **In Ondra** (notes added to Ondra's bundled copy; the skill is caru-ini/stack-diagram, MIT, licensed in the app's third-party notices):
-> - Nothing to install for PNGs: without Playwright, `render_png.py` drives the headless Chrome Ondra ships (`$ONDRA_BROWSER_EXECUTABLE_PATH` in every job) with the same viewport, waits and both themes.
+> - Nothing to install for PNGs: without Playwright, `render_png.py` draws in an unseen tab of Ondra's built-in Chrome (`$ONDRA_BROWSER_CDP`; elsewhere the headless Chrome in `$ONDRA_BROWSER_EXECUTABLE_PATH`) with the same viewport, waits and both themes.
 > - Work in a folder under `$APP_ARTIFACTS_DIR` (icons, draft, `out.html`, PNGs). Show the result with a `shot` block per PNG (absolute path) and a `link` block (`kind: "file"`) to the HTML.
 > - Only brand names go to the icon sources; never pass an internal service name to `fetch_icons.py` (use `assets/generic/` icons for those).
 > - A quick picture inside the chat is the `arch` block (visual-report); this guide is for a standalone diagram file with official logos.

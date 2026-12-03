@@ -18,7 +18,7 @@ import { macs } from "../ui/MacBar";
 import { allSessions, continueSession, importFrom, scan, scanning, sources } from "../engine/importer";
 import { engine, tilde } from "../engine/rpc";
 import { checksDir, command, loadLocalChecks, localChecks, setCheckOff } from "../engine/localChecks";
-import { componentNote, componentOf } from "../engine/components";
+import { browserComponent, componentNote, componentOf } from "../engine/components";
 import { androidSdkStatus, onAndroidSdk, openNotices, revealPath, toolStatus } from "../lib/native";
 import { FarRemote, RemoteSettings } from "./RemoteSettings";
 import { Accounts, FarAccounts, FolderWalk } from "./AccountsPage";
@@ -400,7 +400,7 @@ function Components() {
   const [status, { refetch }] = createResource(toolStatus);
   window.addEventListener("focus", refetch);
   onCleanup(() => window.removeEventListener("focus", refetch));
-  createEffect(on(() => componentOf("chrome")?.state, (s, was) => s === "ready" && was && was !== "ready" && void refetch()));
+  createEffect(on(() => componentOf(browserComponent())?.state, (s, was) => s === "ready" && was && was !== "ready" && void refetch()));
   const part = (version: string | null | undefined, ready: boolean | undefined, component?: string) => {
     const note = () => componentNote(component ? componentOf(component) : undefined);
     return (
@@ -420,7 +420,7 @@ function Components() {
   return (
     <>
       <Row title={t("에이전트")}>{part(engine.info.engineVersion, engine.ready, "engine")}</Row>
-      <Row title={t("브라우저")}>{part(status()?.browserVersion, !!status()?.browserVersion && status()?.chromeReady, "chrome")}</Row>
+      <Row title={t("브라우저")}>{part(status()?.browserVersion, !!status()?.browserVersion && status()?.chromeReady, browserComponent())}</Row>
       <Row title={t("앱 조작")}>{part(status()?.desktopVersion, !!status()?.desktopVersion)}</Row>
       <Show when={android()}>
         {(a) => (

@@ -1,19 +1,20 @@
 import { nowText } from "../engine/describe";
 import { Fold } from "../ui/Fold";
 import { Markdown } from "../ui/Markdown";
-import { createEffect, createSignal, For, Match, on, onCleanup, onMount, Show, Switch } from "solid-js";
+import { createEffect, createMemo, createSignal, For, Match, on, onCleanup, onMount, Show, Switch, untrack } from "solid-js";
 import { accountById, homeDir, kidsOf, projectById, projectsIn, state, taskById } from "../state/store";
 import { kept, ofJob, scrollKept } from "../state/viewState";
 import { hostAccount } from "../ui/ComputerPicker";
 import { mirror } from "../state/mirror";
 import type { Priority, Shell, Task } from "../state/types";
 import { animating, BrowserView, matchCorners } from "./Browser";
+import { chromeReady } from "./ChromeTools";
 import { useBrowserStream } from "../ui/browserStream";
 import { openLink } from "../ui/links";
-import { toast, paletteOpen, sheetsOpen, isMainPlace, panelWide, setPanelWide, activeTab, closePanelTab, newPanelTab, panelShared, setBrowserPage, panelTab, previewPlace, ptabs, setActiveTab, setPanelLeave, setPanelShared, setPanelTab, setPtabs, setTabFits, type PanelTab } from "../state/ui";
+import { toast, paletteOpen, sheetsOpen, isMainPlace, panelWide, setPanelWide, activeTab, closePanelTab, newPanelTab, panelShared, setBrowserPage, setBrowserTarget, panelTab, previewPlace, ptabs, setActiveTab, setPanelLeave, setPanelShared, setPanelTab, setPtabs, setTabFits, type PanelTab } from "../state/ui";
 import { gitEnv, prOf, setPriority, setTaskAccount, setWeight } from "../engine/tasks";
 import { expand, tilde } from "../engine/rpc";
-import { browserTabHide, browserTabShow, chromeDim, chromeSnapshot, gitCommit, gitPr, gitPush, openExternal, openInTerminal, pageSrc, pdfSrc, revealLabel } from "../lib/native";
+import { browserTabAlive, browserTabHide, browserTabShow, chromeDim, chromeSnapshot, gitCommit, gitPr, gitPush, openExternal, openInTerminal, pageSrc, pdfSrc, revealLabel } from "../lib/native";
 import { farError, farShell, farTerm, HostCtx, localCopy, onMac, pageSrcOf, pageTooBig, readText, revealOn, setFarShell, srcOf, tooBig } from "../engine/far";
 import { Xterm } from "../ui/Xterm";
 import { artifacts, kindOf, loadArtifacts } from "../state/artifacts";
@@ -347,7 +348,7 @@ function TerminalPane(props: { t: Task }) {
 function BrowserPane(props: { t: Task }) {
   const [native, setNative] = createSignal<boolean | null>(null);
   const [still, setStill] = createSignal("");
-  const { frame, url, click: clickAt, fit } = useBrowserStream(() => (native() === false ? props.t : undefined));
+  const { frame, url, click: clickAt, fit } = useBrowserStream(() => (native() === false && !chromeReady() ? props.t : undefined));
   let view!: HTMLDivElement;
   let settle: ReturnType<typeof setTimeout> | undefined;
   let placed = "";
@@ -478,17 +479,21 @@ function BrowserPane(props: { t: Task }) {
         <button class="icon-btn sm" title={tr("기본 브라우저에서 열기")} disabled={!shown()} onClick={() => void openExternal(shown())}>
           <Icon name="external" size={14} />
         </button>
-        <button class="icon-btn sm" title={tr("공유 브라우저")} onClick={() => setPanelShared(true)}>
-          <Icon name="key" size={14} />
-        </button>
+        <Show when={!chromeReady()}>
+          <button class="icon-btn sm" title={tr("공유 브라우저")} onClick={() => setPanelShared(true)}>
+            <Icon name="key" size={14} />
+          </button>
+        </Show>
       </div>
       <div class="bview" ref={view}>
         <Show when={still()}>{(src) => <img class="bstill" src={src()} alt="" />}</Show>
         <Show
           when={!native() && frame()}
           fallback={
-            <Show when={props.t.shot} fallback={<div class="bempty">{!props.t.browser ? tr("브라우저 없음") : props.t.status === "running" ? tr("연결 중") : tr("브라우저 닫힘")}</div>}>
-              {(p) => <img src={srcOf(p(), props.t.host)} alt={tr("마지막 스크린샷")} onLoad={(e) => (e.currentTarget.style.visibility = "")} onError={(e) => (e.currentTarget.style.visibility = "hidden")} />}
+            <Show when={!chromeReady()} fallback={<div class="bempty">{tr("연결 중")}</div>}>
+              <Show when={props.t.shot} fallback={<div class="bempty">{!props.t.browser ? tr("브라우저 없음") : props.t.status === "running" ? tr("연결 중") : tr("브라우저 닫힘")}</div>}>
+                {(p) => <img src={srcOf(p(), props.t.host)} alt={tr("마지막 스크린샷")} onLoad={(e) => (e.currentTarget.style.visibility = "")} onError={(e) => (e.currentTarget.style.visibility = "hidden")} />}
+              </Show>
             </Show>
           }
         >
@@ -776,7 +781,30 @@ export function Panel(props: { t?: Task; onClose: () => void }) {
     window.addEventListener("pointerup", up);
   };
   const needsJob = () => !props.t && tab() !== "flow" && tab() !== "new" && tab() !== "side" && tab() !== "browser";
-  const shared = () => tab() === "browser" && (!props.t?.browser || panelShared());
+  const probe = createMemo(() => (props.t?.browser && tab() === "browser" && chromeReady() ? `${props.t.id}\n${props.t.space ?? ""}` : ""));
+  const [alive, setAlive] = createSignal<boolean | null>(null);
+  createEffect(
+    on(probe, (key) => {
+      setAlive(null);
+      if (!key) return;
+      const [id, space] = key.split("\n");
+      let on = true;
+      const poll = () => void browserTabAlive(id, space || undefined).then((a) => on && setAlive(a));
+      poll();
+      const timer = setInterval(poll, 2000);
+      onCleanup(() => ((on = false), clearInterval(timer)));
+    }),
+  );
+  const gone = () => chromeReady() && alive() === false;
+  const shared = () => tab() === "browser" && (!props.t?.browser || panelShared() || gone());
+  const opened = new Set<string>();
+  createEffect(() => {
+    const id = props.t?.id;
+    if (!id || !gone() || tab() !== "browser" || opened.has(id)) return;
+    opened.add(id);
+    const page = untrack(() => lastPage((props.t?.entries ?? []).flatMap((e) => (e.kind === "tool" && e.tool.kind === "browser" ? [e.tool.target] : []))));
+    if (page) setBrowserTarget(page);
+  });
   return (
     <>
     <div class="panel-resize" title={tr("끌어서 폭 바꾸기 · 두 번 눌러 넓게 보기")} onPointerDown={drag} onDblClick={() => setPanelWide(!panelWide())} />
@@ -890,7 +918,7 @@ export function Panel(props: { t?: Task; onClose: () => void }) {
           <Match when={tab() === "preview"}><PreviewPane /></Match>
           <Match when={shared()}>
             <div class="pbrowser">
-              <Show when={props.t?.browser}>
+              <Show when={props.t?.browser && !gone()}>
                 <button class="pbrowser-back" onClick={() => setPanelShared(false)}>
                   <Icon name="back" size={14} />{tr("작업 화면")}
                 </button>

@@ -3,7 +3,7 @@ import type { RemoteModels } from "../ui/ModelPicker";
 import { accountById, ownSpaces, state, updateAccount } from "../state/store";
 import type { Reviewer } from "../state/types";
 import { inLang, t, type Lang } from "../i18n";
-import { componentNote, componentOf } from "./components";
+import { browserComponent, componentNote, componentOf } from "./components";
 import { connectionOf, connModelLabel, effortLevels } from "./connections";
 import { reviewersFor } from "./crosscheck";
 import { command, loadLocalChecks, localChecks, setCheckOff } from "./localChecks";
@@ -73,7 +73,7 @@ export async function generalRead(l: Lang): Promise<FarGeneral> {
     const analyzer = componentOf("binary-analysis");
     const parts = [
       part(t("에이전트"), engine.info.engineVersion, engine.ready, "engine"),
-      part(t("브라우저"), st?.browserVersion, !!st?.browserVersion && st?.chromeReady, "chrome"),
+      part(t("브라우저"), st?.browserVersion, !!st?.browserVersion && st?.chromeReady, browserComponent()),
       part(t("앱 조작"), st?.desktopVersion, !!st?.desktopVersion),
       ...(android
         ? [android.busy

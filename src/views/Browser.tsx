@@ -4,6 +4,7 @@ import { state } from "../state/store";
 import { browserTarget, paletteOpen, setBrowserPage, setBrowserTarget, sheetsOpen } from "../state/ui";
 import { anyPop } from "../ui/ModelPicker";
 import { activeProfile, ChromeBar, chromeReady } from "./ChromeTools";
+import { componentNote, componentOf } from "../engine/components";
 import { Icon } from "../ui/Icon";
 import { t } from "../i18n";
 
@@ -71,6 +72,12 @@ export function animating(el: HTMLElement) {
     return a.playState === "running" && t instanceof Element && t.contains(el);
   });
 }
+
+const preparing = () => {
+  const c = componentOf("cef");
+  if (!c || chromeReady()) return null;
+  return componentNote(c) ?? t("브라우저를 준비하고 있어요");
+};
 
 export function BrowserView(_props: { embedded?: boolean }) {
   const [url, setUrl] = createSignal("");
@@ -148,6 +155,7 @@ export function BrowserView(_props: { embedded?: boolean }) {
       .then(() => (setFailed(false), seq === shot && setTimeout(() => seq === shot && setStill(""), 80)))
       .catch(() => {
         placed = "";
+        if (target && !browserTarget()) setBrowserTarget(target);
         setFailed(true);
       });
   };
@@ -254,7 +262,7 @@ export function BrowserView(_props: { embedded?: boolean }) {
         </div>
         <div class="bscreen" ref={area}>
           <Show when={still()}>{(src) => <img class="bstill" src={src()} alt="" />}</Show>
-          {failed() ? <div class="bempty">{t("브라우저를 열 수 없어요")}</div> : !url() ? <div class="bempty">{t("열린 페이지 없음")}</div> : null}
+          {failed() ? <div class="bempty">{preparing() ?? t("브라우저를 열 수 없어요")}</div> : !url() ? <div class="bempty">{t("열린 페이지 없음")}</div> : null}
         </div>
       </div>
     </div>

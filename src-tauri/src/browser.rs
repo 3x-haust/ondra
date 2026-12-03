@@ -10,6 +10,7 @@ use std::{
 use tauri::{AppHandle, Manager};
 #[cfg(unix)]
 use std::process::Command;
+#[cfg(not(target_os = "macos"))]
 use std::sync::OnceLock;
 
 const IDLE_MS: &str = "900000";
@@ -28,10 +29,12 @@ pub fn space_key(space: &str) -> String {
     if s.is_empty() { "home".into() } else { s }
 }
 
+#[cfg_attr(target_os = "macos", allow(dead_code))]
 fn space_dir(app: &AppHandle, space: &str) -> PathBuf {
     crate::engine::data_dir(app).join("browser").join(space_key(space))
 }
 
+#[cfg(not(target_os = "macos"))]
 fn profile_dir(app: &AppHandle, space: &str) -> PathBuf {
     let dir = space_dir(app, space).join("profile");
     #[cfg(target_os = "macos")]
@@ -47,16 +50,26 @@ fn profile_dir(app: &AppHandle, space: &str) -> PathBuf {
     dir
 }
 
+#[cfg(not(target_os = "macos"))]
 fn port_file(app: &AppHandle, space: &str) -> PathBuf {
     space_dir(app, space).join("profile").join("DevToolsActivePort")
 }
 
 fn stable_port(app: &AppHandle, space: &str) -> u16 {
+    #[cfg(target_os = "macos")]
+    let file = crate::engine::data_dir(app).join("chrome").join("ports").join(space_key(space));
+    #[cfg(not(target_os = "macos"))]
     let file = space_dir(app, space).join("port");
-    let old = crate::engine::data_dir(app).join("browser").join("port");
-    if !file.exists() && old.exists() {
-        let _ = std::fs::create_dir_all(space_dir(app, space));
-        let _ = std::fs::rename(&old, &file);
+    #[cfg(not(target_os = "macos"))]
+    {
+        let old = crate::engine::data_dir(app).join("browser").join("port");
+        if !file.exists() && old.exists() {
+            let _ = std::fs::create_dir_all(space_dir(app, space));
+            let _ = std::fs::rename(&old, &file);
+        }
+    }
+    if let Some(dir) = file.parent() {
+        let _ = std::fs::create_dir_all(dir);
     }
     let free = |p: u16| std::net::TcpListener::bind(("127.0.0.1", p)).is_ok();
     if let Some(p) = std::fs::read_to_string(&file).ok().and_then(|t| t.trim().parse::<u16>().ok()).filter(|p| *p > 1024 && free(*p)) {
@@ -77,6 +90,7 @@ pub fn relay_port(app: &AppHandle, space: &str) -> u16 {
     stable_port(app, space)
 }
 
+#[cfg(not(target_os = "macos"))]
 fn read_port(app: &AppHandle, space: &str) -> Option<u16> {
     std::fs::read_to_string(port_file(app, space)).ok()?.lines().next()?.trim().parse().ok()
 }
@@ -116,6 +130,7 @@ fn close_over_cdp(port: u16) -> bool {
     false
 }
 
+#[cfg(not(target_os = "macos"))]
 fn chrome_version(chrome: &std::path::Path) -> Option<String> {
     let is_version = |s: &str| s.split('.').count() == 4 && s.split('.').all(|p| !p.is_empty() && p.chars().all(|c| c.is_ascii_digit()));
     #[cfg(windows)]
@@ -132,6 +147,7 @@ fn chrome_version(chrome: &std::path::Path) -> Option<String> {
     }
 }
 
+#[cfg(not(target_os = "macos"))]
 fn user_agent(chrome: &std::path::Path) -> Option<String> {
     static UA: OnceLock<String> = OnceLock::new();
     if let Some(ua) = UA.get() {
@@ -149,11 +165,13 @@ fn user_agent(chrome: &std::path::Path) -> Option<String> {
     Some(UA.get_or_init(|| ua).clone())
 }
 
+#[cfg(target_os = "macos")]
 pub fn port(app: &AppHandle, space: &str) -> Option<u16> {
-    #[cfg(target_os = "macos")]
-    if crate::chrome::available(app) {
-        return crate::chrome::port().and_then(|_| crate::chrome_relay::ensure(app, space).ok());
-    }
+    crate::chrome::port().filter(|_| crate::chrome::ready()).and_then(|_| crate::chrome_relay::ensure(app, space).ok())
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn port(app: &AppHandle, space: &str) -> Option<u16> {
     let shared = app.state::<Shared>();
     let mut all = shared.0.lock().ok()?;
     let inner = all.entry(space_key(space)).or_default();
@@ -165,6 +183,7 @@ pub fn port(app: &AppHandle, space: &str) -> Option<u16> {
     Some(p)
 }
 
+#[cfg(not(target_os = "macos"))]
 fn works(app: &AppHandle, port: u16, force: bool) -> bool {
     static LAST_OK: Mutex<Option<(u16, Instant)>> = Mutex::new(None);
     if let Ok(last) = LAST_OK.lock() {
@@ -202,6 +221,7 @@ fn works(app: &AppHandle, port: u16, force: bool) -> bool {
     ok
 }
 
+#[cfg(not(target_os = "macos"))]
 fn kill_profile_chrome(app: &AppHandle, space: &str, inner: &mut Inner) {
     if let Some(mut c) = inner.child.take() {
         let _ = c.kill();
@@ -237,18 +257,21 @@ pub async fn browser_check(app: AppHandle, space: Option<String>) -> Result<u16,
     tauri::async_runtime::spawn_blocking(move || ensure_checked(&app, &space, true)).await.map_err(|e| e.to_string())?
 }
 
-fn ensure_checked(app: &AppHandle, space: &str, force: bool) -> Result<u16, String> {
-    #[cfg(target_os = "macos")]
-    if crate::chrome::available(app) {
-        let until = Instant::now() + Duration::from_secs(20);
-        while Instant::now() < until {
-            if crate::chrome::port().is_some_and(answers) {
-                return crate::chrome_relay::ensure(app, space);
-            }
-            std::thread::sleep(Duration::from_millis(100));
+#[cfg(target_os = "macos")]
+fn ensure_checked(app: &AppHandle, space: &str, _force: bool) -> Result<u16, String> {
+    crate::components::wait_usable(app, "cef", Duration::from_secs(15 * 60));
+    let until = Instant::now() + Duration::from_secs(60);
+    while Instant::now() < until {
+        if crate::chrome::ready() && crate::chrome::port().is_some_and(answers) {
+            return crate::chrome_relay::ensure(app, space);
         }
-        return Err("브라우저가 응답하지 않아요".into());
+        std::thread::sleep(Duration::from_millis(100));
     }
+    Err("브라우저가 응답하지 않아요".into())
+}
+
+#[cfg(not(target_os = "macos"))]
+fn ensure_checked(app: &AppHandle, space: &str, force: bool) -> Result<u16, String> {
     crate::components::wait_usable(app, "chrome", Duration::from_secs(15 * 60));
     let shared = app.state::<Shared>();
     let mut all = shared.0.lock().map_err(|_| "browser lock".to_string())?;

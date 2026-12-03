@@ -174,6 +174,12 @@ pub fn guard_dylib(app: &AppHandle) -> Option<PathBuf> {
     [bundled, Some(dev)].into_iter().flatten().find(|p| p.is_file())
 }
 
+#[cfg(target_os = "macos")]
+pub fn chrome_path(_app: &AppHandle) -> Option<PathBuf> {
+    None
+}
+
+#[cfg(not(target_os = "macos"))]
 pub fn chrome_path(app: &AppHandle) -> Option<PathBuf> {
     if let Some(bin) = crate::components::path(app, "chrome").or_else(|| resource(app, "chrome")).and_then(|d| chrome_in(&d)) {
         return Some(bin);
@@ -181,9 +187,8 @@ pub fn chrome_path(app: &AppHandle) -> Option<PathBuf> {
     system_chrome()
 }
 
+#[cfg(not(target_os = "macos"))]
 fn system_chrome() -> Option<PathBuf> {
-    #[cfg(target_os = "macos")]
-    let found = Some(PathBuf::from("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"));
     #[cfg(target_os = "linux")]
     let found = ["google-chrome", "google-chrome-stable", "chromium", "chromium-browser"]
         .iter()
@@ -243,10 +248,15 @@ pub struct ToolStatus {
 
 #[tauri::command]
 pub async fn tool_status(app: AppHandle) -> ToolStatus {
+    #[cfg(target_os = "macos")]
+    let _ = &app;
     let version = |name: &str| first_line(sidecar(name).map(crate::engine::background_command), &["--version"]).map(|s| s.trim_start_matches(name).trim().to_string());
     let desktop_version = version("ondra-cuhost");
     ToolStatus {
         browser_version: version("ondra-browser"),
+        #[cfg(target_os = "macos")]
+        chrome_ready: crate::chrome::ready(),
+        #[cfg(not(target_os = "macos"))]
         chrome_ready: chrome_path(&app).is_some(),
         desktop_version,
         accessibility: accessibility_granted(),
@@ -410,6 +420,23 @@ pub async fn browser_tab_show(app: AppHandle, worker_id: String, space: Option<S
     #[cfg(not(target_os = "macos"))]
     {
         let _ = (app, worker_id, space, x, y, w, h);
+        false
+    }
+}
+
+#[tauri::command(async)]
+pub async fn browser_tab_alive(app: AppHandle, worker_id: String, space: Option<String>) -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        if !crate::chrome::ready() {
+            return false;
+        }
+        let space = space.unwrap_or_default();
+        tauri::async_runtime::spawn_blocking(move || job_tab(&app, &worker_id, &space).is_some_and(|key| crate::chrome::has_tab(&app, key))).await.unwrap_or(false)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (app, worker_id, space);
         false
     }
 }
