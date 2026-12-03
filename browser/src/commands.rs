@@ -1,7 +1,7 @@
 // Every command a session runs.
 
 use crate::daemon::{Daemon, Outcome, Request, Route};
-use crate::page_js::{LOCATE_JS, PICKED_JS, PICK_JS};
+use crate::page_js::{FIELD_JS, LOCATE_JS, PICKED_JS, PICK_JS};
 use crate::snapshot::SnapOptions;
 use crate::tab::Tab;
 use crate::util::*;
@@ -226,15 +226,14 @@ impl Daemon {
                 let r = (|| {
                     self.guard_password(&t, &el)?;
                     if cmd == "fill" {
-                        self.fill(&t, &el, &text)
-                    } else {
-                        self.focus(&t, &el)?;
-                        self.type_keys(&t, &text)
+                        return self.fill_checked(&t, &el, &text, &a.pos[0]);
                     }
+                    self.focus(&t, &el)?;
+                    self.type_keys(&t, &text)?;
+                    Ok(Outcome::done())
                 })();
                 self.release(&t, &el);
-                r?;
-                Ok(Outcome::done())
+                r
             }
             "press" | "key" => {
                 let Some(k) = a.pos(0) else { return err("usage: press <key>") };
@@ -689,7 +688,8 @@ impl Daemon {
         Ok(())
     }
 
-    pub fn fill(&self, tab: &Tab, el: &str, text: &str) -> Res<()> {
+    /// Type the text in the way a person would: focus, select what is there, insert.
+    pub fn type_in(&self, tab: &Tab, el: &str, text: &str) -> Res<()> {
         self.focus(tab, el)?;
         // clear what is there the way a person would (select all, delete), so frameworks see it
         self.call_on(tab, el, CLEAR_JS, vec![], true)?;
@@ -698,9 +698,70 @@ impl Daemon {
         if !text.is_empty() {
             self.call("Input.insertText", obj!({ "text": text }), tab)?;
         }
-        // a field that kept its old value (a script resets it): set it and say so to the page
-        self.call_on(tab, el, SET_VALUE_JS, vec![json!(text)], true)?;
         Ok(())
+    }
+
+    /// Type the text in; a field that did not take the keys (a script resets it) gets it
+    /// through its own setter, and the page is told.
+    pub fn fill(&self, tab: &Tab, el: &str, text: &str) -> Res<()> {
+        self.type_in(tab, el, text)?;
+        let r = self.call_on(tab, el, FIELD_JS, vec![json!(text), json!(false)], true)?;
+        if r.obj("value").and_then(|v| v.str("verdict")) == Some("bad") {
+            self.call_on(tab, el, FIELD_JS, vec![json!(text), json!(true)], true)?;
+        }
+        Ok(())
+    }
+
+    /// `fill`: type the text in, then read back what the field holds (see `FIELD_JS`), and again
+    /// once the page has settled. The reply says what it reads; a field that rewrote the text,
+    /// or opened a list to pick from, pauses; one that did not take it is an error.
+    pub fn fill_checked(&self, tab: &Tab, el: &str, text: &str, target: &str) -> Res<Outcome> {
+        let since = self.mark(tab);
+        self.type_in(tab, el, text)?;
+        let read = |set: bool| -> Res<Json> { Ok(self.call_on(tab, el, FIELD_JS, vec![json!(text), json!(set)], true)?.obj("value").cloned().unwrap_or_default()) };
+        let shown = |r: &Json| -> String {
+            let v = r.str("value").unwrap_or_default();
+            if r.bool("password") == Some(true) {
+                "•".repeat(v.chars().count())
+            } else {
+                clip(v, 200)
+            }
+        };
+        let mut r = read(false)?;
+        if r.bool("gone") == Some(true) {
+            return Ok(said(Outcome::done(), (None, Some(format!("the page rebuilt {target} while it was typed into: take a fresh snapshot")))));
+        }
+        if r.bool("field") != Some(true) {
+            return err(format!(
+                "{target} is not a text field ({}); the text did not go in. It shows \"{}\". Click the editor in it, then press the keys (keyboard type …)",
+                r.str("what").unwrap_or_default(),
+                r.str("shows").unwrap_or_default()
+            ));
+        }
+        // the keys did not take: put the text in with the field's own setter
+        if r.str("verdict") == Some("bad") && r.bool("locked") != Some(true) {
+            r = read(true)?;
+        }
+        if r.str("verdict") == Some("bad") {
+            return err(format!("{target} did not take the text: it reads \"{}\". Read-only or a custom editor: click it, then press the keys", shown(&r)));
+        }
+        self.settle(tab, &since);
+        let Some(again) = read(false).ok().filter(|x| x.bool("gone") != Some(true) && x.bool("field") == Some(true)) else {
+            return Ok(said(Outcome::done(), (None, Some(format!("typed into {target}; then the page rebuilt it or loaded again: take a fresh snapshot")))));
+        };
+        let v = shown(&again);
+        if again.str("value") != r.str("value") && again.str("verdict") == Some("bad") {
+            return err(format!("typed into {target}, but after settling it reads \"{v}\": the page put another value there"));
+        }
+        if again.str("verdict") == Some("unsure") {
+            let p = format!("typed \"{text}\" into {target} and the field rewrote it: it reads \"{v}\"; check it before going on");
+            return Ok(said(Outcome::data(json!({ "value": v })), (None, Some(p))));
+        }
+        if again.bool("list") == Some(true) {
+            let p = format!("typed into {target} (it reads \"{v}\") and a list of choices is open under it: pick one (click it, or ArrowDown then Enter)");
+            return Ok(said(Outcome::data(json!({ "value": v, "pick": true })), (None, Some(p))));
+        }
+        Ok(Outcome::new(json!({ "value": v }), format!("✓ typed into {target}; it now reads \"{v}\"")))
     }
 
     pub fn key_event(&self, tab: &Tab, kind: &str, def: &crate::keys::KeyDef, mods: i64) -> Res<()> {
@@ -969,7 +1030,7 @@ impl Daemon {
                 }
                 "fill" => {
                     self.guard_password(&t, &el)?;
-                    self.fill(&t, &el, &text)?;
+                    return self.fill_checked(&t, &el, &text, &format!("find {how} {value}"));
                 }
                 "type" => {
                     self.guard_password(&t, &el)?;
@@ -1427,15 +1488,6 @@ impl Daemon {
 const CLEAR_JS: &str = r#"function() {
   if (this.isContentEditable) { const r = document.createRange(); r.selectNodeContents(this); const s = getSelection(); s.removeAllRanges(); s.addRange(r); return; }
   if (typeof this.select === 'function') this.select();
-}"#;
-
-const SET_VALUE_JS: &str = r#"function(v) {
-  if (this.isContentEditable || !('value' in this) || this.value === v) return;
-  const proto = this.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
-  const set = Object.getOwnPropertyDescriptor(proto, 'value')?.set;
-  set ? set.call(this, v) : (this.value = v);
-  this.dispatchEvent(new Event('input', { bubbles: true }));
-  this.dispatchEvent(new Event('change', { bubbles: true }));
 }"#;
 
 /// A note for the reply, and a pause (a batch stops after it): what an act says besides done.

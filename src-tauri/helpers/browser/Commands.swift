@@ -137,7 +137,8 @@ extension Daemon {
             defer { release(t, el) }
             let text = a.pos.dropFirst().joined(separator: " ")
             try guardPassword(t, el)
-            if cmd == "fill" { try fill(t, el, text) } else { try focus(t, el); try typeKeys(t, text) }
+            if cmd == "fill" { return try fillChecked(t, el, text, target: a.pos[0]) }
+            try focus(t, el); try typeKeys(t, text)
             return Outcome()
         case "press", "key":
             guard let k = a.pos.first else { throw BrowserError("usage: press <key>") }
@@ -506,7 +507,8 @@ extension Daemon {
         if pw { throw BrowserError("That is a password field: sign in with `ondra-browser auth login <site> --credential-provider keychain --no-navigate --url <login page>`") }
     }
 
-    func fill(_ tab: Tab, _ el: String, _ text: String) throws {
+    /// Type the text in the way a person would: focus, select what is there, insert.
+    func typeIn(_ tab: Tab, _ el: String, _ text: String) throws {
         try focus(tab, el)
         // clear what is there the way a person would (select all, delete), so frameworks see it
         _ = try callOn(tab, el, """
@@ -518,17 +520,53 @@ extension Daemon {
         try cdp.call("Input.dispatchKeyEvent", ["type": "keyDown", "key": "Backspace", "code": "Backspace", "windowsVirtualKeyCode": 8], session: tab.sessionId)
         try cdp.call("Input.dispatchKeyEvent", ["type": "keyUp", "key": "Backspace", "code": "Backspace", "windowsVirtualKeyCode": 8], session: tab.sessionId)
         if !text.isEmpty { try cdp.call("Input.insertText", ["text": text], session: tab.sessionId) }
-        // a field that kept its old value (a script resets it): set it and say so to the page
-        _ = try callOn(tab, el, """
-        function(v) {
-          if (this.isContentEditable || !('value' in this) || this.value === v) return;
-          const proto = this.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
-          const set = Object.getOwnPropertyDescriptor(proto, 'value')?.set;
-          set ? set.call(this, v) : (this.value = v);
-          this.dispatchEvent(new Event('input', { bubbles: true }));
-          this.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+
+    /// Type the text in; a field that did not take the keys (a script resets it) gets it
+    /// through its own setter, and the page is told.
+    func fill(_ tab: Tab, _ el: String, _ text: String) throws {
+        try typeIn(tab, el, text)
+        if (try callOn(tab, el, fieldJS, [text, false])["value"] as? JSON)?.str("verdict") == "bad" {
+            _ = try callOn(tab, el, fieldJS, [text, true])
         }
-        """, [text])
+    }
+
+    /// `fill`: type the text in, then read back what the field holds (see `fieldJS`), and again
+    /// once the page has settled. The reply says what it reads; a field that rewrote the text,
+    /// or opened a list to pick from, pauses; one that did not take it is an error.
+    func fillChecked(_ tab: Tab, _ el: String, _ text: String, target: String) throws -> Outcome {
+        let since = mark(tab)
+        try typeIn(tab, el, text)
+        let read = { (set: Bool) throws -> JSON in try self.callOn(tab, el, fieldJS, [text, set])["value"] as? JSON ?? [:] }
+        let shown = { (r: JSON) -> String in
+            let v = r.str("value") ?? ""
+            return r.bool("password") == true ? String(repeating: "•", count: v.count) : clip(v, 200)
+        }
+        var r = try read(false)
+        if r.bool("gone") == true { return said(note: nil, pause: "the page rebuilt \(target) while it was typed into: take a fresh snapshot") }
+        guard r.bool("field") == true else {
+            throw BrowserError("\(target) is not a text field (\(r.str("what") ?? "")); the text did not go in. It shows \"\(r.str("shows") ?? "")\". Click the editor in it, then press the keys (keyboard type …)")
+        }
+        // the keys did not take: put the text in with the field's own setter
+        if r.str("verdict") == "bad" && r.bool("locked") != true { r = try read(true) }
+        if r.str("verdict") == "bad" {
+            throw BrowserError("\(target) did not take the text: it reads \"\(shown(r))\". Read-only or a custom editor: click it, then press the keys")
+        }
+        settle(tab, since: since)
+        guard let again = try? read(false), again.bool("gone") != true, again.bool("field") == true else {
+            return said(note: nil, pause: "typed into \(target); then the page rebuilt it or loaded again: take a fresh snapshot")
+        }
+        let v = shown(again)
+        if again.str("value") != r.str("value") && again.str("verdict") == "bad" {
+            throw BrowserError("typed into \(target), but after settling it reads \"\(v)\": the page put another value there")
+        }
+        if again.str("verdict") == "unsure" {
+            return said(["value": v], note: nil, pause: "typed \"\(text)\" into \(target) and the field rewrote it: it reads \"\(v)\"; check it before going on")
+        }
+        if again.bool("list") == true {
+            return said(["value": v, "pick": true], note: nil, pause: "typed into \(target) (it reads \"\(v)\") and a list of choices is open under it: pick one (click it, or ArrowDown then Enter)")
+        }
+        return Outcome(["value": v], "✓ typed into \(target); it now reads \"\(v)\"")
     }
 
     func keyEvent(_ tab: Tab, _ type: String, _ def: KeyDef, _ mods: Int, text: String? = nil, commands: [String] = []) throws {
@@ -725,7 +763,7 @@ extension Daemon {
         case "click", "dblclick", "hover", "focus", "check", "uncheck", "scrollintoview":
             let (note, pause) = try act(t, el, action, a, target: "find \(how) \(value)")
             return said(note: note, pause: pause)
-        case "fill": try guardPassword(t, el); try fill(t, el, text)
+        case "fill": try guardPassword(t, el); return try fillChecked(t, el, text, target: "find \(how) \(value)")
         case "type": try guardPassword(t, el); try focus(t, el); try typeKeys(t, text)
         case "text":
             let s = try callOn(t, el, "function(){return (this.innerText ?? this.textContent ?? '').trim()}")["value"] as? String ?? ""

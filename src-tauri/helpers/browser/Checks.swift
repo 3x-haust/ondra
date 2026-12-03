@@ -248,3 +248,83 @@ let settleJS = #"""
   setTimeout(tick, 25);
 })
 """#
+
+/// After typing `typed` into the element: what the field the keys reached holds (the element,
+/// or the editor inside it that has focus), judged against what was typed:
+///   ok      it holds the text; a whole number may gain a currency sign or ".00"
+///   unsure  the field rewrote it in a way that may mean the same or not (regrouped digits,
+///           "three zeros after a separator", a mask, a code with letters around it, more text)
+///   bad     anything else: a dropped or added sign, a moved decimal point, a number that is
+///           part of a longer one, other text
+/// `set`: first put the text in with the setter of the element's own prototype and tell the
+/// page (for when the keys did not take). Something that is not a field is never given a value:
+/// the answer says what it shows instead. `list`: a combobox's list is open under it.
+let fieldJS = #"""
+function (typed, set) {
+  if (!this.isConnected) return { gone: true };
+  const up = (n) => n.parentElement || (n.parentNode && n.parentNode.host) || null;
+  const within = (n, top) => { for (; n; n = up(n)) if (n === top) return true; return false; };
+  const words = (x) => String(x).replace(/\s+/g, ' ').trim();
+  const clip = (x, n) => (x.length > n ? x.slice(0, n - 1) + '…' : x);
+  let a = document.activeElement;
+  while (a && a.shadowRoot && a.shadowRoot.activeElement) a = a.shadowRoot.activeElement;
+  const f = a && a !== this && within(a, this) ? a : this;
+  const setter = (n) => {
+    for (let p = Object.getPrototypeOf(n); p; p = Object.getPrototypeOf(p)) {
+      const d = Object.getOwnPropertyDescriptor(p, 'value');
+      if (d) return d.set ? d : null;
+    }
+    return null;
+  };
+  const field = f.isContentEditable || /^(INPUT|TEXTAREA)$/.test(f.tagName) || (f.tagName.includes('-') && !!setter(f)) || Object.prototype.hasOwnProperty.call(f, 'value');
+  if (!field) {
+    let what = f.tagName.toLowerCase();
+    if (f.getAttribute('role')) what += '[role=' + f.getAttribute('role') + ']';
+    return { field: false, what, shows: clip(words(f.innerText || f.textContent || ''), 120) };
+  }
+  if (set && !f.isContentEditable) {
+    const d = setter(f);
+    if (d) {
+      d.set.call(f, typed);
+      f.dispatchEvent(new Event('input', { bubbles: true }));
+      f.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+  }
+  const value = f.isContentEditable ? String(f.innerText || '').replace(/\n+$/, '') : String(f.value == null ? '' : f.value);
+  const password = f.tagName === 'INPUT' && f.type === 'password';
+  const judge = () => {
+    if (value === typed) return 'ok';
+    if (password) return 'bad';
+    const t = words(typed), s = words(value);
+    if (s === t) return 'ok';
+    if (!t || !s) return 'bad';
+    // a minus (not a hyphen after letters or digits, as in SKU-12) or parentheses: negative
+    const neg = (x) => /^\(.*\d.*\)$/.test(x) || /(^|[^\p{L}\p{N}])[-−]\s*[^\s\p{L}\p{N}]?\s*\d/u.test(x);
+    if (/\d/.test(t) && /\d/.test(s) && neg(s) !== neg(t)) return 'bad';
+    const esc = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    // t as a number of its own in x: not part of a longer one (12.50 is not in 112.50)
+    const alone = (x) => new RegExp('(^|[^\\d.,])' + esc(t) + '(?:[.,]0+)?(?![\\d]|[.,]\\d)').test(x);
+    if (/^\d+$/.test(t)) {
+      const v = words(s.replace(/\p{Sc}/gu, ' ').replace(/(^|\s)[A-Z]{3}(?=\s|$)/g, ' '));
+      if (v === t || new RegExp('^' + t + '[.,]0{1,2}$').test(v)) return 'ok';
+      if (new RegExp('^' + t + '[.,]000$').test(v)) return 'unsure';
+      const g = v.match(/^(\d{1,3}(?:[.,'’   ]\d{3})+)(?:[.,]0{1,2})?$/);
+      if (g && g[1].replace(/\D/g, '') === t) return 'unsure';
+      if (/[\p{L}#]/u.test(v) && alone(v)) return 'unsure';
+      if (v.replace(/\D/g, '') === t && !/[.,]/.test(v)) return 'unsure';
+      return 'bad';
+    }
+    // an amount with a point, comma or sign: as typed
+    if (/^[\p{Sc}\s]*[-−+(]?[\p{Sc}\s]*[\d.,'’\s]*\d[\d.,'’\s]*\)?[\p{Sc}\s]*$/u.test(t)) return alone(s) ? 'ok' : 'bad';
+    const lo = (x) => x.toLowerCase();
+    if (lo(s) === lo(t)) return 'ok';
+    const alnum = (x) => lo(x).replace(/[^\p{L}\p{N}]/gu, '');
+    if (alnum(t) && alnum(s) === alnum(t)) return 'unsure';
+    if (lo(s).includes(lo(t))) return 'unsure';
+    return 'bad';
+  };
+  const box = f.matches('[role=combobox],[aria-autocomplete],[aria-controls]') ? f : f.closest('[role=combobox]');
+  const list = !!box && (box.getAttribute('aria-expanded') === 'true' || f.getAttribute('aria-expanded') === 'true');
+  return { field: true, value, verdict: judge(), password, list, locked: !!(f.readOnly || f.disabled) };
+}
+"""#

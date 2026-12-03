@@ -325,6 +325,72 @@ def click_on_a_disabled_option_says_so(b):
     expect(not ok and "disabled" in out, f"{ok} {out}")
 
 
+# ───────────── B: typing ─────────────
+
+
+def fill(b, field, text):
+    ok, out, txt = b.ab("fill", field, text)
+    return ok, out if ok else {"error": out}, txt
+
+
+@check
+def fill_says_what_the_field_reads(b):
+    b.open("fill.html")
+    ok, out, text = fill(b, "#name", "Kim Chulsoo")
+    expect(ok and out.get("value") == "Kim Chulsoo" and "pause" not in out, f"{out} {text}")
+
+
+@check
+def fill_currency_sign_on_a_whole_number_is_taken(b):
+    b.open("fill.html")
+    ok, out, _ = fill(b, "#plain", "1250")
+    expect(ok and out.get("value") == "$1250" and "pause" not in out, out)
+
+
+@check
+def fill_regrouped_digits_pause_unsure(b):
+    b.open("fill.html")
+    for field, shown in (("#us", "$174,250"), ("#eu", "174.250")):
+        ok, out, _ = fill(b, field, "174250")
+        expect(ok and out.get("value") == shown and "rewrote" in str(out.get("pause")), f"{field}: {out}")
+
+
+@check
+def fill_moved_point_dropped_sign_and_parentheses_are_errors(b):
+    b.open("fill.html")
+    for field, typed in (("#cents", "1250"), ("#unsigned", "-5"), ("#parens", "5")):
+        ok, out, _ = fill(b, field, typed)
+        expect(not ok and "did not take" in out["error"], f"{field}: {out}")
+
+
+@check
+def fill_keeps_a_mask_the_keys_made(b):
+    b.open("fill.html")
+    ok, out, _ = fill(b, "#phone", "01012345678")
+    expect(ok and "rewrote" in str(out.get("pause")) and b.ev("phone.value") == "010-1234-5678", f"{out} {b.ev('phone.value')}")
+
+
+@check
+def fill_reads_again_after_the_page_settles(b):
+    b.open("fill.html")
+    ok, out, _ = fill(b, "#restored", "new")
+    expect(not ok and "after settling" in out["error"] and '"old"' in out["error"], out)
+
+
+@check
+def fill_on_a_non_field_says_what_it_shows(b):
+    b.open("fill.html")
+    ok, out, _ = fill(b, "#app", "hello")
+    expect(not ok and "0/500" in out["error"] and b.ev("'value' in app") is False, out)
+
+
+@check
+def fill_custom_element_through_its_own_setter(b):
+    b.open("fill.html")
+    ok, out, _ = fill(b, "#amount", "42")
+    expect(ok and b.ev("amount.value") == "42", out)
+
+
 def main():
     if len(sys.argv) < 3:
         sys.exit(__doc__)
