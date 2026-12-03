@@ -134,6 +134,15 @@ when the focused control belongs to the confirmed dialog. Custom UI without
 accessible secure-field or native dialog semantics is not a supported approval
 surface. The running host app cannot be targeted to answer its own cards.
 
+### Apps it won't drive, and app notes
+
+`start` (and `run`) refuse terminals and script runners, System Settings,
+Activity Monitor, Keychain Access and password managers, uninstallers and Ondra
+itself (`extensions/lib/computer-apps.ts`), by the name given and again by the
+bundle the name opened ("터미널" is Terminal), with what to do instead. The first
+`start` of KakaoTalk, another chat app, a spreadsheet, GnuCash or Finder in a job
+adds one line about that app (`About this app:`): what trips agents up there.
+
 ### Sending and paying
 
 A step that sends something to other people or spends money waits for the user's

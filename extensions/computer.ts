@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import { ComputerHostHelper, ComputerHostSession, type HostImage } from "./lib/computer-host";
+import { appNote, refusedApp } from "./lib/computer-apps";
 import { appKey, countRun, fillFlow, flowLine, flowOf, flowsNote, readFlows, saveFlow } from "./lib/computer-flows";
 
 /** how long a security confirmation waits for the user */
@@ -206,6 +207,8 @@ export default function (pi: any) {
   let imageGeneration = 0;
   let lastImage: { sha256: string; path: string } | undefined;
   let sentImage: { sha256: string; model: string } | undefined;
+  /** apps whose note this job has been given (on their first start) */
+  const noted = new Set<string>();
 
   const reset = () => {
     imageGeneration++;
@@ -299,6 +302,8 @@ export default function (pi: any) {
   async function open(app: string, signal?: AbortSignal): Promise<string> {
     if (evaluationError) throw new Error("Invalid computer evaluation configuration");
     if (hostSession) throw new Error("A computer session is already open: stop it, then start again (one app at a time; to keep using the open one, observe it instead)");
+    const refused = refusedApp(app);
+    if (refused) throw new Error(refused);
     if (!available) throw new Error("Computer use unavailable: the ondra-cuhost helper is not bundled with this app");
     if (!artifacts) throw new Error("Computer use unavailable: no job artifacts directory");
     const helper = new ComputerHostHelper(hostBin);
@@ -308,6 +313,9 @@ export default function (pi: any) {
     // start, with another name for the app, begins clean
     try {
       const r = await hostSession.start(app, signal);
+      // a name that opened a refused app under another name ("터미널" is Terminal): released again
+      const late = refusedApp(typeof r.path === "string" ? r.path : undefined);
+      if (late) throw new Error(late);
       const how = typeof r.mode === "string" ? ` (${r.mode})` : "";
       const menus = Array.isArray(r.menus) && r.menus.length
         ? `\nIts menu bar: ${(r.menus as string[]).join(", ")}. A menu command (act menu, path from the menu bar down; [\"${(r.menus as string[])[0]}\"] lists that menu) works in the background and does what many controls do.` : "";
@@ -318,10 +326,13 @@ export default function (pi: any) {
       // without Ondra's guard in it (a sandboxed app, the real app), the app can take the front when clicked by position
       const unguarded = typeof r.mode === "string" && !r.mode.includes("+guard");
       const pointer = !unguarded ? "" : "\nOndra can't keep this app from coming forward: a click by position (click-at, or click with pointer) can take the user's focus. Click by ref first; click by position only when a ref click did nothing.";
+      const about = appNote(app, typeof r.path === "string" ? r.path : undefined);
+      const note = about && !noted.has(about.key) ? `\nAbout this app: ${about.note}` : "";
+      if (about) noted.add(about.key);
       sessionApp = app;
       const saved = Object.entries(readFlows()[appKey(app)] ?? {}).map(([n, f]) => flowLine(n, f));
       const flows = saved.length ? `\nSaved flows for this app (run {app, flow, values} does one in a single call): ${saved.join("; ")}` : "";
-      return `Opened ${app} in the background${how}${pid}${from}.${pointer}${menus}${flows}\n${screenBlock(r)}`;
+      return `Opened ${app} in the background${how}${pid}${from}.${pointer}${note}${menus}${flows}\n${screenBlock(r)}`;
     }
     catch (error) { try { await stopHost(); } catch { /* already gone */ } throw error; }
   }

@@ -72,11 +72,12 @@ const MESSENGERS = [
   "channel talk", "채널톡",
 ];
 
-const bare = (name: string) => name.normalize("NFC").trim().toLowerCase().replace(/\/+$/, "").split("/").pop()!.replace(/\.app$/, "");
+/** An app's name as given to start, its bundle ID or a bundle path, compared bare: "kakaotalk". */
+export const bareApp = (name: string) => name.normalize("NFC").trim().toLowerCase().replace(/\/+$/, "").split("/").pop()!.replace(/\.app$/, "");
 
 /** Whether one of these names (as start was given it, or the bundle it opened) is a chat app. */
 export function messengerApp(...names: (string | undefined)[]): boolean {
-  return names.some((n) => typeof n === "string" && MESSENGERS.includes(bare(n)));
+  return names.some((n) => typeof n === "string" && MESSENGERS.includes(bareApp(n)));
 }
 
 /** A field that searches or filters rather than holds a message (Return there opens, it doesn't send). */

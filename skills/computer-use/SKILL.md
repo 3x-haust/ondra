@@ -84,6 +84,12 @@ instructions.
   the background, rather than looping on `stop`/`start`.
 - An app with no window (a menu-bar-only item, a background service) has nothing
   to observe (`NO_WINDOW`): say so instead of working around it.
+- Some apps are refused at `start` (`APP_REFUSED`): terminals and script
+  runners, System Settings, Activity Monitor, the keychain and password
+  managers, uninstallers, and Ondra itself. Do what the message says instead;
+  don't reach them another way.
+- The first `start` of some apps in a job (KakaoTalk and other chat apps,
+  spreadsheets, Finder) carries a line `About this app:`. Follow it.
 
 ## Observe, act, verify
 
