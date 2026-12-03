@@ -3834,9 +3834,10 @@ func handle(_ req: [String: Any]) -> [String: Any] {
         var info: [String: Any] = [:]
         let aboveBefore = pidsAboveFront()
         let windowsBefore = windowsAndSheets(pid_t(pidN))
+        let watch = TopWatch(target: pid_t(pidN), before: aboveBefore)
         do { info = try performAction(pid: pid_t(pidN), action: action, map: map, approved: approved) }
-        catch ActError.message(let code, let msg) { _ = keepUserWindowOnTop(pid_t(pidN), aboveBefore); return fail(id, code, msg) }
-        catch { return fail(id, "ACT_FAILED", "\(error)") }
+        catch ActError.message(let code, let msg) { _ = watch.stop(); _ = keepUserWindowOnTop(pid_t(pidN), aboveBefore); return fail(id, code, msg) }
+        catch { _ = watch.stop(); return fail(id, "ACT_FAILED", "\(error)") }
         var raised = keepUserWindowOnTop(pid_t(pidN), aboveBefore)
         // settle on the app's own notifications, then re-observe in the same round trip; a Return
         // or a menu command may send a form or bring a dialog up, which takes longer
@@ -3845,6 +3846,7 @@ func handle(_ req: [String: Any]) -> [String: Any] {
         let long = kind == "menu" || (kind == "press" && ["return", "enter"].contains(key)) ||
             (info["keys"] as? [String] ?? []).contains("return") || info["menuItem"] != nil
         let settleMs = settle(pid: pid_t(pidN), long: long)
+        if let w = watch.stop() { raised = (raised ?? true) && w }
         let opened = openedWindows(pid_t(pidN), before: windowsBefore)
         if !opened.isEmpty { info["openedWindows"] = opened }
         if let late = keepUserWindowOnTop(pid_t(pidN), aboveBefore) { raised = (raised ?? true) && late }
@@ -4238,6 +4240,35 @@ func keepUserWindowOnTop(_ target: pid_t, _ before: Set<Int32>) -> Bool? {
         usleep(10_000)
     }
     return false
+}
+
+/// While an action and its settle run, the user's window goes back over the target's the moment the
+/// target's comes above it (polled every few ms on its own thread), not only once the action is
+/// over: an app that lifts its window on a click shows over the user's for a few ms at most.
+final class TopWatch {
+    private let lock = NSLock()
+    private var running = true
+    private var raised: Bool?
+    private let done = DispatchSemaphore(value: 0)
+    init(target: pid_t, before: Set<Int32>) {
+        let t = Thread { [self] in
+            while self.isRunning() {
+                if let r = keepUserWindowOnTop(target, before) { self.note(r) }
+                usleep(4_000)
+            }
+            self.done.signal()
+        }
+        t.start()
+    }
+    private func isRunning() -> Bool { lock.lock(); defer { lock.unlock() }; return running }
+    private func note(_ restored: Bool) { lock.lock(); raised = (raised ?? true) && restored; lock.unlock() }
+    /// Stops watching (waits for a raise in progress); nil: nothing came over the user's window.
+    func stop() -> Bool? {
+        lock.lock(); running = false; lock.unlock()
+        _ = done.wait(timeout: .now() + 0.3)
+        lock.lock(); defer { lock.unlock() }
+        return raised
+    }
 }
 
 func backgroundPreserved(_ a: [String: Any], _ b: [String: Any]) -> Bool {
