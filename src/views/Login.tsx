@@ -1,6 +1,3 @@
-// Signing in to a model service, drawn by the app: pick a service, finish in the
-// browser (or type a code / paste a key), done. The engine does the actual flow
-// over RPC (get_login_providers / login / login_prompt / login_event).
 import { createMemo, createSignal, For, Match, onCleanup, onMount, Show, Switch } from "solid-js";
 import { refreshModels } from "../engine/modelList";
 import { accountProviders, agentKill, agentSend, agentSpawn, openExternal } from "../lib/native";
@@ -28,7 +25,6 @@ type Step =
   | { kind: "busy"; p: Provider; url?: string; device?: { code: string; uri: string }; note?: string; prompt?: Prompt }
   | { kind: "done"; p: Provider };
 
-/** The services people actually sign in with, in the order they look for them. `sub` is a Korean key for t(). */
 const TOP: Record<string, { title: string; sub: string }> = {
   anthropic: { title: "Claude", sub: "Pro · Max 구독" },
   "openai-codex": { title: "ChatGPT", sub: "Plus · Pro 구독" },
@@ -36,29 +32,23 @@ const TOP: Record<string, { title: string; sub: string }> = {
 };
 const ORDER = ["anthropic", "openai-codex", "github-copilot"];
 
-/** the engine's English prompts, said the app's way */
 const say = (m: string) =>
   m
     .replace(/^Select (.+) login method:?$/i, (_, name) => t("{name} 로그인 방법", { name }))
     .replace(/^Complete login in your browser.*$/i, () => t("로그인 후 주소 붙여넣기"))
     .replace(/^Enter (.+) API key:?$/i, (_, name) => t("{name} API 키", { name }));
 
-/** what signs in: this device's engine (localLogin), or a connected device's, reached from here (farLogin) */
 export interface LoginDriver {
-  /** started; the engine's events go to `on` */
   start(on: (ev: any) => void): Promise<void>;
   providers(): Promise<Provider[]>;
-  /** done once signed in (the account's logins read again) */
   login(p: Provider): Promise<void>;
   reply(id: string, value: string): void;
-  /** the sign-in under way stops; true when it started over (the list to read again) */
   cancel(): Promise<boolean>;
   close(): void;
 }
 
 export function localLogin(accountId: string): LoginDriver {
   const agent = `login:${accountId}:${Date.now()}`;
-  // one login at a time per engine: the first event tells us its id (for cancel)
   let loginId = "";
   let ready: Promise<void> = Promise.resolve();
   const spawn = async () => agentSpawn(agent, engine.info.home, ["--no-session", "--no-tools"], await accountEnv(accountId));
@@ -93,7 +83,6 @@ export function localLogin(accountId: string): LoginDriver {
         await request(agent, { type: "login_cancel", loginId }, 5_000).catch(() => {});
         return false;
       }
-      // nothing heard yet: start over with a fresh engine
       await agentKill(agent);
       ready = spawn();
       await ready;
@@ -106,9 +95,8 @@ export function localLogin(accountId: string): LoginDriver {
   };
 }
 
-export function LoginSheet(props: { accountId: string; title?: string; onClose: () => void; /** open on the other services and API keys */ more?: boolean; driver?: LoginDriver }) {
+export function LoginSheet(props: { accountId: string; title?: string; onClose: () => void;  more?: boolean; driver?: LoginDriver }) {
   const driver = props.driver ?? localLogin(props.accountId);
-  // the last list shows at once; the engine (≈2s to start) refreshes it behind
   const KEY = `ondra.loginProviders.${props.driver ? "far" : props.accountId}`;
   const kept = (): Provider[] | null => {
     try {
@@ -132,7 +120,6 @@ export function LoginSheet(props: { accountId: string; title?: string; onClose: 
       try {
         localStorage.setItem(KEY, JSON.stringify(list));
       } catch {
-        /* private mode */
       }
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -143,8 +130,6 @@ export function LoginSheet(props: { accountId: string; title?: string; onClose: 
     if (s.kind !== "busy") return;
     if (ev.type === "login_event") {
       const e = ev.event;
-      // a sign-in opens in the system's browser, not the app's: providers refuse embedded
-      // webviews, and the passkeys and saved passwords are there
       if (e.type === "auth_url") {
         if (opened !== e.url) (opened = e.url), void openExternal(e.url);
         setStep({ ...s, url: e.url });
@@ -158,7 +143,6 @@ export function LoginSheet(props: { accountId: string; title?: string; onClose: 
       } else if (e.type === "progress" || e.type === "info") setStep({ ...s, note: e.message });
     } else if (ev.type === "login_prompt") {
       const p: Prompt = { id: ev.id, ...ev.prompt };
-      // "browser or copy code?" has an obvious answer on a device with a browser
       if (p.type === "select" && p.options?.some((o) => o.id === "browser")) return reply(p.id, "browser");
       setAnswer("");
       setStep({ ...s, prompt: p });
@@ -204,7 +188,6 @@ export function LoginSheet(props: { accountId: string; title?: string; onClose: 
     });
   };
 
-  // Esc steps back from a sign-in under way, or closes the sheet
   const esc = (e: KeyboardEvent) => {
     if (e.key !== "Escape" || ignoredKey(e) || !noModifiers(e)) return;
     e.preventDefault();
@@ -370,8 +353,6 @@ export function LoginSheet(props: { accountId: string; title?: string; onClose: 
   );
 }
 
-/** signing in on a connected device from here: its engine signs in, links open in this device's
- *  browser, and what it asks is answered here (engine/farLogin.ts there) */
 export function farLogin(ask: <R>(o: Record<string, unknown>) => Promise<R>, account: string): LoginDriver {
   let sid = "";
   let timer: ReturnType<typeof setInterval> | undefined;
@@ -387,7 +368,6 @@ export function farLogin(ask: <R>(o: Record<string, unknown>) => Promise<R>, acc
       else if (r.error || r.gone) waiting?.fail(new Error(r.error ?? "cancelled"));
       if (r.done || r.error || r.gone) waiting = undefined;
     } catch {
-      /* heard next time */
     } finally {
       polling = false;
     }

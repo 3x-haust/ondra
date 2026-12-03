@@ -1,5 +1,3 @@
-/* relation family (src/ui/viz/relation): flows, networks, hierarchies, sets, maps.
-   Marks carry colour; text stays in ink tokens (white/near-black only inside fills). */
 :root {
   --rl-land: #ecebe6; --rl-edge: #c3c2b7;
 }
@@ -16,11 +14,9 @@
 .rl .viz-svg .rl-halo { paint-order: stroke; stroke: var(--card); stroke-width: 3px; stroke-linejoin: round; }
 .rl .viz-svg .dimtext { fill: var(--ink-3); }
 
-/* text inside fills: its ink (near-black or white) is picked per fill in ui.tsx inkOn */
 .rl .viz-svg .rl-in { pointer-events: none; }
 .rl .viz-svg .rl-fillhalo { paint-order: stroke; stroke-width: 3px; stroke-linejoin: round; }
 
-/* flows */
 .rl-link { stroke-opacity: 0.38; transition: stroke-opacity var(--dur-fast) var(--ease), opacity var(--dur-fast) var(--ease); }
 .rl-link:hover { stroke-opacity: 0.62; }
 .rl-link.em { stroke-opacity: 0.55; }
@@ -34,7 +30,6 @@
 .rl-ring { stroke: var(--card); stroke-width: 2px; }
 .rl-hit { cursor: default; }
 
-/* networks */
 .rl-edge { stroke: var(--rl-edge); stroke-linecap: round; transition: stroke-opacity var(--dur-fast) var(--ease); }
 .rl-edge.em { stroke: var(--viz-1); }
 .rl-edge.dim { stroke-opacity: 0.15; }
@@ -44,7 +39,6 @@
 .rl-band { fill: var(--ink); fill-opacity: 0.04; }
 .rl-ringline { fill: none; stroke: var(--viz-grid); stroke-width: 1; }
 
-/* hierarchies */
 .rl-tlink { fill: none; stroke: var(--rl-edge); stroke-width: 1.2; stroke-opacity: 0.85; }
 .rl-tlink.em { stroke: var(--viz-1); stroke-width: 2; }
 .rl-group { fill: var(--ink); fill-opacity: 0.035; }
@@ -57,14 +51,12 @@
 .rl .viz-svg .rl-badge-t { fill: var(--ink-3); font-size: 10.5px; font-variant-numeric: tabular-nums; }
 .rl-crumb { cursor: pointer; }
 
-/* sets */
 .rl-set { fill-opacity: 0.16; stroke-width: 1.5; transition: fill-opacity var(--dur-fast) var(--ease); }
 .rl-set:hover { fill-opacity: 0.26; }
 .rl-dot-on { fill: var(--ink-2); }
 .rl-dot-off { fill: var(--viz-grid); }
 .rl-bar-set { fill: var(--viz-muted); }
 
-/* maps */
 .rl-land { fill: var(--rl-land); stroke: var(--card); stroke-width: 0.6; }
 .rl-region { stroke: var(--card); stroke-width: 0.8; transition: opacity var(--dur-fast) var(--ease); }
 .rl-region.nodata { fill: var(--rl-land); }
@@ -77,7 +69,6 @@
 .rl-tile { transition: opacity var(--dur-fast) var(--ease); }
 .rl-tile:hover { opacity: 0.85; }
 
-/* ramp legend (maps, matrices) */
 .rl-ramp { display: flex; align-items: center; gap: var(--s-6); font-size: var(--fs-2xs); color: var(--ink-3); font-variant-numeric: tabular-nums; flex-wrap: wrap; }
 .rl-ramp-bar { display: inline-flex; gap: 2px; }
 .rl-ramp-bar i { width: 18px; height: 8px; border-radius: 2px; }
@@ -85,7 +76,6 @@
 .rl-ramp-nd i { width: 10px; height: 10px; border-radius: 3px; background: var(--rl-land); }
 .rl-empty-line { font-size: var(--fs-xs); color: var(--ink-3); }
 
-/* breadcrumbs and toggles above some figures */
 .rl-bar { display: flex; align-items: center; gap: var(--s-6); flex-wrap: wrap; font-size: var(--fs-2xs); color: var(--ink-3); min-height: 20px; }
 .rl-bar button { all: unset; cursor: pointer; color: var(--ink-2); padding: 1px 6px; border-radius: var(--r-sm); }
 .rl-bar button:hover { background: var(--accent-soft); }

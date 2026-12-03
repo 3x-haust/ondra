@@ -1,18 +1,13 @@
-// Composition (after json-render: blocks inside blocks): a responsive grid of
-// any blocks, and a 16:9 slide with a title and nested blocks that scales with
-// the column and shrinks its body to fit.
 import { createContext, createSignal, For, onCleanup, onMount, Show, useContext } from "solid-js";
 import type { Block } from "../../../state/types";
 import { BlockView } from "../../Blocks";
 import { defineViz } from "../registry";
 import { arr, str, texts, type Checked } from "./util";
 
-/** how deep blocks are nested; past MAX nothing more is drawn */
 const Depth = createContext(0);
 const MAX = 3;
 
 type Child = Block & { span?: number };
-/** keep the children that are blocks (an object with a string "type") */
 function children(raw: unknown, where: string, dropped: string[]): Child[] {
   const out: Child[] = [];
   arr(raw).forEach((x, i) => {
@@ -21,8 +16,6 @@ function children(raw: unknown, where: string, dropped: string[]): Child[] {
   });
   return out;
 }
-
-/* ───────────── layout ───────────── */
 
 interface LayoutB { label?: string; cols?: number; items?: unknown[] }
 function checkLayout(b: LayoutB): Checked<LayoutB & { _c: Child[] }> {
@@ -73,14 +66,11 @@ defineViz<LayoutB>({
   ],
 });
 
-/* ───────────── slide ───────────── */
-
 interface SlideB { title?: string; subtitle?: string; label?: string; no?: number | string; foot?: string; cols?: number; bullets?: unknown[]; items?: unknown[] }
 function checkSlide(b: SlideB): Checked<SlideB & { _c: Child[] }> {
   const dropped: string[] = [];
   return { block: { ...b, _c: children(b.items, "items", dropped).slice(0, 6) }, dropped };
 }
-/** the width a slide is laid out at: the column, but never under MIN (it scales down instead) */
 const MIN = 560;
 function Slide(props: { b: ReturnType<typeof checkSlide>["block"] }) {
   const depth = useContext(Depth);

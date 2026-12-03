@@ -22,7 +22,6 @@ describe("waitOnline", () => {
   it("carries on as soon as the network answers again, not after the whole wait", async () => {
     vi.useFakeTimers();
     let up = false;
-    // the fifth try waits up to 80 s; the network is back after 10 s
     const p = waitOnline(5, async () => up);
     expect(await settle(p, 9_000)).toBe(false);
     up = true;

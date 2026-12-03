@@ -1,6 +1,3 @@
-// Right panel of a task: overview (now, plan, sessions, details), changes
-// (git diff of its folder), terminal (every command it ran, live, plus a shell
-// of your own in the same folder), and its browser, live.
 import { nowText } from "../engine/describe";
 import { Fold } from "../ui/Fold";
 import { Markdown } from "../ui/Markdown";
@@ -38,7 +35,6 @@ import { ignoredKey, noModifiers, shortcutHint, viewKey, withHint, type Shortcut
 import { lang, t as tr } from "../i18n";
 import { accountName } from "../ui/AccountPicker";
 
-/** The task's own branch: where it is, and merge / throw away. */
 function BranchCard(props: { t: Task }) {
   return <Show when={props.t.worktree}>{(wt) => <BranchCardIn t={props.t} w={wt()} />}</Show>;
 }
@@ -73,16 +69,13 @@ function BranchCardIn(props: { t: Task; w: NonNullable<Task["worktree"]> }) {
   );
 }
 
-/** Open a pull request from the job's branch and show it. */
 async function makePr(t: Task) {
-  // a job of another device: its branch, and gh signed in, are there
   const url = await onMac(t.host, "far.pr", [t.id], async () => gitPr(expand(t.cwd), t.title, `${t.ask}\n\n— Ondra`, await gitEnv(t)));
   if (url.startsWith("http")) openLink(url);
   return url;
 }
 const prDone = (u: string) => (u ? tr("PR을 열었어요 · {url}", { url: u }) : tr("PR을 열었어요"));
 
-/** No pull request yet: the next step, when the job has a branch to open one from. */
 function NoPr(props: { t: Task }) {
   const [busy, setBusy] = createSignal(false);
   const branch = () => props.t.worktree?.state === "open";
@@ -114,7 +107,6 @@ function NoPr(props: { t: Task }) {
   );
 }
 
-/** Commit / push / open a PR from the job's branch (a git menu). */
 function ShipMenu(props: { t: Task }) {
   const [open, setOpen] = createSignal(false);
   const [busy, setBusy] = createSignal<string | null>(null);
@@ -158,11 +150,7 @@ function ShipMenu(props: { t: Task }) {
   );
 }
 
-/** A task's folder by name, the way Memory names it: a known project by its name, the home
- *  folder 홈, any other folder with the one it sits in ("ondra · 홈"), never a bare name that
- *  reads like a project. */
 const folderName = (t: Task) => {
-  // filed under a project (as the sidebar shows it): that project's name
   const own = t.project ? projectById(t.project, t.space) : undefined;
   if (own) return own.name;
   const p = homeDir(t);
@@ -178,7 +166,6 @@ const folderName = (t: Task) => {
   return parent ? `${name} · ${parent}` : name;
 };
 
-/** the accounts a job may move to: its workspace's here, or (another device's job) that workspace's there */
 function accountChoices(t: Task): { id: string; name: string }[] {
   if (!t.host) return state.accounts.filter((a) => a.space === t.space || a.id === t.accountId).map((a) => ({ id: a.id, name: accountName(a) }));
   const all = mirror.hosts[t.host]?.info?.accounts ?? [];
@@ -191,8 +178,6 @@ function Overview(props: { t: Task }) {
   const t = () => props.t;
   return (
     <div class="pane">
-      {/* what it is doing now, or what came of it. A state word alone (대기, 일시정지, 실패) is
-          already the header's pill; a failed task's error is the card under its thread */}
       <Switch>
         <Match when={discarded(t())}>
           <div class="now-box">
@@ -217,7 +202,6 @@ function Overview(props: { t: Task }) {
       <Show when={t().plan.length}>
         <div>
           <div class="pane-title">{tr("할 일")} <span class="pane-count">{planCount(t().plan).label}</span></div>
-          {/* the same marks as the to-do list under the job */}
           <PlanList t={t()} class="plan-list" />
         </div>
       </Show>
@@ -230,7 +214,6 @@ function Overview(props: { t: Task }) {
                 <div class="leg" classList={{ live: !l.endedAt && t().status === "running" }}>
                   <span class="leg-n">{i() + 1}</span>
                   <span class="leg-text">{l.handoff ? l.handoff.did[l.handoff.did.length - 1] ?? l.handoff.next : i() === t().legs.length - 1 && t().status === "running" ? nowText(t().now) : tr("이어서 작업")}</span>
-                  {/* how long each ran, as part of the task's own time; when it began on hover */}
                   <span class="leg-time" title={ago(l.startedAt)}>
                     <Show when={legTimes(t(), now())[i()] >= 1000}>{short(legTimes(t(), now())[i()])}</Show>
                   </span>
@@ -270,7 +253,6 @@ function Overview(props: { t: Task }) {
             </select>
             <span class="muted nowrap">{prettyModel(t().model || (t().host ? hostAccount({ host: t().host! }, t().space, t().accountId)?.model : accountById(t().accountId)?.model) || "") || tr("자동")}</span>
           </dd>
-          {/* the header's time, in its precision; a task not started yet, or waiting its turn again, has none */}
           <Show when={t().startedAt && t().status !== "queued"}>
             <dt>{ended(t()) ? tr("걸린 시간") : t().status === "running" || t().status === "waiting" ? tr("진행 시간") : tr("작업 시간")}</dt>
             <dd class="muted">{short(workedMs(t(), now()))}</dd>
@@ -307,22 +289,17 @@ function ShellCard(props: { s: Shell; open: boolean; toggle: () => void }) {
   );
 }
 
-/** A shell in the folder of a job of another device, running there; this one shows it and types into it. */
 function FarShell(props: { t: Task }) {
   const id = `${props.t.id}-${Math.random().toString(36).slice(2, 8)}`;
   const io = farTerm(props.t.host!, props.t.id, id);
   return <Xterm id={id} io={io} open={(cols, rows) => io.open(cols, rows)} />;
 }
 
-/** What the job's commands are doing now: the running ones with their live output; finished ones folded.
- *  A job of another device gets a shell there in the app (that device's own Terminal isn't on this screen). */
 function TerminalPane(props: { t: Task }) {
   const [shell, setShell] = createSignal(false);
-  // 터미널 열기 from the job's menu opens the shell at once
   createEffect(() => {
     if (props.t.host && farShell() === props.t.id) (setShell(true), setFarShell(null));
   });
-  // what was opened or shut here stays so when the job is opened again
   const [toggled, setToggled] = kept<Record<string, boolean>>(() => ofJob(props.t.id, "shells"), {});
   const [past, setPast] = kept(() => ofJob(props.t.id, "shells.past"), false);
   const running = () => [...props.t.shells].reverse().filter((s) => !s.endedAt);
@@ -369,12 +346,9 @@ function TerminalPane(props: { t: Task }) {
 
 function BrowserPane(props: { t: Task }) {
   const { frame, url, click: clickAt, fit } = useBrowserStream(() => props.t);
-  // the page is laid out at the pane's size, so it fills the pane as in a browser
-  // (a desktop-wide page shrunk into a narrow pane was unreadable, with empty space below)
   let view!: HTMLDivElement;
   let settle: ReturnType<typeof setTimeout> | undefined;
   onMount(() => {
-    // the first size at once (the page is laid out for it before it is shown); a resize once it settles
     let first = true;
     const ro = new ResizeObserver(([e]) => {
       clearTimeout(settle);
@@ -392,7 +366,6 @@ function BrowserPane(props: { t: Task }) {
   };
 
   const shown = () => url() || page() || "";
-  // the palette's 기본 브라우저에서 열기 opens what this shows
   createEffect(() => setBrowserPage(shown()));
   onCleanup(() => setBrowserPage(""));
   return (
@@ -429,13 +402,8 @@ function BrowserPane(props: { t: Task }) {
   );
 }
 
-/**
- * What the job made to be looked at: all of it as a grid first (like a folder);
- * one opens big, ← → moves through them (like Preview), Esc goes back.
- */
 function ArtifactsPane(props: { t: Task }) {
   const list = () => artifacts[props.t.id] ?? [];
-  // the one opened big is still open when the job is opened again
   const [pick, setPick] = kept<string | undefined>(() => ofJob(props.t.id, "artifact"), undefined);
   const idx = () => list().findIndex((a) => a.path === pick());
   const cur = () => (idx() >= 0 ? list()[idx()] : undefined);
@@ -480,14 +448,12 @@ function ArtifactsPane(props: { t: Task }) {
                   {(a) => (
                     <button
                       class="acell"
-                      // a picture opens full size at once; other files open in the panel
                       onClick={() => (kindOf(a.name) === "image" ? openImage(a.path, list().filter((x) => kindOf(x.name) === "image").map((x) => x.path), props.t.host) : setPick(a.path))}
                       title={a.name}
                     >
                       <span class="athumb">
                         <Switch fallback={<Icon name={icon(a.name)} size={20} />}>
                           <Match when={kindOf(a.name) === "image"}><img src={srcOf(a.path, props.t.host)} alt="" loading="lazy" /></Match>
-                          {/* another device's video: only its icon in the grid (fetched once opened) */}
                           <Match when={kindOf(a.name) === "video" && !props.t.host}><video src={`${srcOf(a.path, undefined)}#t=0.1`} preload="metadata" muted /></Match>
                         </Switch>
                       </span>
@@ -516,7 +482,6 @@ function ArtifactsPane(props: { t: Task }) {
                   <Match when={kindOf(a.name) !== "text" && tooBig(a.path, props.t.host)}><div class="pane-empty">{tr("파일이 너무 커서 그 기기에서 가져오지 않았어요")}</div></Match>
                   <Match when={kindOf(a.name) === "page" && pageTooBig(a.path, props.t.host)}><div class="pane-empty">{tr("파일이 너무 커서 그 기기에서 가져오지 않았어요")}</div></Match>
                   <Match when={kindOf(a.name) === "page"}>
-                    {/* another device's page: copied here, with the files it uses */}
                     <Show when={/\.pdf$/i.test(a.path)} fallback={
                       <Show when={props.t.host ? pageSrcOf(a.path, props.t.host) : `${pageSrc(a.path)}?v=${a.modified}`} fallback={<div class="pane-empty" />}>
                         {(src) => <iframe class="aframe" src={src()} sandbox="allow-scripts allow-popups allow-forms" title={a.name} />}
@@ -564,15 +529,12 @@ const TOOLS: { kind: PanelTab; label: string; icon: string; keys?: ShortcutId; j
   { kind: "reverse", label: "바이너리 분석", icon: "binary", job: true },
   { kind: "preview", label: "미리보기", icon: "monitor" },
 ];
-// the empty tab has no icon of its own: a "+" there would read as a second add button
 const toolOf = (k: PanelTab) => TOOLS.find((x) => x.kind === k) ?? { kind: "new" as PanelTab, label: "새 탭", icon: "" };
 
-/** The empty tab: the tools you can open here. */
 function NewTab(props: { t?: Task }) {
   return (
     <div class="nt">
       <div class="nt-head">{tr("새 탭")}</div>
-      {/* a task's own tools (Changes, Terminal…) are listed only where there is a task */}
       <For each={TOOLS.filter((x) => !x.job || props.t)}>
         {(x) => (
           <button class="nt-row" data-shortcut={x.kind} onClick={() => setPanelTab(x.kind)}>
@@ -587,25 +549,19 @@ function NewTab(props: { t?: Task }) {
   );
 }
 
-/** A task's tab (Changes, Terminal…): off Main's strip, back when a task is open. */
 const jobOnly = (k: PanelTab) => !!TOOLS.find((x) => x.kind === k)?.job;
-/** a page of its own: the live browser, its last screenshot, or pages it visited */
 const hasPage = (t: Task) => !!t.browser || !!t.shot || t.entries.some((e) => e.kind === "tool" && e.tool.kind === "browser");
-// which tabs go with you to another place (see enterPlace in state/ui)
 setTabFits((place, kind) => {
   if (kind === "preview") return previewPlace() === place ? "use" : "drop";
   if (isMainPlace(place) || place === "results") return jobOnly(kind) ? "keep" : "use";
-  // a job of another device counts as well (taskById holds those)
   const t = taskById(place);
   if (!t) return "use";
-  // the shared browser you opened yourself goes along; a task's own page doesn't
   if (kind === "browser") return hasPage(t) || panelShared() ? "use" : "drop";
   if (kind === "reverse") return usesReverse(t, kidsOf(t.id)) ? "use" : "drop";
   if (kind === "pr") return t.worktree || prOf(t) ? "use" : "drop";
   return "use";
 });
 
-/** when the last panel went away: a re-mount right after a close shouldn't slide again */
 let panelGoneAt = 0;
 const DRAWER = "cubic-bezier(.32,.72,0,1)";
 const reduced = () => typeof matchMedia !== "undefined" && matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -613,7 +569,6 @@ const reduced = () => typeof matchMedia !== "undefined" && matchMedia("(prefers-
 export function Panel(props: { t?: Task; onClose: () => void }) {
   let el!: HTMLElement;
   const entering = Date.now() - panelGoneAt > 160;
-  // slide in and out by pushing the center aside (negative margin), not over it
   onMount(() => {
     if (entering && !reduced()) {
       const w = el.offsetWidth;
@@ -630,9 +585,7 @@ export function Panel(props: { t?: Task; onClose: () => void }) {
     setPanelLeave(null);
   });
   const running = () => props.t?.shells.filter((s) => !s.endedAt).length ?? 0;
-  /** tabs that work here: on Main, not a task's own */
   const usable = (x: { kind: PanelTab }) => !!props.t || !jobOnly(x.kind);
-  // on Main a task's tab steps aside (it's there again on the task)
   createEffect(
     on([() => !!props.t, activeTab], ([job, cur]) => {
       const at = ptabs().find((x) => x.id === cur);
@@ -643,7 +596,6 @@ export function Panel(props: { t?: Task; onClose: () => void }) {
     }),
   );
   const tab = panelTab;
-  // the active tab's pill slides between tabs
   let bar!: HTMLDivElement;
   const [ind, setInd] = createSignal({ x: 0, w: 0, on: false });
   const measure = () => {
@@ -651,19 +603,15 @@ export function Panel(props: { t?: Task; onClose: () => void }) {
     if (on) setInd({ x: on.offsetLeft, w: on.offsetWidth, on: true });
     else setInd((v) => ({ ...v, on: false }));
   };
-  // tabs always show in full; the ones that don't fit go into the menu at the end
-  // (the active tab always stays in the strip)
   const widths = new Map<number, number>();
   const [over, setOver] = createSignal<number[]>([]);
   const [more, setMore] = usePop();
-  // an empty tab you left has nothing in it: it goes, instead of waiting in the strip or the menu
   createEffect(
     on(activeTab, (cur) => {
       if (ptabs().some((x) => x.kind === "new" && x.id !== cur)) setPtabs((l) => l.filter((x) => x.kind !== "new" || x.id === cur));
     }),
   );
   onMount(() => {
-    /** the active tab, measured and in full view, with its pill under it */
     const settle = () => {
       measure();
       bar?.querySelector<HTMLElement>(".ptab.on")?.scrollIntoView({ inline: "nearest", block: "nearest" });
@@ -671,7 +619,6 @@ export function Panel(props: { t?: Task; onClose: () => void }) {
     const fit = (again = true) => {
       const strip = bar?.parentElement;
       if (!strip) return;
-      // a hidden tab keeps the width it had when it last showed
       for (const el of bar.querySelectorAll<HTMLElement>(".ptab")) if (el.offsetWidth) widths.set(Number(el.dataset.id), el.offsetWidth);
       const list = ptabs().filter(usable);
       const w = (id: number) => (widths.get(id) ?? 120) + 2;
@@ -688,32 +635,26 @@ export function Panel(props: { t?: Task; onClose: () => void }) {
         }
       }
       if (hide.join() !== over().join()) setOver(hide);
-      // a tab shown for the first time can be wider than guessed: measure it and fit once more
       requestAnimationFrame(() => (again && bar && bar.scrollWidth > bar.clientWidth + 1 ? fit(false) : settle()));
     };
     const ro = new ResizeObserver(() => fit());
     ro.observe(bar.parentElement!);
     createEffect(on([() => ptabs().map((x) => `${x.id}:${x.kind}`).join(), activeTab, () => !!props.t], () => requestAnimationFrame(() => fit())));
-    // another language: every tab is measured again
     createEffect(on(lang, () => (widths.clear(), setOver([]), requestAnimationFrame(() => fit())), { defer: true }));
     onCleanup(() => ro.disconnect());
   });
   const hidden = () => ptabs().filter((x) => usable(x) && over().includes(x.id));
-  // drag the left edge to resize; remembered per machine
   const KEY = "ondra.jobW";
   try {
     const w = Number(localStorage.getItem(KEY));
     if (w >= 320 && w <= 4000) document.documentElement.style.setProperty("--job-w", `${w}px`);
   } catch {
-    /* storage can be blocked */
   }
-  /** the narrowest the chat gets beside the panel */
   const CHAT_MIN = 360;
   const drag = (e: PointerEvent) => {
     e.preventDefault();
     const startX = e.clientX;
     const startW = el.getBoundingClientRect().width;
-    // the room the chat and the panel share: the chat keeps CHAT_MIN beside it, or steps aside altogether
     const room = startW + (panelWide() ? 0 : (document.querySelector(".app > .main")?.getBoundingClientRect().width ?? 0));
     let w = Number(getComputedStyle(document.documentElement).getPropertyValue("--job-w").replace("px", "")) || 560;
     const move = (ev: PointerEvent) => {
@@ -731,7 +672,6 @@ export function Panel(props: { t?: Task; onClose: () => void }) {
       try {
         localStorage.setItem(KEY, String(Math.round(w)));
       } catch {
-        /* ignore */
       }
     };
     document.body.classList.add("resizing");
@@ -739,13 +679,10 @@ export function Panel(props: { t?: Task; onClose: () => void }) {
     window.addEventListener("pointerup", up);
   };
   const needsJob = () => !props.t && tab() !== "flow" && tab() !== "new" && tab() !== "side" && tab() !== "browser";
-  /** the browser tab shows the job's own tab while it browses, else the shared browser */
   const shared = () => tab() === "browser" && (!props.t?.browser || panelShared());
   return (
     <>
-    {/* in the gutter beside the card, which clips what pokes out of it */}
     <div class="panel-resize" title={tr("끌어서 폭 바꾸기 · 두 번 눌러 넓게 보기")} onPointerDown={drag} onDblClick={() => setPanelWide(!panelWide())} />
-    {/* a job of another device: pictures in the panel come from there */}
     <HostCtx.Provider value={() => props.t?.host}>
     <aside class="panel" ref={el} classList={{ "flow-only": !props.t && tab() === "flow" }}>
       <div class="panel-bar" data-tauri-drag-region>
@@ -832,7 +769,6 @@ export function Panel(props: { t?: Task; onClose: () => void }) {
             </Show>
           </div>
         </Show>
-        {/* an empty tab is already open: + would only go back to it */}
         <Show when={!ptabs().some((x) => x.kind === "new")}>
           <button class="icon-btn sm ptab-add" data-shortcut="newTab" title={withHint(tr("새 탭"), "newTab")} aria-label={tr("새 탭")} onClick={newPanelTab}>
             <Icon name="plus" size={14} />
@@ -849,7 +785,6 @@ export function Panel(props: { t?: Task; onClose: () => void }) {
           <Icon name={panelWide() ? "compact" : "zoom"} size={14} />
         </button>
       </div>
-      {/* each tab of each job is where it was left */}
       <div class="panel-body" ref={scrollKept(() => (props.t ? ofJob(props.t.id, `panel/${tab()}`) : `panel/${tab()}`))}>
         <Switch>
           <Match when={tab() === "new"}><NewTab t={props.t} /></Match>

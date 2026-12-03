@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import { offTools, WORKER_TOOLS, workerTools } from "./tasks";
 import { enabledTools } from "./agentTools";
 
-/** the value after --tools */
 const list = (args: string[]) => args[args.indexOf("--tools") + 1];
 
 describe("a job's tool allowlist", () => {
@@ -10,21 +9,18 @@ describe("a job's tool allowlist", () => {
     expect(workerTools(undefined)).toEqual(WORKER_TOOLS);
     expect(workerTools([])).toEqual(WORKER_TOOLS);
     expect(workerTools(["", "  "])).toEqual(WORKER_TOOLS);
-    // no tool_search: Ondra's tools are called through use
     expect(WORKER_TOOLS).toEqual([]);
   });
 
   it("adds the tools turned on in settings, keeping the engine's defaults", () => {
     const args = workerTools(["grep", "find", "mcp__docs__search"]);
     expect(args[0]).toBe("--tools");
-    // only "+name" entries: read, bash, edit and write stay on and none can be removed
     expect(list(args)).toBe("+grep,+find,+mcp__docs__search");
     expect(list(args).split(",").every((x) => x.startsWith("+"))).toBe(true);
   });
 
   it("takes exact names only, once each", () => {
     expect(list(workerTools(["grep", "grep", " ls "]))).toBe("+grep,+ls");
-    // a pattern, a comma or a "-name" would change what the engine allows
     expect(workerTools(["mcp__*", "a,b", "-read", "+bash"])).toEqual(WORKER_TOOLS);
   });
 });
@@ -36,7 +32,6 @@ describe("MCP tools switched off", () => {
   });
   it("only MCP tools: the engine's own and Ondra's can't be switched off", () => {
     expect(offTools(["-read", "-bash", "-memory", "-mcp__*", "-mcp__a,b"])).toEqual([]);
-    // a switched-off entry never turns a tool on
     expect(workerTools(["-mcp__docs__search"])).toEqual(WORKER_TOOLS);
   });
   it("aren't counted as enabled", () => {

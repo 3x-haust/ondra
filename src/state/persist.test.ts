@@ -13,14 +13,12 @@ const job = (id: string, over: Partial<Task> = {}): Task => ({
   entries: [{ id: `u${id}`, at: 0, kind: "user", text: "go" }, bash("pnpm test", `s${id}`), read("/x/src/a.ts"), bash("cargo check", `r${id}`)],
   shells: [
     { id: `s${id}`, command: "pnpm test", startedAt: 1, endedAt: 2, ok: true, tail: "ok 12 tests" },
-    // still running: kept whole
     { id: `r${id}`, command: "cargo check", startedAt: 3, tail: "Compiling" },
   ],
   ...over,
 });
 const clone = <T,>(x: T): T => JSON.parse(JSON.stringify(x));
 const stateWith = (tasks: Task[]): AppState => ({ ...freshState(), tasks });
-/** what the file holds after a save, read back the way loadState reads it */
 const fileOf = (s: Saver, st: AppState, held = new Map<string, string>()) => {
   const p = s.build(st);
   for (const [k, v] of Object.entries(p.tasks)) held.set(k, v);
@@ -37,7 +35,6 @@ describe("a task in the file", () => {
     const packed = clone(packTask(t));
     const bashes = packed.entries.filter((e) => e.kind === "tool" && e.tool.name === "bash");
     expect(bashes.every((e) => e.kind === "tool" && e.tool.detail === undefined)).toBe(true);
-    // a read's detail (the full path) isn't a copy: it stays
     expect(packed.entries.find((e) => e.kind === "tool" && e.tool.name === "read")).toMatchObject({ tool: { detail: "/x/src/a.ts" } });
     expect(packed.shells[0].command).toBeUndefined();
     expect(packed.shells[1].command).toBe("cargo check");
@@ -74,7 +71,6 @@ describe("saving only what changed", () => {
     expect(Object.keys(first.parts.tasks).sort()).toEqual(["a", "b", "c"]);
     expect(first.back.tasks).toEqual(st.tasks);
 
-    // updateTask("b", …) as the store calls it
     s.mark(["tasks", (t: Task) => t.id === "b", produce(() => {})], st);
     st.tasks[1].title = "renamed";
     const second = fileOf(s, st, held);
@@ -92,7 +88,6 @@ describe("saving only what changed", () => {
     st.settings.theme = "dark";
     const { parts, back } = fileOf(s, st, held);
     expect(parts.tasks).toEqual({});
-    // and of the other fields, only that one (and one more in turn, as a safety net)
     expect(Object.keys(parts.fields)).toContain("settings");
     expect(Object.keys(parts.fields).length).toBeLessThanOrEqual(2);
     expect(back.settings.theme).toBe("dark");
@@ -107,7 +102,7 @@ describe("saving only what changed", () => {
     expect(first.back).toEqual(clone(st));
     s.mark(["memory", []], st);
     const { parts, back } = fileOf(s, st, held);
-    expect(parts.fields.memory).toBeUndefined(); // written, but no different
+    expect(parts.fields.memory).toBeUndefined();
     expect(back).toEqual(clone(st));
   });
 
@@ -170,7 +165,6 @@ describe("saving only what changed", () => {
   });
 
   it("migrates a file written the old way: same state, smaller file", () => {
-    // the old app wrote JSON.stringify(state) whole
     const tasks = Array.from({ length: 40 }, (_, i) => job(`m${i}`));
     const oldText = JSON.stringify(stateWith(tasks));
     const loaded = JSON.parse(oldText) as AppState;

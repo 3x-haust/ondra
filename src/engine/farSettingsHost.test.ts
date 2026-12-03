@@ -24,12 +24,10 @@ describe("this device's settings pages, read and written from a connected device
     await settingsWrite("hooks", [{ id: "hk1", event: "stop", matcher: "", command: "say done", enabled: false, space: "gone" }, { id: "hk2", event: "before_tool", matcher: " edit ", command: "", enabled: true, space: "home" }]);
     expect(JSON.parse(hooks)).toEqual([
       { id: "hk1", event: "stop", matcher: "", command: "say done", enabled: false, space: "gone" },
-      // turned on with no command: off, as here
       { id: "hk2", event: "before_tool", matcher: "edit", command: "", enabled: false, space: "home" },
     ]);
     const was = hooks;
     await expect(settingsWrite("hooks", [{ id: "x", event: "boom", matcher: "", command: "", enabled: false }])).rejects.toThrow();
-    // a workspace that isn't this device's, new to a hook
     await expect(settingsWrite("hooks", [{ id: "hk2", event: "stop", matcher: "", command: "", enabled: false, space: "elsewhere" }])).rejects.toThrow();
     await expect(settingsWrite("hooks", [{ id: "a", event: "stop", matcher: "", command: "", enabled: false }, { id: "a", event: "stop", matcher: "", command: "", enabled: false }])).rejects.toThrow();
     expect(hooks).toBe(was);

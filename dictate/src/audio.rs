@@ -1,5 +1,3 @@
-//! The microphone: the system's default input, as 16 kHz mono for the model, and its level for
-//! the composer's meter.
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{FromSample, SizedSample};
 use std::sync::mpsc::Sender;
@@ -7,8 +5,6 @@ use std::time::Instant;
 
 pub const RATE: usize = 16_000;
 
-/// Box-filter resampling to 16 kHz: each output sample is the mean of the input samples it
-/// covers (a rough low-pass, plenty for speech); slower inputs hold their last sample.
 pub struct Resampler {
     step: f64,
     next: f64,
@@ -40,8 +36,6 @@ impl Resampler {
     }
 }
 
-/// RMS of the input on a -50…0 dBFS scale (speech sits around -35…-10), the loudest of each
-/// 50 ms, as helpers/dictate.swift measures it on the Mac.
 pub struct LevelMeter {
     last: Option<Instant>,
     peak: f32,
@@ -73,23 +67,18 @@ pub fn level_of(rms: f32) -> f64 {
     ((((db + 50.0) / 50.0).clamp(0.0, 1.0) as f64) * 1000.0).round() / 1000.0
 }
 
-/// Why the microphone can't be used: the error code the composer knows, and the detail.
 pub type MicError = (&'static str, String);
 
 fn mic_error(e: cpal::Error) -> MicError {
     let detail = e.to_string();
-    // Windows' microphone privacy setting answers E_ACCESSDENIED, which cpal passes on as a
-    // backend error with the system's (localized) message and its code
     let denied = e.kind() == cpal::ErrorKind::PermissionDenied || ["-2147024891", "80070005", "os error 5)"].iter().any(|c| detail.contains(c));
     (if denied { "mic-denied" } else { "no-mic" }, detail)
 }
 
-/// Recording; it stops when dropped.
 pub struct Mic {
     _stream: cpal::Stream,
 }
 
-/// Open the default input and start it. 16 kHz samples go to `tx`; each level goes to `level`.
 pub fn open(tx: Sender<Vec<f32>>, level: impl FnMut(f64) + Send + 'static) -> Result<Mic, MicError> {
     let host = cpal::default_host();
     let device = host.default_input_device().ok_or(("no-mic", "no default input device".to_string()))?;
@@ -133,7 +122,6 @@ where
             }
             let _ = tx.send(out);
         },
-        // a stream that breaks (the device unplugged) just goes quiet; what was heard stays
         |_| {},
         None,
     )
@@ -153,7 +141,6 @@ mod tests {
             }
             assert!((out.len() as i64 - RATE as i64).abs() <= 1, "{from}: {}", out.len());
         }
-        // a constant stays itself
         let mut r = Resampler::new(48_000);
         let mut out = vec![];
         for _ in 0..4800 {
@@ -166,7 +153,6 @@ mod tests {
     fn level_is_on_the_macs_scale() {
         assert_eq!(level_of(0.0), 0.0);
         assert_eq!(level_of(1.0), 1.0);
-        // -20 dBFS
         assert_eq!(level_of(0.1), 0.6);
     }
 }

@@ -1,17 +1,3 @@
-//! Ondra's native shell: the main window and ⌥Space quick input, the menu bar
-//! item, and the modules that own processes and files:
-//!   engine  — agent processes (bundled 3xhaustPi engine, RPC over stdio)
-//!   pty     — in-app terminals (and account login)
-//!   tools   — bundled ondra-browser + Chrome, ondra-cuhost, permissions
-//!   components — the engine, Chrome and the analyzer, kept outside the app (fetched once per version)
-//!   dictate — the composer's dictation (bundled ondra-dictate, on-device speech recognition)
-//!   browser — the one shared browser every job uses (own tab, shared logins)
-//!   keychain — sign-in from the macOS keychain without the agent seeing it
-//!   providers — direct connections (any OpenAI-, Anthropic- or Google-compatible address) in models.json
-//!   store   — state file, accounts, opening files, inbox folder
-//!   git     — what a task changed
-//!   import  — rules, skills, memory and sessions from other agent tools
-
 mod update;
 mod applog;
 mod catalog;
@@ -59,21 +45,11 @@ use tauri_plugin_global_shortcut::ShortcutState;
 
 const TRAY_ID: &str = "main";
 
-// The main window also holds the in-app browser's webview, so it is found as a
-// window (show, focus, title) and its page as a webview (events), never as a
-// single "webview window", which a window with two webviews isn't.
-/// ⌘Q quits only when held, like Chrome: a tap shows a hint and does nothing.
-/// Held past HOLD, every window fades out and the app quits once the key is let go;
-/// a second press within DOUBLE quits at once. Choosing Quit from the menu with the
-/// mouse quits at once. Quit can be on another key (keys.rs); one hold_to_quit can't
-/// watch quits at once.
 #[cfg(target_os = "macos")]
 fn hold_to_quit(app: &AppHandle) {
     use std::sync::Mutex;
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::time::{Duration, Instant};
-    // Chrome's numbers (chrome/browser/ui/cocoa/confirm_quit*.mm): the quit commits
-    // half a second in, and a press within a second of the last one is a double tap
     const HOLD: Duration = Duration::from_millis(500);
     const DOUBLE: Duration = Duration::from_secs(1);
     static HOLDING: AtomicBool = AtomicBool::new(false);
@@ -83,7 +59,6 @@ fn hold_to_quit(app: &AppHandle) {
         fn CGEventSourceKeyState(state: i32, key: u16) -> bool;
         fn CGEventSourceSecondsSinceLastEventType(state: i32, kind: u32) -> f64;
     }
-    // combined session state; the key's code (kVK_ANSI_Q by default); key down and left mouse down events
     let Some(key) = keys::quit_key() else {
         app.exit(0);
         return;
@@ -118,10 +93,7 @@ fn hold_to_quit(app: &AppHandle) {
                 std::thread::sleep(Duration::from_millis(30));
             }
         }
-        // the quit is settled: the windows go so the user lets go (a double tap's at once)
         fade_windows(&app, !double);
-        // quit once Q is let go: quitting while it is still down hands the
-        // repeating ⌘Q to the next app, which quits too
         let held_at = Instant::now();
         while held() && held_at.elapsed() < Duration::from_secs(30) {
             std::thread::sleep(Duration::from_millis(30));
@@ -130,7 +102,6 @@ fn hold_to_quit(app: &AppHandle) {
     });
 }
 
-/// Every window to transparent, faded (AppKit's animator) or at once.
 #[cfg(target_os = "macos")]
 fn fade_windows(app: &AppHandle, animate: bool) {
     let windows: Vec<_> = app.windows().into_values().collect();
@@ -176,7 +147,6 @@ fn hide_capture(app: AppHandle) {
     }
 }
 
-/// The quick input hands a task to the main window, where the captain picks it up.
 #[tauri::command]
 fn submit_capture(app: AppHandle, text: String, space: String) -> Result<(), String> {
     let text = text.trim();
@@ -189,7 +159,6 @@ fn submit_capture(app: AppHandle, text: String, space: String) -> Result<(), Str
     Ok(())
 }
 
-/// Running / waiting counts next to the menu bar icon.
 #[tauri::command]
 fn set_tray_count(app: AppHandle, running: u32, waiting: u32) {
     if let Some(tray) = app.tray_by_id(TRAY_ID) {
@@ -213,17 +182,12 @@ fn kill_children(app: &AppHandle) {
     tools::release_display();
 }
 
-/// `ondra --keychain-credential`: ondra-browser's keychain helper (see keychain.rs).
-/// Returns the exit code when the binary was started as a plugin.
 pub fn plugin_mode() -> Option<i32> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     (args.first().map(String::as_str) == Some(keychain::FLAG)).then(|| keychain::plugin_main(&args[1..]))
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
-/// Local settings that don't belong in the code (see `.env.example`): read
-/// `KEY=value` lines from `<data dir>/.env` (and, in a dev build, the repo's
-/// `.env`). Variables already set win. Jobs inherit them.
 fn load_env() {
     let mut files = vec![];
     #[cfg(not(target_os = "macos"))]
@@ -246,17 +210,12 @@ fn load_env() {
             let Some((k, v)) = line.split_once('=') else { continue };
             let (k, v) = (k.trim(), v.trim().trim_matches('"').trim_matches('\''));
             if !k.is_empty() && std::env::var_os(k).is_none() {
-                // SAFETY: runs first thing in `run`, before any other thread exists
                 unsafe { std::env::set_var(k, v) };
             }
         }
     }
 }
 
-/// Where CLIs keep their logins. Started from a terminal, the app would pick up
-/// that terminal's accounts (another profile's gh, git or Claude login) and
-/// every job would run as them. Drop them; the login shell's own come back
-/// through `engine::login_env`.
 pub(crate) const LOGIN_VARS: &[&str] = &[
     "GH_CONFIG_DIR", "GH_TOKEN", "GITHUB_TOKEN", "GH_HOST", "GIT_CONFIG_GLOBAL", "GIT_SSH_COMMAND",
     "CLAUDE_CONFIG_DIR", "CODEX_HOME", "PI_CODING_AGENT_DIR", "AWS_CONFIG_FILE", "AWS_SHARED_CREDENTIALS_FILE",
@@ -266,7 +225,6 @@ pub(crate) const LOGIN_VARS: &[&str] = &[
 #[cfg(not(windows))]
 fn drop_launcher_logins() {
     for k in LOGIN_VARS {
-        // SAFETY: runs first thing in `run`, before any other thread exists
         unsafe { std::env::remove_var(k) };
     }
 }
@@ -278,7 +236,6 @@ pub fn run() {
     let builder = tauri::Builder::default();
     #[cfg(windows)]
     let builder = builder.plugin(tauri_plugin_single_instance::init(|app, _, _| show_main(app)));
-    // a D-Bus name element can't start with a digit ("3xhaust"): the spec's escape is a leading "_"
     #[cfg(target_os = "linux")]
     let builder = builder.plugin(tauri_plugin_single_instance::Builder::new().dbus_id("dev._3xhaust.ondra").callback(|app, _, _| show_main(app)).build());
     let app = builder
@@ -298,12 +255,10 @@ pub fn run() {
         .manage(keys::Native::default())
         .setup(move |app| {
             applog::install_panic_hook(app.handle());
-            // the keys Settings › 단축키 set, before the page loads (keys.rs)
             let bound = keys::load(app.handle());
             #[cfg(debug_assertions)]
             devbridge::start(app.handle().clone());
             store::watch_inbox(app.handle().clone());
-            // background apps a killed Mac-app helper left running (a crash, a forced quit) go now
             #[cfg(target_os = "macos")]
             std::thread::spawn(|| {
                 if let Some(host) = tools::sidecar("ondra-cuhost") {
@@ -315,7 +270,6 @@ pub fn run() {
                 let handle = app.handle().clone();
                 focus::install(move || handle.state::<engine::Engine>().pids());
             }
-            // ⌘W closes the focused split pane, else the right panel; never the window (it hides with ⌘H or its button)
             #[cfg(target_os = "macos")]
             {
                 let menu = Menu::default(app.handle())?;
@@ -350,14 +304,10 @@ pub fn run() {
                 });
             }
             bridge::start(app.handle().clone());
-            // the engine, the browser and the analyzer: in place (or on their way) in the background
             components::start(app.handle());
             devices::sdk::init(app.handle());
             #[cfg(target_os = "macos")]
             app.set_activation_policy(tauri::ActivationPolicy::Regular);
-            // A dev build is a bare executable, not an .app: Stage Manager and
-            // notifications show its file icon (a blank page). Give the file the
-            // brand icon after every rebuild; the bundled app has it from Info.plist.
             #[cfg(all(debug_assertions, target_os = "macos"))]
             if let Ok(exe) = std::env::current_exe() {
                 let icns = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("icons/icon.icns");
@@ -370,7 +320,6 @@ pub fn run() {
             }
 
 
-            // The display name comes only from `productName` in tauri.conf.json.
             let name = app.package_info().name.clone();
             for (label, title) in [("main", name.clone()), ("capture", format!("{name} 빠른 입력"))] {
                 if let Some(w) = app.get_window(label) {
@@ -384,7 +333,6 @@ pub fn run() {
             let menu = Menu::with_items(app, &[&open, &capture, &PredefinedMenuItem::separator(app)?, &quit])?;
             keys::track(app.handle(), keys::Role::Capture, capture);
             keys::track(app.handle(), keys::Role::Quit, quit);
-            // the global hotkey, and the hold-to-quit key
             keys::apply(app.handle(), &bound);
 
             TrayIconBuilder::with_id(TRAY_ID)
@@ -407,17 +355,13 @@ pub fn run() {
             Ok(())
         })
         .on_window_event(|window, event| match (window.label(), event) {
-            // Closing the main window keeps the app running in the menu bar.
-            // Dictation stops with it: the microphone isn't left on behind a hidden window.
             ("main", WindowEvent::CloseRequested { api, .. }) => {
                 api.prevent_close();
                 let _ = window.hide();
                 dictate::stop_all();
             }
-            // Mission Control / Stage Manager moving or narrowing the window it puts back on stage is undone
             ("main", WindowEvent::Resized(_) | WindowEvent::Moved(_)) => winsize::on_change(window.app_handle()),
             ("main", WindowEvent::Focused(focused)) => winsize::on_focus(window.app_handle(), *focused),
-            // The quick input behaves like Spotlight: it goes away when focus leaves.
             ("capture", WindowEvent::Focused(false)) => {
                 let _ = window.hide();
             }
@@ -635,19 +579,16 @@ pub fn run() {
     app.run(|app, event| match event {
         #[cfg(target_os = "macos")]
         RunEvent::Reopen { .. } => show_main(app),
-        // a file double-clicked in Finder (a shared pet, <name>.ondrapet)
         #[cfg(target_os = "macos")]
         RunEvent::Opened { urls } => {
             pet::opened(app, urls.iter().filter_map(|u| u.to_file_path().ok()).collect());
             show_main(app);
         }
-        // the last change is saved before the app goes (an update's restart saved it already)
         RunEvent::ExitRequested { code, api, .. } if code != Some(tauri::RESTART_EXIT_CODE) => {
             if store::hold_quit_for_save(app, code.unwrap_or(0)) {
                 api.prevent_exit();
             }
         }
-        // Never leave agent or terminal processes behind.
         RunEvent::Exit => kill_children(app),
         _ => {}
     });

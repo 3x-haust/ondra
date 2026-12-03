@@ -4,13 +4,8 @@ const MODIFIER = /^(Meta|Control|Alt|Shift)(Left|Right)?$/;
 const held = (e: KeyboardEvent) => ({ meta: e.metaKey, ctrl: e.ctrlKey, alt: e.altKey, shift: e.shiftKey });
 type Mods = ReturnType<typeof held>;
 const MODS = ["meta", "ctrl", "alt", "shift"] as const;
-/** every modifier `a` has, `b` has too */
 const within = (a: Mods | Shortcut, b: Mods | Shortcut) => MODS.every((m) => !a[m] || !!b[m]);
 
-/**
- * Observe keys without consuming them: the hint shows while the modifiers bound to `hints`
- * (⌘ by default, Settings › 단축키) are held on their own. A chord cancels it until they are let go.
- */
 export function watchShortcutHold(target: EventTarget, allowed: () => boolean, show: () => void, hide: () => void, chord: () => Shortcut | undefined = () => binding("hints")) {
   let timer: ReturnType<typeof setTimeout> | undefined;
   let armed = false;
@@ -28,7 +23,6 @@ export function watchShortcutHold(target: EventTarget, allowed: () => boolean, s
       cancel();
       return;
     }
-    // ⌥ of ⌥⌘ so far: wait for the rest
     if (!within(want, now) || armed) return;
     armed = true;
     if (!allowed()) return;

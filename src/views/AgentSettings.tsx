@@ -1,7 +1,3 @@
-// Settings › 에이전트: Ondra on Discord (engine/discord.ts). The bot token goes to the keychain and
-// never comes back here; the rest (name, the user's Discord id, voice, channels) is in settings.
-// The same page shows a connected device's (views/FarAgentSettings.tsx): it reads and changes them
-// through an AgentSource.
 import { createResource, createSignal, onCleanup, Show } from "solid-js";
 import { discordTokenHas, discordTokenSet } from "../lib/native";
 import { state } from "../state/store";
@@ -18,10 +14,8 @@ import { TalkRooms, useRooms, WorkPlaces } from "./AgentPlaces";
 import type { AgentSource } from "./agentSource";
 import { t } from "../i18n";
 
-/** this device's name in the place picker, as the Mac bar has it */
 export const thisName = () => state.settings.thisMac?.name || t("이 기기");
 
-/** this device's own agent settings */
 function localAgent(): AgentSource {
   const [hasToken, { refetch }] = createResource(discordTokenHas, { initialValue: false });
   const [status, setStatus] = createSignal<AgentStatus>({ state: "off" });
@@ -55,7 +49,6 @@ export function AgentSettings() {
   return <AgentSettingsPage src={localAgent()} />;
 }
 
-/** the 에이전트 page, of this device or a connected one; `place`: the name of the device whose it is (another's) */
 export function AgentSettingsPage(props: { src: AgentSource; place?: string }) {
   const src = props.src;
   const a = () => src.a();
@@ -76,7 +69,6 @@ export function AgentSettingsPage(props: { src: AgentSource; place?: string }) {
       toast(e instanceof Error ? e.message : String(e));
     }
   };
-  // another device holds it: 여기서 맡기 takes it once that device let go (agentHub.ts)
   const hub = () => src.hub();
   const [taking, setTaking] = createSignal(false);
   const take = async () => {
@@ -118,7 +110,6 @@ export function AgentSettingsPage(props: { src: AgentSource; place?: string }) {
       <PageHead tab="agent" />
       <GroupTitle title={t("디스코드")} />
       <div class="set-group prov-list">
-        {/* who it is and whether it's on: one row, like an account */}
         <div class="prov-row ag-head">
           <span class="prov-logo"><Logo name="discord" size={18} mono /></span>
           <div class="prov-text">
@@ -183,7 +174,6 @@ export function AgentSettingsPage(props: { src: AgentSource; place?: string }) {
     </>
   );
 
-  /** what it does, for the device that holds it (another device's are seen by picking it above) */
   function Groups() {
     return (
     <>

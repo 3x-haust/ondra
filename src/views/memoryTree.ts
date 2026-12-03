@@ -1,13 +1,3 @@
-// The memory as folders, the same shape the Obsidian mirror writes to disk:
-//   모든 일/ · <공간>/ · <공간>/<프로젝트>/      ← homes (where a piece applies)
-//     규칙/ 취향/ 결정/ 사실/ 방법/ 배운 점/      ← one folder per kind
-//     주제/<도구·서비스>/                         ← things two or more pieces are about
-//     지난 기억/                                  ← replaced or retired
-//     AGENTS.md                                   ← instruction files the engine reads
-//     지금                                        ← (projects) what was last going on
-//   일 기록/<월>/<일>/                            ← one entry per finished job
-// and the graph drawn from it: the structure by default (hubs sized by count),
-// or the local neighbourhood of what's selected, like Obsidian's local graph.
 import { isLive, KINDS, kindLabel, kindOf } from "../engine/memory";
 import type { JournalEntry, Memory, MemoryKind, Project, ProjectNow, SpaceId } from "../state/types";
 import { lang, t } from "../i18n";
@@ -17,7 +7,6 @@ export interface Home {
   id: string;
   kind: HomeKind;
   label: string;
-  /** the parent folder as a short path, when another project home has the same name ("ondra · ~/…/01_Projects") */
   hint?: string;
   parent?: string;
   space?: SpaceId;
@@ -29,13 +18,10 @@ export interface Home {
 
 type RowType = "home" | "kind" | "topics" | "topic" | "past" | "memory" | "file" | "now" | "journal" | "month" | "day" | "entry" | "index";
 export interface TreeNode {
-  /** unique per row (open state, keyboard cursor) */
   key: string;
-  /** what selecting it selects; the same piece can sit in a kind folder and a topic folder */
   id: string;
   type: RowType;
   label: string;
-  /** shown muted after the label: tells two folders with the same name apart */
   hint?: string;
   home: string;
   kind?: MemoryKind;
@@ -43,11 +29,8 @@ export interface TreeNode {
   path?: string;
   entry?: JournalEntry;
   now?: ProjectNow;
-  /** open until the user closes it (the newest month and day of 일 기록) */
   open0?: boolean;
-  /** folders and files inside */
   children?: TreeNode[];
-  /** pieces right inside (kind / topic / past folders) */
   mems?: Memory[];
   count: number;
 }
@@ -60,19 +43,14 @@ export interface Topic {
 
 export interface Model {
   homes: Map<string, Home>;
-  /** homes in tree order (모든 일, then spaces, each followed by its projects) */
   order: string[];
   topics: Map<string, Topic>;
   roots: TreeNode[];
-  /** first row for each id (where a selection is revealed) */
   rowOf: Map<string, TreeNode>;
-  /** row key → parent row key */
   up: Map<string, string>;
   memById: Map<string, Memory>;
-  /** 일 기록, newest first */
   journal: JournalEntry[];
   entryById: Map<string, JournalEntry>;
-  /** 지금 by project folder (only the fresh ones are passed in) */
   nows: Map<string, { folder: string; home: string; now: ProjectNow }>;
 }
 
@@ -97,7 +75,6 @@ export function monthLabel(at: number) {
   const d = new Date(at);
   return d.toLocaleDateString(locale(), d.getFullYear() === new Date().getFullYear() ? { month: "long" } : { year: "numeric", month: "long" });
 }
-/** a 작업 기록 folder: "2026년 11월" / "Nov 2026", "11월 9일" / "Nov 9" (the folders on disk stay 202611 / 09) */
 const monthFolder = (at: number) => new Date(at).toLocaleDateString(locale(), lang() === "en" ? { year: "numeric", month: "short" } : { year: "numeric", month: "long" });
 const dayFolder = (at: number) => new Date(at).toLocaleDateString(locale(), lang() === "en" ? { month: "short", day: "numeric" } : { month: "long", day: "numeric" });
 export function dayLabel(at: number, withMonth = false) {
@@ -107,13 +84,9 @@ export function dayLabel(at: number, withMonth = false) {
   if (k === dayKey(Date.now() - 86_400_000)) return t("어제");
   return d.toLocaleDateString(locale(), withMonth ? { month: "short", day: "numeric", weekday: "short" } : { day: "numeric", weekday: "short" });
 }
-/** a time of day: "오후 10:37" / "10:37 PM" (the same as Results and the chat) */
 export const clock = (t: number) => new Date(t).toLocaleTimeString(locale(), { hour: "numeric", minute: "2-digit" });
-/** a home's name in plain text, with what tells it apart from a namesake */
 export const homeName = (h: { label: string; hint?: string }) => (h.hint ? `${h.label} · ${h.hint}` : h.label);
-/** the person's home folder ("~", /Users/me, /home/me) */
 const isHomeDir = (dir: string) => !dir || dir === "~" || /^\/(Users|home)\/[^/]+\/?$/.test(dir);
-/** the folder a path sits in, as a short path: "~" (the home folder), "~/work", "~/…/01_Projects", "/…/srv" */
 const parentPath = (p: string) => {
   const parts = p.replace(/\/+$/, "").split("/");
   parts.pop();
@@ -125,7 +98,6 @@ const parentPath = (p: string) => {
   return rest.length > 1 ? `${root}…/${rest[rest.length - 1]}` : `${root}${rest[0] ?? ""}`;
 };
 
-/** what matters more first, then newest */
 export const byWeight = (a: Memory, b: Memory) =>
   (b.importance ?? 3) - (a.importance ?? 3) || (b.updatedAt ?? b.createdAt) - (a.updatedAt ?? a.createdAt);
 
@@ -135,17 +107,14 @@ export interface Input {
   memory: Memory[];
   files?: { bySpace: { space: SpaceId; files: string[] }[]; byProject: { project: string; files: string[] }[] };
   journal?: JournalEntry[];
-  /** project folder → what was last going on (fresh ones) */
   now?: Record<string, ProjectNow>;
   expand: (p: string) => string;
-  /** file names on disk (memoryFileNames) — rows show the real files */
   names?: Map<string, string>;
   journalName?: (title: string, id: string) => string;
 }
 
 const entryMatches = (e: JournalEntry, s: string) => [e.title, e.ask, e.text].some((x) => x.toLowerCase().includes(s));
 
-/** Homes, topics and the folder tree. `match` keeps only what a search finds. */
 export function buildModel(inp: Input, match?: (m: Memory) => boolean, q = ""): Model {
   const homes = new Map<string, Home>();
   const mk = (h: Omit<Home, "live" | "past" | "files">) => {
@@ -164,7 +133,6 @@ export function buildModel(inp: Input, match?: (m: Memory) => boolean, q = ""): 
     const had = homes.get(k);
     if (had) return had;
     const sp = space ?? inp.spaces.find((s) => inp.expand(folder).startsWith(inp.expand(s.folder)))?.id ?? inp.spaces[0]?.id;
-    // the home folder itself reads 홈 / Home, never "~"
     return mk({ id: k, kind: "project", label: name ?? (isHomeDir(folder) ? t("홈") : base(folder)), parent: spaceHome(sp).id, space: sp, path: inp.expand(folder) });
   };
   for (const p of inp.projects) projHome(p.folder, p.name, p.space);
@@ -177,7 +145,6 @@ export function buildModel(inp: Input, match?: (m: Memory) => boolean, q = ""): 
     const h = homeOf(m);
     (isLive(m) ? h.live : h.past).push(m);
   }
-  // instruction files: in the deepest home whose folder holds them, each file once
   const seenFile = new Set<string>();
   const projects = [...homes.values()].filter((h) => h.kind === "project");
   const fileHome = (path: string, fallback: Home) => projects.find((p) => p.path && path.startsWith(`${p.path}/`)) ?? fallback;
@@ -185,12 +152,10 @@ export function buildModel(inp: Input, match?: (m: Memory) => boolean, q = ""): 
     for (const f of p.files) if (!seenFile.has(f)) seenFile.add(f), projHome(p.project).files.push(f);
   for (const s of inp.files?.bySpace ?? [])
     for (const f of s.files) if (!seenFile.has(f)) seenFile.add(f), fileHome(f, spaceHome(s.space)).files.push(f);
-  // two folders with the same name: each shows the folder it sits in as a short path, muted ("ondra · ~/…/01_Projects")
   const byLabel = new Map<string, Home[]>();
   for (const h of homes.values()) if (h.kind === "project") byLabel.set(h.label, [...(byLabel.get(h.label) ?? []), h]);
   for (const list of byLabel.values()) if (list.length > 1) for (const h of list) if (h.path) h.hint = parentPath(h.path);
 
-  // topic hubs: a tool or service two or more live pieces are about (as the mirror's 주제/)
   const topics = new Map<string, Topic>();
   for (const m of inp.memory.filter(isLive))
     for (const a of m.about ?? []) {
@@ -209,12 +174,10 @@ export function buildModel(inp: Input, match?: (m: Memory) => boolean, q = ""): 
     for (const p of kidsOf(s.id)) order.push(p.id);
   }
 
-  // the tree
   const s = q.trim().toLowerCase();
   const journal = [...(inp.journal ?? [])].sort((a, b) => b.at - a.at);
   const entryById = new Map(journal.map((e) => [e.id, e]));
   const shownJ = match ? journal.filter((e) => entryMatches(e, s)) : journal;
-  // 일 기록 inside a space folder: month › day › entry, newest first (as on disk)
   const journalRow = (h: Home): TreeNode | null => {
     const mine = shownJ.filter((e) => `s:${e.space}` === h.id);
     if (!mine.length) return null;
@@ -284,16 +247,12 @@ export function buildModel(inp: Input, match?: (m: Memory) => boolean, q = ""): 
       if (!match || f.toLowerCase().includes(s)) kids.push({ key: `f:${f}`, id: `f:${f}`, type: "file", label: base(f), home: h.id, path: f, count: 0 });
     const count = (n: TreeNode[]): number => n.reduce((x, c) => x + (c.type === "kind" || c.type === "home" ? c.count : 0), 0);
     if (match && !kids.length && !h.label.toLowerCase().includes(s)) return null;
-    // no pieces anywhere under it → no folder on disk either
     if (!match && !h.live.length && !h.past.length && !kids.some((c) => c.type === "home" || c.type === "now" || c.type === "journal")) return h.files.length ? { key: h.id, id: h.id, type: "home", label: h.label, hint: h.hint, home: h.id, path: h.path, children: kids, count: 0 } : null;
-    // the folder note (회사/회사.md): links to everything in the folder
-    // a space folder's note is its 목차.md (it lives in <space>/.ondra/memory)
     if (h.live.length) kids.push({ key: `${h.id}|note`, id: h.id, type: "index", label: h.kind === "space" && h.path && h.path !== "~" ? t("목차") : `${h.label}.md`, home: h.id, count: 0 });
     return { key: h.id, id: h.id, type: "home", label: h.label, hint: h.hint, home: h.id, path: h.path, children: kids, count: count(kids) };
   };
   const roots: TreeNode[] = [];
   const g = homeRow(homes.get("g")!);
-  // 모든 일 sits beside the spaces, as on disk (its own pieces only)
   if (g) {
     const own = g.children!.filter((c) => c.type !== "home");
     if (own.some((c) => c.type === "kind" || c.type === "past")) roots.push(note({ ...g, children: own, count: own.reduce((x, c) => x + (c.type === "kind" ? c.count : 0), 0) }));
@@ -302,7 +261,6 @@ export function buildModel(inp: Input, match?: (m: Memory) => boolean, q = ""): 
   return { homes, order, topics, roots, rowOf, up, memById, journal, entryById, nows };
 }
 
-/** the rows you can see right now, top to bottom (for the arrow keys) */
 export function visibleRows(roots: TreeNode[], isOpen: (n: TreeNode) => boolean, shown: (n: TreeNode) => number): TreeNode[] {
   const out: TreeNode[] = [];
   const walk = (list: TreeNode[]) => {
@@ -315,26 +273,20 @@ export function visibleRows(roots: TreeNode[], isOpen: (n: TreeNode) => boolean,
   return out;
 }
 
-/** every home a home sits in, outermost first */
 export function homeChain(model: Model, id: string): Home[] {
   const out: Home[] = [];
   for (let h = model.homes.get(id); h; h = h.parent ? model.homes.get(h.parent) : undefined) out.unshift(h);
   return out;
 }
 
-/** the folder a piece is filed in (its kind folder, or 지난 기억) */
 export const folderOf = (homeId: string, m: Memory) => (isLive(m) ? kindFolderId(homeId, kindOf(m)) : pastId(homeId));
-
-// ───────────── graph
 
 type GKind = "global" | "space" | "project" | "folder" | "past" | "topics" | "topic" | "memory" | "file" | "entry";
 export interface GNode {
   id: string;
   kind: GKind;
   label: string;
-  /** muted after the label: the folder a project sits in, when two share a name */
   hint?: string;
-  /** where a new node grows out of */
   anchor?: string;
   r: number;
   mk?: MemoryKind;
@@ -342,36 +294,25 @@ export interface GNode {
   entry?: JournalEntry;
   path?: string;
   count?: number;
-  /** 0 = the focus, 1 = next to it, 2 = two steps away (drawn quieter) */
   ring: number;
-  /** a search finds something here (or no search) */
   hit: boolean;
 }
 export interface GEdge {
   a: string;
   b: string;
-  /** own = belongs to, same = linked pieces, old = replaced by, about = piece → topic, tie = topic ↔ folder its pieces are in,
-   *  hold = not drawn, only keeps a topic out on the ring around its home */
   kind: "own" | "same" | "old" | "about" | "tie" | "hold";
-  /** 0–1, how strong (ties: share of the topic's pieces) */
   w: number;
 }
 export interface Graph {
   nodes: GNode[];
   edges: GEdge[];
   byId: Map<string, GNode>;
-  /** the selection drawn as a local graph (null = the whole structure) */
   focus: string | null;
 }
 
 const hubR = (n: number, base0: number, k: number) => base0 + Math.sqrt(Math.max(0, n)) * k;
 export const isHub = (k: GKind) => k !== "memory" && k !== "file" && k !== "entry";
 
-/**
- * Nothing (or a home / file) selected → the structure only: homes, a node per kind
- * folder, 지난 기억, topic hubs tied to the folders their pieces live in. A folder,
- * topic or piece selected → its local graph, one or two steps out.
- */
 export function buildGraph(model: Model, sel: string, match?: (m: Memory) => boolean, q0 = ""): Graph {
   const q = q0.trim().toLowerCase();
   const nodes: GNode[] = [];
@@ -426,7 +367,6 @@ export function buildGraph(model: Model, sel: string, match?: (m: Memory) => boo
     add({ id: `t:${t.key}`, kind: "topic", label: t.label, anchor, r: hubR(t.mems.length, 3, 1.25), count: t.mems.length, ring, hit: !match || (!!q && t.label.toLowerCase().includes(q)) || hits(t.mems) });
   const addMem = (m: Memory, ring: number, anchor?: string) =>
     add({ id: `m:${m.id}`, kind: "memory", label: m.text, anchor: anchor ?? folderOf(homeOfMem(m), m), r: 3.2 + Math.min(2.5, m.uses * 0.5) + Math.min(1.5, (m.seen ?? 0) * 0.4), mk: kindOf(m), memory: m, ring, hit: !match || match(m) });
-  /** links between the pieces drawn, and what replaced what */
   const memLinks = () => {
     const seen = new Set<string>();
     for (const n of nodes) {
@@ -443,7 +383,6 @@ export function buildGraph(model: Model, sel: string, match?: (m: Memory) => boo
   };
   const topicsOf = (m: Memory) => (m.about ?? []).map((a) => model.topics.get(topicKey(a))).filter((t): t is Topic => !!t);
 
-  // which kind of selection
   const kindSel = /^(.+)\|k:(\w+)$/.exec(sel);
   const pastSel = /^(.+)\|past$/.exec(sel);
   const topicSel = sel.startsWith("t:") ? model.topics.get(sel.slice(2)) : undefined;
@@ -451,7 +390,6 @@ export function buildGraph(model: Model, sel: string, match?: (m: Memory) => boo
   const entrySel = sel.startsWith("j:") ? model.entryById.get(sel.slice(2)) : undefined;
 
   if (entrySel) {
-    // a finished job: the pieces learned from it, and the folders they went into
     const me = add({ id: sel, kind: "entry", label: entrySel.title || entrySel.ask, r: 7, entry: entrySel, ring: 0 });
     const learned = (entrySel.learned ?? []).map((id) => model.memById.get(id)).filter((m): m is Memory => !!m);
     for (const m of learned) {
@@ -474,7 +412,6 @@ export function buildGraph(model: Model, sel: string, match?: (m: Memory) => boo
         edge(h.id, f.id, "own");
         const list = kindSel ? h.live.filter((m) => kindOf(m) === kindSel[2]) : h.past;
         for (const m of list) addMem(m, 1, f.id), edge(f.id, `m:${m.id}`, "own", m.about?.some((x) => model.topics.has(topicKey(x))) ? 0.25 : 1);
-        // topics two or more of these pieces share (all of them when the folder is small)
         const tc = new Map<string, { t: Topic; ms: Memory[] }>();
         for (const m of list) for (const t of topicsOf(m)) tc.set(t.key, { t, ms: [...(tc.get(t.key)?.ms ?? []), m] });
         for (const { t, ms } of tc.values())
@@ -482,7 +419,6 @@ export function buildGraph(model: Model, sel: string, match?: (m: Memory) => boo
             addTopic(t, 2, f.id);
             for (const m of ms) edge(`t:${t.key}`, `m:${m.id}`, "about");
           }
-        // replacements of retired pieces
         if (pastSel)
           for (const m of list)
             if (m.supersededBy) {
@@ -518,7 +454,6 @@ export function buildGraph(model: Model, sel: string, match?: (m: Memory) => boo
     const me = addMem(memSel, 0);
     const f = isLive(memSel) ? addKind(h, kindOf(memSel), 1) : addPast(h, 1);
     if (f) edge(f.id, me.id, "own");
-    // one step: its topics, the pieces it links to, what it replaced or was replaced by
     const near: Memory[] = [];
     for (const l of memSel.links ?? []) {
       const m = model.memById.get(l);
@@ -532,7 +467,6 @@ export function buildGraph(model: Model, sel: string, match?: (m: Memory) => boo
     for (const m of near) addMem(m, 1, me.id);
     const ts = topicsOf(memSel);
     for (const t of ts) addTopic(t, 1, me.id), edge(`t:${t.key}`, me.id, "about");
-    // two steps: the other pieces on those topics and the links of its links, a few at most
     const far: Memory[] = [];
     for (const m of near) for (const l of m.links ?? []) {
       const x = model.memById.get(l);
@@ -564,7 +498,6 @@ export function buildGraph(model: Model, sel: string, match?: (m: Memory) => boo
         edge(hub.id, `t:${t.key}`, "own", 0.5);
         hub.count = (hub.count ?? 0) + 1;
       }
-      // topics that share pieces sit together
       const ts = [...model.topics.values()].filter((t) => byId.has(`t:${t.key}`));
       for (let i = 0; i < ts.length; i++)
         for (let j = i + 1; j < ts.length; j++) {
@@ -575,7 +508,6 @@ export function buildGraph(model: Model, sel: string, match?: (m: Memory) => boo
     }
   }
 
-  // the whole structure
   for (const id of model.order) {
     const h = model.homes.get(id)!;
     if (h.kind === "project" && !h.live.length && !h.past.length && !h.files.length) {
@@ -597,13 +529,11 @@ export function buildGraph(model: Model, sel: string, match?: (m: Memory) => boo
     }
   }
   for (const t of model.topics.values()) {
-    // tie a topic to the folders its pieces live in, stronger where most of them are
     const at = new Map<string, number>();
     for (const m of t.mems) {
       const f = folderOf(homeOfMem(m), m);
       at.set(f, (at.get(f) ?? 0) + 1);
     }
-    // tied to the folder most of its pieces are in, and to others that hold a good share
     const ranked = [...at.entries()].sort((a, b) => b[1] - a[1]);
     addTopic(t, 1, ranked[0]?.[0]);
     ranked.forEach(([f, n], i) => {
@@ -616,7 +546,6 @@ export function buildGraph(model: Model, sel: string, match?: (m: Memory) => boo
   return { nodes, edges, byId, focus: null };
 }
 
-/** pieces under a node of the graph or a folder of the tree (for the side summary) */
 export function memsUnder(model: Model, id: string): Memory[] {
   if (id.startsWith("j:")) return (model.entryById.get(id.slice(2))?.learned ?? []).map((x) => model.memById.get(x)).filter((m): m is Memory => !!m);
   const k = /^(.+)\|k:(\w+)$/.exec(id);

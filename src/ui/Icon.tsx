@@ -1,4 +1,3 @@
-// Icons: lucide, one stroke weight everywhere (1.5px absolute, DESIGN.md §8).
 import type { Component } from "solid-js";
 import { Dynamic } from "solid-js/web";
 import {
@@ -34,7 +33,6 @@ const map: Record<string, Component<any>> = {
   mic: Mic, rotate: RotateCw, trendUp: TrendingUp, trendDown: TrendingDown, gauge: Gauge,
 };
 
-/** `fill`: the shape filled in (a pinned pin), else outline only. */
 export function Icon(props: { name: string; size?: number; class?: string; stroke?: number; fill?: boolean }) {
   return (
     <Dynamic

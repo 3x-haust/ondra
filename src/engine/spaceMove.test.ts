@@ -1,7 +1,6 @@
 import { reconcile, unwrap } from "solid-js/store";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-/** files as the native side would keep them (base64 pieces put together) */
 const disk = new Map<string, string>();
 const asked: { fn: string; args: unknown[] }[] = [];
 let answer: (fn: string, args: unknown[]) => unknown = () => null;
@@ -11,7 +10,6 @@ vi.mock("./hosts", async (orig) => ({
 }));
 vi.mock("../lib/native", async (orig) => ({
   ...(await orig<typeof import("../lib/native")>()),
-  // where src-tauri farfs.rs puts it (the data folder is "" in tests)
   farPut: vi.fn(async (kind: string, name: string, offset: number, data: string) => {
     const path = kind === "move" ? `/remote/moves/${name}` : name;
     const was = offset ? (disk.get(path) ?? "") : "";

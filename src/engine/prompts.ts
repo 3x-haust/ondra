@@ -1,6 +1,3 @@
-// System prompts. The first parts never change (no times, no ids) so every
-// session on an account shares one cached prefix:
-//   role + report format → user instructions → space rules → memory → task.
 import { checksFor, checksPrompt } from "./localChecks";
 import { projectNow } from "./journal";
 import { homeDir, projectById, spaceById, state } from "../state/store";
@@ -40,7 +37,6 @@ use) with its keywords or the skill's name; it comes back read, follow it:
 Load each skill once per session; resolve its reference files relative to
 the folder it names.`;
 
-/** Main and jobs hand work on with a skill named in it: only where the work is that skill's. */
 const SKILL_HANDOFF = `Handing work to another job or a subagent, name a skill only when that work
 is in its domain: a merge, a build failure or a data check is not test-ci, and a
 read-only lookup is not goal-loop or code-review.`;
@@ -106,8 +102,6 @@ there is one (타입 검사, 미들웨어, 로그인 모달, 개발 서버, not 
 "Dev 서버"), put a code name in backticks (\`useLoginGate\`), and never start a
 line with a capitalised English word.`;
 
-/** Ondra's plain writing for what the user reads: the core of ASD-STE100 (Simplified Technical English), part of
- *  making what an AI says easy to follow (with pictures). Not the 메타몽 Discord voice, not code or repo text. */
 const PLAIN = `Plain writing (ASD-STE100) for what the user reads: one idea per sentence,
 about 20 words at most, active voice, one instruction per step, one word per
 thing (glossary terms first), common words, a needed term explained once.`;
@@ -120,12 +114,10 @@ activation and raw CGEvent/AX/PID input are blocked: they take the user's
 focus. When an action has no effect, take the skill's next way and keep going;
 after three ways fail on one action, ask the user to do that step if it takes
 them a moment; else report the limit, naming what you tried.`;
-/** for the job that asks the user (a subagent never does) */
 const SECURE = `Password windows: fill-secret+allow in one steps call; none saved: ask, secret field`;
 
 const NO_BROWSER = `Browser: none on this computer. Read pages with web_fetch. A step that needs a browser
 (a sign-in, clicks, a screenshot of a page) is the user's to do, or unverified.`;
-/** In place of the lines about a tool this computer doesn't have (engine.info says which it has). */
 const WITHOUT: Record<"browser" | "computer", [string, string][]> = {
   computer: [
     ["a Mac app on this machine → computer-use; ", ""],
@@ -140,7 +132,6 @@ an app's window can do is the user's: ask them for it (exact steps), or report i
     ["site first; the shared browser only when memory has no way.", "site first; when it has none, ask the user for what the page says."],
   ],
 };
-/** A role prompt with only the tools this computer has (Windows and Linux have no app helper; a build without ondra-browser has no browser). */
 export function forHost(prompt: string): string {
   const missing = (Object.keys(WITHOUT) as (keyof typeof WITHOUT)[]).filter((k) => engine.info[k] === false);
   return missing.flatMap((k) => WITHOUT[k]).reduce((p, [from, to]) => p.split(from).join(to), prompt);
@@ -915,10 +906,6 @@ Do what the message asks and no more. A question ("뭐 해야 해?", "어떻게
 됐어?", "왜 그래?") gets an answer only: no new work, no extra checks, no
 follow-ups nobody asked for. Simple things stay simple: one line, not a list.`;
 
-/**
- * Settings › 끝내기 전에 앱 직접 실행해 보기 (on unless turned off): a change to an app is proved in
- * the app, through the project's check skill, made once with app-check when there is none.
- */
 export function appCheckRules(): string {
   if (state.settings.appCheck === false) return "";
   return `# Checking in the app
@@ -946,7 +933,6 @@ export function instructions(): string {
   return t ? `# User instructions\n${t}` : "";
 }
 
-/** The chat of one project: it only looks after this folder. */
 export function projectRules(p: { name: string; folder: string }): string {
   return [
     `# Project chat: ${p.name}`,
@@ -961,25 +947,17 @@ export function spaceRules(space: Space): string {
   return lines.join("\n");
 }
 
-/** Live memory pieces that apply to a space and, optionally, a folder. */
 export function memoriesFor(space: SpaceId, cwd?: string, reach?: SpaceId[]): Memory[] {
   return applying(space, cwd ? expand(cwd) : "", expand, reach);
 }
 
-/** The always-on pieces (pinned), for the system prompt: oldest first so the cached prefix doesn't move. */
 function memoryPrompt(list: Memory[]): string {
   const c = core(list);
   if (!c.length) return "";
   return ["# Memory (always applies; [id] lets you replace one)", ...memoryLines(c)].join("\n");
 }
 
-/** Other pieces that fit this job, recalled for its first message (not the cached prefix). */
 export const relatedQuery = (t: Task) => `${t.title}\n${t.topic}\n${t.ask}\n${siteWords(t.ask).join(" ")}`;
-/**
- * A space-wide piece about another of the space's projects and not this job's ("Ondra 릴리즈는
- * ondra-rel 워크트리에서", "Ondra는 사용자 확인 전에 배포하지 않아요"): given to an Orbit job as a ★
- * rule, it read as Orbit's. Pieces that name this project too, or no project, stay.
- */
 export function aboutOtherProject(m: Memory, t: Pick<Task, "space" | "project" | "topic">): boolean {
   const names = (state.projects ?? []).filter((p) => p.space === t.space).map((p) => ({ id: p.id, name: p.name.toLowerCase() })).filter((p) => p.name.length >= 3);
   const mine = names.find((p) => p.id === t.project)?.name ?? t.topic.toLowerCase();
@@ -992,7 +970,6 @@ export function relatedMemory(t: Task): Memory[] {
   const pool = memoriesFor(t.space, homeDir(t), t.reach).filter((m) => !aboutOtherProject(m, t));
   const sites = siteWords(t.ask);
   const found = recall(pool, relatedQuery(t), { max: 5, budget: 900, strict: true, about: `${t.title} ${t.topic} ${sites.join(" ")}`, folder: (m) => m.scope === "project" });
-  // a site the work links to (Notion, Figma …): how this user reads it, even when the task's words don't match
   const how = sites.length
     ? pool.filter((m) => !found.includes(m) && sites.some((s) => m.text.toLowerCase().includes(s))).sort((a, b) => (b.importance ?? 3) - (a.importance ?? 3) || (b.updatedAt ?? 0) - (a.updatedAt ?? 0)).slice(0, 2)
     : [];
@@ -1002,7 +979,6 @@ export function relatedMemory(t: Task): Memory[] {
 function relatedLines(t: Task): string[] {
   const lines = t.memorySnapshot ?? memoryLines(relatedMemory(t));
   const now = !t.parentId ? projectNow(homeDir(t), t.space) : undefined;
-  // a 교차 검토 lens checks the memory the job was given instead of trusting it
   const head = t.lens && t.review ? "# Memory the job was given (check the pieces this change bears on: the code-review skill's memory check)" : "# Memory that may matter here (more with memory_search)";
   const reach = (t.reach ?? []).map((id) => spaceById(id)).filter(Boolean);
   return [
@@ -1019,11 +995,6 @@ function relatedLines(t: Task): string[] {
   ];
 }
 
-/**
- * The sub-agents an earlier session started: still running ones report back by
- * themselves; a finished review's findings are here (both lenses of a 교차
- * 검토, as one review), since that session's context is gone.
- */
 function kidLines(t: Task): string[] {
   const kids = state.tasks.filter((k) => k.parentId === t.id);
   if (!kids.length) return [];
@@ -1043,7 +1014,6 @@ function kidLines(t: Task): string[] {
   return out;
 }
 
-/** What the project's memory says becomes of a job's branch (learned from the user's answers, or their own words). */
 export function landHabit(t: Task): string | undefined {
   const folder = projectById(t.project, t.space)?.folder;
   if (!folder) return undefined;
@@ -1063,14 +1033,8 @@ function gitNote(t: Task): string[] {
   ];
 }
 
-/**
- * How much rigor this job's work earns, said in its task rather than the shared prompt (that
- * one is cached, and a wording fix shouldn't carry a bug's procedure): main's size, a new app
- * from nothing, and the playbook its branch names (main already routes fix/feat/refactor/perf).
- */
 const PLAYBOOK: Record<string, string> = { fix: "Bug fix", hotfix: "Bug fix", bugfix: "Bug fix", feat: "Feature", refactor: "Refactoring", perf: "Performance" };
 
-/** The coding-playbooks playbook a job follows (from its branch), none for a small job or a new app. */
 export function playbookOf(t: Pick<Task, "size" | "fresh" | "branch" | "worktree">): string | undefined {
   if (t.fresh || t.size === "small") return undefined;
   return PLAYBOOK[(t.worktree?.branch ?? t.branch ?? "").split("/")[0].toLowerCase()];
@@ -1092,7 +1056,6 @@ export function rigorNote(t: Pick<Task, "size" | "fresh" | "branch" | "worktree"
   return lines;
 }
 
-/** A job started from a GitHub issue: its PR closes the issue, and the issue hears back in its own thread. */
 function issueNote(t: Task): string[] {
   const i = t.issue;
   if (!i) return [];
@@ -1101,15 +1064,8 @@ function issueNote(t: Task): string[] {
   ];
 }
 
-/**
- * Words the app or another job wrote, not the user: Ondra's notes, a subagent's or a review's
- * result, another job's message (the heads in tasks.ts resultHead, crosscheck.ts, jobs.ts fromJob).
- * Shown to the model under "the user", a review's "fix only this and end" or another job's
- * request read as the user's orders and outranked what the user had asked.
- */
 export const notTheUser = (m: string) => /^(\(Ondra|끝내기 전에 빠진 게 있어요|교차 검토|계획 검토|리뷰 결과가 왔어요|서브에이전트 ")/.test(m.trimStart());
 
-/** What came in while the job was stopped: the user's words apart from the app's and other jobs'. */
 function inboxLines(t: Task): string[] {
   const theirs = t.inbox.filter((m) => !notTheUser(m));
   const others = t.inbox.filter(notTheUser);
@@ -1131,7 +1087,6 @@ export function taskPrompt(t: Task): string {
   return parts.join("\n");
 }
 
-/** The finished job this one carries on: what it was asked, what it did and said, where its log is. */
 function followed(t: Task): string[] {
   const p = t.follows ? state.tasks.find((x) => x.id === t.follows) : undefined;
   if (!p) return [];
@@ -1150,7 +1105,6 @@ function followed(t: Task): string[] {
   ];
 }
 
-/** What the steps this job builds on found or made: their folder, summary and closing message. */
 function earlierSteps(t: Task): string[] {
   const deps = (t.after ?? []).map((id) => state.tasks.find((x) => x.id === id)).filter((x): x is Task => !!x);
   if (!deps.length) return [];
@@ -1165,10 +1119,6 @@ function earlierSteps(t: Task): string[] {
   return out;
 }
 
-/**
- * The job finished and was given more to do: what it found and told the user
- * last time, so the new session builds on it instead of looking it all up again.
- */
 function lastReport(t: Task): string[] {
   const text = [...t.entries].reverse().find((e) => e.kind === "text");
   const said = text && text.kind === "text" ? text.text.replace(/```blocks[\s\S]*?```/g, "").trim() : "";
@@ -1183,14 +1133,8 @@ function lastReport(t: Task): string[] {
   ];
 }
 
-/**
- * Everything the user said to this job after the task itself, word for word:
- * a later "now fix it and ship" changes the task, and a card written in a hurry
- * may leave it out.
- */
 function userSince(t: Task): string[] {
   const said = t.entries
-    // another job's words (job_tell, a subagent reporting) are not the user's; main relays the user's
     .flatMap((e) => (e.kind === "user" && (!e.by || e.by === "main") ? [e.text.trim()] : []))
     .filter((m) => m && m !== t.ask.trim() && !notTheUser(m) && !t.inbox.includes(m))
     .slice(-12)
@@ -1198,7 +1142,6 @@ function userSince(t: Task): string[] {
   return said.length ? ["", "# What the user said since (in order; the latest decides what the task is now)", ...said] : [];
 }
 
-/** The plan as it stood, so the new session picks up the right step. */
 function planLines(t: Task): string[] {
   if (!t.plan.length) return [];
   return ["", "# Plan so far (send it again as your plan block; \"(user asked)\" steps keep \"user\": true)", ...planText(t.plan)];
@@ -1237,21 +1180,17 @@ export function handoffPrompt(t: Task): string {
   ].join("\n");
 }
 
-/** Everything appended to the engine's system prompt for a task, stable parts first. */
-/** `model`: what the job runs on, for its family's sentences (modelPrompts.ts). */
 export function taskSystem(t: Task, notes?: string, model?: string): string[] {
   const space = spaceById(t.space);
   const project = t.project && !t.parentId ? projectById(t.project, t.space) : undefined;
   return [forModel(forHost(t.parentId ? SUB_SYSTEM : TASK_SYSTEM), model), t.parentId ? "" : appCheckRules(), instructions(), spaceRules(space), memoryPrompt(memoriesFor(t.space, homeDir(t), t.reach)), project && notes !== undefined ? notesPrompt(project.name, notes) : "", t.parentId ? "" : checksPrompt(checksFor(projectById(t.project, t.space)?.folder ?? t.cwd)), inOpenNote(t), writesLikeTeammate(t)].filter(Boolean);
 }
 
-/** What the Discord agent's jobs post on GitHub reads like a teammate wrote it, not a generated report. */
 export function writesLikeTeammate(t: Pick<Task, "agent" | "parentId">): string {
   if (!t.agent || t.parentId) return "";
   return `Issues, PRs and comments you write read like a teammate wrote them: the repo's own template if it has one, else a few plain sentences (what was wrong, what changed, how you checked it, anything you couldn't check), in the language the repo uses. No stock sections (Summary, Changes, Scope, Impact, Checks, Not verified), no filler or emoji, and don't copy the shape of earlier generated PRs.`;
 }
 
-/** A job of the Discord agent working in the open: what it writes between steps is read there live. */
 export function inOpenNote(t: Pick<Task, "agent" | "parentId"> & Partial<Pick<Task, "title" | "ask">>): string {
   if (!t.agent || t.parentId || t.agent.quiet) return "";
   const name = state.settings.agent?.name || "메타몽";

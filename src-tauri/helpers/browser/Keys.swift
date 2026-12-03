@@ -1,5 +1,3 @@
-// Key names (`Enter`, `Control+a`, `Shift+Tab`) → CDP key events.
-
 import Foundation
 
 struct KeyDef {
@@ -37,7 +35,6 @@ private let named: [String: KeyDef] = {
     return m
 }()
 
-/// One key without modifiers: a name from the table, or one character.
 func keyDef(_ name: String) -> KeyDef? {
     if let d = named[name.lowercased()] { return d }
     guard name.count == 1, let ch = name.first else { return nil }
@@ -58,7 +55,6 @@ func keyDef(_ name: String) -> KeyDef? {
     return KeyDef(key: s, code: "", keyCode: 0, text: s)
 }
 
-/// CDP modifier bits: Alt 1, Control 2, Meta 4, Shift 8.
 func modifierBit(_ name: String) -> Int? {
     switch name.lowercased() {
     case "alt", "option": return 1
@@ -69,10 +65,8 @@ func modifierBit(_ name: String) -> Int? {
     }
 }
 
-/// `Control+Shift+a` → (modifiers, key). The last part is the key.
 func parseCombo(_ combo: String) throws -> (Int, KeyDef) {
     var parts = combo.components(separatedBy: "+")
-    // "+" itself, or "Control++"
     if combo.hasSuffix("++") || combo == "+" { parts = Array(parts.dropLast(2)) + ["+"] }
     guard let last = parts.last, !last.isEmpty, let def = keyDef(last) else { throw BrowserError("Unknown key: \(combo)") }
     var mods = 0
@@ -83,7 +77,6 @@ func parseCombo(_ combo: String) throws -> (Int, KeyDef) {
     return (mods, def)
 }
 
-/// The editing command macOS Chrome would run for a shortcut (CDP does not map them itself).
 func editingCommand(_ mods: Int, _ def: KeyDef) -> String? {
     guard mods & 6 != 0, mods & 1 == 0 else { return nil }
     switch def.key.lowercased() {

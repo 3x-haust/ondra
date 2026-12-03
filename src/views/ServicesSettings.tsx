@@ -1,7 +1,3 @@
-// Settings › 서비스: Gmail, Slack, Notion … connected for one workspace at a time (MCP servers,
-// engine/services.ts). Each workspace keeps its own list and sign-ins, so the work space's Slack
-// is never the personal one's. A service that only takes known clients (Google, Slack) asks for
-// the user's own OAuth app: its id goes into the space's mcp.json, its secret into the keychain.
 import { createResource, createSignal, For, Show } from "solid-js";
 import { toast } from "../state/ui";
 import { openExternal } from "../lib/native";
@@ -15,12 +11,8 @@ import { t } from "../i18n";
 
 const STATE_LABEL: Record<string, string> = { connected: "연결됨", "needs-auth": "로그인 필요", failed: "연결 안 됨", disabled: "꺼짐", connecting: "연결 중" };
 
-/** what the page reads and changes: this device's services, or a connected device's (FarServices).
- *  Names, on or off and how each is: an address, a key or a command stays on its device */
 export interface ServiceSource {
-  /** that device's workspaces (none: this device's own, as SpacePick has them) */
   spaces?: () => { id: string; label: string }[];
-  /** whose they are, said with a sign-in (the browser opens there) */
   device?: string;
   servers: (space: string) => Promise<Record<string, { enabled?: boolean }>>;
   states: (space: string) => Promise<ServerState[]>;
@@ -48,7 +40,6 @@ export function ServicesSettings() {
   return <ServicesPage src={localServices} />;
 }
 
-/** Settings › 서비스 of a connected device: its services on this same page, changed there */
 export function FarServices(props: { host: string }) {
   const far = farData<{ spaces: { id: string; label: string }[] }>(props.host, "services");
   const ask = <T,>(op: Record<string, unknown>) => far.ask<T>(op);
@@ -77,7 +68,6 @@ function ServicesPage(props: { src: ServiceSource }) {
   const space = () => (src.spaces ? ((src.spaces().find((x) => x.id === farSpace()) ?? src.spaces()[0])?.id ?? "") : own());
   const setSpace = (id: string) => (src.spaces ? setFarSpace(id) : setOwn(id));
   const [servers, { refetch: reread }] = createResource(space, (s) => src.servers(s).catch(() => ({}) as Record<string, { enabled?: boolean }>), { initialValue: {} as Record<string, { enabled?: boolean }> });
-  // the engine connects to each to say how it is: a moment, so it comes after the list
   const [states, { refetch: recheck }] = createResource(space, (s) => src.states(s).catch(() => [] as ServerState[]), { initialValue: [] });
   const stateOf = (name: string) => states().find((s) => s.name === name);
   const refresh = () => (reread(), recheck());

@@ -1,6 +1,3 @@
-// Device hub: iOS simulators and Android emulators/phones, in one list.
-// Jobs make new simulators, use them and shut them down; this lets the user see
-// and drive that from the app (boot, shut down, delete, a live screenshot).
 use serde::Serialize;
 use std::{
     path::PathBuf,
@@ -11,23 +8,16 @@ use tauri::AppHandle;
 #[derive(Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
 pub struct Device {
-    /// iOS: UDID. Android: the AVD name (emulator) or the adb serial (phone).
     pub id: String,
     pub name: String,
-    /// "ios" | "android"
     pub platform: String,
-    /// "simulator" | "emulator" | "phone"
     pub kind: String,
-    /// e.g. "iOS 26.3", "sdk_gphone64_arm64"
     pub runtime: String,
     pub booted: bool,
-    /// adb serial while an emulator runs (emulator-5554)
     pub serial: Option<String>,
-    /// ms since epoch, iOS only
     pub last_used: Option<i64>,
 }
 
-/// The SDK the user installed: ANDROID_HOME, else where Android Studio puts it on each system.
 fn user_sdk() -> PathBuf {
     std::env::var("ANDROID_HOME")
         .or_else(|_| std::env::var("ANDROID_SDK_ROOT"))
@@ -35,7 +25,6 @@ fn user_sdk() -> PathBuf {
         .unwrap_or_else(|_| {
             #[cfg(windows)]
             { dirs::data_local_dir().unwrap_or_else(|| dirs_home().join("AppData/Local")).join("Android/Sdk") }
-            // where Android Studio puts it on each system
             #[cfg(target_os = "linux")]
             { dirs_home().join("Android/Sdk") }
             #[cfg(target_os = "macos")]
@@ -43,8 +32,6 @@ fn user_sdk() -> PathBuf {
         })
 }
 
-/// The SDK in use: the user's when it has the emulator (or Ondra's has none and it has adb);
-/// else Ondra's own (`sdk::managed`), used whole.
 fn sdk() -> PathBuf {
     pick_sdk(user_sdk(), sdk::managed())
 }
@@ -62,26 +49,14 @@ fn pick_sdk(user: PathBuf, ours: Option<PathBuf>) -> PathBuf {
         ours
     }
 }
-/// What makes an emulator light for testing: drawn on the Mac's GPU (headless,
-/// plain `-gpu auto` falls back to drawing in software on the CPU), no sound, no
-/// boot animation. Its window is the device hub, so it has none of its own.
 pub const LEAN: [&str; 5] = ["-no-window", "-gpu", "auto-no-window", "-no-audio", "-no-boot-anim"];
 
-/// The Android SDK jobs see: the real one, except that an emulator a job starts
-/// (by its own script or a repo's test runner) boots lean (`LEAN`) unless it
-/// asked otherwise. Its screen shows in the device hub instead of a separate app
-/// on the user's desktop. Everything else links to the real SDK, so builds and
-/// adb work as before.
-/// Xcode's compilation cache, one for every job's builds (XCODE_XCCONFIG_FILE). Its keys don't
-/// carry the folder (prefix maps), so a build in a job's fresh worktree reuses what any job
-/// compiled before: Orbit's Debug build went from 43s to 19s. Older Xcodes ignore the settings.
 #[cfg(not(target_os = "macos"))]
 pub fn xcode_cache() -> Option<PathBuf> { None }
 
 #[cfg(target_os = "macos")]
 pub fn xcode_cache() -> Option<PathBuf> {
     let home = std::env::var_os("HOME")?;
-    // no spaces in it (Application Support has one): the path goes to the compilers as is
     xcode_cache_in(&PathBuf::from(home).join("Library/Caches/dev.3xhaust.ondra/xcode"), std::env::var("XCODE_XCCONFIG_FILE").ok())
 }
 
@@ -113,7 +88,6 @@ pub fn job_sdk(data: &std::path::Path) -> Option<PathBuf> {
     let real = sdk();
     let real_emu = real.join("emulator/emulator");
     if !real_emu.exists() {
-        // adb alone (Ondra's own, before the emulator came in): nothing to make lean
         return real.join("platform-tools/adb").is_file().then_some(real);
     }
     let dir = data.join("android-sdk");
@@ -153,14 +127,12 @@ fn adb() -> PathBuf {
 fn emulator() -> PathBuf {
     sdk().join(format!("emulator/emulator{}", std::env::consts::EXE_SUFFIX))
 }
-/// The emulator, told which SDK it belongs to (its images are found from there).
 fn emulator_command() -> Command {
     let root = sdk();
     let mut c = crate::engine::background_command(emulator());
     c.env("ANDROID_HOME", &root).env("ANDROID_SDK_ROOT", &root);
     c
 }
-/// The AVDs `emulator -list-avds` knows.
 fn avd_names() -> Vec<String> {
     out(emulator_command().arg("-list-avds"))
         .map(|txt| txt.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with("INFO")).map(String::from).collect())
@@ -172,7 +144,6 @@ fn out(cmd: &mut Command) -> Option<String> {
     o.status.success().then(|| String::from_utf8_lossy(&o.stdout).into_owned())
 }
 
-/// "2026-11-03T10:20:30Z" → ms (good enough for sorting; no chrono dependency)
 #[cfg(target_os = "macos")]
 fn chrono_like(s: &str) -> Option<i64> {
     let d: Vec<i64> = s.split(|c: char| !c.is_ascii_digit()).filter(|x| !x.is_empty()).take(6).filter_map(|x| x.parse().ok()).collect();
@@ -188,14 +159,10 @@ fn chrono_like(s: &str) -> Option<i64> {
     Some(((days * 86400) + d[3] * 3600 + d[4] * 60 + d[5]) * 1000)
 }
 
-/// The device tool's own: an iOS template (clones of it boot in seconds) or an Android snapshot
-/// base (jobs boot it read-only). Never shown in the hub or offered to a job by name.
 fn internal(name: &str) -> bool {
     name.starts_with("ondra-template-") || name.starts_with("ondra-base-") || name.starts_with("ondra-spare-")
 }
 
-/// The job running the emulator on `serial` (its .device.json under artifacts/<job>/), as the
-/// device tool names a job's own device: ondra-<job>.
 fn job_on(root: &std::path::Path, serial: &str) -> Option<String> {
     std::fs::read_dir(root).ok()?.flatten().find_map(|e| {
         let m: Owned = serde_json::from_str(&std::fs::read_to_string(e.path().join(".device.json")).ok()?).ok()?;
@@ -213,7 +180,6 @@ fn ios() -> Vec<Device> {
     let mut list = vec![];
     if let Some(map) = v["devices"].as_object() {
         for (runtime, devs) in map {
-            // com.apple.CoreSimulator.SimRuntime.iOS-26-3 → iOS 26.3
             let rt = runtime.rsplit('.').next().unwrap_or(runtime).replacen('-', " ", 1).replace('-', ".");
             for d in devs.as_array().into_iter().flatten() {
                 if d["isAvailable"].as_bool() == Some(false) || internal(d["name"].as_str().unwrap_or_default()) {
@@ -235,8 +201,6 @@ fn ios() -> Vec<Device> {
     list
 }
 
-/// An emulator's AVD name: asked once per connection (serial + adb's transport id,
-/// which changes when another emulator takes the port), not on every listing.
 fn avd_of(serial: &str, key: &str, model: &str, live: &[String]) -> String {
     static NAMES: std::sync::Mutex<Vec<(String, String)>> = std::sync::Mutex::new(Vec::new());
     let mut names = NAMES.lock().unwrap_or_else(|e| e.into_inner());
@@ -256,8 +220,7 @@ fn avd_of(serial: &str, key: &str, model: &str, live: &[String]) -> String {
 
 fn android(root: &std::path::Path) -> Vec<Device> {
     let mut list: Vec<Device> = vec![];
-    // what runs now: emulators (with their AVD name) and phones
-    let mut running: Vec<(String, String, String)> = vec![]; // (serial, avd or model, kind)
+    let mut running: Vec<(String, String, String)> = vec![];
     if let Some(txt) = out(crate::engine::background_command(adb()).args(["devices", "-l"])) {
         let key = |l: &str| format!("{} {}", l.split_whitespace().next().unwrap_or(""), l.split_whitespace().find(|p| p.starts_with("transport_id:")).unwrap_or(""));
         let live: Vec<String> = txt.lines().skip(1).map(key).collect();
@@ -290,7 +253,6 @@ fn android(root: &std::path::Path) -> Vec<Device> {
             });
         }
     }
-    // a job's emulator booted read-only from a snapshot base: one each, named for its job
     for (serial, avd, _) in running.iter().filter(|r| r.2 == "emulator" && internal(&r.1)) {
         list.push(Device {
             id: serial.clone(),
@@ -341,8 +303,6 @@ fn run(cmd: &mut Command) -> Result<(), String> {
 pub async fn device_boot(platform: String, id: String) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || {
         if platform == "ios" {
-            // no Simulator.app: the hub shows the screen and takes touches itself, and the
-            // app would draw a second copy of it (hundreds of MB and GPU time) for nobody
             match run(Command::new("xcrun").args(["simctl", "boot", &id])) {
                 Err(e) if !e.contains("current state: Booted") => Err(e),
                 _ => Ok(()),
@@ -387,7 +347,6 @@ pub async fn device_delete(platform: String, id: String) -> Result<(), String> {
             if avdmanager.is_file() {
                 run(crate::engine::background_command(avdmanager).args(["delete", "avd", "-n", &id]))
             } else {
-                // without cmdline-tools: remove the AVD folder and its .ini
                 let dir = avd_home();
                 std::fs::remove_dir_all(dir.join(format!("{id}.avd"))).map_err(|e| e.to_string())?;
                 std::fs::remove_file(dir.join(format!("{id}.ini"))).map_err(|e| e.to_string())
@@ -398,10 +357,8 @@ pub async fn device_delete(platform: String, id: String) -> Result<(), String> {
     .map_err(|e| e.to_string())?
 }
 
-/// A fresh screenshot of a running device, as a PNG file.
 #[tauri::command]
 pub async fn device_shot(app: AppHandle, platform: String, id: String, serial: Option<String>) -> Result<String, String> {
-    // under app data so the page can show it (asset scope)
     let dir = crate::engine::data_dir(&app).join("devices");
     tauri::async_runtime::spawn_blocking(move || {
         std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
@@ -424,13 +381,6 @@ pub async fn device_shot(app: AppHandle, platform: String, id: String, serial: O
     .map_err(|e| e.to_string())?
 }
 
-// ───────────── devices jobs leave behind
-//
-// The `device` tool (extensions/device.ts) writes the device a job made to
-// `<artifacts>/<job>/.device.json` and is told to shut it down before it answers.
-// A job that fails, is stopped or forgets would leave a simulator or emulator
-// holding gigabytes of memory and several cores, so the app cleans up after it.
-
 #[derive(serde::Deserialize)]
 struct Owned {
     platform: String,
@@ -438,7 +388,6 @@ struct Owned {
     serial: Option<String>,
     name: String,
     made: bool,
-    /// the AVD copied for this job (Android), deleted with it
     #[serde(default)]
     clone: Option<String>,
 }
@@ -447,7 +396,6 @@ fn avd_home() -> PathBuf {
     std::env::var("ANDROID_AVD_HOME").map(PathBuf::from).unwrap_or_else(|_| dirs_home().join(".android/avd"))
 }
 
-/// Delete an AVD a job copied for itself (only those: their names start with ondra-).
 fn drop_clone(home: &std::path::Path, name: &str) {
     if !name.starts_with("ondra-") || name.contains('/') || name.contains("..") {
         return;
@@ -456,7 +404,6 @@ fn drop_clone(home: &std::path::Path, name: &str) {
     let _ = std::fs::remove_file(home.join(format!("{name}.ini")));
 }
 
-/// Run a command, giving up after `secs` (agent-device can hang on a dead device).
 fn within(cmd: &mut Command, secs: u64) -> Option<String> {
     let mut child = cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().ok()?;
     let end = std::time::Instant::now() + std::time::Duration::from_secs(secs);
@@ -476,8 +423,6 @@ fn within(cmd: &mut Command, secs: u64) -> Option<String> {
     Some(s)
 }
 
-/// Close the job's agent-device session and shut down (iOS: also delete) the device
-/// it made. A device the user lent the job is only let go of, never shut down.
 fn release_owned(worker: &str, m: &Owned) {
     let session: String = format!("ondra-{worker}").chars().take(60).collect();
     let mut close = Command::new("agent-device");
@@ -495,11 +440,9 @@ fn release_owned(worker: &str, m: &Owned) {
             let _ = within(Command::new("xcrun").args(["simctl", "delete", udid]), 60);
         }
     } else if let Some(serial) = m.serial.as_deref() {
-        // the port may belong to another emulator by now: only the one this job booted
         let avd = within(crate::engine::background_command(adb()).args(["-s", serial, "emu", "avd", "name"]), 5).unwrap_or_default();
         if avd.lines().next().map(str::trim) == Some(m.name.as_str()) {
             let _ = within(crate::engine::background_command(adb()).args(["-s", serial, "emu", "kill"]), 15);
-            // the emulator lets go of its files a moment after it's told to quit
             for _ in 0..20 {
                 if within(crate::engine::background_command(adb()).args(["-s", serial, "get-state"]), 3).is_none_or(|s| !s.contains("device")) {
                     break;
@@ -513,8 +456,6 @@ fn release_owned(worker: &str, m: &Owned) {
     }
 }
 
-/// Clean up the devices of every job except `keep` (the ones still running, queued
-/// or waiting). Returns the names of the devices let go of.
 #[tauri::command]
 pub async fn job_devices_release(app: AppHandle, keep: Vec<String>) -> Vec<String> {
     let root = crate::engine::data_dir(&app).join("artifacts");
@@ -540,24 +481,16 @@ fn release_in(root: &std::path::Path, keep: &[String]) -> Vec<String> {
     done
 }
 
-// ───────────── driving a device from the app (tap, swipe, type, home, back)
-//
-// The page sends positions as fractions of the screen (0..1), so it doesn't need
-// to know the device's size. Android: adb input in pixels. iOS: the touch helper
-// in `live`, which takes fractions as they are.
-
 pub mod live;
 pub mod sdk;
 
 fn android_size(serial: &str) -> Option<(f64, f64)> {
     let txt = out(crate::engine::background_command(adb()).args(["-s", serial, "shell", "wm", "size"]))?;
-    // "Override size" wins over "Physical size"
     let line = txt.lines().find(|l| l.starts_with("Override")).or_else(|| txt.lines().find(|l| l.contains("size")))?;
     let (w, h) = line.rsplit(' ').next()?.split_once('x')?;
     Some((w.trim().parse().ok()?, h.trim().parse().ok()?))
 }
 
-/// `adb shell input text` takes one shell word: spaces as %s, shell characters dropped.
 fn android_text(t: &str) -> String {
     t.replace(' ', "%s").replace(['\'', '"', '`', '$', '\\', ';', '&', '|', '<', '>', '(', ')'], "")
 }
@@ -583,7 +516,6 @@ pub async fn device_input(
         }
         let s = serial.ok_or("실행 중이 아니에요")?;
         let (w, h) = android_size(&s).ok_or("화면 크기를 못 읽었어요")?;
-        // wm size is the portrait size; input takes the turned one
         let (w, h) = if live::landscape(&id) { (w.max(h), w.min(h)) } else { (w, h) };
         let p = |f: f64, n: f64| ((f.clamp(0.0, 1.0) * n).round() as i64).to_string();
         let args: Vec<String> = match action.as_str() {
@@ -618,7 +550,6 @@ mod tests {
             std::fs::write(f, "").unwrap();
         };
         let pick = || pick_sdk(user.clone(), Some(ours.clone()));
-        // nothing anywhere: where the user's would be (as before)
         assert_eq!(pick(), user);
         put(&ours, "platform-tools/adb");
         assert_eq!(pick(), ours);
@@ -641,7 +572,6 @@ mod tests {
             assert!(body.contains(s), "{s}");
         }
         assert!(body.contains(&format!("COMPILATION_CACHE_CAS_PATH = {}", root.join("cas").display())));
-        // the user's own xcconfig for every build stays theirs
         assert_eq!(xcode_cache_in(&root, Some("/x/mine.xcconfig".into())), None);
         let _ = std::fs::remove_dir_all(&root);
     }
@@ -669,7 +599,6 @@ mod tests {
         std::fs::write(&fake, "#!/bin/sh\necho \"$@\"\n").unwrap();
         use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
-        // only this test reads ANDROID_HOME
         unsafe { std::env::set_var("ANDROID_HOME", &real) };
 
         let sdk = job_sdk(&root.join("data")).unwrap();
@@ -678,7 +607,6 @@ mod tests {
         let lean = "-no-window -gpu auto-no-window -no-audio -no-boot-anim";
         assert_eq!(run(&["-avd", "pixel", "-port", "5600"]).trim(), format!("{lean} -avd pixel -port 5600"));
         assert_eq!(run(&["@pixel"]).trim(), format!("{lean} @pixel"));
-        // what the job asked for wins
         assert_eq!(run(&["-avd", "pixel", "-no-window", "-gpu", "swiftshader_indirect"]).trim(), "-no-audio -no-boot-anim -avd pixel -no-window -gpu swiftshader_indirect");
         assert_eq!(run(&["-list-avds"]).trim(), "-list-avds");
         assert!(sdk.join("platform-tools").exists());
@@ -693,7 +621,6 @@ mod tests {
             std::fs::create_dir_all(root.join(job)).unwrap();
             std::fs::write(root.join(job).join(".device.json"), body).unwrap();
         };
-        // a device the user lent the job: only let go of, never shut down
         put("ended", r#"{"platform":"ios","udid":"00000000-0000-0000-0000-000000000000","name":"lent","made":false}"#);
         put("running", r#"{"platform":"android","serial":"emulator-5554","name":"busy","made":true}"#);
         put("broken", "not json");

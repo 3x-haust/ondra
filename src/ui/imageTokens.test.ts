@@ -34,7 +34,6 @@ describe("image tokens", () => {
     expect(eraseToken(text, 8, 8, true)).toEqual({ text: "이거 봐", caret: 3, n: 1 });
     expect(eraseToken(text, 3, 3, false)).toEqual({ text: "이거 봐", caret: 3, n: 1 });
     expect(eraseToken("[Image #2] ", 10, 10, true)).toEqual({ text: "", caret: 0, n: 2 });
-    // not on a token, or a selection: typing as usual
     expect(eraseToken(text, 2, 2, true)).toBeNull();
     expect(eraseToken(text, 3, 3, true)).toBeNull();
     expect(eraseToken(text, 14, 14, false)).toBeNull();

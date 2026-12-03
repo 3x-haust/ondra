@@ -1,7 +1,3 @@
-// Private CoreGraphics virtual-display classes, declared so cuhost.swift can make
-// one off-screen display to hold background windows. These are long-standing public
-// ObjC classes inside CoreGraphics (used by screen-sharing and sidecar); only their
-// headers are private. No private entitlement is needed to instantiate them.
 #import <Foundation/Foundation.h>
 #import <CoreGraphics/CoreGraphics.h>
 

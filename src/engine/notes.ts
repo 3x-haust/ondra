@@ -1,14 +1,9 @@
-// Project notes: one working document per project — where it stands, what is left, what was decided and
-// why, where things are. A job in the project reads it when it starts and rewrites it when it moved the
-// project on, so the next job starts from where the last one left off instead of finding it all again.
-// Memory keeps lasting facts, a line each; the notes keep the state, which changes with every job.
 import { createSignal } from "solid-js";
 import { engine } from "./rpc";
 import { ensureDir, fsRead, fsWrite, inTauri } from "../lib/native";
 
 export const notesPath = (projectId: string) => `${engine.info.dataDir}/notes/${projectId}.md`;
 
-/** bumped on every write: views showing the notes read them again */
 const [version, setVersion] = createSignal(0);
 export const notesVersion = version;
 
@@ -26,7 +21,6 @@ const list = (v: unknown): string[] => (Array.isArray(v) ? v.map((x) => String(x
 
 type NotesBlock = { state?: unknown; todo?: unknown; decisions?: unknown; where?: unknown };
 
-/** The notes as Markdown, from a job's {"type":"notes"} block; undefined when it says nothing. */
 export function notesMarkdown(project: string, by: string, b: NotesBlock, at = new Date()): string | undefined {
   const state = String(b.state ?? "").trim();
   const todo = list(b.todo);
@@ -54,7 +48,6 @@ export async function writeNotes(projectId: string, text: string): Promise<boole
   }
 }
 
-/** What a job in the project is given: the notes as they are, and how to leave them for the next one. */
 export function notesPrompt(project: string, text: string): string {
   return [
     `# Project notes: ${project}`,

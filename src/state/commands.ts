@@ -10,27 +10,21 @@ import { t } from "../i18n";
 import { openExternal } from "../lib/native";
 import { activeTab, browserPage, canStep, equalizePanes, gotoPane, inPane, paneCount, resizePane, toggleZoom, closePanel, closePanelTab, goMain, newPanelTab, openBrowser, openChanges, openPanel, openTask, panelOpen, panelTab, ptabs, setActiveTab, setPaletteMode, setPaletteOpen, setView, stepView, togglePanel, toggleSidebar, view, type View } from "./ui";
 
-/** a place still there to go back to (a job can be deleted meanwhile) */
 const exists = (v: View) => (v.name !== "task" && v.name !== "changes") || !!taskById(v.id);
 const job = () => { const v = view(); return v.name === "task" ? taskById(v.id) : undefined; };
-/** the job whose changes the editor opens: the one on screen, or the one it already shows */
 const changesJob = () => { const v = view(); return v.name === "task" || v.name === "changes" ? taskById(v.id) : undefined; };
-/** the changes editor and the job's chat, back and forth */
 function toggleChanges() {
   const v = view();
   if (v.name === "changes") openTask(v.id);
   else if (v.name === "task") openChanges(v.id);
 }
-/** F7 and the rest from the palette: the changes editor in the focused pane does them */
 const inChanges = () => view().name === "changes";
 const changesKey = (id: string) => () => inPane(".cg-view")?.dispatchEvent(new CustomEvent("cg-command", { detail: id }));
-/** the panel shows beside Main and a task only (canvas, memory, results, devices and settings have none) */
 const panelAvailable = () => view().name === "main" || view().name === "task" || view().name === "results";
 const visiblePanel = () => panelAvailable() && panelOpen();
 const many = () => paneCount() > 1 && view().name !== "settings";
 const notSettings = () => view().name !== "settings";
 const input = () => inPane<HTMLTextAreaElement>('.composer textarea:not(:disabled)');
-/** after ⌘[ / ⌘]: back on Main or a task, the cursor is in its composer (as ⌘0 leaves it) */
 const step = (dir: -1 | 1) => {
   if (!stepView(dir, exists)) return;
   setTimeout(() => {
@@ -44,7 +38,6 @@ const stepTab = (dir: number) => {
   const i = tabs.findIndex((t) => t.id === activeTab());
   if (tabs.length) setActiveTab(tabs[(i + dir + tabs.length) % tabs.length].id);
 };
-/** the canvas in its board layout (the canvas keeps the layout as a tab of its own header) */
 function showBoard() {
   setView({ name: "board" });
   requestAnimationFrame(() => inPane<HTMLElement>('.cv-mode [role="tab"]:last-child:not([aria-selected="true"])')?.click());
@@ -53,11 +46,9 @@ function showCommands() {
   setPaletteMode("commands");
   setPaletteOpen(true);
 }
-/** label and section are Korean keys, shown in the current language; the key is the user's binding for the id */
 const command = (id: ShortcutId, label: string, section: string, icon: string, run: () => void, enabled?: () => boolean, inInput = false): ShortcutCommand =>
   ({ id, label: t(label), section: t(section), icon, shortcut: binding(id), run, enabled, inInput });
 
-/** The palette and keyboard execute the same commands and availability checks. */
 export function appCommands(): ShortcutCommand[] {
   return [
     command("search", "검색", "일반", "search", () => { setPaletteMode("all"); setPaletteOpen(true); }, undefined, true),
@@ -82,10 +73,8 @@ export function appCommands(): ShortcutCommand[] {
     command("nextJob", "다음 작업", "이동", "arrow", () => { const t = stepFork(state.space, 1); if (t) openTask(t.id); }, () => !!stepFork(state.space, 1), true),
     command("waiting", "다음 내 차례", "이동", "hand", () => { const t = nextWaiting(state.space); if (t) openTask(t.id); }, () => !!nextWaiting(state.space), true),
     ...(otherMacs() ? macs() : []).map((m, i): ShortcutCommand => ({ id: `mac-${m.id}`, label: t("{name} 기기로 전환", { name: m.name }), section: t("기기"), icon: "monitor", shortcut: i < 9 ? binding(`mac${i + 1}`) : undefined, inInput: true, run: () => pickMac(m.id) })),
-    // ⌘1…⌘9: the open device's workspaces; another device's are named with it
     ...deviceSpaces().map((s, i): ShortcutCommand => ({ id: `sp-${s.id}`, label: t("{name} 워크스페이스로 전환", { name: t(s.label) }), section: t("워크스페이스"), icon: "arrow", shortcut: i < 9 ? binding(`ws${i + 1}`) : undefined, inInput: true, run: () => switchSpace(s.id) })),
     ...state.spaces.filter((s) => !deviceSpaces().includes(s)).map((s): ShortcutCommand => ({ id: `sp-${s.id}`, label: t("{name} 워크스페이스로 전환", { name: `${macs().find((m) => (s.host ? m.id === s.host : m.local))?.name ?? ""} · ${t(s.label)}` }), section: t("워크스페이스"), icon: "arrow", inInput: true, run: () => switchSpace(s.id) })),
-    // the panel and every tab it can show, in one section
     command("panel", "패널 열기·닫기", "패널", "panel", togglePanel, panelAvailable, true),
     command("flow", "작업 흐름", "패널", "branch", () => openPanel("flow"), panelAvailable, true),
     command("side", "사이드 채팅", "패널", "message", () => {
@@ -96,10 +85,8 @@ export function appCommands(): ShortcutCommand[] {
       }
     }, panelAvailable),
     command("browser", "브라우저", "패널", "globe", () => openBrowser(), panelAvailable, true),
-    // the page the panel's browser shows, in the system's browser
     { id: "browserOutside", label: t("이 페이지를 기본 브라우저에서 열기"), section: t("패널"), icon: "external", run: () => void openExternal(browserPage()), enabled: () => visiblePanel() && panelTab() === "browser" && !!browserPage() },
     command("changesEditor", "변경 사항 에디터", "이동", "diff", toggleChanges, () => !!changesJob(), true),
-    // the changes editor's own keys, as VS Code's diff editor has them
     command("nextChange", "다음 변경", "변경 사항", "arrowDown", changesKey("nextChange"), inChanges),
     command("previousChange", "이전 변경", "변경 사항", "arrowUp", changesKey("previousChange"), inChanges),
     command("nextFileChange", "다음 파일", "변경 사항", "arrow", changesKey("nextFileChange"), inChanges),
@@ -113,7 +100,6 @@ export function appCommands(): ShortcutCommand[] {
     command("previousTab", "이전 패널 탭", "패널", "back", () => stepTab(-1), () => visiblePanel() && ptabs().length > 1),
     command("nextTab", "다음 패널 탭", "패널", "arrow", () => stepTab(1), () => visiblePanel() && ptabs().length > 1),
     command("focusInput", "메시지 입력", "대화|section", "message", () => input()?.focus(), () => !!input()),
-    // panes (split actions, as in a terminal); the sidebar, palette and ⌘K act on the focused one
     command("splitRight", "오른쪽으로 나누기", "창", "splitRight", () => splitNew("right"), notSettings, true),
     command("splitDown", "아래로 나누기", "창", "splitDown", () => splitNew("down"), notSettings, true),
     command("previousPane", "이전 창", "창", "back", () => gotoPane("previous"), many, true),

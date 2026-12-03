@@ -1,11 +1,8 @@
-// A task's transcript: messages, tool calls as single rows (runs of them
 import { noteText } from "../engine/describe";
 import { holdScroll, keepBottom, toBottomSent } from "./stick";
 import { kept, ofJob, spot } from "../state/viewState";
 import { openImage } from "./Lightbox";
 import { srcOf, useHost } from "../engine/far";
-// collapse into one summary line), visual blocks, handoffs, turn dividers,
-// and the live line while the agent works.
 import { Fold } from "./Fold";
 import { createEffect, onCleanup, onMount, createMemo, createSignal, For, Index, type JSX, Match, on, Show, Switch, untrack } from "solid-js";
 import type { Block, Entry, Shell, Task, ToolCall, Usage } from "../state/types";
@@ -35,7 +32,6 @@ type Item =
   | { kind: "blocks"; id: string; blocks: Block[] }
   | { kind: "entry"; id: string; entry: Entry };
 
-/** Fold consecutive tool calls and consecutive blocks together. */
 function group(entries: Entry[]): Item[] {
   const out: Item[] = [];
   for (const e of entries) {
@@ -55,24 +51,14 @@ const sameList = <T,>(a: readonly T[], b: readonly T[]) => a.length === b.length
 const sameItem = (a: Item, b: Item) =>
   a.kind === b.kind && a.id === b.id && (a.kind === "tools" ? sameList(a.tools, (b as typeof a).tools) : a.kind === "blocks" ? sameList(a.blocks, (b as typeof a).blocks) : a.entry === (b as typeof a).entry);
 const sameTurn = (a: Turn, b: Turn) => a.id === b.id && a.user === b.user && a.ms === b.ms && a.usage === b.usage && sameList(a.body, b.body);
-/**
- * The new list, but with the previous object wherever nothing in it changed: a streamed
- * line then redraws only the row it lands in, not the whole thread (and an opened row stays open).
- */
 function keep<T>(prev: T[] | undefined, next: T[], same: (a: T, b: T) => boolean): T[] {
   if (!prev?.length) return next;
   const out = next.map((x, i) => (prev[i] !== undefined && same(prev[i], x) ? prev[i] : x));
   return out.length === prev.length && out.every((x, i) => x === prev[i]) ? prev : out;
 }
 
-/** One request and everything the agent did for it (across session hand-offs). */
 type Turn = { id: string; user?: Entry & { kind: "user" }; body: Entry[]; ms?: number; usage?: Usage };
 
-/**
- * Notes the user has no use for in the thread: memory filling in on its own (the memory page shows it)
- * and the checks Ondra runs on the agent (a repeated check, a step to verify before finishing, a review
- * that still holds). They stay in the job's record; only the thread leaves them out.
- */
 const QUIET_NOTE = /^(메모리에? 저장 · |기억함 · |메모리 \d+개 저장|프로젝트 노트 갱신|같은 (검사|실패) 반복|확인 필요 · |끝내기 전에 확인 · |이전 작업의 리뷰가 그대로 유효해요|앞의 일에서 받은 리뷰가 그대로 유효해요|리뷰는 이미 한 번 받았어요)/;
 const quiet = (e: Entry) => e.kind === "note" && QUIET_NOTE.test(e.text);
 
@@ -91,7 +77,6 @@ function turns(entries: Entry[]): Turn[] {
   return out;
 }
 
-/** Links in a row become one list instead of a stack of boxes. */
 function chunkLinks(blocks: Block[]): (Block | Block[])[] {
   const out: (Block | Block[])[] = [];
   for (const b of blocks) {
@@ -102,25 +87,17 @@ function chunkLinks(blocks: Block[]): (Block | Block[])[] {
   return out;
 }
 
-/** the index of the last entry that matches, or -1 */
 const lastAt = (es: Entry[], ok: (e: Entry) => boolean) => {
   for (let i = es.length - 1; i >= 0; i--) if (ok(es[i])) return i;
   return -1;
 };
 
-/** A call left open on a task that isn't working (paused, failed, stopped) isn't running: it shows as stopped. */
 const halted = (t: Task) => t.status !== "running" && t.status !== "waiting";
 
-/** What Ondra's watchdog stopped, by the note it leaves: a search that printed nothing, a wait that saw nothing new. */
 type Halt = "search" | "wait";
 const HALT_NOTES: [string, Halt][] = [["검색 멈춤", "search"], ["기다림 멈춤", "wait"]];
 const SEARCHY = /(^|[\s;&|(])(find|fd|rg|grep|egrep|ag|ack|du|locate|mdfind|tree|ls\s+-\w*R)\b/;
 
-/**
- * The calls Ondra stopped (not failures: the agent is told why and goes on). The note is pushed
- * while the call still runs, so the call is just before it: the last command since the request
- * that does what the note says (a search for 검색 멈춤), else the last command.
- */
 function haltsOf(entries: Entry[]): Map<string, Halt> {
   const out = new Map<string, Halt>();
   entries.forEach((e, i) => {
@@ -137,7 +114,6 @@ function haltsOf(entries: Entry[]): Map<string, Halt> {
   return out;
 }
 
-/** How many rows a run of entries shows: tool runs fold into one line each, links into one list. */
 function rowCount(entries: Entry[]): number {
   let n = 0;
   for (const it of group(entries)) n += it.kind === "tools" ? (settled(it.tools) ? 1 : runs(it.tools).length) : it.kind === "blocks" ? chunkLinks(it.blocks).length : 1;
@@ -145,12 +121,10 @@ function rowCount(entries: Entry[]): number {
 }
 
 function Items(props: { entries: Entry[]; task: Task; live: boolean; openTools?: boolean }) {
-  // by position: the thread grows at its end, so a row keeps its place (and its open fold) while lines stream in
   const items = createMemo<Item[]>((prev) => keep(prev, group(props.entries), sameItem));
   const stopped = () => halted(props.task);
   const halts = createMemo(() => haltsOf(props.task.entries));
   return (
-    // a step that waits on CI asks GitHub as this job's space, in its folder
     <JobCtx.Provider value={() => props.task}>
     <Index each={items()}>
       {(item, i) => (
@@ -158,7 +132,6 @@ function Items(props: { entries: Entry[]; task: Task; live: boolean; openTools?:
           <Match when={item().kind === "tools" && (item() as Item & { kind: "tools" })}>
             {(g) => (
               <Show
-                // while the job works, the run it's still in stays line by line (it doesn't fold and unfold under you)
                 when={(stopped() || settled(g().tools)) && runs(g().tools).length > 1 && (!props.live || stopped() || i < items().length - 1)}
                 fallback={
               <Index each={runs(g().tools)}>
@@ -191,24 +164,17 @@ function Items(props: { entries: Entry[]; task: Task; live: boolean; openTools?:
   );
 }
 
-/** A subagent's instructions come from its parent job, not from you. */
 const assigner = (t: Task) => {
   const p = t.parentId ? taskById(t.parentId) : undefined;
   return p ? tr("{name}에서", { name: p.title }) : undefined;
 };
-/** a message another agent sent (main's append, a job's job_tell): who it came from */
 const sender = (e: { by?: string }) => (e.by === "main" ? tr("메인에서") : e.by === "ondra" ? "Ondra" : e.by ? tr("{name}에서", { name: taskById(e.by)?.title ?? e.by }) : undefined);
 
-/** Explanations drawn as pictures: they stay in view when the work folds. */
 const VISUAL = new Set(["diagram", "scope", "bars", "tree", "groups", "sequence", "steps", "page", "flow", "deps", "classes", "er", "arch", "states", "diff", "tests", "options", "trace", "git"]);
-/** what a finished turn shows after its answer, folded: the pictures that explained the work
- *  (a page it ended with is the result itself, and numbers and proof stay in view) */
 const isPicture = (b: Block) => (VISUAL.has(b.type) && b.type !== "page") || b.type === "timeline" || !!vizOf(b.type);
 
-/** A fold in the thread, opened or closed by hand: it is still so when the job is opened again. */
 const folded = (key: () => string) => kept(key, false, { many: true });
 
-/** a finished turn's pictures: one line under the answer that opens them all */
 function PictureFold(props: { entries: Entry[]; task: Task }) {
   const [open, setOpen] = folded(() => ofJob(props.task.id, `pics/${props.entries[0]?.id}`));
   return (
@@ -226,11 +192,6 @@ function PictureFold(props: { entries: Entry[]; task: Task }) {
   );
 }
 
-/**
- * The closing summary of a finished turn, answer first: its words and what it proved stay in view,
- * the pictures move to one fold after them. A checklist the job ended with joins its evidence
- * (one list: each line proven, or not checked with why). Without words, the blocks are the answer.
- */
 function summaryParts(lead: Entry[], pictures: Entry[]): { lead: Entry[]; pictures: Entry[] } {
   const said = lead.some((e) => e.kind === "text");
   const folded = said ? lead.filter((e) => e.kind === "block" && isPicture(e.block)) : [];
@@ -243,7 +204,6 @@ function summaryParts(lead: Entry[], pictures: Entry[]): { lead: Entry[]; pictur
     const merged = { ...last, block: { ...last.block, checks } as ProofBlock } as Entry;
     shown = shown.filter((e) => !lists.includes(e as Entry & { kind: "block" })).map((e) => (e === last ? merged : e));
   }
-  // the proof comes right under the words it backs
   const proof = shown.filter((e) => e.kind === "block" && e.block.type === "evidence");
   const at = shown.map((e) => e.kind).lastIndexOf("text");
   if (proof.length && at >= 0) {
@@ -254,37 +214,23 @@ function summaryParts(lead: Entry[], pictures: Entry[]): { lead: Entry[]; pictur
   return { lead: shown, pictures: [...pictures, ...folded] };
 }
 
-/**
- * While the job isn't finished you see everything, with nothing to fold or unfold
- * (a steer or a question in between doesn't fold the turn before it). Once the
- * whole job is done, each turn's work folds into "작업 과정 N단계 ›" (the time is said once, on the
- * end line) and only its
- * closing summary stays (the answer text and result blocks it ended with); the
- * fold can be opened (a fold of one row is just that row). Errors never fold.
- */
 function TurnView(props: { turn: Turn; task: Task; open: boolean; last?: boolean; end?: boolean }) {
   const [shown, setShown] = folded(() => ofJob(props.task.id, `turn/${props.turn.id}`));
   const [mounted, setMounted] = createSignal(untrack(shown));
   const body = () => props.turn.body;
-  /** where the closing summary starts: the run of text and blocks at the very end */
   const tailStart = createMemo(() => {
     let i = body().length;
-    // notes added after the answer (merged, remembered) don't push it into the fold
     while (i > 0 && (body()[i - 1].kind === "text" || body()[i - 1].kind === "block" || body()[i - 1].kind === "note")) i--;
     return i;
   });
-  /** pictures never fold away: errors and diagrams stay in view after the turn */
   const stays = (e: Entry) => e.kind === "error" || (e.kind === "block" && VISUAL.has(e.block.type));
   const work = () => body().slice(0, tailStart()).filter((e) => !stays(e));
-  /** a fold that would hold one row is just that row */
   const lone = createMemo(() => rowCount(work()) === 1);
-  /** notes at the very end (merged, remembered) come after the answer's actions, not between the two */
   const notesFrom = createMemo(() => {
     let i = body().length;
     while (i > tailStart() && body()[i - 1].kind === "note") i--;
     return i;
   });
-  // what stayed out of the work fold: errors where they happened, pictures in the fold after the answer
   const parts = createMemo(() => {
     const mid = body().slice(0, tailStart()).filter(stays);
     return summaryParts([...mid.filter((e) => e.kind === "error"), ...body().slice(tailStart(), notesFrom())], mid.filter((e) => e.kind === "block"));
@@ -299,8 +245,6 @@ function TurnView(props: { turn: Turn; task: Task; open: boolean; last?: boolean
     }
     return "";
   };
-  // a subagent (a review above all) often ends with only a done block: its findings
-  // went to the job that asked, so show them here too
   const report = () => (props.last && !answer() && props.task.status === "done" && props.task.result?.trim()) || "";
   const toggle = () => {
     if (!mounted()) {
@@ -308,12 +252,10 @@ function TurnView(props: { turn: Turn; task: Task; open: boolean; last?: boolean
       requestAnimationFrame(() => requestAnimationFrame(() => setShown(true)));
     } else setShown(!shown());
   };
-  // the moment the job finishes, the work visibly folds away into one line
   createEffect(
     on(
       () => props.open,
       (open, was) => {
-        // only the turn in view folds visibly; earlier ones just close
         if (open || !was || !work().length || lone() || !props.last) return;
         setMounted(true);
         setShown(true);
@@ -346,7 +288,6 @@ function TurnView(props: { turn: Turn; task: Task; open: boolean; last?: boolean
             </Show>
           </div>
         </Show>
-        {/* where a finished job's answer starts: the thread opens here when the rest doesn't fit */}
         <Show when={props.last}><span class="answer-at" aria-hidden="true" /></Show>
         <Items entries={rest()} task={props.task} live={false} />
         <Show when={report()}>
@@ -355,8 +296,6 @@ function TurnView(props: { turn: Turn; task: Task; open: boolean; last?: boolean
         <Show when={parts().pictures.length}>
           <PictureFold entries={parts().pictures} task={props.task} />
         </Show>
-        {/* the end of the job: one row with the end line ("19분 동안 작업"), the answer's actions on hover,
-            then the notes (병합, 버림, 메모리); an action row with nothing shown takes no room */}
         <Show when={answer() || report() || props.turn.usage || props.end}>
           <div class="reply-foot" classList={{ end: !!props.end, newest: !!props.last && !after().length }}>
             <Show when={props.end}>
@@ -390,7 +329,6 @@ const ICON: Record<ToolCall["kind"], string> = {
   test: "test",
   other: "tools",
 };
-// short ("편집함 a.ts"): the verb leads, the name follows quietly
 const VERB: Record<ToolCall["kind"], [string, string]> = {
   read: ["읽는 중", "읽음"],
   search: ["찾는 중", "찾음"],
@@ -403,16 +341,13 @@ const VERB: Record<ToolCall["kind"], [string, string]> = {
   other: ["도구 쓰는 중", "도구 씀"],
 };
 
-/** job_tell: a message handed to another job ("전달함 비로그인 먼저 쓰기") */
 const TELL: [string, string] = ["전달하는 중", "전달함"];
 
 type ToolEntry = Entry & { kind: "tool" };
 
-/** a computer step in words: "클릭함 ‘보내기’", "화면 봄" */
 const isComputer = (x: ToolCall) => x.name === "computer";
 const computerSaid = (x: ToolCall) => describeComputer(x.act, x.target || undefined);
 
-/** What a working task is doing this moment, as its running call's row says it ("테스트 중"), if one runs. */
 export function liveVerb(t: Task): string | undefined {
   if (t.status !== "running") return undefined;
   for (let i = t.entries.length - 1; i >= 0; i--) {
@@ -428,10 +363,6 @@ export function liveVerb(t: Task): string | undefined {
   return undefined;
 }
 
-/**
- * Which calls belong on one line: reads/searches ("살펴봄"),
- * file edits ("파일 수정함"), commands ("명령 5개 실행함") and browser steps. Other tools stay single.
- */
 type Family = "explore" | "edit" | "browser" | "run" | "computer" | "image";
 const familyOf = (e: ToolEntry): Family | undefined =>
   isComputer(e.tool) ? "computer" : e.tool.image ? "image" : e.tool.kind === "read" || e.tool.kind === "search" ? "explore" : e.tool.kind === "edit" || e.tool.kind === "write" ? "edit" : e.tool.kind === "browser" ? "browser" : e.tool.kind === "bash" || e.tool.kind === "test" ? "run" : undefined;
@@ -446,11 +377,6 @@ function runs(tools: ToolEntry[]): ToolEntry[][] {
   return out;
 }
 
-/**
- * Calls made back to back read as one line ("명령 5개 실행함",
- * "파일 수정함 ⌄"): what was done, counted per kind; open it
- * for each call. While one runs, the line says which.
- */
 function ToolGroup(props: { tools: ToolEntry[]; shells: Shell[]; stopped?: boolean; halts?: Map<string, Halt> }) {
   return (
     <Show when={familyOf(props.tools[0]) === "image"} fallback={<CallGroup {...props} />}>
@@ -459,13 +385,8 @@ function ToolGroup(props: { tools: ToolEntry[]; shells: Shell[]; stopped?: boole
   );
 }
 
-/**
- * Pictures the agent looked at: "이미지 2개 확인함", folded; open it for
- * the pictures themselves (click one to see it big).
- */
 function PictureGroup(props: { tools: ToolEntry[]; stopped?: boolean }) {
   const [open, setOpen] = folded(() => `fold/pics/${props.tools[0]?.id}`);
-  // a job of another device: the pictures it looked at are there
   const host = useHost();
   const live = () => !props.stopped && props.tools.some((t) => !t.tool.endedAt && !t.tool.stopped);
   const shown = () => props.tools.filter((t) => t.tool.ok !== false && t.tool.image);
@@ -497,7 +418,6 @@ function PictureGroup(props: { tools: ToolEntry[]; stopped?: boolean }) {
 
 function CallGroup(props: { tools: ToolEntry[]; shells: Shell[]; stopped?: boolean; halts?: Map<string, Halt> }) {
   const [open, setOpen] = folded(() => `fold/calls/${props.tools[0]?.id}`);
-  /** Ondra stopped it: neither running nor failed */
   const halt = (t: ToolEntry) => props.halts?.get(t.id);
   const open_ = () => props.tools.find((t) => !t.tool.endedAt && !halt(t));
   const live = () => (props.stopped ? undefined : open_());
@@ -508,8 +428,6 @@ function CallGroup(props: { tools: ToolEntry[]; shells: Shell[]; stopped?: boole
     const seen = [...new Set(list.filter((n): n is string => !!n))];
     return seen.length > 3 ? tr("{names} 외 {n}개", { names: seen.slice(0, 3).join(", "), n: seen.length - 3 }) : seen.join(", ");
   };
-  // browser steps: the one going on, or the one target they all worked on ("클릭 중 ‘프로 시작하기’",
-  // "열었음 acme.dev/pricing"); several targets read "브라우저 5번 씀" with the sites opened
   const steps = () => props.tools.map((t) => describeBrowser(t.tool.target ?? ""));
   const step = () => {
     if (fam() !== "browser") return undefined;
@@ -521,9 +439,7 @@ function CallGroup(props: { tools: ToolEntry[]; shells: Shell[]; stopped?: boole
   };
   const hosts = () => steps().map((d) => (d.action === "open" ? d.target?.split("/")[0] : undefined)).filter((h): h is string => !!h);
   const sites = () => names(hosts());
-  // computer steps: the one going on ("클릭 중 ‘보내기’"), else the app(s) they worked in ("앱 조작함 Instagram")
   const apps = () => names(props.tools.map((t) => t.tool.app));
-  // "살펴봄 a.ts, b.ts", "파일 3개 수정함", "브라우저 5번 씀"
   const summary = () => {
     if (fam() === "computer") return ((l) => (l ? computerSaid(l.tool).now : tr("앱 조작함")))(live());
     const s = step();
@@ -534,12 +450,9 @@ function CallGroup(props: { tools: ToolEntry[]; shells: Shell[]; stopped?: boole
       const n = new Set(props.tools.map((t) => t.tool.target ?? t.id)).size;
       return done ? tr("파일 {n}개 수정함", { n }) : tr("파일 {n}개 수정 중", { n });
     }
-    // commands too ("명령 5개 실행함")
-    // while running, the ones still running, not the ones already done
     if (fam() === "run") return done ? tr("명령 {n}개 실행함", { n: props.tools.length }) : tr("명령 {n}개 실행 중", { n: props.tools.filter((t) => !t.tool.endedAt && !halt(t)).length });
     return done ? tr("브라우저 {n}번 씀", { n: props.tools.length }) : tr("브라우저 쓰는 중");
   };
-  // what it touched; for commands the one running now (or the last), for the browser the step's target or the sites
   const detail = () =>
     fam() === "computer" ? ((l) => (l ? (computerSaid(l.tool).target ?? l.tool.app ?? "") : apps()))(live()) : fam() === "explore" || fam() === "edit" ? names(props.tools.map((t) => shortName(t.tool))) : fam() === "browser" ? (step()?.target ?? sites()) : shortName((open_() ?? props.tools[props.tools.length - 1]).tool);
   const lead = () => (fam() === "explore" ? "read" : fam() === "edit" ? "edit" : fam() === "run" ? "bash" : fam() === "computer" ? "desktop" : "browser") as ToolCall["kind"];
@@ -550,11 +463,9 @@ function CallGroup(props: { tools: ToolEntry[]; shells: Shell[]; stopped?: boole
           <span class="spin" />
         </Show>
         <span class="tool-verb" classList={{ shimmer: !!live() }}>{summary()}</span>
-        {/* the sites the browser opened, by their icons */}
         <Show when={fam() === "browser"}><SiteIcons hosts={hosts()} /></Show>
         <span class="tool-target" classList={{ cmd: fam() === "run" }}>{detail()}</span>
         <span class="tool-end">
-          {/* a browser step named by its verb ("클릭 중 ‘프로 시작하기’") says how many steps the row holds */}
           <Show when={step() || fam() === "computer"}><span class="tool-count">{tr("{n}단계|count", { n: props.tools.length })}</span></Show>
           <Show when={failed()}><span class="tool-fail">{tr("실패 {n}", { n: failed() })}</span></Show>
           <Show when={halts() && !failed()}><span class="tool-stopped">{tr("멈춤|tool")}</span></Show>
@@ -562,7 +473,6 @@ function CallGroup(props: { tools: ToolEntry[]; shells: Shell[]; stopped?: boole
         </span>
         <Icon name="chevron" size={12} class="tool-chev" />
       </button>
-      {/* the command running now waits on CI: its jobs under the group's line, folded or open */}
       <Show when={((l) => l && ciWait(l) && l)(live())} keyed>{(l) => <CiProgress cmd={l.tool.target ?? ""} />}</Show>
       <Fold open={open()}>
         <div class="explore-body">
@@ -573,10 +483,8 @@ function CallGroup(props: { tools: ToolEntry[]; shells: Shell[]; stopped?: boole
   );
 }
 
-/** every call in the run has ended: nothing in it is going on any more */
 const settled = (tools: ToolEntry[]) => tools.length > 0 && tools.every((t) => !!t.tool.endedAt || !!t.tool.stopped);
 
-/** what a finished run of calls did, said the way its own line says it ("명령 3개 실행함") */
 function doneLabel(run: ToolEntry[]): string {
   const t = run[0].tool;
   if (run.length > 1) {
@@ -595,14 +503,9 @@ function doneLabel(run: ToolEntry[]): string {
   return tr((t.name === "job_tell" ? TELL : VERB[t.kind])[1]);
 }
 
-/**
- * Finished calls of several kinds back to back read as one quiet line
- * ("파일 수정함 · 명령 3개 실행함 · 웹 검색함"): only what was done, no names; open it for each line.
- */
 function WorkLine(props: { tools: ToolEntry[]; shells: Shell[]; stopped?: boolean; halts?: Map<string, Halt> }) {
   const [open, setOpen] = folded(() => `fold/work/${props.tools[0]?.id}`);
   const parts = () => runs(props.tools);
-  // one phrase per kind, counted over the whole line, in the order they first came
   const label = () => {
     const kinds = new Map<string, ToolEntry[]>();
     for (const t of props.tools) {
@@ -641,12 +544,9 @@ function WorkLine(props: { tools: ToolEntry[]; shells: Shell[]; stopped?: boolea
   );
 }
 
-/** a short name for what a call touched: a file's name, a command's first words */
 function shortName(t: ToolCall) {
   const x = (t.target ?? "").trim();
   if (t.kind === "bash" || t.kind === "test") {
-    // the command doing the work, without the setup in front of it or what wraps it
-    // ("pkill -f …; npm run dev", "list=$(find . -name …)" → "find . -name …"); the row cuts it
     const c = mainCommand(x).replace(/\s+/g, " ");
     return c.length > 120 ? `${c.slice(0, 119)}…` : c;
   }
@@ -657,17 +557,13 @@ function shortName(t: ToolCall) {
   return /^[~/.]/.test(x) || x.includes("/") ? x.replace(/\/+$/, "").split("/").pop() || x : x;
 }
 
-/** a running step that waits on GitHub CI: its row shows the run's jobs under it */
 const ciWait = (e: ToolEntry) => e.tool.kind === "bash" && waitsOnCi(e.tool.target ?? "");
 
-/** `ci` false: the row sits inside a group that shows the CI progress itself */
 function ToolLine(props: { e: Entry & { kind: "tool" }; shells: Shell[]; stopped?: boolean; halt?: Halt; ci?: boolean }) {
   const t = () => props.e.tool;
   const shell = () => (t().shellId ? props.shells.find((s) => s.id === t().shellId) : undefined);
-  /** never finished, and the task stopped working: not running any more (Ondra's stop says 멈춤 instead) */
   const cut = () => !props.halt && (!!t().stopped || (!t().endedAt && !!props.stopped));
   const running = () => !t().endedAt && !props.stopped && !props.halt;
-  /** how long it took or has run: nothing under a second ("0초째" says nothing) */
   const took = () => (t().endedAt ?? now()) - props.e.at;
   const browser = () => (t().kind === "browser" ? describeBrowser(t().target ?? "") : undefined);
   const what = () =>
@@ -688,7 +584,7 @@ function ToolLine(props: { e: Entry & { kind: "tool" }; shells: Shell[]; stopped
         </Show>
         <span class="tool-verb" classList={{ shimmer: running() }}>
           {props.halt === "search"
-              ? tr("검색함") // stopped with nothing found: it searched, it didn't find
+              ? tr("검색함")
               : isComputer(t())
               ? ((d) => (running() ? d.now : d.label))(computerSaid(t()))
               : t().kind === "bash" || t().kind === "browser"
@@ -696,7 +592,6 @@ function ToolLine(props: { e: Entry & { kind: "tool" }; shells: Shell[]; stopped
               : tr((t().name === "job_tell" ? TELL : VERB[t().kind])[running() ? 0 : 1])}
         </span>
         <span class="tool-target" classList={{ cmd: !t().note && (t().kind === "bash" || t().kind === "test") }}>{what()}</span>
-        {/* one trailing column on every row: the time (on hover), the counts, or 중단됨 end at the same edge */}
         <span class="tool-end">
           <Switch>
             <Match when={props.halt}><span class="tool-stopped">{tr("멈춤|tool")}</span></Match>
@@ -705,7 +600,6 @@ function ToolLine(props: { e: Entry & { kind: "tool" }; shells: Shell[]; stopped
               <span class="tool-time">{t().endedAt ? short(took()) : tr("{d}째", { d: short(took()) })}</span>
             </Match>
           </Switch>
-          {/* after the time (shown on hover), so 실패 keeps the row's end like 멈춤 and 중단됨 */}
           <Show when={t().ok === false && !props.halt}><span class="tool-fail">{tr("실패")}</span></Show>
           <Show when={t().add || t().del}>
             <span class="tool-stat"><span class="add">+{t().add ?? 0}</span><Show when={t().del}> <span class="del">−{t().del}</span></Show></span>
@@ -744,11 +638,6 @@ function ToolLine(props: { e: Entry & { kind: "tool" }; shells: Shell[]; stopped
 
 const isPause = (e: Entry) => e.kind === "note" && e.text === "일시정지";
 
-/**
- * A pause the task has come back from: "over" once it left paused (it isn't paused now, or paused
- * again later), and how long it lasted when the task records when it left: the next message or work
- * after the note, or the time it was resumed. undefined while this is the pause it is in.
- */
 function pauseSpan(task: Pick<Task, "entries" | "status" | "resumedAt">, id: string): { over: boolean; ms?: number } | undefined {
   const es = task.entries;
   const i = es.findIndex((x) => x.id === id);
@@ -765,7 +654,6 @@ function pauseSpan(task: Pick<Task, "entries" | "status" | "resumedAt">, id: str
   return { over, ms: ends.length ? Math.max(0, Math.min(...ends) - at) : undefined };
 }
 
-/** what a note is about, as its icon: 버림, 병합, 메모리, 모델 ... */
 function noteIcon(text: string): string {
   if (/^변경(을)? 버(림|렸어요)$/.test(text)) return "trash";
   if (/ 병합|에 이미 반영됨|합쳤어요|합쳐져서|들어가서/.test(text)) return "merge";
@@ -777,11 +665,9 @@ function noteIcon(text: string): string {
   return "dot";
 }
 
-/** the shared paused glyph (a ring with pause bars), for a pause in the thread */
 const PAUSED = { id: "", status: "paused" } as Task;
 
 function EntryView(props: { e: Entry; task: Task }) {
-  // read through props: a row kept in place can be handed another line
   const as = <K extends Entry["kind"]>(k: K) => (props.e.kind === k ? (props.e as Extract<Entry, { kind: K }>) : undefined);
   return (
     <Switch>
@@ -794,7 +680,6 @@ function EntryView(props: { e: Entry; task: Task }) {
           </Show>
         )}
       </Match>
-      {/* a pause it has come back from: history, with how long it stayed paused */}
       <Match when={isPause(props.e) && as("note")}>
         {(x) => {
           const span = () => pauseSpan(props.task, x().id);
@@ -825,7 +710,6 @@ function EntryView(props: { e: Entry; task: Task }) {
           <Show
             when={props.task.status === "failed" && props.task.entries[lastAt(props.task.entries, (y) => y.kind === "error")]?.id === x().id}
             fallback={
-              // tried again since: what went wrong then is history, not the state now
               <div class="note err-past" title={x().text}>
                 <Icon name="alert" size={13} />
                 <span>{tr("이전 시도 실패 · {text}", { text: x().text })}</span>
@@ -842,7 +726,6 @@ function EntryView(props: { e: Entry; task: Task }) {
       <Match when={as("spawn")}>
         {(x) => {
           const kids = () => x().childIds.map((id) => taskById(id)).filter(Boolean);
-          // how they stand, counted by state: "1개 일시정지 · 1개 완료" (a discarded one is 버림, never 완료)
           const tally = () =>
             [
               ...(["running", "waiting", "failed", "queued", "paused", "done"] as const).map((st) => [tr(statusLabel[st]), kids().filter((k) => k!.status === st && !discarded(k!)).length] as const),
@@ -878,10 +761,8 @@ function EntryView(props: { e: Entry; task: Task }) {
   );
 }
 
-/** a finished task ends on a line saying how long it worked (in review or merged alike) */
 const hasEnd = (t: Task) => t.status === "done" && !!jobCost(t).ms;
 
-/** The line a finished task ends on: "19분 동안 작업", what it used on hover. */
 function JobEndLine(props: { t: Task }) {
   const c = () => jobCost(props.t);
   return (
@@ -893,9 +774,6 @@ function JobEndLine(props: { t: Task }) {
 
 export function Transcript(props: { task: Task; agentId: string; footer?: JSX.Element }) {
   let scroller!: HTMLDivElement;
-  // a failed task's error is said once, by the card under the thread with 다시 시도: its last
-  // error line here would only repeat it
-  // the same for a paused one: the bar above the input says 일시정지 with 다시 시작, so its note goes
   const shownEntries = createMemo(() => {
     const es = props.task.entries;
     if (props.task.status === "paused" && !discarded(props.task)) {
@@ -908,13 +786,10 @@ export function Transcript(props: { task: Task; agentId: string; footer?: JSX.El
     return e?.kind === "error" && e.text === props.task.error ? [...es.slice(0, at), ...es.slice(at + 1)] : es;
   });
   const list = createMemo<Turn[]>((prev) => keep(prev, turns(shownEntries()), sameTurn));
-  /** nothing was recorded but its summary: that is the answer the thread ends on */
   const summaryOnly = () => !props.task.entries.some((e) => e.kind !== "user") && props.task.status === "done" && !!props.task.summary;
   const liveText = () => live[props.agentId] ?? "";
   const working = () => props.task.status === "running";
-  /** all its work is over: only then do turns fold */
   const settled = () => props.task.status === "done" || props.task.status === "failed";
-  /** a running tool row already says what is happening (one still running above the user's words too) */
   const runningTool = () => {
     const es = props.task.entries;
     for (let i = es.length - 1; i >= Math.max(0, es.length - 40); i--) {
@@ -925,17 +800,12 @@ export function Transcript(props: { task: Task; agentId: string; footer?: JSX.El
     return undefined;
   };
   const toolRunning = () => !!runningTool();
-  /** the user's words were sent while it worked and wait for its running step to end: a command
-   *  in the foreground is stopped for them, any other tool is waited for */
   const heldBehind = () => {
     const tool = runningTool();
     if (!tool || !props.task.pending?.some((p) => !p.from)) return false;
     return !props.task.shells.some((s) => s.id === tool.shellId && !s.background);
   };
   const [stick, setStick] = createSignal(true);
-  // a finished job opens on its answer, not below its proof: when the end doesn't fit, its first line is at the top.
-  // Only on opening it: a reply finishing while the user watches stays at the bottom, where they are.
-  // Opened again, it is where it was left instead (keepBottom puts it back).
   const place = () => ofJob(props.task.id, "thread");
   const toAnswer = (wait: number) =>
     setTimeout(() => {
@@ -945,9 +815,7 @@ export function Transcript(props: { task: Task; agentId: string; footer?: JSX.El
       if (scroller.scrollHeight - top > scroller.clientHeight + 4) (holdScroll(400, scroller), scroller.scrollTo({ top }));
     }, wait);
   onMount(() => settled() && !spot(place()) && toAnswer(80));
-  // what the user sends always shows: a new message (or one queued for the next turn) takes the chat to the bottom
   const sent = () => props.task.entries.filter((e) => e.kind === "user" && !e.by).length + (props.task.queue ?? []).filter((q) => !q.by).length;
-  // (not deferred: a deferred `on` never learns the first value, so the very first send would go unnoticed)
   createEffect(on(sent, (n, was) => was !== undefined && n > was && queueMicrotask(() => toBottomSent(scroller))));
   const queuePos = () => {
     const q = queueWith(props.task);
@@ -994,22 +862,17 @@ export function Transcript(props: { task: Task; agentId: string; footer?: JSX.El
             <button class="btn sm" onClick={() => void startTask(props.task.id)}>{tr("지금 시작")}</button>
           </div>
         </Show>
-        {/* the user's words go in once the running step ends */}
         <Show when={working() && heldBehind()}>
           <div class="live-line muted held-line">
             <Icon name="clock" size={14} />
             <span>{tr("지금 단계가 끝나면 메시지를 읽어요")}</span>
           </div>
         </Show>
-        {/* waiting on its subagents: their card above already shows that */}
         <Show when={working() && !liveText() && !toolRunning() && !kidsOf(props.task.id).some((k) => k.status === "running" || k.status === "queued")}>
-          {/* between steps the model is thinking: one quiet line, "생각 중". What it did
-              is on the step rows above; a finished step isn't said again as if still going on. */}
           <div class="live-line thinking-line">
             <span class="shimmer">{tr("생각 중")}</span>
           </div>
         </Show>
-        {/* a question waiting on the user: last in the conversation, so it scrolls with it */}
         {props.footer}
       </div>
     </div>

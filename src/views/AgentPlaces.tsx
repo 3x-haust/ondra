@@ -1,7 +1,3 @@
-// Settings › 에이전트: where its work goes (none, or a workspace of this device or a connected one,
-// for every channel or per channel and DM) and where it talks with others. Channels are picked from
-// the servers the bot is in, and the user's DM with it. Read and changed through an AgentSource:
-// this device's, or a connected device's (views/agentSource.ts).
 import { createResource, createSignal, For, Show, type Accessor } from "solid-js";
 import { discordChannels, discordGuilds } from "../lib/native";
 import { state } from "../state/store";
@@ -14,10 +10,8 @@ import { t } from "../i18n";
 
 export type { Room };
 
-/** the user's DM with it (no name: each device says it in its own words), then the text channels of every server the bot is in */
 export async function findRooms(): Promise<Room[]> {
   const out: Room[] = [];
-  // outside the app (or a failed call) there are none, not an error
   const dm = await ownerDmChannel().catch(() => undefined);
   if (dm) out.push({ id: dm, name: "", server: "", dm: true });
   for (const g of (await discordGuilds().catch(() => [])) ?? []) {
@@ -30,22 +24,14 @@ export function useRooms(): Accessor<Room[]> {
   return () => found() ?? [];
 }
 
-/** "#orbit" and its server, from what the bot sees now or what was saved with it */
 function roomName(rooms: Room[], id: string, saved?: string): { name: string; server?: string; dm?: boolean } {
   const r = rooms.find((x) => x.id === id);
   if (r) return r.dm ? { name: t("내 DM"), dm: true } : { name: `#${r.name}`, server: r.server };
   const [name, server] = (saved ?? id).split(" · ");
   return name.startsWith("#") || server ? { name: name.startsWith("#") ? name : `#${name}`, server } : { name, dm: true };
 }
-/** how a room is listed in a picker */
 const roomLabel = (r: Room) => (r.dm ? t("내 DM") : `#${r.name} · ${r.server}`);
 
-/**
- * A place (none, or a workspace of this device or a connected one, by device) and the account its
- * chat runs on: in that workspace when it is this device's, else in the one its chat lives in (a
- * place on another device runs its work, and its talk while that device talks for it, on that
- * device's accounts: none to pick here).
- */
 function Where(props: { src: AgentSource; space: string | undefined; account: string | undefined; home: string; set: (p: { space?: string; account?: string }) => void }) {
   return (
     <div class="ag-where">
@@ -69,7 +55,6 @@ function Where(props: { src: AgentSource; space: string | undefined; account: st
   );
 }
 
-/** a channel picker that reads as "+ label": picking one is the add */
 function AddRoom(props: { label: string; rooms: Room[]; pick: (r: Room) => void; class?: string }) {
   return (
     <Show when={props.rooms.length}>
@@ -93,7 +78,6 @@ function AddRoom(props: { label: string; rooms: Room[]; pick: (r: Room) => void;
   );
 }
 
-/** 일하는 곳: every channel (none by default), and the channels and DMs set apart */
 export function WorkPlaces(props: { src: AgentSource }) {
   const a = () => props.src.a();
   const rooms = () => props.src.rooms();
@@ -141,7 +125,6 @@ export function WorkPlaces(props: { src: AgentSource }) {
   );
 }
 
-/** the channels it talks with others in, as chips; none = wherever it is called */
 export function TalkRooms(props: { src: AgentSource }) {
   const rooms = () => props.src.rooms();
   const ids = () => props.src.a().channels ?? [];
@@ -164,7 +147,6 @@ export function TalkRooms(props: { src: AgentSource }) {
       <Show
         when={rooms().length}
         fallback={
-          // the bot isn't on (no list to pick from): an id still goes in
           <input
             class="input ag-id"
             inputmode="numeric"

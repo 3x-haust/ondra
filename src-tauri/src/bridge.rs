@@ -1,9 +1,3 @@
-//! A small door from the engine's tools back into the app (memory search/save).
-//! Localhost only, a random port and a random token per launch; workers get both
-//! in their env (ONDRA_BRIDGE, ONDRA_BRIDGE_TOKEN). POST /call {op, worker, args}
-//! is handed to the main window as a `bridge:call` event and answered with
-//! `bridge_reply`. Only the ops the page handles exist; nothing is evaluated.
-
 use std::{
     collections::HashMap,
     io::{BufRead, BufReader, Read, Write},
@@ -27,7 +21,6 @@ pub fn bridge_reply(id: u64, value: String) {
     }
 }
 
-/// Env for a worker so its tools can reach the app.
 pub fn env() -> Vec<(String, String)> {
     match DOOR.get() {
         Some((port, token)) => vec![("ONDRA_BRIDGE".into(), format!("http://127.0.0.1:{port}/call")), ("ONDRA_BRIDGE_TOKEN".into(), token.clone())],
@@ -35,7 +28,6 @@ pub fn env() -> Vec<(String, String)> {
     }
 }
 
-/// The same env for main's own engine (its job tools), which isn't started as a worker.
 #[tauri::command]
 pub fn bridge_env() -> Vec<(String, String)> {
     env()

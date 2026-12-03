@@ -1,6 +1,3 @@
-// Settings › 스킬, on top: changes proposed to skills from jobs that went badly
-// (engine/skillReflect.ts). Each says what went wrong, which jobs it learned from,
-// the change itself, and waits for 적용 or 무시.
 import { createSignal, For, Show } from "solid-js";
 import { applyEdits, applyProposal, dismissProposal, lineDiff, openProposals } from "../engine/skillReflect";
 import { openTask } from "../state/ui";
@@ -11,7 +8,6 @@ import { t } from "../i18n";
 import { GroupTitle } from "./Settings";
 import "../styles/skill-proposals.css";
 
-/** what the proposals read and change: this device's, or a connected device's (its jobs open only here) */
 export interface ProposalSource {
   list: () => SkillProposal[];
   apply: (id: string) => Promise<unknown>;
@@ -76,7 +72,6 @@ function Proposal(props: { p: SkillProposal; src: ProposalSource }) {
   );
 }
 
-/** The open proposals, newest first; nothing when there are none. */
 export function SkillProposals(props: { src?: ProposalSource }) {
   const src = () => props.src ?? localProposals;
   const list = () => [...src().list()].sort((a, b) => b.at - a.at);

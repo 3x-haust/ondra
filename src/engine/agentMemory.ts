@@ -1,12 +1,3 @@
-// The Discord agent's own memory (Settings › 에이전트 › 기억): people, the places it talks in, and
-// lessons. Kept apart from the work memory (state.memory) on purpose, both ways: nothing of the
-// user's work is in here for talk with others to leak, and nothing said by others on Discord
-// becomes work memory. It is what makes the agent the same one tomorrow ("프롬프트는 뼈대,
-// 메모리는 업보"): who someone is, how they talk with it, the jokes of a channel, what it got wrong.
-//
-// Filled by a quiet pass over a channel's talk once it has gone quiet (digest), read into the
-// prompt of talk with others and into main's note for the user's own words from Discord. What is
-// learned about people and a place stays in the channel it was learned in; lessons go everywhere.
 import { setState, state } from "../state/store";
 import type { AgentNote, AgentSettings } from "../state/types";
 
@@ -17,24 +8,14 @@ const LEN = { person: 500, place: 700, lesson: 240 } as const;
 const notes = (): AgentNote[] => state.agentNotes ?? [];
 const uid = () => `an${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 
-/** Where the talk is: its channel (a DM's too), and whether that is a DM. */
 export type Where = { channel?: string; dm: boolean };
 
-/**
- * What is said in one channel stays in that channel: a person's or a place's card is used only in the
- * channel it was learned in, lessons (how it talks and behaves) everywhere. A card kept before channels
- * were told apart is used nowhere, as where it came from isn't known; but a DM card, which came from
- * the DM with that person, is used in DMs (only theirs: a card is looked up for the people in the talk).
- */
 const fits = (n: AgentNote, at: Where) => n.kind === "lesson" || (n.channel ? n.channel === at.channel : n.kind === "person" && !!n.dm && at.dm);
 
-/** A person's card in this channel. */
 export const personNote = (who: string, at: Where) => notes().find((n) => n.kind === "person" && n.who === who && fits(n, at));
-/** This channel's card (a DM has none). */
 export const placeNote = (at: Where) => (at.dm || !at.channel ? undefined : notes().find((n) => n.kind === "place" && n.channel === at.channel));
 export const lessons = () => notes().filter((n) => n.kind === "lesson");
 
-/** What it knows that fits this talk, as prompt lines (empty when nothing). */
 export function memoryLines(ctx: Where & { speaker?: string; people?: string[] }): string {
   const out: string[] = [];
   for (const who of new Set([ctx.speaker, ...(ctx.people ?? [])])) {
@@ -49,7 +30,6 @@ export function memoryLines(ctx: Where & { speaker?: string; people?: string[] }
 
 type Op = { kind?: string; who?: string; name?: string; text?: string };
 
-/** The pass's answer: a JSON array of cards to write (a person's or the place's whole card again, or a new lesson), kept to this channel. */
 export function applyDigest(raw: string, ctx: Where & { channel: string; room?: string; people: Record<string, string> }, now = Date.now()): number {
   const m = raw.match(/\[[\s\S]*\]/);
   if (!m) return 0;
@@ -67,10 +47,8 @@ export function applyDigest(raw: string, ctx: Where & { channel: string; room?: 
     const text = typeof op?.text === "string" ? op.text.replace(/\s+/g, " ").trim() : "";
     if (!text) continue;
     if (op.kind === "person") {
-      // only people who were in this talk: a card can't be made up for someone else
       const who = String(op.who ?? "");
       if (!(who in ctx.people)) continue;
-      // their card here (a DM card kept before channels were told apart is bound to this DM now)
       const i = list.findIndex((x) => x.kind === "person" && x.who === who && fits(x, ctx));
       const note: AgentNote = { id: i >= 0 ? list[i].id : uid(), kind: "person", who, name: ctx.people[who] || op.name, dm: ctx.dm || undefined, ...here, text: text.slice(0, LEN.person), at: i >= 0 ? list[i].at : now, updatedAt: now };
       list = i >= 0 ? list.map((x, j) => (j === i ? note : x)) : [...list, note];
@@ -96,10 +74,8 @@ export function forgetNote(id: string) {
   setState("agentNotes", notes().filter((n) => n.id !== id));
 }
 
-/** A line of talk the pass reads. */
 export type Heard = { who: string; name: string; text: string; me?: boolean; owner?: boolean; at?: number };
 
-/** The prompt of the quiet pass over a channel's talk. */
 export function digestPrompt(a: AgentSettings, heard: Heard[], ctx: Where): string {
   const people = [...new Map(heard.filter((h) => !h.me).map((h) => [h.who, h.name])).keys()];
   const known = memoryLines({ people, ...ctx });

@@ -1,4 +1,3 @@
-// Settings: general, accounts, import from other tools, skills, tools.
 import { effortFor, setModelEffort } from "../engine/models";
 import { ring } from "../engine/sound";
 import { SETTINGS, type SharedSetting } from "../engine/appSettings";
@@ -52,16 +51,12 @@ import { version as appVersion } from "../../package.json";
 import { isBeta } from "../lib/beta";
 import appIcon from "../../src-tauri/icons/128x128@2x.png";
 
-/** a workspace folder as shown: "~" is the home folder */
-
 
 export function Switch_(props: { on: boolean; set: (on: boolean) => void; label?: string }) {
   return <button class="switch" classList={{ on: props.on }} role="switch" aria-checked={props.on} aria-label={props.label} onClick={() => props.set(!props.on)}><i /></button>;
 }
 
-/** One setting: its name, its control at the right (`desc` shows on hover). */
 export function Row(props: { title: string; desc?: string; children?: any }) {
-  // the name alone: what it does is on hover, not a line under every setting
   return (
     <div class="set-row" data-set={props.title}>
       <div class="set-label" title={props.desc || undefined}>
@@ -72,7 +67,6 @@ export function Row(props: { title: string; desc?: string; children?: any }) {
   );
 }
 
-/** A tab's head: its icon on a soft tile, its name, and its one action (what the tab is for is left to search). */
 export function PageHead(props: { tab: SettingsTab; children?: any }) {
   const tab = () => SETTINGS_TABS.find((x) => x.id === props.tab)!;
   return (
@@ -86,7 +80,6 @@ export function PageHead(props: { tab: SettingsTab; children?: any }) {
   );
 }
 
-/** Nothing here yet: what would be here, and the one thing to do about it. */
 export function EmptyState(props: { icon: string; title: string; desc?: string; children?: any }) {
   return (
     <div class="set-empty">
@@ -98,7 +91,6 @@ export function EmptyState(props: { icon: string; title: string; desc?: string; 
   );
 }
 
-/** 테마 as three small windows to pick from */
 function ThemePick(props: { value: string; set: (v: "system" | "light" | "dark") => void }) {
   const cur = () => props.value;
   return (
@@ -119,7 +111,6 @@ function ThemePick(props: { value: string; set: (v: "system" | "light" | "dark")
   );
 }
 
-/** A group's title, with its one action (add, rescan) at the right. */
 export function GroupTitle(props: { title: string; children?: any }) {
   return (
     <div class="set-group-title">
@@ -130,10 +121,6 @@ export function GroupTitle(props: { title: string; children?: any }) {
   );
 }
 
-/**
- * The checks that hold the user's own ways in a project, kept on this Mac only (engine/localChecks.ts):
- * what each holds, where and its command (on hover); one can be turned off.
- */
 function LocalChecks() {
   onMount(() => void loadLocalChecks());
   return (
@@ -159,28 +146,20 @@ function LocalChecks() {
   );
 }
 
-/** the accounts a default model is set for: signed in, the current workspace's first */
 const modelAccounts = () =>
   state.accounts.filter((a) => a.providers.length > 0).sort((x, y) => Number(y.space === state.space) - Number(x.space === state.space));
 
-/** the device whose settings the settings pages show: this one (undefined) or a connected one that shares them */
 const [settingsOf, setSettingsOf] = createSignal<string>();
 export { setSettingsOf };
-/** the device picked among `devices` a page offers, if it is one of them (else this device) */
 export const farPicked = (devices: string[]) => {
   const h = settingsOf();
   return h && devices.includes(h) ? h : undefined;
 };
-/** the connected devices that share their settings */
 export const sharingDevices = () => Object.keys(mirror.hosts).filter((h) => mirror.hosts[h].status === "ok" && !!mirror.hosts[h].settings);
-/** the device every settings page shows now */
 const farNow = () => farPicked(sharingDevices());
 
-// ───────────────── general
 function General(props: { host?: string }) {
-  // this device's settings, or the picked device's (changed there)
   const far = () => props.host;
-  // the rows the shared settings don't carry: read there (engine/generalPage.ts)
   const extra = props.host ? farData<FarGeneral>(props.host, "general") : undefined;
   if (extra) {
     const timer = setInterval(() => !document.hidden && void extra.load(), 5000);
@@ -193,7 +172,6 @@ function General(props: { host?: string }) {
     if (host) return void setFarSetting(host, k, v).catch(() => toast(t("{name}의 설정을 바꾸지 못했어요", { name: hostName(host) }), "bad"));
     void SETTINGS[k].set(v as never);
   };
-  // a quiet "저장됨" for a moment after the instructions change
   const [saved, setSaved] = createSignal(false);
   let savedTimer: ReturnType<typeof setTimeout> | undefined;
   onCleanup(() => clearTimeout(savedTimer));
@@ -235,7 +213,6 @@ function General(props: { host?: string }) {
             </For>
           </div>
         </Row>
-        {/* web links: the panel's browser (signed in once, shared with the jobs) or the Mac's own */}
         <Row title={t("링크 열기")} desc={onWindows() ? t("Ctrl 클릭하면 기본 브라우저에서 열려요") : t("⌘ 클릭하면 기본 브라우저에서 열려요")}>
           <div class="seg">
             <button classList={{ on: cfg("links") === "inside" }} onClick={() => setCfg("links", "inside")}>{t("{name} 안에서", { name: appName() })}</button>
@@ -244,7 +221,6 @@ function General(props: { host?: string }) {
         </Row>
       </div>
 
-      {/* what every new task starts with: the same model and permission the composer shows (one store) */}
       <GroupTitle title={t("새 작업")} />
       <div class="set-group">
         <For each={far() ? [] : modelAccounts()}>
@@ -283,8 +259,6 @@ function General(props: { host?: string }) {
         </Row>
       </div>
 
-      {/* how jobs work, by what it is about; a switch few change (PR review follow-up) is off the page:
-          main switches it when asked (ondra_settings) */}
       <GroupTitle title={t("작업 폴더와 GitHub")} />
       <div class="set-group">
         <Row title={t("작업마다 새 워크트리")} desc={t("작업끼리 파일이 섞이지 않게 따로 폴더를 만들어요")}>
@@ -341,7 +315,6 @@ function General(props: { host?: string }) {
         </Show>
       </div>
 
-      {/* the picked device's own default models, checks and reviewers, as it lists them */}
       <Show when={far()} keyed fallback={<><LocalChecks /><ReviewSettings /></>}>
         {(host) => (
           <Show when={ex()} keyed fallback={<Show when={extra!.older()}><FarGroups host={host} tab="general" /></Show>}>
@@ -412,7 +385,6 @@ function General(props: { host?: string }) {
         <Row title={t("오픈소스 라이선스")} desc={t("Ondra는 MIT 라이선스예요. 함께 쓰는 오픈소스의 라이선스를 봐요")}>
           <button class="btn ghost sm" onClick={() => void openNotices().catch((e) => toast(String(e), "bad"))}>{t("보기")}</button>
         </Row>
-        {/* counts, versions and model ids only (docs/TELEMETRY.md); never what was asked or a file */}
         <Show when={canTrack}>
           <Row title={t("익명 사용 통계 보내기")} desc={t("무엇을 시켰는지, 파일, 계정은 보내지 않아요")}>
             <Switch_ label={t("익명 사용 통계 보내기")} on={state.settings.telemetry !== false} set={(v) => (v || track("telemetry_off", {}), setState("settings", "telemetry", v))} />
@@ -424,13 +396,10 @@ function General(props: { host?: string }) {
   );
 }
 
-/** What Ondra runs with: the agent, the browser, app control, the analyzer. A version when known,
- *  how far its download is while one comes in, 없음 when missing. */
 function Components() {
   const [status, { refetch }] = createResource(toolStatus);
   window.addEventListener("focus", refetch);
   onCleanup(() => window.removeEventListener("focus", refetch));
-  // a component that just came in: its version shows now
   createEffect(on(() => componentOf("chrome")?.state, (s, was) => s === "ready" && was && was !== "ready" && void refetch()));
   const part = (version: string | null | undefined, ready: boolean | undefined, component?: string) => {
     const note = () => componentNote(component ? componentOf(component) : undefined);
@@ -445,7 +414,6 @@ function Components() {
     );
   };
   const analyzer = () => componentOf("binary-analysis");
-  // the Android SDK in use; Ondra's own comes in from the device hub (adb, then the emulator)
   const [android, { mutate }] = createResource(() => androidSdkStatus());
   const off = onAndroidSdk(mutate);
   onCleanup(() => void off.then((f) => f()));
@@ -472,7 +440,6 @@ function Components() {
   );
 }
 
-/** a connected device's version and update, as its 일반 has them; checked and installed there */
 function FarUpdateRow(props: { u: FarGeneral["update"]; act: (d: "check" | "install" | "whenIdle") => void }) {
   const u = () => props.u;
   return (
@@ -499,7 +466,6 @@ function FarUpdateRow(props: { u: FarGeneral["update"]; act: (d: "check" | "inst
 }
 
 function UpdateRow() {
-  // outside the app (fixture) the package's own version
   const [version] = createResource(() => getVersion().catch(() => appVersion));
   onMount(freshen);
   const pct = () => { const p = updateProgress(); return p === null || p < 0 ? "" : ` ${p}%`; };
@@ -529,7 +495,6 @@ function UpdateRow() {
           when={available()}
           fallback={<button class="btn sm" disabled={updateStatus() === "checking"} onClick={() => void checkUpdate(true)}>{t("업데이트 확인")}</button>}
         >
-          {/* a restart cuts the jobs at work: by default it waits for them; queued, it can still go now */}
           <Show
             when={!restartQueued()}
             fallback={<button class="btn sm" onClick={() => void installNow()}>{t("지금 다시 시작")}</button>}
@@ -545,16 +510,12 @@ function UpdateRow() {
   );
 }
 
-/** One space in a dialog: a new one, or editing an existing one. */
 export { openAddAccount, removeAccount, renameAccount, renameSpace } from "./AccountsPage";
 
-// ───────────────── import
-/** "지침 3 · 스킬 2" / "3 instructions · 2 skills": the non-zero counts */
 function counts(c: { rules?: number; skills?: number; memories?: number; sessions?: number }): string {
   const parts: [number | undefined, string][] = [[c.rules, "지침 {n}"], [c.skills, "스킬 {n}"], [c.memories, "메모리 {n}"], [c.sessions, "세션 {n}"]];
   return parts.filter(([n]) => n).map(([n, k]) => t(k, { n: n! })).join(" · ");
 }
-/** what the 가져오기 page reads and does: this device's other tools, or a connected device's (FarImport) */
 export interface ImportView {
   sources: () => { id: string; name: string; found: boolean; loggedIn?: boolean; n: { rules: number; skills: number; memories: number; sessions: number } }[];
   scanning: () => boolean;
@@ -584,7 +545,6 @@ function Import() {
   return <ImportPage src={localImport()} />;
 }
 
-/** Settings › 가져오기 of a connected device: what its other tools have, taken in there */
 function FarImport(props: { host: string }) {
   const far = farData<{ sources: ReturnType<ImportView["sources"]>; sessions: ReturnType<ImportView["sessions"]>; scanning: boolean }>(props.host, "import");
   const [scanningHere, setScanning] = createSignal(false);
@@ -713,7 +673,6 @@ function ImportPage(props: { src: ImportView }) {
   );
 }
 
-// ───────────────── permissions (macOS): what the agent may do lives in 일반 › 에이전트
 function Permissions() {
   const [status, { refetch }] = createResource(toolStatus);
   const timer = setInterval(() => !document.hidden && refetch(), 3000);
@@ -721,7 +680,6 @@ function Permissions() {
   return <PermissionsPage status={() => status()} ask={(k) => void askPermission(k)} />;
 }
 
-/** macOS 권한 of a connected Mac: asked there (its System Settings opens there, for someone at it) */
 function FarPermissions(props: { host: string }) {
   const far = farData<{ mac: boolean; accessibility?: boolean; screenRecording?: boolean }>(props.host, "tools");
   const timer = setInterval(() => !document.hidden && void far.load(), 3000);
@@ -761,13 +719,8 @@ function PermissionsPage(props: { status: () => { accessibility?: boolean; scree
   );
 }
 
-// ───────────────── shortcuts
 interface KeyRow { id: ShortcutId; label: string; section: string; note?: string }
 
-/**
- * Every key the app has, in the palette's section order, each one rebindable: the commands,
- * the keys that aren't commands (hints, quick input, quit) and ⌘1–9 by place in the sidebar.
- */
 export function keyRows(): KeyRow[] {
   const commands = appCommands();
   const rows: KeyRow[] = SHORTCUT_EXTRAS.map(([id, label]) => ({ id, label: t(label), section: t("일반") }));
@@ -787,7 +740,6 @@ export function keyRows(): KeyRow[] {
       macsPlaced = true;
       continue;
     }
-    // a workspace's command is bound by its place: the nine rows stand for them
     if (c.id.startsWith("sp-")) {
       if (!placed) rows.push(...places());
       placed = true;
@@ -795,12 +747,10 @@ export function keyRows(): KeyRow[] {
   }
   if (!placed) rows.push(...places());
   if (!macsPlaced) rows.push(...macRows());
-  // an id the table has but no row lists yet still gets one
   for (const id of Object.keys(shortcuts) as ShortcutId[]) if (!rows.some((r) => r.id === id)) rows.push({ id, label: id, section: t("기타") });
   return rows;
 }
 
-// while a chip records, the native side lets go of its keys (⌥Space, ⌘Q, ⌘W) so the page gets them (App.tsx)
 const [recording, setRecording] = createSignal(false);
 export { recording as recordingKeys };
 
@@ -812,14 +762,12 @@ const modCount = (s: Shortcut) => [s.meta, s.ctrl, s.alt, s.shift].filter(Boolea
 
 type KeyNote = { id: string; text: string; chord?: Shortcut; other?: ShortcutId };
 
-/** what the 단축키 page reads and writes: this device's keys, or a connected device's (FarShortcuts) */
 interface KeySource { rows: () => KeyRow[]; o: () => Overrides; write: (next: Record<string, string>) => void }
 
 function Shortcuts() {
   return <ShortcutsPage src={{ rows: keyRows, o: overrides, write: writeBindings }} />;
 }
 
-/** Settings › 단축키 of a connected device: its keys on this same page, written there */
 function FarShortcuts(props: { host: string }) {
   const far = farData<{ rows: KeyRow[]; o: Record<string, string> }>(props.host, "shortcuts");
   const src: KeySource = {
@@ -841,7 +789,6 @@ function ShortcutsPage(props: { src: KeySource; far?: boolean }) {
   const src = props.src;
   const overrides = () => src.o();
   const writeBindings = (next: Record<string, string>) => src.write(next);
-  /** a row's keys as that device has them */
   const keyText = (id: ShortcutId, chord?: Shortcut) => {
     const b = chord ?? binding(id, overrides());
     return b ? keyTextOf(id, b) : "";
@@ -850,10 +797,8 @@ function ShortcutsPage(props: { src: KeySource; far?: boolean }) {
   const [rec, setRec] = createSignal<string | null>(null);
   const [held, setHeld] = createSignal("");
   const [note, setNote] = createSignal<KeyNote | null>(null);
-  // a hold of modifiers alone (hints): the most held at once, kept until they are all let go
   let peak: Shortcut | null = null;
   const rows = createMemo(() => src.rows());
-  // keys this device's own would take while one records: only for its own page
   createEffect(() => !props.far && setRecording(rec() !== null));
   onCleanup(() => setRecording(false));
   const shown = createMemo(() => {
@@ -876,7 +821,6 @@ function ShortcutsPage(props: { src: KeySource; far?: boolean }) {
     setNote(null);
     stop();
     setRec(id);
-    // WebKit doesn't focus a button on click: the keys must reach the chip
     chip(id)?.focus();
   };
   const done = (id: string, next: Record<string, string>) => {
@@ -885,7 +829,6 @@ function ShortcutsPage(props: { src: KeySource; far?: boolean }) {
     setNote(null);
     queueMicrotask(() => chip(id)?.focus());
   };
-  /** the chord for `id`: refused, taken (바꾸기 offered), or set */
   const take = (id: ShortcutId, chord: Shortcut) => {
     const why = refusal(chord, id);
     if (why) return void setNote({ id, text: `${chordLabel(chord)} · ${t(why)}` });
@@ -898,7 +841,6 @@ function ShortcutsPage(props: { src: KeySource; far?: boolean }) {
   };
   const onKey = (e: KeyboardEvent, id: ShortcutId) => {
     if (rec() !== id) return;
-    // bare Tab leaves the row as it would anywhere
     if (e.code === "Tab" && noModifiers(e)) return stop();
     e.preventDefault();
     e.stopPropagation();
@@ -915,7 +857,6 @@ function ShortcutsPage(props: { src: KeySource; far?: boolean }) {
   const onKeyUp = (e: KeyboardEvent, id: ShortcutId) => {
     if (rec() !== id || !modifierOnly(e.code)) return;
     setHeld(mods(e));
-    // modifiers let go with no key between: a hold, for the row that is one
     if (modifierHold(id) && peak && !mods(e)) take(id, peak);
   };
   const cancelNote = (id: string) => {
@@ -1016,7 +957,6 @@ const SETTINGS_TABS: { id: SettingsTab; label: string; icon: string; desc: strin
   { id: "shortcuts", label: "단축키", icon: "keyboard", desc: "키를 눌러 바로 바꿔요", group: "이 Mac" },
 ];
 
-/** Settings the search finds without the tab open: the tab, and the row's name as its Row shows it. */
 const FINDABLE: [SettingsTab, string][] = [
   ["general", "테마"], ["general", "화면 크기"], ["general", "언어"], ["general", "링크 열기"],
   ["general", "기본 모델"], ["general", "기본 권한"],
@@ -1030,7 +970,6 @@ const FINDABLE: [SettingsTab, string][] = [
   ["remote", "기기 추가"], ["remote", "잠자기 방지"],
 ];
 
-/** a row asked for from the search: the tab opens, then the row is brought into view and lit */
 const [jump, setJump] = createSignal<string | null>(null);
 
 const settingsTab = () => {
@@ -1038,7 +977,6 @@ const settingsTab = () => {
   return (v.name === "settings" && v.tab) || "general";
 };
 
-/** Settings take the whole window. The sidebar becomes the list of sections, with a search on top. */
 export function SettingsNav(props: { onBack: () => void }) {
   const [q, setQ] = createSignal("");
   let input!: HTMLInputElement;
@@ -1057,7 +995,6 @@ export function SettingsNav(props: { onBack: () => void }) {
     setView({ name: "settings", tab: h.tab });
     setJump(h.row ?? null);
   };
-  // ⌘F finds in Settings
   const key = (e: KeyboardEvent) => {
     if (matchesShortcut(e, primaryChord("KeyF"))) {
       e.preventDefault();
@@ -1067,8 +1004,6 @@ export function SettingsNav(props: { onBack: () => void }) {
   };
   onMount(() => window.addEventListener("keydown", key));
   onCleanup(() => window.removeEventListener("keydown", key));
-  // macOS permissions mean nothing elsewhere; the group is named for this computer
-  // (another device picked: its page says whether it has them)
   const mac = /Macintosh/.test(navigator.userAgent);
   const shown = () => SETTINGS_TABS.filter((x) => mac || farNow() || x.id !== "tools");
   const groups = () => [...new Set(shown().map((x) => x.group))];
@@ -1099,7 +1034,6 @@ export function SettingsNav(props: { onBack: () => void }) {
           />
           <Show when={!q()}><kbd>{chordLabel(primaryChord("KeyF"))}</kbd></Show>
         </label>
-        {/* whose settings every page shows: this device or a connected one */}
         <Show when={sharingDevices().length}>
           <label class="set-device">
             <Icon name="monitor" size={14} />
@@ -1150,7 +1084,6 @@ export function SettingsNav(props: { onBack: () => void }) {
   );
 }
 
-/** the tabs whose page is the same for another device's settings (each reads them through its source) */
 const DRAWN_SAME = new Set(["general", "agent", "routines", "hooks", "secrets", "services", "skills", "pet", "agent-tools", "tools", "import", "shortcuts", "remote", "accounts"]);
 
 export function SettingsPage(props: { onBack: () => void }) {
@@ -1162,14 +1095,11 @@ export function SettingsPage(props: { onBack: () => void }) {
   onMount(() => window.addEventListener("keydown", key, true));
   onCleanup(() => window.removeEventListener("keydown", key, true));
   let body!: HTMLDivElement;
-  // the page another device's settings show, when it isn't drawn as this device's own: "<device>\n<tab>"
   const farPage = createMemo(() => {
     const h = farNow();
     const tab = settingsTab();
     return h && !DRAWN_SAME.has(tab) ? `${h}\n${tab}` : undefined;
   });
-  // each tab opens where it was left, at its top the first time; a row found by the search wins
-  // a row found by the search: once its tab is drawn, bring it into view and light it for a moment
   createEffect(on(jump, (row) => {
     if (!row) return;
     setTimeout(() => {
@@ -1188,7 +1118,6 @@ export function SettingsPage(props: { onBack: () => void }) {
       <div class="head" data-tauri-drag-region />
       <div class="settings-body" ref={(el) => ((body = el), scrollKept(() => `settings/${settingsTab()}`)(el))}>
         <div class="settings-inner">
-          {/* another device picked: its page, but 일반 and 에이전트 show it themselves */}
           <Show when={farPage()} keyed fallback={
           <Switch>
             <Match when={settingsTab() === "general"}>

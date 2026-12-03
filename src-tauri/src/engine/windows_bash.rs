@@ -2,7 +2,6 @@ use std::{ffi::OsString, path::{Path, PathBuf}, process::Command};
 
 const MISSING: &str = "작업에 필요한 Bash를 찾지 못했습니다. Git for Windows(https://git-scm.com/download/win)를 설치하거나 호환되는 bash.exe가 있는 폴더를 PATH에 추가한 뒤 Ondra를 다시 시작하세요. PowerShell만으로는 이 작업을 실행할 수 없습니다.";
 
-/// Match the coding agent's default lookup (utils/shell.ts), without running code from the job folder.
 fn require_bash(roots: impl Iterator<Item = PathBuf>, path: impl Iterator<Item = PathBuf>) -> Result<(), String> {
     let mut candidates = roots.map(|r| r.join("Git").join("bin").join("bash.exe"))
         .chain(path.filter(|d| d.is_absolute()).map(|d| d.join("bash.exe")));
@@ -24,8 +23,6 @@ pub(super) fn check(cmd: &Command, args: &[String], cwd: &Path, home: &Path) -> 
     let path = env(cmd, "PATH").unwrap_or_default();
     let found = require_bash(roots, std::env::split_paths(&path));
     if found.is_err() && env(cmd, "ONDRA_MAIN").as_deref() != Some(std::ffi::OsStr::new("1")) {
-        // The built-in job tool can also use Pi's explicit shellPath. Let Pi apply its own
-        // trust/validation rules in that case; main's deferred bash tool has no such setting.
         let account = env(cmd, "PI_CODING_AGENT_DIR").map(PathBuf::from).unwrap_or_else(|| home.join(".pi/agent"));
         for dir in [cwd.join(".pi"), account] {
             let settings = std::fs::read(dir.join("settings.json")).ok()

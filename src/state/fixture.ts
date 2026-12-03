@@ -1,5 +1,3 @@
-// Dev only: sample data for working on the UI in a plain browser
-// (http://localhost:1420/?fixture). Never used inside the app.
 import type { AppState } from "./types";
 
 const svg = (body: string) => `data:image/svg+xml;utf8,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 360" font-family="-apple-system,sans-serif">${body}</svg>`)}`;
@@ -10,7 +8,6 @@ const PRICING = svg(`<rect width="640" height="360" fill="#fff"/><rect width="64
 export function fixture(base: AppState): AppState {
   const t = Date.now();
   const m = (min: number) => t - min * 60_000;
-  /** today (or `days` later) at this wall time; a past time today moves to tomorrow */
   const at = (h: number, min: number, days = 0) => {
     const d = new Date(t);
     d.setDate(d.getDate() + days);
@@ -60,7 +57,6 @@ export function fixture(base: AppState): AppState {
         entries: [
           { id: "l1", at: m(320), kind: "user", text: "로고 파란색으로" },
           { id: "l2", at: m(318), kind: "text", text: "로고를 바다색 계열 파란색으로 바꿨어요." },
-          // messages other agents sent (main's append, a job's job_tell) say who sent them
           { id: "l3", at: m(310), kind: "user", by: "main", text: "앱 아이콘도 같은 색으로 맞춰 주세요." },
           { id: "l4", at: m(309), kind: "tool", tool: { name: "job_tell", kind: "other", target: "로그인 리다이렉트 수정", detail: "아이콘 색이 바뀌었어요", ok: true, endedAt: m(308.9) } },
           { id: "l5", at: m(308), kind: "text", text: "앱 아이콘과 메뉴 막대 아이콘도 맞췄어요." },
@@ -78,7 +74,6 @@ export function fixture(base: AppState): AppState {
           { id: "p2", at: m(5), kind: "tool", tool: { name: "browser", kind: "browser", target: "acme.dev/pricing 열기", ok: true, endedAt: m(4.9) } },
           { id: "p3", at: m(3), kind: "tool", tool: { name: "browser", kind: "browser", target: "‘프로 시작하기’ 클릭", ok: true, endedAt: m(2.9) } },
           { id: "p3b", at: m(2.8), kind: "tool", tool: { name: "read", kind: "read", target: "pricing.png", detail: "pricing.png", image: PRICING, ok: true, endedAt: m(2.7) } },
-          // a computer session going on: its steps share one row, the running one named
           { id: "p4", at: m(2.5), kind: "tool", tool: { name: "computer", kind: "desktop", act: "open", target: "Stripe", app: "Stripe", ok: true, endedAt: m(2.4) } },
           { id: "p5", at: m(2.4), kind: "tool", tool: { name: "computer", kind: "desktop", act: "look", target: "", app: "Stripe", ok: true, endedAt: m(2.3) } },
           { id: "p6", at: m(2.3), kind: "tool", tool: { name: "computer", kind: "desktop", act: "type", target: "‘pro’", app: "Stripe", ok: true, endedAt: m(2.2) } },
@@ -197,7 +192,6 @@ export function fixture(base: AppState): AppState {
         entries: [
           { id: "d1", at: m(60), kind: "user", text: "대시보드 인사말이랑 카드 이름 좀 짧게" },
           { id: "d2", at: m(55), kind: "tool", tool: { name: "edit", kind: "edit", target: "Dashboard.tsx", detail: "/x/src/Dashboard.tsx", add: 6, del: 6, ok: true, endedAt: m(54.9) } },
-          // computer use: each step in words, one row per app session
           { id: "dc1", at: m(53), kind: "tool", tool: { name: "computer", kind: "desktop", act: "open", target: "Safari", app: "Safari", ok: true, endedAt: m(52.9) } },
           { id: "dc2", at: m(52.9), kind: "tool", tool: { name: "computer", kind: "desktop", act: "look", target: "", app: "Safari", ok: true, endedAt: m(52.8) } },
           { id: "dc3", at: m(52.8), kind: "tool", tool: { name: "computer", kind: "desktop", act: "click", target: "‘대시보드’", app: "Safari", ok: true, endedAt: m(52.7) } },
@@ -247,7 +241,6 @@ export function fixture(base: AppState): AppState {
       { id: "crr", at: m(201), space: "work", from: "captain", reply: "바로 정리할게요.", routes: [{ kind: "new", taskId: "t3" }] },
       { id: "c8", at: m(61), space: "work", from: "me", text: "대시보드 문구 좀 짧게 다듬고, acme 스테이징 배포 스크립트도 끝까지 도는지 봐 줘" },
       { id: "c8r", at: m(61), space: "work", from: "captain", reply: "두 가지로 나눠서 바로 시작할게요.", routes: [{ kind: "new", taskId: "t8" }, { kind: "new", taskId: "t9" }] },
-      // a job that finished as asked: main adds nothing, its row says it
       { id: "c8a", at: m(48), space: "work", from: "captain", after: "t8", reply: "", routes: [] },
       { id: "c8b", at: m(44), space: "work", from: "captain", after: "t9", reply: "", routes: [{ kind: "answer", text: "DEPLOY_KEY를 넣어 주시면 이어서 돌릴게요.", blocks: [] }] },
       { id: "c0", at: m(16), space: "work", from: "me", text: "하이" },
@@ -262,7 +255,6 @@ export function fixture(base: AppState): AppState {
       { id: "c6r", at: m(2), space: "work", from: "captain", reply: "", steps: ["작업 찾음 · 요금제 점검"], routes: [{ kind: "append", taskId: "t5", message: "모바일 화면에서도 결제 버튼을 확인해 주세요." }] },
       { id: "c3", at: m(1), space: "work", from: "me", text: "다음 주 배포 일정 정리해 줘" },
       { id: "c4", at: m(1), space: "work", from: "captain", reply: "", routes: [{ kind: "answer", text: "다음 주는 **화요일 오전**에 스테이징, **목요일 오후**에 운영 배포예요. 로그인 수정이 합쳐져야 목요일에 같이 나가요.", blocks: [] }] },
-      // alarms: one set from the chat, one that rang late (Ondra was closed), one that just rang
       { id: "ca0", at: m(0.95), space: "work", from: "captain", relay: true, routes: [{ kind: "alarm", routineId: "ra-stand", text: "스탠드업 메모 올리기", due: m(95), late: true }] },
       { id: "ca1", at: m(0.9), space: "work", from: "me", text: "매일 6시에 퇴근하라고 알려줘" },
       { id: "ca1r", at: m(0.9), space: "work", from: "captain", reply: "매일 18:00에 알려 드릴게요.", routes: [{ kind: "routine", routineId: "ra-home", alarm: true }] },

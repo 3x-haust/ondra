@@ -182,7 +182,6 @@ describe("stat math: geometry and labels", () => {
     const r = placeLabels([{ x: 50, y: 50, w: 40, h: 12 }, { x: 50, y: 50, w: 40, h: 12 }], { x: 0, y: 0, w: 200, h: 200 });
     expect(r[0] && r[1]).toBeTruthy();
     expect(r[0]!.x === r[1]!.x && r[0]!.y === r[1]!.y).toBe(false);
-    // a label right beside its own dot is fine; touching the dot is not
     const beside = placeLabels([{ x: 100, y: 100, w: 40, h: 14 }], { x: 0, y: 0, w: 300, h: 300 }, [{ x: 96, y: 96, w: 8, h: 8 }], 4);
     expect(beside[0]).toEqual({ x: 104, y: 93, w: 40, h: 14 });
     expect(thin([0, 10, 20, 30, 40], [30, 30, 30, 30, 30])).toEqual([0, 4]);

@@ -1,34 +1,16 @@
-// Checks that hold one user's own ways in one project (their language, their release steps, the
-// rules they keep for their own work on it): kept on this Mac only, never in the repository
-// everyone else clones. Each is a folder <data>/checks/<name>/ with a check.json and its scripts:
-//
-//   { "rule": "...", "project": "~/Work/acme", "run": "node {dir}/check.mjs notes.md",
-//     "paths": ["scripts/release.mjs"], "after": "scripts/release\\.mjs", "off": false }
-//
-// `run` is the command, `{dir}` the check's folder. A check covers a job that changed a file
-// under `paths` or ran a command matching `after`; with neither, any code the job changed.
-// Jobs in the project read the list in their prompt; one that changed what a check covers and
-// didn't run it (or left it failing) is sent back once (tasks.ts). Settings › 자동 검사 lists them.
 import { createSignal } from "solid-js";
 import { fsFiles, fsRead, fsWrite } from "../lib/native";
 import type { Task } from "../state/types";
 import { engine, expand, tilde } from "./rpc";
 
 export interface LocalCheck {
-  /** its folder's name */
   name: string;
-  /** its folder */
   dir: string;
   rule: string;
-  /** the project folder it holds in */
   project: string;
-  /** the command, `{dir}` for its folder */
   run: string;
-  /** files (repo-relative, a trailing / for a folder) whose change it covers */
   paths?: string[];
-  /** a command (regex) whose run it covers */
   after?: string;
-  /** the memory piece and the job it came from */
   memory?: string;
   task?: string;
   off?: boolean;
@@ -41,7 +23,6 @@ export const checksDir = () => `${engine.info.dataDir}/checks`;
 
 const strs = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string" && !!x.trim()) : undefined);
 
-/** a check.json read; undefined when it lacks what a check needs */
 export function parseCheck(dir: string, text: string): LocalCheck | undefined {
   let j: Record<string, unknown>;
   try {
@@ -55,7 +36,6 @@ export function parseCheck(dir: string, text: string): LocalCheck | undefined {
   return { name: dir.split("/").pop()!, dir, rule, project, run, paths: strs(j.paths), after: s("after"), memory: s("memory"), task: s("task"), off: j.off === true };
 }
 
-/** Read every check on this Mac (again: a job may have added one). */
 export async function loadLocalChecks(): Promise<LocalCheck[]> {
   if (!engine.info.dataDir) return list();
   const root = checksDir();
@@ -71,7 +51,6 @@ export async function loadLocalChecks(): Promise<LocalCheck[]> {
   return found;
 }
 
-/** Turn a check off or on: written into its check.json, so jobs see it too. */
 export async function setCheckOff(c: LocalCheck, off: boolean) {
   const r = await fsRead(`${c.dir}/check.json`);
   const j = JSON.parse(r.text ?? "{}");
@@ -81,7 +60,6 @@ export async function setCheckOff(c: LocalCheck, off: boolean) {
 
 const trim = (p: string) => expand(p).replace(/\/+$/, "");
 
-/** the checks that hold in this project folder (on ones only) */
 export const checksFor = (folder: string | undefined, all = list()) => (folder ? all.filter((c) => !c.off && trim(c.project) === trim(folder)) : []);
 
 export const command = (c: LocalCheck) => c.run.split("{dir}").join(c.dir);
@@ -89,7 +67,6 @@ export const command = (c: LocalCheck) => c.run.split("{dir}").join(c.dir);
 const when = (c: LocalCheck) =>
   [c.paths?.length && `you change ${c.paths.join(", ")}`, c.after && `you run a command matching /${c.after}/ (run the check before it)`].filter(Boolean).join(" or ") || "you change code";
 
-/** what a job in the project is told */
 export function checksPrompt(list: LocalCheck[]): string {
   if (!list.length) return "";
   return [
@@ -103,17 +80,14 @@ type Bash = { cmd: string; ok?: boolean };
 const bashOf = (t: Pick<Task, "entries">): Bash[] =>
   t.entries.flatMap((e) => (e.kind === "tool" && e.tool.kind === "bash" ? [{ cmd: `${e.tool.target ?? ""}\n${e.tool.detail ?? ""}`, ok: e.tool.ok }] : []));
 
-/** the check's own command: its folder named, as written or with ~ / $HOME */
 const runs = (c: LocalCheck, cmd: string) => cmd.includes(`/checks/${c.name}/`) || cmd.includes(command(c));
 
 export interface CheckRun {
   check: LocalCheck;
-  /** the job ran it: the last run passed (true), failed (false) or is still going (undefined) */
   ran: boolean;
   ok?: boolean;
 }
 
-/** The checks this job's work falls under, and how their last run went. `files`: the code it changed. */
 export function checksCovering(t: Pick<Task, "entries">, list: LocalCheck[], files: string[]): CheckRun[] {
   const bash = bashOf(t);
   return list.flatMap((c) => {
@@ -133,7 +107,6 @@ export function checksCovering(t: Pick<Task, "entries">, list: LocalCheck[], fil
   });
 }
 
-/** what a job owes its local checks, as lines for the send-back (Korean, like the rest of it) */
 export function checksOwed(covering: CheckRun[]): string[] {
   return covering.flatMap((r) =>
     !r.ran

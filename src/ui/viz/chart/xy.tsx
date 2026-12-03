@@ -1,5 +1,3 @@
-// Two measures on x and y: bubble chart (with size and colour) and connected
-// scatter (how two measures moved together over time).
 import { For, Show } from "solid-js";
 import { scaleLinear, scaleSqrt } from "d3-scale";
 import { line } from "d3-shape";
@@ -9,7 +7,6 @@ import { arr, clamp, extent, placeBoxes, str, toNum, valueDomain } from "./math"
 import { ChFrame, cut, fmtC, fmtV, hover, makeY, MUTED, TipBody, tw, YGrid } from "./common";
 import { t } from "../../../i18n";
 
-/** x axis ticks under a plot with an axis title at the right end */
 function XAxis(props: { s: (v: number) => number; ticks: number[]; y: number; x0: number; x1: number; title?: string; fmt?: (v: number) => string }) {
   return (
     <g class="viz-axis">
@@ -38,7 +35,6 @@ defineViz({
       .map((i, k) => ({ label: str(i.label, t("항목 {n}", { n: k + 1 })), x: toNum(i.x), y: toNum(i.y), size: toNum(i.size) ?? 1, g: groups.indexOf(str(i.group)) }))
       .filter((p): p is { label: string; x: number; y: number; size: number; g: number } => p.x !== null && p.y !== null)
       .sort((p, q) => q.size - p.size);
-    // past three groups colour stops telling them apart: the rest go grey
     const colorOf = (g: number) => (g < 0 ? series(0) : g < 3 ? series(g) : MUTED);
     const tip = useTip();
     const xl = str(b.xLabel), yl = str(b.yLabel), sl = str(b.sizeLabel, t("크기"));
@@ -56,7 +52,6 @@ defineViz({
           const x0 = Math.ceil(y.width) + 10, x1 = w - rMax * 0.7 - 4;
           const xs = scaleLinear().domain(valueDomain(extent(pts.map((p) => p.x)), "auto")).range([x0 + rMax * 0.7, x1]).nice();
           const xt = xs.ticks(Math.max(2, Math.floor((x1 - x0) / 80)));
-          // labels beside the bubbles that have room, biggest first
           const boxes = placeBoxes(
             pts.map((p, k) => {
               const t = cut(p.label, 110);
@@ -136,7 +131,6 @@ defineViz({
           const xt = xs.ticks(Math.max(2, Math.floor((x1 - x0) / 80)));
           const d = line<(typeof pts)[number]>().x((p) => xs(p.x)).y((p) => y.s(p.y))(pts) ?? "";
           const n = pts.length;
-          // label the first and last point, then any others that fit
           const order = [0, n - 1, ...pts.map((_, i) => i).slice(1, -1)];
           const boxes = placeBoxes(
             order.filter((i, k) => i >= 0 && i < n && order.indexOf(i) === k).map((i) => {

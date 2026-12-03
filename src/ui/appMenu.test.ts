@@ -1,12 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
 
-// the menu host draws JSX (a DOM this node run doesn't have)
 vi.mock("./taskMenu", () => ({ openMenuAt: vi.fn() }));
 
 import { setState } from "../state/store";
 import { imageName, menuItems, menuTarget } from "./appMenu";
 
-/** just enough of an element: what closest() finds for each selector */
 const el = (found: Record<string, unknown>) => ({ closest: (s: string) => found[s] ?? null }) as unknown as Element;
 const FIELD = "input, textarea, [contenteditable=''], [contenteditable='true']";
 

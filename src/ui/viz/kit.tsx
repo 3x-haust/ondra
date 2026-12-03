@@ -1,21 +1,14 @@
-// Shared parts every chart is made of, so all families look and read the same:
-// a frame that fits its width, axes, gridlines, a legend, a hover tip, number
-// formats and the palette (tokens in styles/viz.css, validated for colour blindness).
 import { createContext, createSignal, For, onCleanup, onMount, Show, useContext, type JSX } from "solid-js";
 import { lang } from "../../i18n";
 
-/** categorical slot i (0-based), fixed order; from the 9th on, everything is "기타" grey */
 export const series = (i: number) => (i < 8 ? `var(--viz-${i + 1})` : "var(--viz-other)");
-/** sequential (magnitude) step for t in 0..1, one hue light → dark */
 export const seq = (t: number) => `var(--viz-seq-${Math.max(1, Math.min(7, Math.round(t * 6) + 1))})`;
-/** diverging step for t in -1..1: cool ← grey → warm */
 export const div = (t: number) => {
   const k = Math.max(-3, Math.min(3, Math.round(t * 3)));
   return k === 0 ? "var(--viz-div-0)" : k < 0 ? `var(--viz-div-n${-k})` : `var(--viz-div-p${k})`;
 };
 export const status = { good: "var(--viz-good)", warn: "var(--viz-warn)", serious: "var(--viz-serious)", bad: "var(--viz-bad)" } as const;
 
-/** 12345 → "12,345", 0.1234 → "0.123" */
 export function num(n: number, digits = 3): string {
   if (!Number.isFinite(n)) return "–";
   if (Number.isInteger(n)) return n.toLocaleString("ko-KR");
@@ -23,11 +16,6 @@ export function num(n: number, digits = 3): string {
 }
 const KO_STEPS: [number, string][] = [[1e12, "조"], [1e8, "억"], [1e4, "만"]];
 const EN_STEPS: [number, string][] = [[1e12, "T"], [1e9, "B"], [1e6, "M"], [1e4, "K"]];
-/**
- * a short number in the language in use. Korean: 12345 → "1.2만", 3.4e8 → "3.4억",
- * 1.5e12 → "1.5조". English: 12345 → "12K", 3.4e8 → "340M", 1.5e12 → "1.5T".
- * Below 10,000 both write the whole number.
- */
 export function compact(n: number): string {
   const a = Math.abs(n);
   if (lang() !== "en") {
@@ -39,7 +27,6 @@ export function compact(n: number): string {
     if (a < at) continue;
     const step = w === "K" ? 1e3 : at;
     const v = Number((n / step).toPrecision(Math.abs(n / step) >= 100 ? 3 : 2));
-    // 999,999 rounds to 1,000K: write it as 1M instead
     if (Math.abs(v) >= 1000 && i > 0) return `${num(v / 1000, 2)}${EN_STEPS[i - 1][1]}`;
     return `${num(v)}${w}`;
   }
@@ -49,25 +36,18 @@ export const withUnit = (v: string, unit?: string) => (unit ? (unit === "%" ? `$
 
 interface Tip { show: (e: MouseEvent, content: JSX.Element | string) => void; hide: () => void }
 const TipCtx = createContext<Tip>({ show: () => {}, hide: () => {} });
-/** hover tip for a mark: onMouseMove={(e) => tip.show(e, "…")} onMouseLeave={tip.hide} */
 export const useTip = () => useContext(TipCtx);
 
-export interface Box { w: number; h: number; /** plot area */ x0: number; y0: number; iw: number; ih: number }
+export interface Box { w: number; h: number;  x0: number; y0: number; iw: number; ih: number }
 
-/**
- * A chart's frame: title, an SVG as wide as the chat column, a plot area inside
- * the margins, a legend and a hover tip. `height` may depend on the width.
- */
 export function Frame(props: {
   label?: string;
   class?: string;
   height: number | ((w: number) => number);
   margin?: { t?: number; r?: number; b?: number; l?: number };
   legend?: { label: string; color: string; dash?: boolean }[];
-  /** aria label for the figure */
   alt?: string;
   children: (b: Box) => JSX.Element;
-  /** drawn under the svg (a table, notes) */
   below?: JSX.Element;
 }) {
   let host!: HTMLDivElement;
@@ -123,7 +103,6 @@ export function Frame(props: {
 
 type Scale = ((v: any) => number | undefined) & { ticks?: (n?: number) => any[]; bandwidth?: () => number; domain: () => any[] };
 
-/** an axis with recessive ticks; `grid` draws hairlines across the plot */
 export function Axis(props: { scale: Scale; side: "bottom" | "left" | "top" | "right"; box: Box; ticks?: number; format?: (v: any) => string; grid?: boolean; title?: string }) {
   const horiz = () => props.side === "bottom" || props.side === "top";
   const values = () => (props.scale.ticks ? props.scale.ticks(props.ticks ?? (horiz() ? Math.max(2, Math.floor(props.box.iw / 80)) : Math.max(2, Math.floor(props.box.ih / 40)))) : props.scale.domain());
@@ -159,7 +138,6 @@ export function Axis(props: { scale: Scale; side: "bottom" | "left" | "top" | "r
   );
 }
 
-/** text that wraps into lines of at most `max` characters (SVG has no wrapping) */
 export function Lines(props: { text: string; x: number; y: number; max: number; lh?: number; anchor?: "start" | "middle" | "end"; class?: string }) {
   const lines = () => wrap(props.text, props.max);
   return (

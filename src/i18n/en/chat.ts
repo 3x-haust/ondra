@@ -1,5 +1,4 @@
 export default {
-  // states and priorities (ui/bits)
   "진행 중": "Running",
   "응답 필요": "Needs reply",
   "대기": "Queued",
@@ -10,7 +9,6 @@ export default {
   "낮음": "Low",
   "GitHub에서 #{n} 열기": "Open #{n} on GitHub",
 
-  // time
   "{n}초": "{n}s",
   "{n}분": "{n}m",
   "{n}시간": "{n}h",
@@ -22,21 +20,17 @@ export default {
   "{n}일 전": "{n}d ago",
   "어제|ago": "yesterday",
   "{d} 동안 작업": "Worked for {d}",
-  // a finished turn's fold: what it holds (the time is on the end line)
   "작업 과정 {n}단계": "{n} step|{n} steps",
-  // a running task's time so far (past times say "전" / "ago")
   "방금 시작": "Just started",
   "{n}분째": "{n}m",
   "{n}시간째": "{n}h",
   "{n}일째": "{n}d",
   "{d}째": "{d}",
 
-  // cost
   "토큰 {n}": "{n} tokens",
   "토큰 {n} (입력 {i} · 캐시 {c} · 출력 {o})": "{n} tokens ({i} input · {c} cached · {o} output)",
   "서브에이전트 {n}개 포함": "Includes {n} subagent|Includes {n} subagents",
 
-  // main chat
   "메인": "Main",
   "메인에서": "From Main",
   "메시지 보내기|input": "Message",
@@ -45,7 +39,6 @@ export default {
   "다시 시도": "Try again",
   "응답을 받지 못했어요": "No response",
   "{task}에 전달했어요": "Sent to {task}",
-  // after a job's title in Main's row for it: main passed the user's words on
   "전달함|row": "sent",
   "{task} 멈춤": "Stopped {task}",
   "메모리에 저장했어요": "Saved to memory",
@@ -56,7 +49,6 @@ export default {
   "{app}에서 이어서 하기": "Continue from {app}",
   "제목 없음": "Untitled",
 
-  // slash commands
   "사이드 채팅 열기": "Open side chat",
   "작업 흐름 열기": "Open flow",
   "메모리 열기": "Open memory",
@@ -67,21 +59,17 @@ export default {
   "메모리에 저장": "Save to memory",
   "설정": "Settings",
 
-  // request board
   "작업 {n}|board": "Tasks {n}",
   "할 일 {done}/{all}": "To-dos {done}/{all}",
   "할 일 {done}/{n} 완료": "{done} of {n} to-do done|{done} of {n} to-dos done",
   "{n}개 중 {done}개 완료": "{done} of {n} done",
 
-  // new task
   "프로젝트|one": "Project",
   "모델 찾기": "Find a model",
 
-  // usage strip under the input
   "{w} {n}% 사용": "{w} {n}% used",
   "크레딧 {n}|left": "{n} credit|{n} credits",
 
-  // quick question and side chat
   "짧은 질문": "Quick question",
   "사이드 채팅": "Side chat",
   "사이드 채팅으로 이어가기": "Continue in side chat",
@@ -89,7 +77,6 @@ export default {
   "사이드 채팅에 묻기": "Ask on the side",
   "작업과 상관없이 따로 묻는 대화예요": "Ask on the side. Your tasks aren't affected.",
 
-  // composer
   "파일 및 폴더": "Files and folders",
   "첨부할 파일": "Attach files",
   "명령": "Commands",
@@ -98,7 +85,6 @@ export default {
   "첨부 및 기타": "Attach and more",
   "보내기": "Send",
   "보내기 (↵)": "Send (↵)",
-  // dictation (ui/VoiceButton)
   "말로 입력": "Dictate",
   "받아쓰기 취소": "Cancel dictation",
   "받아쓰기 끝내기 (Esc: 취소)": "Finish dictation (Esc to cancel)",
@@ -126,7 +112,6 @@ export default {
   "작업 일시정지": "Pause task",
   "놓아서 첨부": "Drop to attach",
 
-  // messages
   "복사": "Copy",
   "복사했어요": "Copied",
   "수정": "Edit",
@@ -134,7 +119,6 @@ export default {
   "인용": "Quote",
   "사진": "Image",
 
-  // transcript
   "읽는 중": "Reading",
   "읽음": "Read",
   "수정 중": "Editing",
@@ -162,9 +146,7 @@ export default {
   "명령 {n}개 실행 중": "Running {n} command|Running {n} commands",
   "브라우저 {n}번 씀": "Used the browser once|Used the browser {n} times",
   "실패 {n}": "{n} failed",
-  // a call Ondra stopped (a search with no output, a wait that saw nothing new): not a failure
   "멈춤|tool": "Stopped",
-  // a run of browser steps named by the one going on: how many it holds
   "{n}단계|count": "{n} step|{n} steps",
   "메모리에 쓰는 중": "Saving to memory",
   "메모리에 저장함": "Saved to memory",
@@ -183,22 +165,18 @@ export default {
   "작업 없음": "No tasks",
   "지금 시작": "Start now",
 
-  // a step waiting on CI: each job of the run ("18분째 / 보통 25분", "완료 · 22분")
   "보통 {d}": "usually {d}",
   "취소됨|ci": "Cancelled",
   "건너뜀": "Skipped",
 
-  // fork card
   "응답 대기 중": "Waiting for reply",
   "대기 중": "Queued",
   "시작하는 중": "Starting",
   "서브에이전트": "Subagents",
 
-  // decision card
   "브라우저에서 로그인": "Sign in in browser",
   "다른 답": "Something else",
 
-  // model and permission pickers
   "모델 선택": "Choose model",
   "모델 · 추론 강도": "Model · effort",
   "OpenAI · ChatGPT 계정": "OpenAI · ChatGPT account",
@@ -218,7 +196,6 @@ export default {
   "폴더 안 파일은 바로 수정": "Edits files in the folder",
   "확인 없이 모두 실행": "Does everything without asking",
 
-  // result blocks
   "이미지 없음": "No image",
   "크게 보기": "Enlarge",
   "다시 그리기": "Draw again",
@@ -247,7 +224,6 @@ export default {
   "불일치": "Mismatch",
   "변경한 파일 {n}개": "{n} file changed|{n} files changed",
 
-  // pictures
   "새로": "New",
   "바뀜": "Changed",
   "없앰": "Removed",

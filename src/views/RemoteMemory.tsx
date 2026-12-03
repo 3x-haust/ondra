@@ -1,6 +1,3 @@
-// The memory of another device's project (Settings › 연결). Its jobs run on that device and are told
-// that device's memory, so this lists, adds, edits and forgets pieces there (engine/far.ts); this
-// Mac's own memory is left as it is. Shown in the Memory page's tree under its own heading.
 import { createResource, createSignal, For, Show } from "solid-js";
 import { farError, farMemAdd, farMemEdit, farMemForget, farMemList, type FarMemory } from "../engine/far";
 import { hostName } from "../engine/hosts";
@@ -12,12 +9,9 @@ import { ago } from "../ui/bits";
 import { Icon } from "../ui/Icon";
 import { t } from "../i18n";
 
-/** a remote project's row id in the tree */
 const remoteMemId = (p: Project) => `rp:${p.id}`;
-/** the other Macs' projects of this space */
 export const remoteProjects = () => projectsShown(state.space).filter((p) => !!splitProjectId(p.id));
 
-/** their rows, under the tree */
 export function RemoteMemoryRows(props: { sel: string; onSel: (id: string) => void }) {
   return (
     <Show when={remoteProjects().length}>
@@ -50,7 +44,6 @@ export function RemoteMemoryRows(props: { sel: string; onSel: (id: string) => vo
   );
 }
 
-/** one remote project's pieces, kept on its Mac */
 export function RemoteMemory(props: { id: string }) {
   const p = () => remoteProjects().find((x) => remoteMemId(x) === props.id);
   const far = () => splitProjectId(p()?.id);

@@ -46,14 +46,12 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-/** the job is working on its plan */
 async function working(plan: Task["plan"] = [{ text: "포스트호그 지표 넣기", state: "done" }, { text: "배포", state: "now" }]) {
   setState("tasks", [job({ plan })]);
   await startTask("job");
   await vi.waitFor(() => expect(sent("prompt")).toHaveLength(1));
   await new Promise((r) => setTimeout(r));
 }
-/** a bash call starts; `ago`: it began this long ago */
 function bash(command: string, ago = 10_000) {
   const id = `call${++calls}`;
   emit({ type: "tool_execution_start", toolCallId: id, toolName: "bash", args: { command } });
@@ -65,7 +63,6 @@ const say = (text: string) => {
   emit({ type: "message_update", assistantMessageEvent: { type: "text_delta", delta: text } });
   emit({ type: "message_end", message: { role: "assistant" } });
 };
-/** the model takes the user's words that were steered in */
 const takes = (text: string) => emit({ type: "message_start", message: { role: "user", content: [{ type: "text", text }] } });
 
 describe("the user's words while the job works", () => {
@@ -77,7 +74,6 @@ describe("the user's words while the job works", () => {
     expect(steer).toContain("Answer them first, now");
     expect(steer).toContain("by what depends on what");
     expect(steer).toContain("send the updated plan block before any other tool call");
-    // the to-do list shows them at once, until the job places them
     expect(task().planAsk).toBe("배포는 mmhs app 써줘");
   });
 
@@ -112,7 +108,6 @@ describe("the user's words while the job works", () => {
   it("not placed after a few tool calls: the job is asked once", async () => {
     await working();
     await tell("job", "배포는 mmhs app 써줘", { now: true });
-    // before the model has them, its calls don't count
     for (let i = 0; i < REPLAN_CALLS; i++) bash(`cat a${i}.txt`);
     expect(sent("steer")).toHaveLength(1);
     takes(sent("steer")[0]);

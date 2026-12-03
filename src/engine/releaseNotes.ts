@@ -1,5 +1,3 @@
-// What changed in each version, from GitHub Releases. After an update, the first
-// launch of the new version shows its notes once (a fresh install shows nothing).
 import { createSignal } from "solid-js";
 
 interface ReleaseEntry { version: string; date?: number; notes: string; url: string }
@@ -9,17 +7,15 @@ const CACHE = "ondra.releases";
 const LAST_RUN = "ondra.lastRunVersion";
 
 const read = (k: string) => { try { return localStorage.getItem(k); } catch { return null; } };
-const write = (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* private storage off */ } };
+const write = (k: string, v: string) => { try { localStorage.setItem(k, v); } catch {  } };
 
 const cached = (): ReleaseEntry[] => { try { return JSON.parse(read(CACHE) ?? "[]"); } catch { return []; } };
 const [releases, setReleases] = createSignal<ReleaseEntry[]>(cached());
 const [loading, setLoading] = createSignal(false);
 const [failed, setFailed] = createSignal(false);
-/** the version the notes sheet opens at ("" for the newest); null when closed */
 const [notesFor, setNotesFor] = createSignal<string | null>(null);
 export { failed as releasesFailed, loading as releasesLoading, notesFor, releases, setNotesFor };
 
-/** a.b.c is newer than x.y.z */
 export function newer(a: string, b: string): boolean {
   const pa = a.split(".").map((n) => parseInt(n, 10) || 0);
   const pb = b.split(".").map((n) => parseInt(n, 10) || 0);
@@ -52,7 +48,6 @@ export async function loadReleases(): Promise<ReleaseEntry[]> {
   return releases();
 }
 
-/** At launch: the first run of a newer version than last time shows what's new in it. */
 export async function afterLaunch(current: string) {
   if (!current) return;
   const last = read(LAST_RUN);

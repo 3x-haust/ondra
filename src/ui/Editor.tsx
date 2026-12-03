@@ -1,6 +1,3 @@
-// A small code editor for the times a file has to be read or fixed by hand:
-// line numbers, highlighting for the file's language, find (⌘F), undo, and ⌘S to
-// save. Loaded only when a file is opened for editing.
 import { onCleanup, onMount } from "solid-js";
 import { basicSetup } from "codemirror";
 import { EditorView, keymap } from "@codemirror/view";
@@ -10,7 +7,6 @@ import { HighlightStyle, LanguageDescription, syntaxHighlighting } from "@codemi
 import { languages } from "@codemirror/language-data";
 import { tags as t } from "@lezer/highlight";
 
-// colors come from the app's own tokens, so the editor follows light and dark
 export const theme = EditorView.theme({
   "&": { height: "100%", fontSize: "var(--fs-code)", color: "var(--ink)", backgroundColor: "transparent" },
   "&.cm-focused": { outline: "none" },
@@ -37,7 +33,6 @@ export const theme = EditorView.theme({
   ".cm-tooltip-autocomplete > ul > li[aria-selected]": { backgroundColor: "var(--accent-soft)", color: "var(--ink)" },
 });
 
-// the same Pierre colors the file viewer uses (--hl-* in t3.css, per theme)
 export const colors = HighlightStyle.define([
   { tag: [t.keyword, t.modifier, t.controlKeyword, t.operatorKeyword, t.definitionKeyword], color: "var(--hl-kw)" },
   { tag: [t.string, t.special(t.string), t.regexp], color: "var(--hl-str)" },
@@ -54,10 +49,8 @@ export const colors = HighlightStyle.define([
 export function Editor(props: {
   path: string;
   text: string;
-  /** ⌘S or the save button; resolves true once it is on disk */
   onSave: (text: string) => Promise<boolean>;
   onDirty?: (dirty: boolean) => void;
-  /** lets the header's button save too */
   ref?: (api: { save: () => void }) => void;
 }) {
   let host!: HTMLDivElement;
@@ -86,7 +79,6 @@ export function Editor(props: {
     });
     props.ref?.({ save });
     view.focus();
-    // the language's grammar loads on its own, after the text is already there
     const desc = LanguageDescription.matchFilename(languages, props.path.split("/").pop() ?? "");
     void desc?.load().then((support) => view?.dispatch({ effects: lang.reconfigure(support) }));
   });
@@ -96,11 +88,9 @@ export function Editor(props: {
     const text = view.state.doc.toString();
     void props.onSave(text).then((ok) => {
       if (!ok || !view) return;
-      // what is on disk now counts as clean
       saved = text;
       props.onDirty?.(view.state.doc.toString() !== saved);
     });
   }
-  // keep editor keys (⌘F, ⌘Z, arrows, Escape in the search panel) away from app shortcuts
   return <div class="cm-host" ref={host} onKeyDown={(e) => e.stopPropagation()} />;
 }

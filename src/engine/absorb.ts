@@ -1,12 +1,3 @@
-// Whatever memory setup a folder already has, Ondra keeps it one way. Notes other
-// tools leave in a space or project folder — Work-style context/ (now, rules,
-// log, projects), Cline memory-bank/, Cursor / Windsurf / Cline rules, Copilot
-// and Gemini instructions — are read once (and again when they change), and what
-// lasts is filed as memory pieces: rules, preferences, decisions, facts,
-// procedures, lessons. Status tables and dated logs are not memory; only what
-// they teach is kept. The files themselves are left as they are (other tools may
-// still read them). Claude Code's own memory for the folder is read the same way.
-// AGENTS.md / CLAUDE.md are not absorbed: the engine reads them.
 import { createSignal } from "solid-js";
 import { memorySources } from "../lib/native";
 import { projectsIn, setState, state, ownSpaces } from "../state/store";
@@ -25,7 +16,6 @@ export interface Note {
   text: string;
   hash: string;
   space: SpaceId;
-  /** project folder ("~/…") when the file sits in a project */
   project?: string;
 }
 
@@ -40,7 +30,6 @@ const [busy, setBusy] = createSignal(false);
 export const notesPending = pending;
 export const absorbing = busy;
 
-/** Note files in every space and project folder not yet brought in (or changed since). */
 export async function findNotes(): Promise<Note[]> {
   const out: Note[] = [];
   const seen = new Set<string>();
@@ -48,21 +37,18 @@ export async function findNotes(): Promise<Note[]> {
     if (!folder || folder === "~") return;
     for (const f of await memorySources(expand(folder)).catch(() => [])) {
       const h = hash(f.text);
-      // the same note can sit in two places (e.g. two Claude Code config folders): read it once
       if (seen.has(f.path) || seen.has(h)) continue;
       seen.add(f.path);
       seen.add(h);
       if (state.absorbed?.[f.path] !== h) out.push({ path: f.path, text: f.text, hash: h, space, project });
     }
   };
-  // projects first: a file inside a project folder belongs to that project
   for (const s of ownSpaces()) for (const p of projectsIn(s.id)) await look(p.folder, s.id, p.folder);
   for (const s of ownSpaces()) await look(s.folder, s.id);
   setPending(out);
   return out;
 }
 
-/** a long file in parts, cut at headings or blank lines; very long logs keep the newest part */
 function parts(text: string): string[] {
   const t = text.length > CHUNK * 4 ? text.slice(-CHUNK * 4) : text;
   const out: string[] = [];
@@ -94,7 +80,6 @@ const ask = (n: Note, part: string, i: number, total: number) =>
 const strs = (v: unknown, max: number) =>
   (Array.isArray(v) ? v : []).filter((x): x is string => typeof x === "string" && !!x.trim() && x.length <= 32).map((x) => x.trim()).slice(0, max);
 
-/** Bring the given notes in (all pending ones by default). Returns pieces added. */
 export async function absorbNotes(list?: Note[]): Promise<number> {
   if (busy()) return 0;
   const notes = list ?? (await findNotes());
@@ -112,7 +97,6 @@ export async function absorbNotes(list?: Note[]): Promise<number> {
             const text = typeof p?.text === "string" ? p.text.trim() : "";
             if (!text || text.length > 300) continue;
             const before = state.memory.length;
-            // about the user, not the folder: it holds everywhere, so no project's checks take it up
             addMemory(text, p.user === true ? "global" : n.project ? "project" : "space", {
               space: n.space,
               project: n.project,
@@ -122,7 +106,6 @@ export async function absorbNotes(list?: Note[]): Promise<number> {
               about: strs(p.about, 3),
               keys: strs(p.keys, 6),
               from: n.path,
-              // the user's own notes: automation won't rewrite them later
               by: "user",
               quiet: true,
             });
@@ -132,7 +115,6 @@ export async function absorbNotes(list?: Note[]): Promise<number> {
           ok = false;
         }
       }
-      // read once: a file is only read again when it changes
       if (ok) setState("absorbed", (a) => ({ ...(a ?? {}), [n.path]: n.hash }));
     }
   } finally {

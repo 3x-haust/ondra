@@ -1,5 +1,3 @@
-// What the model actually receives for a job or a chat: a bar of how the
-// context window fills up, then each part to open and read.
 import { enabledToolTokens, enabledTools, skillLine } from "../engine/agentTools";
 import { createMemo, createResource, createSignal, For, type JSX, onCleanup, onMount, Show } from "solid-js";
 import { Portal } from "solid-js/web";
@@ -30,7 +28,6 @@ const SEG_LABEL: Record<Seg, string> = {
   tools: "도구",
   talk: "대화",
 };
-/** system prompt sections the engine writes itself */
 const ENGINE_SECTION: Record<string, string> = {
   preamble: "역할",
   tools: "도구 목록",
@@ -39,19 +36,16 @@ const ENGINE_SECTION: Record<string, string> = {
   cwd: "작업 폴더",
 };
 
-/** where a tool comes from, in the app's language; not its own name again ("Ondra 확장 · device" for device → "Ondra 확장") */
 const sourceText = (label: string, name: string) => {
   const [head, ...rest] = label.split(" · ");
   return [t(`${head}|one`), ...rest.filter((r) => r !== name)].join(" · ");
 };
 const pct = (n: number, of: number) => (of ? Math.min(100, (n / of) * 100) : 0);
-/** whole percents, as everywhere else: 10%, <1% */
 const share = (n: number, of: number) => {
   const p = of ? (n / of) * 100 : 0;
   return p <= 0 ? "0%" : p < 1 ? "<1%" : `${Math.round(p)}%`;
 };
 
-/** Split `total` in proportion to `parts`, in whole numbers that add up to it exactly. */
 function apportion(parts: number[], total: number): number[] {
   const sum = parts.reduce((a, b) => a + b, 0);
   if (!sum || total <= 0) return parts.map(() => 0);
@@ -66,8 +60,6 @@ function apportion(parts: number[], total: number): number[] {
   return out;
 }
 
-/** A message's opening as plain words: no markdown marks, one line. The preview may already be
- *  flattened to one line, so a quote, heading or list mark is dropped mid-line too. */
 function plainPreview(text: string): string {
   return text
     .replace(/```[\w-]*\n?/g, " ")
@@ -79,7 +71,6 @@ function plainPreview(text: string): string {
     .replace(/^\s*([-*_=]\s*){3,}$/gm, " ")
     .replace(/^\s*\|?(\s*:?-{3,}:?\s*\|)+\s*:?-*:?\s*$/gm, " ")
     .replace(/^\s*\|(.+)\|\s*$/gm, (_m, x: string) => x.split("|").map((c) => c.trim()).filter(Boolean).join(" · "))
-    // marks left inside a line that was flattened: " > ", " ## ", " - "
     .replace(/(^|\s)(?:>\s?)+(?=\S)/g, "$1")
     .replace(/(^|\s)#{1,6}\s+/g, "$1")
     .replace(/(^|\s)[-*+]\s+\[[ xX]\]\s+/g, "$1")
@@ -95,9 +86,6 @@ function plainPreview(text: string): string {
 }
 
 
-/**
- * The skills agents can load, as Settings › 스킬 lists them: the bundled ones and the user's.
- */
 async function settingsSkills(): Promise<{ name: string; description: string; path: string; own: boolean }[]> {
   const files = await skillList().catch(() => []);
   const bundled = await Promise.all(
@@ -106,7 +94,6 @@ async function settingsSkills(): Promise<{ name: string; description: string; pa
   return [...bundled, ...state.skills.filter((s) => s.enabled).map((s) => ({ name: s.name, path: s.path, description: s.description, own: true }))];
 }
 
-/** A part that opens to show what is inside; an empty one is a plain row. */
 function Part(props: { title: JSX.Element; size?: number; of?: number; meta?: string; note?: string; seg?: Seg; children?: JSX.Element; open?: boolean; nested?: boolean; empty?: boolean }) {
   const [open, setOpen] = createSignal(!!props.open);
   return (
@@ -119,7 +106,6 @@ function Part(props: { title: JSX.Element; size?: number; of?: number; meta?: st
         <span class="cx-part-title">{props.title}</span>
         <Show when={props.meta}><span class="cx-part-meta">{props.meta}</span></Show>
         <span class="spacer" />
-        {/* nothing of it sits in the prompt yet: what happens instead, in place of "0 · 0%" */}
         <Show when={props.note} fallback={
           <Show when={props.size !== undefined}>
             <span class="cx-part-size">{tokens(props.size!)}</span>
@@ -168,7 +154,6 @@ const ROLE: Record<string, string> = {
   custom: "알림",
   system: "시스템 변경",
 };
-/** a tool's output in plain words, by what the tool does */
 const RESULT: Record<string, string> = {
   bash: "실행 결과",
   read: "읽은 파일",
@@ -183,8 +168,6 @@ const roleOf = (m: CtxMessage) =>
   m.role === "toolResult" ? t(RESULT[m.toolName ?? ""] ?? "도구 결과") : ROLE[m.role] ? t(ROLE[m.role]) : t("기타");
 
 function Talk(props: { list: CtxMessage[]; total: number; recalled: Memory[]; onOpen: (m: Memory) => void }) {
-  // each message's size is an estimate. When the model counted more, the rest is a row of its
-  // own (나머지); when it counted less, the rows shrink to fit. Either way they add up to 대화.
   const raw = () => props.list.reduce((n, m) => n + m.tokens, 0);
   const scale = () => (raw() > props.total ? props.total / raw() : 1);
   const rest = () => Math.max(0, props.total - raw());
@@ -205,7 +188,6 @@ function Talk(props: { list: CtxMessage[]; total: number; recalled: Memory[]; on
   const heavy = createMemo(() => [...props.list].sort((a, b) => b.tokens - a.tokens).slice(0, 8));
   const [memOpen, setMemOpen] = createSignal(false);
   const memTokens = () => props.recalled.reduce((n, m) => n + estimate(m.text), 0);
-  /** the rows, largest first: memory, each kind of message, and 나머지 (memory last on a tie) */
   const order = createMemo(() => {
     const rows: [string, number][] = [...groups().map((g): [string, number] => [`g:${g.label}`, g.tokens])];
     if (rest() > 0) rows.push(["rest", rest()]);
@@ -219,7 +201,6 @@ function Talk(props: { list: CtxMessage[]; total: number; recalled: Memory[]; on
           {(key) =>
             key === "mem" ? (
               <>
-                {/* memory goes in with a message: a row of the conversation like the others */}
                 <button
                   class="cx-talk-row cx-talk-mem"
                   classList={{ open: memOpen() }}
@@ -232,7 +213,6 @@ function Talk(props: { list: CtxMessage[]; total: number; recalled: Memory[]; on
                     <Show when={props.recalled.length}><Icon name="chevron" size={12} class="cx-chev" /></Show>
                   </span>
                   <span class="cx-talk-n">{t("{n}개", { n: props.recalled.length })}</span>
-                  {/* the same columns as the other rows, empty when nothing was recalled */}
                   <span class="cx-talk-track"><i style={{ width: `${pct(memTokens(), props.total)}%` }} /></span>
                   <span class="cx-talk-size">{tokens(memTokens())}</span>
                 </button>
@@ -290,7 +270,6 @@ function View(props: { data: Loaded; known?: { tokens: number; window: number };
   const engineSections = () => c().sections.filter((s) => !["addendum", "project_context", "skills"].includes(s.name));
   const activeTools = () => enabledTools(c());
   const inPrompt = (name: string) => (sec("skills") > 0 ? c().skills.find((s) => s.name === name && s.modelInvocable) : undefined);
-  /** the skills this conversation actually holds: read into it (by the skill tool, a read of its SKILL.md, /skill:), or put in the prompt by the engine */
   const read = createMemo(() => skillsRead(c().messages));
   const loadedSkills = () => (props.data.skills ?? []).filter((s) => read().has(s.name) || inPrompt(s.name));
   const skillSize = (name: string) => read().get(name) ?? (inPrompt(name) ? skillTokens(inPrompt(name)!) : 0);
@@ -300,33 +279,25 @@ function View(props: { data: Loaded; known?: { tokens: number; window: number };
       ondra: sec("addendum"),
       files: sec("project_context"),
       skills: sec("skills"),
-      // the same figure as Settings › 도구
       tools: enabledToolTokens(c()),
       talk: c().messages.reduce((n, m) => n + m.tokens, 0),
     };
-    // an extension replaced the whole prompt: count it as the engine's
     if (c().forced) s.engine = c().systemPromptTokens;
     return s;
   });
-  // the input's strip and this sheet read one number: what the engine last reported for this conversation
   const real = () => props.known?.tokens ?? c().contextUsage?.tokens ?? null;
-  // when the model's own count is known, the total is that number (the one the status line
-  // shows). The prompt's parts are what was sent, so they keep their own sizes (each the sum of
-  // its rows, the tools as Settings counts them) and 대화 is the rest of the count
   const segs = createMemo(() => {
     const s = counted();
     const r = real();
     if (!r) return s;
     const fixed = s.engine + s.ondra + s.files + s.skills + s.tools;
     if (r >= fixed) return { ...s, talk: r - fixed };
-    // the model counted less than the estimates: they shrink to fit, the tools keep their number
     const keys: Seg[] = ["engine", "ondra", "files", "skills"];
     const sized = apportion(keys.map((key) => s[key]), Math.max(0, r - s.tools));
     return { ...(Object.fromEntries(keys.map((key, i) => [key, sized[i]])) as Record<Seg, number>), tools: Math.min(s.tools, r), talk: 0 };
   });
   const total = () => real() || Object.values(segs()).reduce((a, b) => a + b, 0);
   const win = () => props.known?.window || c().contextUsage?.contextWindow || 0;
-  // the bar is the whole window: each part takes its share, the rest stays empty
   const scale = () => Math.max(win(), total()) || 1;
   const order: Seg[] = ["engine", "ondra", "files", "skills", "tools", "talk"];
   const systemTotal = () => segs().engine + segs().ondra + segs().files + segs().skills;
@@ -411,7 +382,6 @@ function View(props: { data: Loaded; known?: { tokens: number; window: number };
                   <div class="cx-li">
                     <b>{s.name}</b>
                     <span title={s.description}>{skillLine(s, s.own)}</span>
-                    {/* where it comes from, by name (기본, 내 스킬); never a folder path */}
                     <em>{/^[~/]/.test(skillSource(s.path)) ? "" : skillSource(s.path)}</em>
                     <small>{tokens(skillSize(s.name))}</small>
                   </div>
@@ -452,7 +422,6 @@ function View(props: { data: Loaded; known?: { tokens: number; window: number };
   );
 }
 
-/** A card in a few words: its takeaway, its title, or what it lists. */
 function cardLine(b: Block): string {
   const x = b as Block & { title?: unknown; files?: { path?: string }[] };
   if (b.say) return b.say;
@@ -461,8 +430,6 @@ function cardLine(b: Block): string {
   return b.type;
 }
 
-/** The sheet. `agent` is "t:<job id>" or "captain:<chat key>". */
-/** Without the engine (the preview build) the probe's sample talk stands in: show this conversation's own. */
 function ownTalk(agent: string): CtxMessage[] {
   const m = (role: string, text: string, toolName?: string): CtxMessage => ({ role, tokens: estimate(text), preview: text.trim().slice(0, 200), toolName });
   if (agent.startsWith("t:")) {
@@ -500,7 +467,6 @@ export function ContextSheet(props: { agent: string; accountId: string; known?: 
     ]);
     return inTauri ? { ...d, skills } : { ...d, skills, ctx: { ...d.ctx, messages: ownTalk(props.agent) } };
   });
-  // the same number the input's strip shows, kept current while the sheet is open
   const known = () => {
     const x = ctxNow[props.agent];
     return x ? { tokens: x.tokens, window: x.window } : props.known;

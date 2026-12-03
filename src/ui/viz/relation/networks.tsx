@@ -1,5 +1,3 @@
-// Networks: node-link (force layout run to rest), adjacency matrix ordered by cluster,
-// hierarchical edge bundling and the ego (radial) network.
 import { createMemo, createSignal, For, Show } from "solid-js";
 import { cluster, hierarchy } from "d3-hierarchy";
 import { curveBundle, lineRadial } from "d3-shape";
@@ -20,7 +18,6 @@ const neighbours = (g: Graph) => {
 };
 const legendFor = (g: Graph) => (g.groups.length > 1 ? legendOf(g.groups.slice(0, 9), (i) => series(i)) : undefined);
 
-// ───────────── node-link
 function Network(b: NetB) {
   const g = createMemo(() => cleanGraph(b));
   const nb = createMemo(() => neighbours(g()));
@@ -36,7 +33,6 @@ function Network(b: NetB) {
           const vmax = Math.max(1e-9, ...g().links.map((l) => l.value));
           const emAny = g().links.some((l) => l.em) || g().nodes.some((n) => n.em);
           const emNode = g().nodes.some((n) => n.em);
-          // label the important nodes (degree, value, em) that fit without collisions
           const k = Math.max(4, Math.min(24, Math.floor((box.iw * box.ih) / 9000)));
           const ranked = [...ps].sort((a, c) => Number(!!c.em) - Number(!!a.em) || (c.value ?? c.deg) - (a.value ?? a.deg));
           const want = new Set(ranked.slice(0, k).map((p) => p.id));
@@ -121,7 +117,6 @@ defineViz<NetB>({
   ],
 });
 
-// ───────────── adjacency matrix
 function Matrix(b: NetB) {
   const g = createMemo(() => cleanGraph(b));
   const order = createMemo(() => matrixOrder(g()).slice(0, 48));
@@ -158,7 +153,6 @@ function Matrix(b: NetB) {
             cells.push({ i, j, v: l.value });
             if (!g().directed) cells.push({ i: j, j: i, v: l.value });
           }
-          // the diagonal blocks of each group
           const blocks: { a: number; z: number; gi: number }[] = [];
           ns.forEach((x, i) => {
             const last = blocks[blocks.length - 1];
@@ -216,7 +210,6 @@ defineViz<NetB>({
   examples: [{ label: "팀 간 코드 리뷰 (건)", unit: "건", ...TEAM }],
 });
 
-// ───────────── hierarchical edge bundling
 function Bundle(b: NetB) {
   const g = createMemo(() => cleanGraph(b));
   const tip = useTip();
@@ -312,7 +305,6 @@ defineViz<NetB>({
   ],
 });
 
-// ───────────── ego network
 function Ego(b: NetB) {
   const g = createMemo(() => cleanGraph(b));
   const e = createMemo(() => egoLayout(g(), toStr(b.center), b.depth === 1 ? 1 : 2));
@@ -332,7 +324,6 @@ function Ego(b: NetB) {
           const vmax = Math.max(1e-9, ...e().links.map((l) => l.value));
           const color = (n: { ring: number; group?: string; em?: boolean }) => (g().groups.length ? groupColor(g(), n.group) : n.ring === 0 ? "var(--ink-2)" : n.ring === 1 ? series(0) : "var(--viz-muted)");
           const lit = (id: string) => !hot() || hot() === id || e().links.some((l) => (l.from === hot() && l.to === id) || (l.to === hot() && l.from === id));
-          // labels: centre below its dot, rings outward; ring 2 only where they don't collide
           const cands = e().nodes.map((n) => {
             const [x, y] = pos.get(n.id)!;
             const size = n.ring === 2 ? FS_SM : FS;

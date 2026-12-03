@@ -1,7 +1,3 @@
-// Model lists per account, shown at once: the last list is kept (localStorage) and
-// refreshed in the background, so pickers never wait for an engine to start (~2s).
-// Also the order people expect: what you use most, then the newest of each family,
-// and older versions / dated snapshots folded away.
 import { createStore } from "solid-js/store";
 import { engineModels } from "../lib/native";
 import { state } from "../state/store";
@@ -18,9 +14,7 @@ const [lists, setLists] = createStore<Record<string, string[]>>(read());
 const inflight = new Map<string, Promise<string[]>>();
 const fresh = new Set<string>();
 
-/** Ask the engine again (once per app run unless forced, e.g. after a login). */
 export function refreshModels(accountId: string, force = false): Promise<string[]> {
-  // a direct connection's models are the ones written for it: no engine to ask
   const conn = state.accounts.find((a) => a.id === accountId)?.connection;
   if (conn) {
     const l = conn.models.map((m) => `${conn.provider}/${m.id}`);
@@ -38,7 +32,6 @@ export function refreshModels(accountId: string, force = false): Promise<string[
         try {
           localStorage.setItem(KEY, JSON.stringify(lists));
         } catch {
-          /* private mode */
         }
       }
       return l.length ? l : (lists[accountId] ?? []);
@@ -49,10 +42,8 @@ export function refreshModels(accountId: string, force = false): Promise<string[
   return p;
 }
 
-/** The list right now (reactive); undefined until first known. */
 export const modelsNow = (accountId: string): string[] | undefined => lists[accountId];
 
-/** Kept list at once (refreshing behind), or wait for the first one. */
 export async function modelsOf(accountId: string): Promise<string[]> {
   const have = lists[accountId];
   if (have?.length) {
@@ -62,12 +53,9 @@ export async function modelsOf(accountId: string): Promise<string[]> {
   return refreshModels(accountId);
 }
 
-/** At app start: every logged-in account's list, quietly. */
 export function warmModels() {
   for (const a of state.accounts) if (a.providers.length) void refreshModels(a.id);
 }
-
-// ───────────── order
 
 type Parsed = { m: string; provider: string; family: string; version: number[]; dated: boolean };
 function parse(m: string): Parsed {
@@ -76,7 +64,6 @@ function parse(m: string): Parsed {
   const dated = /-\d{8}$|-\d{4}-\d{2}-\d{2}$|-latest$|-preview(-\d+)?$/.test(id);
   const base = id.replace(/-\d{8}$|-\d{4}-\d{2}-\d{2}$/, "");
   const version = (base.match(/\d+/g) ?? []).map(Number);
-  // "claude-opus-5-5" → "claude-opus", "gpt-6.1-sol" → "gpt-sol", "claude-3-5-sonnet" → "claude-sonnet"
   const family = base.replace(/[-.]?\d+(?=[-.]|$)/g, "").replace(/--+/g, "-").replace(/^-|-$/g, "") || base;
   return { m, provider, family, version, dated };
 }
@@ -85,7 +72,6 @@ const newer = (a: number[], b: number[]) => {
   return 0;
 };
 
-/** How often each model was used (jobs + account defaults). */
 function uses(): Map<string, number> {
   const n = new Map<string, number>();
   for (const t of state.tasks) if (t.model) n.set(t.model, (n.get(t.model) ?? 0) + 1);
@@ -93,7 +79,6 @@ function uses(): Map<string, number> {
   return n;
 }
 
-/** light / cheap tiers go after the full ones */
 const small = (p: Parsed) => (/haiku|mini|nano|lite|flash|luna/.test(p.family) ? 1 : 0);
 
 type Ranked = { often: string[]; latest: [provider: string, models: string[]][]; older: string[] };

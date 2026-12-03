@@ -1,11 +1,7 @@
-// Pure statistics for the stat family: no DOM, no JSX, so tests can import it.
-// Everything is forgiving: bad input (NaN, strings, empty arrays) gives an empty
-// or neutral result instead of throwing.
 import { bin, quantileSorted, ticks as d3ticks } from "d3-array";
 
 export type Pt = [number, number];
 
-/** finite numbers only (strings of numbers are accepted) */
 export function finite(v: unknown): number[] {
   if (!Array.isArray(v)) return [];
   const out: number[] = [];
@@ -18,7 +14,6 @@ export function finite(v: unknown): number[] {
 export const toNum = (v: unknown): number => (typeof v === "number" ? v : typeof v === "string" && v.trim() !== "" ? Number(v) : NaN);
 export const isNum = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
 
-/** [[x,y], …] or [{x,y}, …] → finite pairs (extra fields are kept by index in `src`) */
 export function pairs(v: unknown, kx = "x", ky = "y"): Pt[] {
   if (!Array.isArray(v)) return [];
   const out: Pt[] = [];
@@ -39,21 +34,16 @@ export function sd(a: number[]): number {
 }
 export const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
 
-/** [min, max] of the values, padded when they are all equal */
 export function extent(a: number[], pad = 0): [number, number] {
   if (!a.length) return [0, 1];
   let lo = Infinity, hi = -Infinity;
   for (const v of a) (v < lo && (lo = v), v > hi && (hi = v));
   if (lo === hi) return [lo - 1, hi + 1];
   const p = (hi - lo) * pad;
-  // padding never pushes an all-positive (or all-negative) range across zero
   return [lo >= 0 && lo - p < 0 ? 0 : lo - p, hi <= 0 && hi + p > 0 ? 0 : hi + p];
 }
 
-// ───────────── distributions
-
 export interface BoxStats { n: number; min: number; q1: number; median: number; q3: number; max: number; lo: number; hi: number; mean: number; outliers: number[] }
-/** quartiles, Tukey whiskers (1.5 IQR, clipped to the data) and outliers */
 export function boxStats(values: number[]): BoxStats | null {
   const s = finite(values).sort((a, b) => a - b);
   if (!s.length) return null;
@@ -68,7 +58,6 @@ export function boxStats(values: number[]): BoxStats | null {
   };
 }
 
-/** shared histogram thresholds for one or several groups (Freedman–Diaconis, nice steps) */
 export function thresholds(values: number[], count?: number): number[] {
   const s = finite(values).sort((a, b) => a - b);
   if (!s.length) return [];
@@ -97,7 +86,6 @@ export function histogram(values: number[], th: number[]): Bin[] {
   return b.map((x) => ({ x0: x.x0 ?? 0, x1: x.x1 ?? 0, n: x.length }));
 }
 
-/** Silverman's rule of thumb */
 export function bandwidth(values: number[]): number {
   const v = finite(values);
   if (v.length < 2) return 1;
@@ -107,7 +95,6 @@ export function bandwidth(values: number[]): number {
   const h = 0.9 * (sig || Math.abs(mean(v)) || 1) * Math.pow(v.length, -0.2);
   return h > 0 ? h : 1;
 }
-/** Gaussian kernel density on `grid` points across [lo, hi] */
 export function kde(values: number[], lo: number, hi: number, bw?: number, grid = 80): Pt[] {
   const v = finite(values);
   if (!v.length || !(hi > lo)) return [];
@@ -122,7 +109,6 @@ export function kde(values: number[], lo: number, hi: number, bw?: number, grid 
   }
   return out;
 }
-/** the range a density should be drawn over: data ± 2 bandwidths */
 export function kdeRange(values: number[], bw?: number): [number, number] {
   const v = finite(values);
   const h = bw && bw > 0 ? bw : bandwidth(v);
@@ -130,7 +116,6 @@ export function kdeRange(values: number[], bw?: number): [number, number] {
   return [lo - 2 * h, hi + 2 * h];
 }
 
-/** empirical CDF as a step line: [x, F(x)] after each jump, starting at 0 */
 export function ecdf(values: number[]): Pt[] {
   const s = finite(values).sort((a, b) => a - b);
   const out: Pt[] = [];
@@ -141,7 +126,6 @@ export function ecdf(values: number[]): Pt[] {
   return out;
 }
 
-/** inverse standard normal CDF (Acklam, |error| < 1.2e-9) */
 export function normInv(p: number): number {
   if (!(p > 0 && p < 1)) return p <= 0 ? -Infinity : Infinity;
   const a = [-39.69683028665376, 220.9460984245205, -275.9285104469687, 138.357751867269, -30.66479806614716, 2.506628277459239];
@@ -158,13 +142,11 @@ export function normInv(p: number): number {
   return ((((((a[0] * r + a[1]) * r + a[2]) * r + a[3]) * r + a[4]) * r + a[5]) * q) / (((((b[0] * r + b[1]) * r + b[2]) * r + b[3]) * r + b[4]) * r + 1);
 }
 const normPdf = (x: number, mu = 0, s = 1) => Math.exp(-0.5 * ((x - mu) / s) ** 2) / (s * Math.sqrt(2 * Math.PI));
-/** standard normal CDF (Abramowitz–Stegun 7.1.26 via erf) */
 export function normCdf(x: number): number {
   const t = 1 / (1 + 0.3275911 * Math.abs(x) / Math.SQRT2);
   const y = 1 - ((((1.061405429 * t - 1.453152027) * t + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t * Math.exp(-(x * x) / 2);
   return x >= 0 ? 0.5 * (1 + y) : 0.5 * (1 - y);
 }
-/** log Γ (Lanczos) */
 function lgamma(x: number): number {
   const g = [76.18009172947146, -86.50532032941677, 24.01409824083091, -1.231739572450155, 0.1208650973866179e-2, -0.5395239384953e-5];
   let y = x;
@@ -177,7 +159,6 @@ export const tPdf = (x: number, df: number) => Math.exp(lgamma((df + 1) / 2) - l
 const chi2Pdf = (x: number, k: number) => (x <= 0 ? 0 : Math.exp((k / 2 - 1) * Math.log(x) - x / 2 - (k / 2) * Math.LN2 - lgamma(k / 2)));
 const fPdf = (x: number, d1: number, d2: number) =>
   x <= 0 ? 0 : Math.exp(0.5 * (d1 * Math.log(d1 * x) + d2 * Math.log(d2) - (d1 + d2) * Math.log(d1 * x + d2)) - Math.log(x) - (lgamma(d1 / 2) + lgamma(d2 / 2) - lgamma((d1 + d2) / 2)));
-/** t quantile (Hill 1970 approximation; exact enough for confidence bands) */
 export function tInv(p: number, df: number): number {
   if (!(df > 0)) return normInv(p);
   if (df > 200) return normInv(p);
@@ -187,7 +168,6 @@ export function tInv(p: number, df: number): number {
   return z + g1 / df + g2 / df ** 2 + g3 / df ** 3 + g4 / df ** 4;
 }
 
-/** normal QQ: theoretical quantile vs sorted sample, and the line through the quartiles */
 export function qq(values: number[]): { pts: Pt[]; line: { slope: number; icpt: number } } {
   const s = finite(values).sort((a, b) => a - b);
   const n = s.length;
@@ -199,19 +179,11 @@ export function qq(values: number[]): { pts: Pt[]; line: { slope: number; icpt: 
   return { pts, line: { slope, icpt: q1 - slope * z1 } };
 }
 
-// ───────────── layout helpers for dots
-
-/** deterministic jitter in [-1, 1] (same picture every render) */
 export function jitter(i: number, seed = 1): number {
   const x = Math.sin((i + 1) * 12.9898 + seed * 78.233) * 43758.5453;
   return (x - Math.floor(x)) * 2 - 1;
 }
 
-/**
- * Beeswarm: dots at fixed positions along the value axis, pushed off the centre
- * line just enough not to overlap (radius r). Returns the offset for each input,
- * in the input order. `side`: both sides, or one side only (raincloud).
- */
 export function swarm(pos: number[], r: number, side: "both" | "up" = "both"): number[] {
   const order = pos.map((p, i) => [p, i] as const).filter(([p]) => Number.isFinite(p)).sort((a, b) => a[0] - b[0]);
   const placed: { p: number; o: number }[] = [];
@@ -235,10 +207,7 @@ export function swarm(pos: number[], r: number, side: "both" | "up" = "both"): n
   return out;
 }
 
-// ───────────── fits
-
 interface LinFit { slope: number; icpt: number; r2: number; r: number; n: number; band: (x: number) => number }
-/** least squares with the 95% confidence half-width of the mean at x */
 export function linreg(pts: Pt[]): LinFit | null {
   const n = pts.length;
   if (n < 2) return null;
@@ -254,7 +223,6 @@ export function linreg(pts: Pt[]): LinFit | null {
   return { slope, icpt, r2: r * r, r, n, band: (x) => t * s * Math.sqrt(1 / n + (x - mx) ** 2 / sxx) };
 }
 
-/** LOESS-style smoother: tricube-weighted local linear fit on a grid over the x range */
 export function loess(pts: Pt[], span = 0.75, grid = 60): Pt[] {
   const p = [...pts].sort((a, b) => a[0] - b[0]);
   const n = p.length;
@@ -282,16 +250,13 @@ export function loess(pts: Pt[], span = 0.75, grid = 60): Pt[] {
   return out;
 }
 
-/** log-log least squares: y = a·x^b (only positive pairs count) */
 export function powerFit(pts: Pt[]): { a: number; b: number; r2: number } | null {
   const l = pts.filter(([x, y]) => x > 0 && y > 0).map(([x, y]) => [Math.log10(x), Math.log10(y)] as Pt);
   const f = linreg(l);
   return f ? { a: 10 ** f.icpt, b: f.slope, r2: f.r2 } : null;
 }
 
-/** 4-parameter logistic: bottom + (top − bottom) / (1 + (ec50 / x)^hill) */
 export const logistic4 = (x: number, p: { bottom: number; top: number; ec50: number; hill: number }) => p.bottom + (p.top - p.bottom) / (1 + Math.pow(p.ec50 / x, p.hill));
-/** fits a 4PL to dose–response points (doses > 0) with Nelder–Mead on log10(ec50) */
 export function fit4pl(pts: Pt[]): { bottom: number; top: number; ec50: number; hill: number } | null {
   const p = pts.filter(([x, y]) => x > 0 && Number.isFinite(y));
   if (p.length < 4) return null;
@@ -305,7 +270,6 @@ export function fit4pl(pts: Pt[]): { bottom: number; top: number; ec50: number; 
     return sum(p.map(([x, y]) => (y - logistic4(x, prm)) ** 2));
   };
   const start = [rising ? lo0 : hi0, rising ? hi0 : lo0, mean(xs), 1];
-  // with bottom/top swapped for falling curves the hill stays positive
   const best = nelderMead(f, start, [Math.abs(hi0 - lo0) * 0.1 || 1, Math.abs(hi0 - lo0) * 0.1 || 1, 0.5, 0.5]);
   const [bottom, top, le, hill] = best;
   if (![bottom, top, le, hill].every(Number.isFinite)) return null;
@@ -334,9 +298,6 @@ function nelderMead(f: (v: number[]) => number, x0: number[], step: number[], it
   return s[0].x;
 }
 
-// ───────────── evaluation curves
-
-/** ROC from scores and 0/1 truth: [[fpr, tpr]] from (0,0) to (1,1) */
 export function rocFrom(scores: number[], truth: unknown[]): Pt[] {
   const d = scores.map((s, i) => [toNum(s), truth[i] ? 1 : 0] as const).filter(([s]) => Number.isFinite(s)).sort((a, b) => b[0] - a[0]);
   const P = d.filter((x) => x[1]).length, N = d.length - P;
@@ -350,7 +311,6 @@ export function rocFrom(scores: number[], truth: unknown[]): Pt[] {
   }
   return out;
 }
-/** precision–recall from scores: [[recall, precision]] */
 export function prFrom(scores: number[], truth: unknown[]): Pt[] {
   const d = scores.map((s, i) => [toNum(s), truth[i] ? 1 : 0] as const).filter(([s]) => Number.isFinite(s)).sort((a, b) => b[0] - a[0]);
   const P = d.filter((x) => x[1]).length;
@@ -364,21 +324,18 @@ export function prFrom(scores: number[], truth: unknown[]): Pt[] {
   }
   return [[0, out[0]?.[1] ?? 1], ...out];
 }
-/** trapezoid area under a curve sorted by x */
 export function auc(pts: Pt[]): number {
   const p = [...pts].sort((a, b) => a[0] - b[0] || a[1] - b[1]);
   let a = 0;
   for (let i = 1; i < p.length; i++) a += (p[i][0] - p[i - 1][0]) * (p[i][1] + p[i - 1][1]) / 2;
   return a;
 }
-/** average precision: Σ (Rₙ − Rₙ₋₁)·Pₙ */
 export function avgPrecision(pr: Pt[]): number {
   const p = [...pr].sort((a, b) => a[0] - b[0]);
   let a = 0;
   for (let i = 1; i < p.length; i++) a += (p[i][0] - p[i - 1][0]) * p[i][1];
   return a;
 }
-/** reliability bins: [mean predicted, observed rate, count] per non-empty bin, and ECE */
 export function calibrationFrom(scores: number[], truth: unknown[], bins = 10): { pts: [number, number, number][]; ece: number } {
   const acc = Array.from({ length: bins }, () => ({ p: 0, o: 0, n: 0 }));
   let total = 0;
@@ -393,11 +350,8 @@ export function calibrationFrom(scores: number[], truth: unknown[], bins = 10): 
   return { pts, ece };
 }
 
-// ───────────── survival
-
 interface KmStep { t: number; s: number; lo: number; hi: number }
 interface Km { steps: KmStep[]; censored: Pt[]; atRisk: (t: number) => number; median: number | null; end: number }
-/** Kaplan–Meier with Greenwood log-log 95% band; events: 1 = event, 0 = censored */
 export function kaplanMeier(times: unknown[], events: unknown[]): Km {
   const d = (Array.isArray(times) ? times : []).map((t, i) => [toNum(t), Array.isArray(events) ? (events[i] === 0 || events[i] === false ? 0 : 1) : 1] as const)
     .filter(([t]) => Number.isFinite(t) && t >= 0).sort((a, b) => a[0] - b[0]);
@@ -428,10 +382,7 @@ export function kaplanMeier(times: unknown[], events: unknown[]): Km {
   return { steps, censored, median, end: all.length ? all[all.length - 1] : 0, atRisk: (t) => all.filter((x) => x >= t).length };
 }
 
-// ───────────── clustering (heatmap dendrograms)
-
-interface Dendro { order: number[]; /** merges: [left node, right node, height]; leaves are 0..n-1, merge k is node n+k */ merges: [number, number, number][] }
-/** agglomerative clustering, average linkage on Euclidean distance (skips NaN pairs) */
+interface Dendro { order: number[];  merges: [number, number, number][] }
 export function hclust(rows: number[][]): Dendro {
   const n = rows.length;
   if (n === 0) return { order: [], merges: [] };
@@ -465,7 +416,6 @@ export function hclust(rows: number[][]): Dendro {
   walk(n + merges.length - 1);
   return { order, merges };
 }
-/** dendrogram segments in unit space: leaf position = index in order (0..n-1), height 0..1 */
 export function dendroLines(d: Dendro): { x1: number; x2: number; y1: number; y2: number }[] {
   const n = d.order.length;
   if (n < 2) return [];
@@ -484,13 +434,7 @@ export function dendroLines(d: Dendro): { x1: number; x2: number; y1: number; y2
   return segs;
 }
 
-// ───────────── quality control
-
 interface Spc { center: number; ucl: number; lcl: number; sigma: number; out: boolean[]; run: boolean[] }
-/**
- * Individuals chart: centre = mean, σ from the average moving range (MR̄ / 1.128),
- * limits ±3σ unless given. `out`: beyond a limit; `run`: part of 8 in a row on one side.
- */
 export function spc(values: number[], given: { center?: number; ucl?: number; lcl?: number } = {}): Spc {
   const v = values.map((x) => (Number.isFinite(x) ? x : NaN));
   const ok = v.filter(Number.isFinite);
@@ -514,9 +458,6 @@ export function spc(values: number[], given: { center?: number; ucl?: number; lc
   return { center, ucl, lcl, sigma, out, run };
 }
 
-// ───────────── time series
-
-/** autocorrelation for lags 1..maxLag, and the ±1.96/√n band */
 export function acf(values: number[], maxLag = 20): { lags: number[]; r: number[]; band: number } {
   const v = finite(values);
   const n = v.length;
@@ -534,9 +475,6 @@ export function acf(values: number[], maxLag = 20): { lags: number[]; r: number[
   return { lags, r, band: 1.96 / Math.sqrt(n) };
 }
 
-// ───────────── meta-analysis
-
-/** fixed-effect (inverse variance) pooled estimate and its 95% CI */
 export function pooled(items: { value: number; se: number }[]): { value: number; lo: number; hi: number; se: number } | null {
   const ok = items.filter((i) => Number.isFinite(i.value) && i.se > 0);
   if (!ok.length) return null;
@@ -547,9 +485,6 @@ export function pooled(items: { value: number; se: number }[]): { value: number;
   return { value, se, lo: value - 1.96 * se, hi: value + 1.96 * se };
 }
 
-// ───────────── geometry
-
-/** ternary (a, b, c) → unit triangle x/y; a at the top, b bottom-left, c bottom-right */
 export function ternary(a: number, b: number, c: number): Pt | null {
   const s = a + b + c;
   if (![a, b, c].every((v) => Number.isFinite(v) && v >= 0) || !(s > 0)) return null;
@@ -557,7 +492,6 @@ export function ternary(a: number, b: number, c: number): Pt | null {
   return [C + A / 2, (A * Math.sqrt(3)) / 2];
 }
 
-/** convex hull (monotone chain), counter-clockwise */
 export function hull(pts: Pt[]): Pt[] {
   const p = [...pts].sort((a, b) => a[0] - b[0] || a[1] - b[1]);
   if (p.length < 3) return p;
@@ -574,7 +508,6 @@ export function hull(pts: Pt[]): Pt[] {
   return [...lo.slice(0, -1), ...up.slice(0, -1)];
 }
 
-/** hexagonal bins of radius r over pixel points: centres and counts */
 export function hexbin(pts: Pt[], r: number): { x: number; y: number; n: number }[] {
   const dx = r * Math.sqrt(3), dy = r * 1.5;
   const m = new Map<string, { x: number; y: number; n: number }>();
@@ -598,7 +531,6 @@ export function hexbin(pts: Pt[], r: number): { x: number; y: number; n: number 
   return [...m.values()];
 }
 
-/** the points not dominated by any other (pareto frontier), sorted by x */
 export function frontier(pts: Pt[], xBetter: "up" | "down" = "down", yBetter: "up" | "down" = "up"): number[] {
   const sx = xBetter === "up" ? 1 : -1, sy = yBetter === "up" ? 1 : -1;
   const idx = pts.map((_, i) => i).filter((i) => Number.isFinite(pts[i][0]) && Number.isFinite(pts[i][1]));
@@ -606,13 +538,6 @@ export function frontier(pts: Pt[], xBetter: "up" | "down" = "down", yBetter: "u
   return keep.sort((a, b) => pts[a][0] - pts[b][0]);
 }
 
-// ───────────── stacked shares
-
-/**
- * Likert bars centred on the neutral level: per item, segments [start, end] in
- * percent where negative is the disagree side. Odd level count: the middle level
- * straddles 0; even: split between halves.
- */
 export function likert(counts: number[], levels: number): { lo: number; hi: number; pct: number }[] {
   const c = Array.from({ length: levels }, (_, i) => Math.max(0, toNum(counts[i]) || 0));
   const total = sum(c) || 1;
@@ -627,7 +552,6 @@ export function likert(counts: number[], levels: number): { lo: number; hi: numb
   });
 }
 
-/** mosaic: column widths by column total, heights by share within the column */
 export function mosaic(m: number[][]): { x0: number; x1: number; y0: number; y1: number; v: number; colShare: number; rowShare: number }[][] {
   const cols = m.length;
   const tot = m.map((c) => sum(c.map((v) => Math.max(0, toNum(v) || 0))));
@@ -648,15 +572,8 @@ export function mosaic(m: number[][]): { x0: number; x1: number; y0: number; y1:
   });
 }
 
-// ───────────── labels and ticks
-
 export interface Rect { x: number; y: number; w: number; h: number }
 export const overlaps = (a: Rect, b: Rect, pad = 0) => a.x < b.x + b.w + pad && a.x + a.w + pad > b.x && a.y < b.y + b.h + pad && a.y + a.h + pad > b.y;
-/**
- * Greedy label placement: each label tries a few spots around its anchor and
- * takes the first that hits no placed label, no blocked area and stays inside
- * `bounds`. Labels that don't fit anywhere are dropped (null).
- */
 export function placeLabels(items: { x: number; y: number; w: number; h: number }[], bounds: Rect, blocked: Rect[] = [], gap = 6): (Rect | null)[] {
   const placed: Rect[] = [];
   return items.map((it) => {
@@ -675,7 +592,6 @@ export function placeLabels(items: { x: number; y: number; w: number; h: number 
     return r ?? null;
   });
 }
-/** keep every k-th tick so labels of the given widths, centred at `pos`, never touch */
 export function thin(pos: number[], widths: number[], gap = 8): number[] {
   for (let k = 1; k <= pos.length; k++) {
     const keep = pos.map((_, i) => i).filter((i) => i % k === 0);
@@ -688,7 +604,6 @@ export function thin(pos: number[], widths: number[], gap = 8): number[] {
   }
   return pos.length ? [0] : [];
 }
-/** powers of ten covering [lo, hi] (both > 0), with 2 and 5 steps when the range is short */
 export function logTicks(lo: number, hi: number): { major: number[]; minor: number[] } {
   if (!(lo > 0) || !(hi > lo)) return { major: [], minor: [] };
   const a = Math.floor(Math.log10(lo)), b = Math.ceil(Math.log10(hi));
@@ -702,30 +617,24 @@ export function logTicks(lo: number, hi: number): { major: number[]; minor: numb
     }
   }
   if (major.length < 2) {
-    // less than a decade: 2 and 5 steps, or every step when that still leaves too few
     const extra = minor.filter((v) => [2, 5].includes(Math.round(v / 10 ** Math.floor(Math.log10(v) + 1e-9))));
     if (major.length + extra.length >= 3) return { major: [...major, ...extra].sort((x, y) => x - y), minor: minor.filter((v) => !extra.includes(v)) };
     return { major: [...major, ...minor].sort((x, y) => x - y), minor: [] };
   }
   return { major, minor };
 }
-/** a log domain snapped out to powers of ten */
 export function logDomain(vals: number[]): [number, number] {
   const p = vals.filter((v) => v > 0 && Number.isFinite(v));
   if (!p.length) return [1, 10];
   const lo = Math.min(...p), hi = Math.max(...p);
-  // under a decade apart: pad a little instead of stretching to whole decades
   if (hi / lo < 8) return [lo / 1.15, hi * 1.15];
   const a = 10 ** Math.floor(Math.log10(lo) + 1e-9), b = 10 ** Math.ceil(Math.log10(hi) - 1e-9);
   return a === b ? [a, a * 10] : [a, b];
 }
 
-/** p-value → stars (*** < .001, ** < .01, * < .05, ns) */
 export const stars = (p: number) => (!Number.isFinite(p) ? "" : p < 0.001 ? "***" : p < 0.01 ? "**" : p < 0.05 ? "*" : "ns");
-/** p as people write it: "p < 0.001", "p = 0.032" */
 export const pText = (p: number) => (!Number.isFinite(p) ? "" : p < 0.001 ? "p < 0.001" : `p = ${p < 0.01 ? p.toFixed(3) : p.toFixed(2)}`);
 
-/** best and second best index of a column (ties share the rank) */
 export function ranks(vals: (number | null)[], better: "up" | "down" = "up"): { best: Set<number>; second: Set<number> } {
   const ok = vals.map((v, i) => [v, i] as const).filter(([v]) => v !== null && Number.isFinite(v)) as [number, number][];
   const uniq = [...new Set(ok.map(([v]) => v))].sort((a, b) => (better === "up" ? b - a : a - b));
@@ -734,17 +643,13 @@ export function ranks(vals: (number | null)[], better: "up" | "down" = "up"): { 
   return { best, second };
 }
 
-// ───────────── reference distributions (hypothesis tests)
-
 export type Dist = "normal" | "t" | "chi2" | "f";
-/** the density of a test statistic's null distribution */
 export function distPdf(d: Dist, df = 1, df2 = 1): (x: number) => number {
   if (d === "t") return (x) => tPdf(x, Math.max(df, 0.5));
   if (d === "chi2") return (x) => chi2Pdf(x, Math.max(df, 0.5));
   if (d === "f") return (x) => fPdf(x, Math.max(df, 0.5), Math.max(df2, 0.5));
   return (x) => normPdf(x);
 }
-/** a range that holds all but a sliver of the distribution (and the observed value) */
 export function distRange(d: Dist, df = 1, df2 = 1, stat?: number): [number, number] {
   let lo: number, hi: number;
   if (d === "chi2") (lo = 0), (hi = df + 5 * Math.sqrt(2 * df) + 2);
@@ -753,14 +658,12 @@ export function distRange(d: Dist, df = 1, df2 = 1, stat?: number): [number, num
   if (isNum(stat)) (lo = Math.min(lo, stat * 1.1)), (hi = Math.max(hi, stat * 1.1));
   return [lo, hi];
 }
-/** where nearly all of the probability lies (for the CDF table, wider than what is drawn) */
 export function distSupport(d: Dist, df = 1, df2 = 1): [number, number] {
   if (d === "chi2") return [0, df + 12 * Math.sqrt(2 * df) + 10];
   if (d === "f") return [0, Math.max(60, 20 * (1 + 10 / Math.max(1, df2)))];
   if (d === "t" && df < 3) return [-80, 80];
   return [-12, 12];
 }
-/** cumulative probability on a grid (trapezoid rule), normalised to end at 1 */
 export function cdfTable(pdf: (x: number) => number, lo: number, hi: number, n = 2000): { xs: number[]; F: number[] } {
   const xs: number[] = [], F: number[] = [];
   let acc = 0, prev = 0;

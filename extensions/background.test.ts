@@ -2,9 +2,7 @@ import { spawn } from "node:child_process";
 import { readFileSync, statSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-// the engine provides typebox at run time; the schemas don't matter here
 vi.mock("typebox", () => ({ Type: new Proxy({}, { get: () => () => ({}) }) }));
-// the engine's local shell: /bin/sh, its process group stopped on abort
 vi.mock("@earendil-works/pi-coding-agent", () => ({
   createLocalBashOperations: () => ({
     exec: (command: string, cwd: string, o: { onData: (b: Buffer) => void; signal?: AbortSignal; timeout?: number }) =>
@@ -79,9 +77,7 @@ describe("background", () => {
     expect(x.sent[0].content).toContain("built");
     const file = /Output: (\S+)/.exec(said)![1];
     expect(readFileSync(file, "utf8")).toBe("built\n");
-    // the raw output is only this user's to read
     expect(statSync(file).mode & 0o777).toBe(0o600);
-    // the engine was idle: kept for the next turn, and Ondra is told to wake the job and how it ended
     expect(x.last()).toEqual({ running: 0, queued: 1, cmds: [], ended: { call1: { code: 3, tail: "built\n" } } });
     x.on.agent_start({}, x.ctx);
     expect(x.last().queued).toBe(0);

@@ -1,6 +1,3 @@
-//! Secrets in the desktop's Secret Service (GNOME Keyring, KWallet) through libsecret's
-//! `secret-tool`. A value goes in on stdin and out on stdout, never on a command line; models.json
-//! holds only the engine's `!secret-tool lookup …` command for a provider key.
 use std::io::Write;
 use std::process::{Command, Stdio};
 
@@ -12,7 +9,6 @@ fn tool(args: &[&str]) -> Command {
     cmd
 }
 
-/// Stores (or replaces) the item named by `service` and `account`.
 pub(crate) fn store(service: &str, account: &str, label: &str, value: &str) -> Result<(), String> {
     let mut child = tool(&["store", &format!("--label={label}"), "service", service, "account", account])
         .stdin(Stdio::piped())
@@ -28,8 +24,6 @@ pub(crate) fn lookup(service: &str, account: &str) -> Option<String> {
     out.status.success().then(|| String::from_utf8(out.stdout).ok()).flatten()
 }
 
-/// The attributes of the first unlocked item that has these. `secret-tool search` prints them
-/// on stderr (its secret goes to stdout, which is dropped here).
 pub(crate) fn first_attributes(attrs: &[(&str, &str)]) -> Option<std::collections::HashMap<String, String>> {
     let mut args = vec!["search", "--unlock"];
     for (k, v) in attrs {
@@ -44,8 +38,6 @@ fn parse_attributes(stderr: &str) -> std::collections::HashMap<String, String> {
     stderr.lines().filter_map(|l| l.strip_prefix("attribute.")?.split_once(" = ")).map(|(k, v)| (k.to_string(), v.to_string())).collect()
 }
 
-/// The secret of the item with exactly these attributes, as stored (`secret-tool lookup` writes it
-/// to stdout unchanged).
 pub(crate) fn lookup_by(attrs: &[(&str, &str)]) -> Option<String> {
     let mut args = vec!["lookup"];
     for (k, v) in attrs {

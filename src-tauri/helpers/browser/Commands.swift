@@ -1,15 +1,11 @@
-// Every command a session runs.
-
 import CoreGraphics
 import Foundation
 
-/// Options pulled out of a command's words: `--flag value`, `--flag`, and the rest in order.
 struct Args {
     var pos: [String] = []
     var opts: [String: String] = [:]
     var flags: Set<String> = []
 
-    /// `valued` names take the next word as their value.
     init(_ words: [String], valued: Set<String>) {
         var i = 0
         while i < words.count {
@@ -88,7 +84,6 @@ extension Daemon {
             o.urls = a.has("urls")
             if let d = a["depth"].flatMap(Int.init) { o.depth = d }
             let (text, refs) = try snapshot(t, o)
-            // --delta: only what changed since the last snapshot taken the same way
             let key = "\(o.compact)\(o.interactive)\(o.selector ?? "")\(o.urls)\(o.depth)"
             let prev = t.with { () -> [String]? in
                 let p = t.lastSnapshot[key]
@@ -314,7 +309,6 @@ extension Daemon {
         case "tab", "tabs":
             return try tabCommand(a)
         case "dialog":
-            // dialogs are answered as they open; this sets the answer for the next confirm or prompt
             switch a.pos.first {
             case "accept":
                 let text = a.pos.count > 1 ? a.pos.dropFirst().joined(separator: " ") : nil
@@ -334,7 +328,6 @@ extension Daemon {
         case "auth":
             return try auth(a)
         case "close", "quit", "exit":
-            // the reply goes out first; then the session ends (a shared browser and its tabs stay)
             releaseSocket()
             q.asyncAfter(deadline: .now() + 0.2) { self.shutdown(code: 0) }
             return Outcome(["closed": true], "✓ Session closed")
@@ -342,8 +335,6 @@ extension Daemon {
             throw BrowserError("Unknown command: \(cmd) (ondra-browser --help lists them)")
         }
     }
-
-    // ───────────── elements ─────────────
 
     func release(_ tab: Tab, _ oid: String) {
         cdp.send("Runtime.releaseObject", ["objectId": oid], session: tab.sessionId)
@@ -378,12 +369,9 @@ extension Daemon {
         tab.with { tab.mouse = (x, y) }
     }
 
-    /// Where `locateJS` says a press on the element lands (page coordinates), or why it can't.
     struct Spot {
         var x = 0.0, y = 0.0
-        /// a hidden checkbox or radio pressed on its face: whether it was checked before
         var checked: Bool?
-        /// an open menu's catcher over the window: its name
         var menu: String?
         var option = false
     }
@@ -395,7 +383,6 @@ extension Daemon {
         if let c = r.obj("catcher") { return Spot(x: c.dbl("x") ?? 0, y: c.dbl("y") ?? 0, menu: c.str("menu") ?? "") }
         if r.bool("none") == true { throw BrowserError("Element is not visible (it has no size on screen)") }
         if let c = r.obj("cover") { throw BrowserError(coverMessage(c, target)) }
-        // in a frame of another site the page can't say where its frame sits: the old way
         if r.bool("crossFrame") == true { let (x, y) = try point(tab, el); return Spot(x: x, y: y) }
         return Spot(x: r.dbl("x") ?? 0, y: r.dbl("y") ?? 0, checked: r.bool("checked"))
     }
@@ -413,15 +400,11 @@ extension Daemon {
         return "\(target) is behind a layer over the whole page: \(what). That is the next thing to act on (one of its buttons, Escape, or its close button); don't click \(target) again until it is gone"
     }
 
-    /// Press the element where it shows: `count` clicks, or with 0 only the mouse over it.
-    /// A note for the reply when something else was pressed first, and a pause when the press
-    /// may not have done what it should (a hidden box that stayed as it was).
     @discardableResult
     func click(_ tab: Tab, _ el: String, count: Int = 1, target: String = "the element", watch: Bool = true) throws -> (note: String?, pause: String?) {
         var spot = try locate(tab, el, target)
         var note: String?
         if let menu = spot.menu {
-            // a native menu's catcher: pressing it only closes the menu, then the element is free
             try mouse(tab, "mouseMoved", spot.x, spot.y)
             try mouse(tab, "mousePressed", spot.x, spot.y, button: "left", clicks: 1)
             try mouse(tab, "mouseReleased", spot.x, spot.y, button: "left", clicks: 1)
@@ -431,13 +414,11 @@ extension Daemon {
             if spot.menu != nil { throw BrowserError("\(target) is behind an open menu that did not close: press Escape first") }
         }
         if spot.option {
-            // an <option> of a closed list has no box: a click on it is a pick
             let p = try pick(tab, el, [], target: target)
             return (p.pause == nil ? "picked \(p.names) in its list" : nil, p.pause)
         }
         try mouse(tab, "mouseMoved", spot.x, spot.y)
         if count == 0 { return (note, nil) }
-        // some pages draw a layer on hover: look again before pressing
         sleepMs(80)
         let again = try locate(tab, el, target, stay: true)
         if again.menu == nil && !again.option && (abs(again.x - spot.x) >= 1 || abs(again.y - spot.y) >= 1) {
@@ -449,7 +430,6 @@ extension Daemon {
             try mouse(tab, "mouseReleased", spot.x, spot.y, button: "left", clicks: i)
         }
         guard watch, let was = spot.checked else { return (note, nil) }
-        // a hidden box pressed on its face: it should change (a second press could undo a slow one)
         let until = nowMs() + 1000
         repeat {
             sleepMs(100)
@@ -460,9 +440,6 @@ extension Daemon {
         return (note, "pressed \(target), but the box is still \(was ? "on" : "off") (slow, or its drawing is not wired to it): look before going on")
     }
 
-    /// Pick options of a native <select> (see `pickJS`), let the page answer, and read the
-    /// list back: the page may put another choice there (an error), or rebuild the list or
-    /// load again (a pause: neither done nor failed). No values: the <option> itself.
     func pick(_ tab: Tab, _ el: String, _ vals: [String], target: String) throws -> (names: String, values: [Any], pause: String?) {
         let since = mark(tab)
         let want = try callOn(tab, el, pickJS, [vals])["value"] as? [JSON] ?? []
@@ -480,7 +457,6 @@ extension Daemon {
         return (names, values, nil)
     }
 
-    /// A command's outcome with a note or a pause (`batch` stops after a pause).
     func said(_ data: JSON = [:], _ text: String = "✓ Done", note: String?, pause: String?) -> Outcome {
         var d = data, t = text
         if let note { d["note"] = note; t += "\n→ \(note)" }
@@ -513,16 +489,13 @@ extension Daemon {
         return (nil, nil)
     }
 
-    /// No typing into a password field: sign-in goes through `auth login`.
     func guardPassword(_ tab: Tab, _ el: String) throws {
         let pw = (try? callOn(tab, el, "function(){return this.tagName==='INPUT'&&this.type==='password'}"))?["value"] as? Bool ?? false
         if pw { throw BrowserError("That is a password field: sign in with `ondra-browser auth login <site> --credential-provider keychain --no-navigate --url <login page>`") }
     }
 
-    /// Type the text in the way a person would: focus, select what is there, insert.
     func typeIn(_ tab: Tab, _ el: String, _ text: String) throws {
         try focus(tab, el)
-        // clear what is there the way a person would (select all, delete), so frameworks see it
         _ = try callOn(tab, el, """
         function() {
           if (this.isContentEditable) { const r = document.createRange(); r.selectNodeContents(this); const s = getSelection(); s.removeAllRanges(); s.addRange(r); return; }
@@ -534,8 +507,6 @@ extension Daemon {
         if !text.isEmpty { try cdp.call("Input.insertText", ["text": text], session: tab.sessionId) }
     }
 
-    /// Type the text in; a field that did not take the keys (a script resets it) gets it
-    /// through its own setter, and the page is told.
     func fill(_ tab: Tab, _ el: String, _ text: String) throws {
         try typeIn(tab, el, text)
         if (try callOn(tab, el, fieldJS, [text, false])["value"] as? JSON)?.str("verdict") == "bad" {
@@ -543,9 +514,6 @@ extension Daemon {
         }
     }
 
-    /// `fill`: type the text in, then read back what the field holds (see `fieldJS`), and again
-    /// once the page has settled. The reply says what it reads; a field that rewrote the text,
-    /// or opened a list to pick from, pauses; one that did not take it is an error.
     func fillChecked(_ tab: Tab, _ el: String, _ text: String, target: String) throws -> Outcome {
         let since = mark(tab)
         try typeIn(tab, el, text)
@@ -559,7 +527,6 @@ extension Daemon {
         guard r.bool("field") == true else {
             throw BrowserError("\(target) is not a text field (\(r.str("what") ?? "")); the text did not go in. It shows \"\(r.str("shows") ?? "")\". Click the editor in it, then press the keys (keyboard type …)")
         }
-        // the keys did not take: put the text in with the field's own setter
         if r.str("verdict") == "bad" && r.bool("locked") != true { r = try read(true) }
         if r.str("verdict") == "bad" {
             throw BrowserError("\(target) did not take the text: it reads \"\(shown(r))\". Read-only or a custom editor: click it, then press the keys")
@@ -608,8 +575,6 @@ extension Daemon {
             }
         }
     }
-
-    // ───────────── wait ─────────────
 
     func wait(_ a: Args) throws -> Outcome {
         let t = try tab()
@@ -670,8 +635,6 @@ extension Daemon {
         return Outcome()
     }
 
-    // ───────────── get / find ─────────────
-
     func get(_ a: Args) throws -> Outcome {
         let t = try tab()
         let what = a.pos.first ?? ""
@@ -719,8 +682,6 @@ extension Daemon {
         }
     }
 
-    /// `find <locator> <value> <action> [text]`: role, text, label, placeholder, alt, title,
-    /// testid, first, last, nth.
     func find(_ a: Args) throws -> Outcome {
         let t = try tab()
         var p = a.pos
@@ -745,7 +706,6 @@ extension Daemon {
                     return exact ? nm == w : nm.contains(w)
                 }()
             }.sorted { ($0.int("backendDOMNodeId") ?? 0) < ($1.int("backendDOMNodeId") ?? 0) }
-            // the exact name first when there is one
             let pick = hits.first { ($0.obj("name")?["value"] as? String ?? "").lowercased() == want } ?? hits.first
             guard let b = pick?.int("backendDOMNodeId") else { throw BrowserError("no \(value)\(want.map { " named \"\($0)\"" } ?? "") on the page") }
             el = try cdp.call("DOM.resolveNode", ["backendNodeId": b], session: t.sessionId).obj("object")?.str("objectId")
@@ -784,8 +744,6 @@ extension Daemon {
         }
         return Outcome()
     }
-
-    // ───────────── settings ─────────────
 
     func setting(_ a: Args) throws -> Outcome {
         let what = a.pos.first ?? ""
@@ -848,8 +806,6 @@ extension Daemon {
         }
     }
 
-    // ───────────── network ─────────────
-
     func network(_ a: Args) throws -> Outcome {
         let sub = a.pos.first ?? ""
         switch sub {
@@ -908,8 +864,6 @@ extension Daemon {
             throw BrowserError("usage: network route|unroute|requests|request ...")
         }
     }
-
-    // ───────────── cookies / storage ─────────────
 
     func cookies(_ a: Args) throws -> Outcome {
         let sub = a.pos.first ?? "get"
@@ -970,8 +924,6 @@ extension Daemon {
         return Outcome(["result": v], v is NSNull ? "" : jsonString(v, pretty: true))
     }
 
-    // ───────────── tabs ─────────────
-
     func tabCommand(_ a: Args) throws -> Outcome {
         let sub = a.pos.first ?? "list"
         func listing() throws -> Outcome {
@@ -1023,8 +975,6 @@ extension Daemon {
         }
     }
 
-    // ───────────── session / stream ─────────────
-
     func sessionInfo() -> Outcome {
         let d: JSON = ["session": config.session, "pid": Int(getpid()), "active": true, "cdp": cdp.endpoint,
                        "tab": active.map { t in ["targetId": t.targetId, "url": t.with { t.url }] as JSON } ?? NSNull(),
@@ -1051,8 +1001,6 @@ extension Daemon {
             throw BrowserError("usage: stream status|enable|disable")
         }
     }
-
-    // ───────────── downloads ─────────────
 
     func download(_ t: Tab, _ sel: String, _ path: String, timeoutMs: Double) throws -> Outcome {
         let dir = "\(baseDir)/dl-\(getpid())"

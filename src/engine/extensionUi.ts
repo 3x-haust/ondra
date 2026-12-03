@@ -7,7 +7,6 @@ const replies = new Map<string, (option: string) => Promise<boolean>>();
 type UiConnection = { clear(): void; close(): void; event(ev: any): void };
 const connections = new Map<string, UiConnection>();
 
-/** UI replies belong to the listener that received them, never to a later engine with the same id. */
 export function extensionUi(owner: string, agent: string, live: () => boolean): UiConnection {
   connections.get(owner)?.close();
   const pending = new Map<string, ReturnType<typeof setTimeout> | undefined>();
@@ -24,7 +23,6 @@ export function extensionUi(owner: string, agent: string, live: () => boolean): 
     clear() {
       tools.clear();
       for (const id of pending.keys()) drop(id);
-      // Restored cards have no live response callback.
       if (connections.get(owner) === ui && state.decisions.some((d) => d.taskId === owner && d.ui))
         setState("decisions", (list) => list.filter((d) => d.taskId !== owner || !d.ui));
     },
@@ -41,7 +39,6 @@ export function extensionUi(owner: string, agent: string, live: () => boolean): 
         if (d) drop(d.id);
         return;
       }
-      // End-of-turn cleanup also removes cards restored from an older engine.
       if ((ev.type === "tool_execution_end" && !tools.size) || ev.type === "agent_settled") ui.clear();
       if (ev.type !== "extension_ui_request" || !["confirm", "select", "input"].includes(ev.method)) return;
       const d: Decision = {

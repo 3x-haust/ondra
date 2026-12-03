@@ -1,4 +1,3 @@
-// Build-only downloads. The installed analyzer never installs or fetches tools.
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -21,8 +20,6 @@ function files(dir) {
 }
 
 export function launcherLicenses() {
-  // Include every locked dependency, including build/proc-macro dependencies,
-  // so target-specific resolution cannot omit a distributed component's notice.
   const metadata = JSON.parse(text("cargo", ["metadata", "--locked", "--format-version", "1", "--manifest-path", join(root, "tools/binary-analysis/Cargo.toml")]));
   return metadata.packages.filter(p => p.source).sort((a, b) => `${a.name}-${a.version}`.localeCompare(`${b.name}-${b.version}`)).map(p => {
     const dir = dirname(p.manifest_path);
@@ -70,7 +67,6 @@ export async function bundleBinaryAnalysis() {
       }
       if (hash(readFileSync(archive)) !== source.sha256) throw new Error(`Checksum mismatch in build cache: ${archive}`);
     }
-    // Upstream makefiles require paths without spaces. Never install to /usr/local.
     const work = mkdtempSync("/tmp/ondra-binary-build-");
     const prefix = join(work, "prefix");
     const stage = join(work, "stage");
@@ -79,10 +75,7 @@ export async function bundleBinaryAnalysis() {
       const env = { ...process.env, MACOSX_DEPLOYMENT_TARGET: "13.0", CFLAGS: "-O2 -mmacosx-version-min=13.0", CXXFLAGS: "-O2 -mmacosx-version-min=13.0", LDFLAGS: "-Wl,-headerpad_max_install_names", R2_PREFIX: prefix };
       const r2 = join(work, `radare2-${version}`);
       const ghidra = join(work, `r2ghidra-${version}`);
-      // The upstream no-GPL preset omits LGPL io.null. Section zero-fill mapping
-      // needs it (notably PE sections whose virtual size exceeds their raw size).
       const plugins = readFileSync(join(r2, "dist/plugins-cfg/plugins.nogpl.cfg"), "utf8").replace("io.malloc\n", "io.malloc\nio.null\n");
-      // --without-gpl replaces plugins.cfg with this preset during configure.
       writeFileSync(join(r2, "dist/plugins-cfg/plugins.nogpl.cfg"), plugins);
       run("./configure", [`--prefix=${prefix}`, "--without-gpl", "--without-qjs", "--without-sqsh", "--without-syscapstone", "--without-syszydis", "--disable-debugger", "--disable-network"], { cwd: r2, env });
       run("make", ["-j8"], { cwd: r2, env });
@@ -102,7 +95,6 @@ export async function bundleBinaryAnalysis() {
       copyFileSync(join(prefix, pluginDir, "core_ghidra.dylib"), join(stage, pluginDir, "core_ghidra.dylib"));
       cpSync(join(prefix, pluginDir, "r2ghidra_sleigh"), join(stage, pluginDir, "r2ghidra_sleigh"), { recursive: true });
       cpSync(join(prefix, `share/radare2/${version}`), join(stage, `share/radare2/${version}`), { recursive: true });
-      // Relocate every non-system dependency; no Homebrew or build paths may survive.
       const native = files(stage).filter((p) => p.endsWith(".dylib") || p === join(stage, "bin/radare2"));
       for (const path of native) {
         chmodSync(path, 0o755);
@@ -125,7 +117,6 @@ export async function bundleBinaryAnalysis() {
       }
       const ioPlugins = execFileSync(join(stage, "bin/radare2"), ["-N", "-L"], { encoding: "utf8", env: { HOME: work, PATH: "", R2_PREFIX: stage } });
       if (!/\bnull\b/.test(ioPlugins)) throw new Error("Missing io.null: zero-filled sections cannot be mapped");
-      // Ship corresponding source, license texts, notices and the build recipe with the binaries.
       const sourceDir = join(stage, "sources");
       mkdirSync(sourceDir);
       for (const source of sources) copyFileSync(join(cache, source.file), join(sourceDir, source.file));
@@ -156,8 +147,6 @@ export async function bundleBinaryAnalysis() {
   copyFileSync(join(root, "tools/binary-analysis/target", triple, "release/ondra-binary"), launcher);
   chmodSync(launcher, 0o755);
   run("/usr/bin/codesign", ["--force", "--sign", "-", launcher]);
-  // Tauri signs sidecars, but not Mach-O files stored in Resources. Sign those
-  // inside-out here when the same distribution identity is supplied to Tauri.
   const identity = process.env.APPLE_SIGNING_IDENTITY;
   if (identity) {
     for (const path of files(dest).filter((p) => p.endsWith(".dylib") || p === join(dest, "bin/radare2"))) {

@@ -1,13 +1,3 @@
-// Settings › 시크릿: API keys and passwords a job's commands use as $NAME, for every job or for
-// one project. Opening the page takes the keys, tokens and passwords this Mac's projects already
-// keep in their .env files (any folder inside them) into the keychain by itself (secret_sync). A
-// value typed here goes to the keychain (and, for a project, into its .env if asked) and never
-// comes back to this page; jobs get it in their shell and the model sees [secret:NAME] wherever
-// it would show (extensions/secrets.ts).
-//
-// A project added from another device keeps its secrets there (its jobs run there): picking it asks
-// that device (engine/remote.ts secret*), which takes in its .env files and says the names it keeps. A
-// value typed here goes there once, to be saved in that device's keychain; none ever comes back.
 import { createMemo, createResource, createSignal, For, on, Show, createEffect } from "solid-js";
 import type { SavedSecrets, SecretGroup } from "../lib/native";
 import { projectsShown, state } from "../state/store";
@@ -23,7 +13,6 @@ import { farData, FarLoaded } from "./farData";
 import { t } from "../i18n";
 
 const GLOBAL = "";
-/** A project secret is "NAME" or "dir/sub:NAME" (from the .env in that folder). */
 const split = (item: string) => {
   const i = item.lastIndexOf(":");
   return i < 0 ? { dir: "", name: item } : { dir: item.slice(0, i), name: item.slice(i + 1) };
@@ -31,15 +20,12 @@ const split = (item: string) => {
 
 type ProjectPick = { id: string; name: string; host?: string; hostName?: string };
 
-/** what the page reads and changes: this device's keychain, or a connected device's (FarSecretsPage) */
 export interface SecretSource {
-  /** that device's workspaces (none: this device's own, as SpacePick has them) */
   spaces?: () => { id: string; label: string }[];
   projects: (space: string) => ProjectPick[];
   projectName: (id: string) => string | undefined;
   saved: () => SavedSecrets;
   groups: () => SecretGroup[];
-  /** the workspace's .env files come in; how many */
   sync: (space: string) => Promise<number>;
   set: (o: { name: string; value: string; project?: string; writeDotenv?: boolean; addIgnore?: boolean }) => Promise<void>;
   del: (name: string, project?: string) => Promise<void>;
@@ -48,7 +34,6 @@ export interface SecretSource {
 
 function localSecrets(): SecretSource {
   const [now, { mutate, refetch }] = createResource(secretsNow, { initialValue: { saved: { global: [], projects: {} }, groups: [] } });
-  // the merged rows are read again with every change
   const put = async (s?: SavedSecrets) => (s && mutate((x) => ({ ...x, saved: s })), void refetch());
   return {
     projects: (space) => projectsShown(space),
@@ -70,11 +55,8 @@ export function SecretsSettings() {
   return <SecretsPage src={localSecrets()} />;
 }
 
-/** what a connected device's 시크릿 page reads there (engine/farSettingsHost.ts) */
 export interface FarSecretsRead { saved: SavedSecrets; groups: SecretGroup[]; spaces: { id: string; label: string }[]; projects: Record<string, ProjectPick[]> }
 
-/** Settings › 시크릿 of a connected device: its keychain on this same page. A value typed here goes
- *  there once, into its keychain; none ever comes back */
 export function FarSecretsPage(props: { host: string }) {
   const far = farData<FarSecretsRead>(props.host, "secrets");
   const ask = async <T,>(op: Record<string, unknown>): Promise<T> => {
@@ -106,7 +88,6 @@ function SecretsPage(props: { src: SecretSource }) {
   const src = props.src;
   const saved = () => src.saved();
   const groups = () => src.groups();
-  // the picked workspace's projects (that device's own workspaces only)
   const [own, setOwn] = createSpacePick();
   const [farSpace, setFarSpace] = createSignal<string>();
   const space = () => (src.spaces ? ((src.spaces().find((x) => x.id === farSpace()) ?? src.spaces()[0])?.id ?? "") : own());
@@ -114,7 +95,6 @@ function SecretsPage(props: { src: SecretSource }) {
   const projects = createMemo(() => src.projects(space()));
   const [scope, setScope] = createSignal(GLOBAL);
   const project = () => projects().find((p) => p.id === scope());
-  // a third device's project (one this device shows): its names as that device last said them
   const [far, setFar] = createSignal<Record<string, string[]>>({});
   const farOf = () => (project()?.host ? splitProjectId(project()?.id) : undefined);
   const items = () => (farOf() ? (far()[scope()] ?? []) : (saved().projects[scope()] ?? []));
@@ -125,7 +105,6 @@ function SecretsPage(props: { src: SecretSource }) {
     setFar((m) => ({ ...m, [id]: r.items ?? [] }));
     return r;
   };
-  // picked: that device takes in its .env files first, as this page does here when it opens
   createEffect(
     on(farOf, (at) => {
       if (!at) return;
@@ -145,12 +124,10 @@ function SecretsPage(props: { src: SecretSource }) {
   const [value, setValue] = createSignal("");
   const [toEnv, setToEnv] = createSignal(true);
   const [busy, setBusy] = createSignal(false);
-  // .env isn't ignored by git: the save waits for the user's answer
   const [askIgnore, setAskIgnore] = createSignal(false);
   const [confirm, setConfirm] = createSignal<string | null>(null);
   const clean = () => name().trim().toUpperCase().replace(/[^A-Z0-9_]/g, "_");
 
-  // what the projects' .env files already hold comes in by itself (on opening, and for each workspace picked)
   createEffect(
     on(space, async (sp) => {
       if (!sp) return;
@@ -171,7 +148,6 @@ function SecretsPage(props: { src: SecretSource }) {
       const replaced = items().includes(clean());
       const at = farOf();
       if (at) {
-        // .env isn't ignored by git there: asked here first, as for this Mac's
         if ((await askFar("secretSet", { project: at.id, name: clean(), value: value(), writeDotenv: toEnv(), addIgnore })).notIgnored) return void setAskIgnore(true);
       } else await src.set({ name: clean(), value: value(), project: p?.id, writeDotenv: !!p && toEnv(), addIgnore });
       toast(replaced ? t("{name}을(를) 바꿨어요", { name: clean() }) : t("{name}을(를) 저장했어요", { name: clean() }));
@@ -197,7 +173,6 @@ function SecretsPage(props: { src: SecretSource }) {
     }
     setConfirm(null);
   };
-  // a merged row goes from every place it is saved
   const removeGroup = async (g: SecretGroup) => {
     try {
       await src.delGroup(g);
@@ -213,7 +188,6 @@ function SecretsPage(props: { src: SecretSource }) {
         <SpacePick space={space()} spaces={src.spaces?.()} onPick={(id) => (setSpace(id), setScope(GLOBAL), setAskIgnore(false), setConfirm(null))} />
         <select class="select" aria-label={t("적용 범위")} value={scope()} onChange={(e) => (setScope(e.currentTarget.value), setAskIgnore(false), setConfirm(null))}>
           <option value={GLOBAL}>{t("전체")}</option>
-          {/* another device's project names that device: its secrets are kept there */}
           <For each={projects()}>{(p) => { const name = () => (p.host ? `${p.name} (${p.hostName ?? t("기기")})` : p.name); return <option value={p.id}>{count(p.id) ? `${name()} · ${count(p.id)}` : name()}</option>; }}</For>
         </select>
       </PageHead>

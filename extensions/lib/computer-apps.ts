@@ -1,10 +1,3 @@
-// Apps the computer tool won't drive, and a few lines about some it will.
-//
-// Refused at start: apps where a click or a few keys act on the whole Mac or on secrets,
-// past every check Ondra keeps elsewhere: terminals and script runners (the shell tool has
-// the permission checks), System Settings, Activity Monitor, the keychain and password
-// managers, uninstallers, and Ondra itself (it can't answer its own cards).
-// Noted once per job, on the first start of an app: what trips agents up in it.
 import { bareApp, messengerApp } from "./computer-final";
 
 type Refusal = { names: string[]; what: string; instead: string };
@@ -51,7 +44,6 @@ const REFUSED: Refusal[] = [
   },
 ];
 
-/** Why start refuses this app (any of the names it goes by), or undefined when it may be driven. */
 export function refusedApp(...names: (string | undefined)[]): string | undefined {
   for (const n of names) {
     if (typeof n !== "string" || !n.trim()) continue;
@@ -83,7 +75,6 @@ const NOTES: { names: string[]; note: string }[] = [
 ];
 const CHAT_NOTE = "A chat app: send with its named send button, never Return; words already in the message box are the user's draft; opening a chat marks it read.";
 
-/** A line about this app for the first start of it in a job (see NOTES), or undefined. */
 export function appNote(...names: (string | undefined)[]): { key: string; note: string } | undefined {
   const bare = names.filter((n): n is string => typeof n === "string" && !!n.trim()).map(bareApp);
   const hit = NOTES.find((x) => bare.some((b) => x.names.includes(b)));

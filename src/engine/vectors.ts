@@ -1,7 +1,3 @@
-// Memory by meaning: every piece gets a vector from the local embedding model
-// (multilingual, so "배포" finds "deploy"), kept compact (int8, base64) and only
-// recomputed when the text changes. Recall mixes this with the word match.
-// Without the model (fixture, first run before the download) recall is words only.
 import { embedTexts, inTauri } from "../lib/native";
 import { state } from "../state/store";
 import type { Memory } from "../state/types";
@@ -28,7 +24,6 @@ function load() {
     const raw: Record<string, { h: string; v: string }> = JSON.parse(localStorage.getItem(KEY) ?? "{}");
     for (const [id, k] of Object.entries(raw)) vecs.set(id, { h: k.h, v: unpack(k.v) });
   } catch {
-    /* start over */
   }
 }
 function save() {
@@ -38,12 +33,10 @@ function save() {
   try {
     localStorage.setItem(KEY, JSON.stringify(out));
   } catch {
-    /* full: vectors are rebuilt next time */
   }
 }
 
 let busy = false;
-/** Vectors for pieces that have none or whose text changed. */
 async function indexMemory() {
   if (!inTauri || busy) return;
   load();
@@ -58,24 +51,17 @@ async function indexMemory() {
     }
     if (todo.length) save();
   } catch {
-    /* model not there yet: words only for now */
   } finally {
     busy = false;
   }
 }
 
 let timer: ReturnType<typeof setTimeout> | undefined;
-/** After memory changes: index a little later, once. */
 export function soonIndex() {
   clearTimeout(timer);
   timer = setTimeout(() => void indexMemory(), 2500);
 }
 
-/**
- * Embed a search text ahead, so the (sync) recall can use it. A reply never waits
- * long for it: while the model is still downloading or loading (a first run), it
- * goes on by words after a moment and the vector lands for next time.
- */
 export async function prepareQuery(q: string, waitMs = 1500) {
   if (!inTauri || !q.trim() || queries.has(q)) return;
   const embed = embedTexts([q.slice(0, 2000)], true)
@@ -85,14 +71,12 @@ export async function prepareQuery(q: string, waitMs = 1500) {
       if (queries.size > 64) queries.delete(queries.keys().next().value!);
     })
     .catch(() => {
-      /* words only */
     });
   let timer: ReturnType<typeof setTimeout> | undefined;
   await Promise.race([embed, new Promise<void>((r) => (timer = setTimeout(r, waitMs)))]);
   clearTimeout(timer);
 }
 
-/** Cosine of a piece with a prepared query (undefined = no vectors). */
 export function similarity(query: string, m: Memory): number | undefined {
   load();
   const q = queries.get(query), d = vecs.get(m.id)?.v;
@@ -102,12 +86,7 @@ export function similarity(query: string, m: Memory): number | undefined {
   return s;
 }
 
-/** vectors for other texts (jobs), kept for this run only: they are cheap to rebuild */
 const others = new Map<string, Kept>();
-/**
- * Cosine of each text with a query, by the same model as memory (jobs_search).
- * Texts are embedded once per change; empty without the model (words only then).
- */
 export async function textSimilarity(query: string, items: { id: string; text: string }[]): Promise<Map<string, number>> {
   const out = new Map<string, number>();
   if (!inTauri || !query.trim() || !items.length) return out;
@@ -131,7 +110,6 @@ export async function textSimilarity(query: string, items: { id: string; text: s
       out.set(x.id, s);
     }
   } catch {
-    /* words only */
   }
   return out;
 }

@@ -1,16 +1,3 @@
-// What the agents remember, as one picture (Obsidian-style folders + graph).
-//
-// What feeds a job, and what a developer needs to see at once:
-//   1. memory pieces (state.memory): global › space › project, one rule/fact/
-//      decision each, linked to the pieces about the same things; path rules reach
-//      a job only when it touches a matching file, the rest are recalled when it fits
-//   2. instruction files the engine reads: AGENTS.md / CLAUDE.md in the space and
-//      project folders (one of them when CLAUDE.md just points at AGENTS.md)
-//   3. 일 기록 (one entry per finished job) and 지금 (what was last going on per project)
-// The tree on the left is the same folders the Obsidian mirror writes (home › kind
-// › piece, plus 주제 and 지난 기억) and 일 기록 by month and day; the graph shows the
-// structure, or the local neighbourhood of what's selected; the right side shows
-// one thing, editable, or the saved versions of the memory (MemorySide.tsx).
 import { PaneControls } from "./PaneControls";
 import { usePaneFocused } from "../state/panes";
 import { createEffect, createMemo, createResource, createSignal, For, Match, on, onCleanup, onMount, Show, Switch } from "solid-js";
@@ -65,8 +52,6 @@ const store = {
   },
 };
 
-/** the instruction files the engine reads in a folder (only what exists; a
- *  CLAUDE.md that's the same text as AGENTS.md is one file, not two) */
 async function filesOf(folder: string): Promise<string[]> {
   const root = expand(folder);
   const out: string[] = [];
@@ -80,7 +65,6 @@ async function filesOf(folder: string): Promise<string[]> {
   return out;
 }
 
-// the tree and the detail side can be dragged wider, like the sidebar (kept per machine)
 const WIDTH_KEY = "ondra.memory.widths";
 const WIDTH0 = { tree: 300, detail: 320 };
 const [widths, setWidths] = createSignal<{ tree: number; detail: number }>(store.get(WIDTH_KEY, WIDTH0));
@@ -107,7 +91,6 @@ function drag(e: PointerEvent, side: "tree" | "detail") {
 }
 const resetWidth = (side: "tree" | "detail") => (setWidths((w) => ({ ...w, [side]: WIDTH0[side] })), saveWidths());
 
-/** which folders are open (kept per machine); unknown ones use the default */
 const OPEN_KEY = "ondra.memory.open";
 const [openMap, setOpenMap] = createSignal<Record<string, boolean>>(store.get(OPEN_KEY, {}));
 const setOpen = (key: string, v: boolean) => {
@@ -117,12 +100,10 @@ const setOpen = (key: string, v: boolean) => {
 
 export function MemoryView() {
   const focused = usePaneFocused();
-  // each space is its own workspace: only what belongs to this one (and what every job shares)
   const mySpaces = () => state.spaces.filter((s) => s.id === state.space);
   const myProjects = () => (state.projects ?? []).filter((p) => p.space === state.space);
   const myMemory = createMemo(() => state.memory.filter((m) => inSpace(m, state.space)));
   const myJournal = createMemo(() => (state.journal ?? []).filter((e) => !e.space || e.space === state.space));
-  // folder notes of this space only (the other space's notes are brought in there)
   const myNotes = createMemo(() => notesPending().filter((n) => n.space === state.space));
   const [files] = createResource(
     () => [state.space, mySpaces().map((s) => s.folder).join("|"), myProjects().map((p) => p.folder).join("|")],
@@ -132,9 +113,7 @@ export function MemoryView() {
       return { bySpace, byProject };
     },
   );
-  // each workspace's memory opens on what was picked there last
   const [sel, setSel] = kept(() => spaceKey(state.space, "memory.sel"), "");
-  // opened from elsewhere (context viewer, a job): select that piece; "" = the overview (내 차례's 메모리 확인)
   createEffect(() => {
     const id = memoryFocus();
     if (id !== null) {
@@ -144,7 +123,6 @@ export function MemoryView() {
   });
   onMount(() => {
     void findNotes();
-    // Esc goes back from a local graph to the whole structure
     const key = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || !sel() || !focused() || !viewKey(e) || !noModifiers(e)) return;
       e.preventDefault();
@@ -160,7 +138,6 @@ export function MemoryView() {
     if (!s) return undefined;
     return (m: Memory) => [m.text, m.from ?? "", m.key ?? "", ...(m.keys ?? []), ...(m.about ?? []), ...(m.paths ?? [])].some((x) => x.toLowerCase().includes(s));
   });
-  // 지금: only what is still fresh (what the next job there would get)
   const nows = createMemo(() => {
     const out: Record<string, ProjectNow> = {};
     for (const k of Object.keys(state.memoryNow ?? {})) {
@@ -171,17 +148,14 @@ export function MemoryView() {
     }
     return out;
   });
-  // the same file names as the memory folder on disk
   const names = createMemo(() => memoryFileNames(state.memory));
   const input = () => ({ spaces: mySpaces(), projects: myProjects(), memory: myMemory(), files: files(), journal: myJournal(), now: nows(), expand, names: names(), journalName: journalFileName });
   const model = createMemo(() => buildModel(input()));
-  // a piece or a job picked before and gone since: back to the overview
   createEffect(() => {
     const s = sel(), M = model();
     if ((s.startsWith("m:") && !M.memById.has(s.slice(2))) || (s.startsWith("j:") && !M.entryById.has(s.slice(2)))) setSel("");
   });
   const tree = createMemo(() => (match() ? buildModel(input(), match(), q()) : model()));
-  // 지금 lights its project in the graph; versions leave the graph as it is
   const graphSel = () => {
     const s = sel();
     if (s.startsWith("n:")) return model().nows.get(s.slice(2))?.home ?? "";
@@ -193,7 +167,6 @@ export function MemoryView() {
     const x = state.memoryTidy;
     return x ? `${t("마지막 정리 {when}", { when: agoIn(x.at) })}${x.cursor ? `\n${t("{when}까지 학습", { when: stampOf(x.cursor) })}` : ""}` : t("정리");
   };
-  // the folder of what's selected: a space's own <folder>/.ondra/memory, else the app's
   const openFolder = async () => {
     const M = model();
     const id = sel();
@@ -210,7 +183,6 @@ export function MemoryView() {
       <header class="head" data-tauri-drag-region>
         <SidebarToggle />
         <h1 class="head-title">{t("메모리")}</h1>
-        {/* the counts live once, in the overview on the right */}
         <span class="spacer" data-tauri-drag-region />
         <Show when={myNotes().length}>
           <button class="btn sm" disabled={absorbing()} onClick={() => void absorbNotes(myNotes())} title={myNotes().map((x) => tilde(x.path)).join("\n")}>
@@ -239,7 +211,6 @@ export function MemoryView() {
       <div class="mem-body" style={{ "--mt-w": `${widths().tree}px`, "--md-w": `${widths().detail}px` }}>
         <MemTree model={tree()} full={model()} sel={sel()} onSel={setSel} searching={!!match()} />
         <Graph graph={graph()} sel={graphSel()} hover={hover()} onSel={setSel} onHover={setHover} />
-        {/* another device's project: its memory is there */}
         <Show when={sel().startsWith("rp:")} fallback={<Detail model={model()} sel={sel()} onSel={setSel} />}>
           <RemoteMemory id={sel()} />
         </Show>
@@ -250,26 +221,13 @@ export function MemoryView() {
   );
 }
 
-// ───────────── graph
-
-/**
- * The graph moves like Obsidian's: a small physics simulation (pull along links,
- * push apart nearby nodes, a little gravity) settles the nodes gently instead of
- * jumping. Pushing apart only looks at nodes in the neighbouring grid cells, so a
- * frame stays cheap with hundreds of nodes. Nodes keep their place when the view
- * switches between the whole structure and a local graph; new ones grow out of
- * the node they belong to.
- */
 type Body = { x: number; y: number; vx: number; vy: number; fx?: number; fy?: number };
-/** 0..1 from a string: the same node starts in the same spot, so the graph lays out the same way every time */
 function unit(s: string) {
   let h = 2166136261;
   for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619);
   return ((h >>> 0) % 100000) / 100000;
 }
-/** where nodes settled last time, so reopening the view shows the same picture */
 const settled = new Map<string, { x: number; y: number }>();
-/** where the whole structure settled: coming back from a local graph shows the same picture */
 const whole = new Map<string, { x: number; y: number }>();
 const keepWhole = (g: G, bodies: Map<string, Body>) => {
   if (g.focus) return;
@@ -283,7 +241,6 @@ type View = { x: number; y: number; z: number };
 const CUT = 220;
 
 function edgeLen(e: GEdge, a: GNode, b: GNode) {
-  // the picked piece stands well off its folder (a close pair read as squashed)
   if (e.kind === "own") return b.kind === "space" ? 210 : b.kind === "project" ? 140 : b.kind === "memory" ? (e.w < 1 || b.ring === 0 ? 110 : 40) + a.r : b.kind === "file" ? 44 + a.r : 84 + a.r + b.r;
   if (e.kind === "tie") return 70 + a.r + b.r;
   if (e.kind === "hold") return 190 + a.r + b.r;
@@ -309,11 +266,9 @@ function Graph(props: { graph: G; sel: string; hover?: string; onSel: (id: strin
   let frames = 0;
   let userMoved = false;
   let center = { x: 0, y: 0 };
-  /** when this graph first laid out from nothing: what arrives right after (the files) is laid out with it, not shaken in */
   let freshAt = 0;
   const at = (id: string) => (tick(), bodies.get(id) ?? { x: 0, y: 0, vx: 0, vy: 0 });
 
-  // the view eases to where it should be instead of jumping
   let tween = 0;
   const goTo = (t: View, ease = true) => {
     cancelAnimationFrame(tween);
@@ -336,7 +291,6 @@ function Graph(props: { graph: G; sel: string; hover?: string; onSel: (id: strin
       minX = Math.min(minX, b!.x - r - 30), maxX = Math.max(maxX, b!.x + r + 30);
       minY = Math.min(minY, b!.y - r - 10), maxY = Math.max(maxY, b!.y + r + 22);
     }
-    // measure now: on the first frame the observer hasn't reported the size yet
     const w = svg?.clientWidth || size().w, h = svg?.clientHeight || size().h;
     const z = Math.min(props.graph.focus ? 1.4 : 1.25, Math.max(0.25, Math.min((w - 60) / (maxX - minX || 1), (h - 70) / (maxY - minY || 1))));
     goTo({ z, x: w / 2 - ((minX + maxX) / 2) * z, y: h / 2 - ((minY + maxY) / 2) * z }, ease);
@@ -345,7 +299,6 @@ function Graph(props: { graph: G; sel: string; hover?: string; onSel: (id: strin
   const step = () => {
     const ns = props.graph.nodes;
     const bs = ns.map((n) => bodies.get(n.id)!);
-    // push apart what's near (grid cells as wide as the cut-off)
     const grid = new Map<number, number[]>();
     const cell = (x: number, y: number) => Math.floor(x / CUT) * 100003 + Math.floor(y / CUT);
     bs.forEach((b, i) => {
@@ -377,7 +330,6 @@ function Graph(props: { graph: G; sel: string; hover?: string; onSel: (id: strin
           }
         }
     }
-    // pull along links
     for (const e of props.graph.edges) {
       const a = bodies.get(e.a), b = bodies.get(e.b);
       if (!a || !b) continue;
@@ -388,7 +340,6 @@ function Graph(props: { graph: G; sel: string; hover?: string; onSel: (id: strin
       a.vx += dx * k * 0.5, a.vy += dy * k * 0.5;
       b.vx -= dx * k * 0.5, b.vy -= dy * k * 0.5;
     }
-    // a little gravity (to the middle, or to the focus of a local graph), then move with friction
     const gk = props.graph.focus ? 0.008 : 0.004;
     for (const b of bs) {
       b.vx -= (b.x - center.x) * gk * alpha;
@@ -428,13 +379,11 @@ function Graph(props: { graph: G; sel: string; hover?: string; onSel: (id: strin
     }
     run();
   };
-  // new nodes grow out of what they belong to; gone ones leave; the view refits
   createEffect(
     on(
       () => props.graph.nodes.map((n) => n.id).join("|"),
       () => {
         const ids = new Set(props.graph.nodes.map((n) => n.id));
-        // back to the whole structure as it was laid out before: the same picture, not a new shake
         if (!props.graph.focus && whole.size && props.graph.nodes.every((n) => whole.has(n.id))) {
           const opening = !bodies.size;
           bodies.clear();
@@ -449,8 +398,6 @@ function Graph(props: { graph: G; sel: string; hover?: string; onSel: (id: strin
         const f = props.graph.focus ? bodies.get(props.graph.focus) : undefined;
         center = f ? { x: f.x, y: f.y } : { x: 0, y: 0 };
         let added = 0, restored = 0;
-        // a moment after a fresh layout (the instruction files load a beat later): lay it all out
-        // again from the same seeds, so the picture is the same every time it opens
         const again = !!freshAt && !userMoved && performance.now() - freshAt < 2500 && props.graph.nodes.some((n) => !bodies.has(n.id));
         if (again) bodies.clear();
         const first = !bodies.size;
@@ -471,12 +418,10 @@ function Graph(props: { graph: G; sel: string; hover?: string; onSel: (id: strin
         for (const id of [...bodies.keys()]) if (!ids.has(id)) bodies.delete(id);
         frames = 0;
         userMoved = false;
-        // reopened as it was: show it where it settled instead of shaking it again
         if (restored && !added) {
           if (first) alpha = 0, fit(false);
           return heat(0.03);
         }
-        // opened fresh: lay it out before showing it, then fit, so it opens in view and holds still
         if (first) {
           if (!restored && !again) freshAt = performance.now();
           alpha = 1;
@@ -523,7 +468,6 @@ function Graph(props: { graph: G; sel: string; hover?: string; onSel: (id: strin
     const s = { x: e.clientX, y: e.clientY, v: view() };
     let moved = false;
     if (nodeEl) {
-      // drag a node: it follows the pointer and pulls its neighbours along
       const id = nodeEl.dataset.id!;
       const b = bodies.get(id);
       if (!b) return;
@@ -545,7 +489,6 @@ function Graph(props: { graph: G; sel: string; hover?: string; onSel: (id: strin
       window.addEventListener("pointerup", up);
       return;
     }
-    // pan the background; a plain click on it goes back to the whole graph
     const move = (ev: PointerEvent) => {
       if (!moved && Math.hypot(ev.clientX - s.x, ev.clientY - s.y) < 4) return;
       moved = userMoved = true;
@@ -561,7 +504,6 @@ function Graph(props: { graph: G; sel: string; hover?: string; onSel: (id: strin
     window.addEventListener("pointerup", up);
   };
 
-  // what's lit: the hovered node and its neighbours; in the whole graph also the selection's
   const near = createMemo(() => {
     const id = props.hover ?? (props.graph.focus ? undefined : props.sel || undefined);
     if (!id || !props.graph.byId.has(id)) return null;
@@ -573,51 +515,36 @@ function Graph(props: { graph: G; sel: string; hover?: string; onSel: (id: strin
     return s;
   });
   const memCount = createMemo(() => props.graph.nodes.filter((n) => n.kind === "memory" && n.ring <= 1).length);
-  // in the whole structure only the biggest topics carry a name until you zoom in
   const bigTopics = createMemo(() => new Set(props.graph.nodes.filter((n) => n.kind === "topic").sort((a, b) => (b.count ?? 0) - (a.count ?? 0)).slice(0, props.graph.focus ? 14 : 10).map((n) => n.id)));
   const showLabel = (n: GNode) => {
     const z = view().z;
     if (n.id === props.sel || n.id === props.hover || near()?.has(n.id)) return true;
     if (n.kind === "topic") return n.ring === 0 || bigTopics().has(n.id) || (!!props.graph.focus && n.ring <= 1 && memCount() <= 36) || z >= 1.3;
-    // a kind folder's name repeats under every project ("규칙", "방법"…): its colour says it (the legend
-    // names the colours), the name shows in a local graph, near what's hovered or zoomed in
     if (n.kind === "folder" || n.kind === "past") return !!props.graph.focus || z >= 1.3;
     if (isHub(n.kind)) return true;
     if (n.kind === "file") return !!props.graph.focus || z >= 1;
     return (!!props.graph.focus && n.ring <= 1 && memCount() <= 36) || z >= 1.8;
   };
   const labelOf = (n: GNode) => (n.kind === "memory" || n.kind === "entry" ? (n.label.length > 22 ? `${n.label.slice(0, 22)}…` : n.label) : n.label);
-  /** the name in less room: a project told apart by its folder keeps its name, tight, with the folder's last
-   *  name cut ("ondra·~", "ondra·01_Pr…"), so two homes of one repo still read as that repo; long names are cut */
   const shortOf = (n: GNode) => {
     if (!n.hint) return labelOf(n).length > 12 ? `${labelOf(n).slice(0, 11)}…` : labelOf(n);
     const last = n.hint.split("/").pop() || n.hint;
     return `${n.label}·${last.length > 6 ? `${last.slice(0, 5)}…` : last}`;
   };
-  // names never sit on top of each other: the more important one wins, the other fades out
   const FS: Partial<Record<GNode["kind"], number>> = { global: 12, space: 12, project: 12, folder: 12, past: 12, topics: 12, topic: 11, memory: 11, file: 11, entry: 12 };
-  /** a name never reads smaller than 11px on screen: zoomed out, it keeps its size (and more of them hide) */
   const MIN_PX = 11;
   const fsOf = (n: GNode) => Math.max(FS[n.kind] ?? 11, MIN_PX / view().z);
   const textW = (t: string, fs: number) => [...t].reduce((w, c) => w + (c.charCodeAt(0) > 0x2e80 ? 1 : 0.58), 0) * fs;
-  /**
-   * The names that fit, each "full" or "short", under its node or (when under is taken) over it.
-   * A name that would cover another is first moved over its node, then shortened (a project told
-   * apart by its folder: "ondra·홈", "ondra·01_Pr…"; a hub drops its count), and only
-   * hidden when none of that fits. Hovered, it shows whole; its tooltip names it either way.
-   */
   type Spot = { short: boolean; up: boolean; side?: "l" | "r" };
   const labelOn = createMemo(() => {
     tick();
     const rank = (n: GNode) => (n.id === props.sel || n.id === props.hover ? 0 : near()?.has(n.id) ? 1 : isHub(n.kind) ? 2 : 3);
     const cands = props.graph.nodes.filter(showLabel).sort((a, b) => rank(a) - rank(b) || b.r - a.r);
-    /** `tight`: names of projects told apart by their folder that go short from the start */
     const place = (tight: Set<string>) => {
       const placed: number[][] = [];
       const on = new Map<string, Spot>();
       const free = (n: GNode, box: number[]) =>
         !placed.some((p) => p[0] < box[2] && box[0] < p[2] && p[1] < box[3] && box[1] < p[3]) &&
-        // nor across another node
         !props.graph.nodes.some((o) => {
           const ob = o.id !== n.id && bodies.get(o.id);
           return ob && ob.x + o.r > box[0] && ob.x - o.r < box[2] && ob.y + o.r > box[1] && ob.y - o.r < box[3];
@@ -625,7 +552,6 @@ function Graph(props: { graph: G; sel: string; hover?: string; onSel: (id: strin
       for (const n of cands) {
         const b = bodies.get(n.id);
         if (!b) continue;
-        // file names repeat (AGENTS.md everywhere): only near what's picked or hovered
         if (n.kind === "file" && rank(n) > 1) continue;
         const fs = fsOf(n);
         const boxOf = (text: string, up: boolean, side?: "l" | "r") => {
@@ -637,7 +563,6 @@ function Graph(props: { graph: G; sel: string; hover?: string; onSel: (id: strin
         const whole = labelOf(n) + (n.hint ? ` · ${n.hint}` : "") + (isHub(n.kind) && n.count ? ` ${n.count}` : "");
         const tries: Spot[] = n.hint && tight.has(n.label) && rank(n) > 0 ? [] : [{ short: false, up: false }, { short: false, up: true }];
         if (shortOf(n) !== whole) tries.push({ short: true, up: false }, { short: true, up: true });
-        // a repo's second home is never left unnamed: beside its node when under and over are taken
         if (n.hint) tries.push({ short: true, up: false, side: "r" }, { short: true, up: false, side: "l" });
         const fit = rank(n) === 0 ? tries[0] : tries.find((x) => free(n, boxOf(x.short ? shortOf(n) : whole, x.up, x.side)));
         if (!fit) continue;
@@ -646,8 +571,6 @@ function Graph(props: { graph: G; sel: string; hover?: string; onSel: (id: strin
       }
       return on;
     };
-    // two projects of one name read alike: when one has to go short (or can't show), both are short
-    // from the start ("ondra·01_Pr…", "ondra·홈"), which also leaves the room for both
     const first = place(new Set());
     const cut = new Set(cands.filter((n) => n.hint && n.id !== props.hover && (first.get(n.id)?.short || !first.has(n.id))).map((n) => n.label));
     return cut.size ? place(cut) : first;
@@ -657,9 +580,7 @@ function Graph(props: { graph: G; sel: string; hover?: string; onSel: (id: strin
   const edgeBy = createMemo(() => new Map(props.graph.edges.map((e) => [edgeKey(e), e])));
   const edgeKeys = createMemo(() => props.graph.edges.filter((e) => e.kind !== "hold").map(edgeKey));
   const focusNode = () => (props.graph.focus ? props.graph.byId.get(props.graph.focus) : undefined);
-  /** the shapes on screen that aren't circles, for the legend */
   const kinds = createMemo(() => ({ file: props.graph.nodes.some((n) => n.kind === "file"), entry: props.graph.nodes.some((n) => n.kind === "entry") }));
-  /** the colours on screen and the kind each one means */
   const colours = createMemo(() => KINDS.filter((k) => props.graph.nodes.some((n) => n.mk === k.id && (n.kind === "folder" || n.kind === "memory"))));
   return (
     <div class="mg" classList={{ local: !!props.graph.focus }}>
@@ -717,7 +638,6 @@ function Graph(props: { graph: G; sel: string; hover?: string; onSel: (id: strin
                           <rect class={`oc-${n().entry ? outcomeOf(n().entry!) : "done"}`} x={-n().r} y={-n().r} width={n().r * 2} height={n().r * 2} rx={2.5} transform="rotate(45)" />
                         </Match>
                       </Switch>
-                      {/* the name on hover, also when it's hidden or shortened for room */}
                       <title>{n().kind === "project" && n().path ? `${homeName(n())}\n${tilde(n().path!)}` : n().hint ? homeName(n()) : n().label}</title>
                       <text
                         x={labelOn().get(n().id)?.side === "r" ? n().r + 4 : labelOn().get(n().id)?.side === "l" ? -n().r - 4 : 0}
@@ -759,13 +679,9 @@ function Graph(props: { graph: G; sel: string; hover?: string; onSel: (id: strin
   );
 }
 
-// ───────────── tree
-
-/** Folders like the ones on disk: 모든 일 · 공간 · 프로젝트, each with a folder per kind, 주제, 지난 기억 and its files. */
 function MemTree(props: { model: Model; full: Model; sel: string; onSel: (id: string) => void; searching: boolean }) {
   let list!: HTMLDivElement;
   const [cursor, setCursor] = createSignal<string>();
-  // "{n}개 더" opened in a folder stays open
   const [more, setMore] = kept<Record<string, number>>(() => spaceKey(state.space, "memory.more"), {});
   const isOpen = (n: TreeNode) => props.searching || (openMap()[n.key] ?? (n.key === `s:${state.space}` || !!n.open0));
   const shown = (n: TreeNode) => more()[n.key] ?? LIMIT;
@@ -780,7 +696,6 @@ function MemTree(props: { model: Model; full: Model; sel: string; onSel: (id: st
     scrollTo(n.key);
   };
 
-  // something picked in the graph or the side: open the folders down to it
   createEffect(
     on(
       () => props.sel,
@@ -902,7 +817,6 @@ function MemTree(props: { model: Model; full: Model; sel: string; onSel: (id: st
     );
   };
 
-  // add a piece where you are: the folder's home, its kind, its topic
   const [text, setText] = createSignal("");
   const target = createMemo(() => {
     const id = props.sel;

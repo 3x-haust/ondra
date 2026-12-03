@@ -1,8 +1,3 @@
-/* Shell polish: sidebar, ⌘K palette, menus, dialogs, toasts, shortcut sheet,
-   onboarding and login. Values follow docs/DESIGN.md §7–§11; every colour is a token.
-   Rules are prefixed (.app .sidebar …) so they settle the older t3.css layers. */
-
-/* ═════════════ sidebar (§9.1) ═════════════ */
 .app .sidebar .sb-top {
   gap: var(--s-2);
   padding-right: var(--s-8);
@@ -21,7 +16,6 @@
   padding: var(--s-4) var(--s-8) var(--s-16);
 }
 
-/* workspace switcher: a quiet segmented control, not two cards (§9.2) */
 .app .sidebar .space-seg {
   gap: 0;
   margin: 0 var(--s-8) var(--s-8);
@@ -71,7 +65,6 @@
   background: var(--warn);
 }
 
-/* rows: 32 tall, no gaps, every label at the same x */
 .app .sidebar .sb-list,
 .app .sidebar .sb-projects,
 .app .sidebar .sb-proj-jobs {
@@ -127,7 +120,6 @@
 .app .sidebar .sb-main + .sb-head {
   margin-top: var(--s-12);
 }
-/* the needs-you row: counted in amber (state colour), title stays ink */
 .app .sidebar .sb-need {
   min-width: 18px;
   height: 18px;
@@ -140,7 +132,6 @@
   line-height: 18px;
 }
 
-/* status glyph: 14 in a 16 slot, static (§8) */
 .app .sidebar .sb-glyph,
 .palette .st-icon,
 .needs-menu .st-icon {
@@ -198,13 +189,11 @@
   box-shadow: none;
   color: var(--accent-text);
 }
-/* a finished subagent or follow-up: no mark of its own (the job's row has the check) */
 .app .sidebar .sb-glyph-none {
   flex: none;
   background: none;
   box-shadow: none;
 }
-/* finished, waiting to be merged: the check in an open ring */
 .app .sidebar .sb-glyph.done.unmerged,
 .palette .st-icon.done.unmerged,
 .needs-menu .st-icon.done.unmerged {
@@ -221,7 +210,6 @@
   transform: none;
 }
 
-/* meta on the right: one size, one colour; state words keep their tone */
 .app .sidebar .sb-meta {
   flex: none;
   margin-left: auto;
@@ -275,7 +263,6 @@
 .app .sidebar .sb-pin {
   color: var(--ink-3);
 }
-/* pinned: the hover button keeps the state, filled and in the accent (as in 결과) */
 .app .sidebar .sb-act.on {
   color: var(--accent-text);
 }
@@ -293,7 +280,6 @@
   transform: rotate(90deg);
 }
 
-/* subagent rows: 28 tall, glyph on the tree line */
 .app .sidebar .sb-row.kid {
   height: var(--h-row-kid);
   padding-left: 34px;
@@ -306,7 +292,6 @@
   background: var(--line-soft);
 }
 
-/* section headers: 28 tall, 12 above, no rules (§9.1) */
 .app .sidebar .sb-head {
   height: 28px;
   margin-top: var(--s-12);
@@ -353,7 +338,6 @@
   color: var(--ink);
 }
 
-/* project rows: badge in the 16 slot, its jobs one step in */
 .app .sidebar .sb-proj .sb-title {
   font-weight: var(--fw-regular);
 }
@@ -381,15 +365,12 @@
 .app .sidebar .sb-proj-jobs .sb-row {
   padding-left: var(--s-8);
 }
-/* subagents sit one step in, their glyph under the parent's title */
 .app .sidebar .sb-proj-jobs .sb-row.kid {
   padding-left: 32px;
 }
 .app .sidebar .sb-proj-jobs .sb-kid-list::before {
   left: 15px;
 }
-/* follow-ups (work started from a job, say by answering it): one step in under that job, on a
-   tree line like files under their folder; full rows, since each is a job of its own */
 .app .sidebar .sb-follow-list {
   position: relative;
 }
@@ -412,7 +393,6 @@
 .app .sidebar .sb-proj-jobs .sb-follow-list::before {
   left: 15px;
 }
-/* a follow-up's subagents: one step further in */
 .app .sidebar .sb-follow-list .sb-row.kid {
   padding-left: 56px;
 }
@@ -424,7 +404,6 @@
   margin-top: 0;
 }
 
-/* "완료 n개", "보관함 n개": quiet disclosure rows, same x as the titles */
 .app .sidebar .sb-older {
   height: 28px;
   padding: 0 var(--s-10);
@@ -442,7 +421,6 @@
   flex: none;
 }
 
-/* settings at the foot: a 32 row like the rest */
 .app .sidebar .sb-foot {
   padding: var(--s-8);
   border-top: 0;
@@ -470,7 +448,6 @@
   text-align: left;
 }
 
-/* keyboard hints show on hover only (the kbd replaces the tooltip) */
 .app .sidebar .sb-kbd {
   opacity: 0;
   transition: opacity var(--dur-fast) var(--ease);
@@ -481,7 +458,6 @@
   opacity: 1;
 }
 
-/* ═════════════ menus and popovers (§9.8): one look everywhere ═════════════ */
 .menu,
 .pop,
 .ctx-menu,
@@ -551,7 +527,6 @@
   color: var(--ink-4);
   font-variant-numeric: tabular-nums;
 }
-/* a setting in a menu: ✓ where the icon goes when it is on */
 .menu-check {
   display: inline-flex;
   flex: none;
@@ -613,12 +588,10 @@
   }
 }
 
-/* the needs-you menu: glyph, title, reason */
 .needs-menu button {
   gap: var(--s-8);
 }
 
-/* ═════════════ dialogs (§9.9) ═════════════ */
 .backdrop {
   background: var(--scrim);
   backdrop-filter: none;
@@ -675,7 +648,6 @@
   border-top: 1px solid var(--line-soft);
 }
 
-/* ═════════════ toasts (§9.10): bottom centre, one at a time ═════════════ */
 .toasts {
   left: 50%;
   right: auto;
@@ -747,7 +719,6 @@
   color: var(--ink);
 }
 
-/* ═════════════ ⌘K palette ═════════════ */
 .backdrop:has(> .palette) {
   padding-top: 14vh;
 }
@@ -835,7 +806,6 @@
   color: var(--ink-3);
 }
 
-/* ═════════════ `?` shortcut sheet ═════════════ */
 .keysheet {
   width: min(760px, calc(100vw - 48px));
   padding: var(--s-20);
@@ -864,7 +834,6 @@
   color: var(--ink-2);
 }
 
-/* ═════════════ shortcut hints (hold ⌘): kbd chips (§9.7) ═════════════ */
 .shortcut-hint {
   height: 18px;
   min-width: 18px;
@@ -878,7 +847,6 @@
   font-size: var(--fs-2xs);
 }
 
-/* ═════════════ login sheet ═════════════ */
 .login-sheet {
   width: 480px;
 }
@@ -886,8 +854,6 @@
   padding: var(--s-16) var(--s-20) var(--s-20);
 }
 
-/* ═════════════ usage line under the input: account · plan windows · context ═════════════ */
-/* words in the UI font, numbers even; mono only for the branch */
 .status-line,
 .ctray .composer-status .status-line {
   font-family: var(--font);
@@ -905,8 +871,6 @@
   gap: var(--s-6);
   font-size: var(--fs-sm);
 }
-/* the pull to the left sits on the line's own item: on the button inside .picker it would make the
-   picker (sized by the button) narrower than the button's 100% cap, and the name would end in … */
 .ctray .composer-status .status-line > .st-acc,
 .ctray .composer-status .status-line > .picker {
   margin-left: calc(-1 * var(--s-4));
@@ -929,10 +893,6 @@
   color: var(--warn-ink);
 }
 
-/* ═════════════ round 2 ═════════════ */
-
-/* status glyphs: 병합 필요 is its own mark (ring + full disc, as on the board), never a check,
-   in the attention colour like everything else that waits on you */
 .app .sidebar .sb-glyph.inreview,
 .palette .st-icon.inreview,
 .needs-menu .st-icon.inreview {
@@ -957,7 +917,6 @@
   height: 14px;
   padding: 2px;
 }
-/* running reads the same on the board as in the sidebar (DESIGN §2.4: the accent) */
 .app .cv-st.t-live {
   color: var(--accent-text);
 }
@@ -966,8 +925,6 @@
   font-weight: var(--fw-medium);
 }
 
-/* trailing slot: the time (or state) and the hover actions take turns in one place,
-   so the title never changes width on hover */
 .app .sidebar .sb-row .sb-trail {
   flex: none;
   display: inline-grid;
@@ -1026,7 +983,6 @@
   align-items: center;
 }
 
-/* project rename in place */
 .app .sidebar .sb-rename {
   flex: 1;
   min-width: 0;
@@ -1041,7 +997,6 @@
   outline: none;
 }
 
-/* an empty project list still offers the way in */
 .app .sidebar .sb-add {
   color: var(--ink-3);
 }
@@ -1049,25 +1004,21 @@
   color: var(--ink);
 }
 
-/* 내 차례: neutral icon; while its popover is open the row keeps no fill (one highlight at a time) */
 .app .sidebar .sb-todo.open .sb-main-ic,
 .app .sidebar .sb-todo.open .sb-title {
   color: var(--ink);
 }
-/* its count (and 메모리's conflicts) in the attention colour: the same amber as the rows it counts */
 .app .sidebar .sb-need {
   background: var(--warn-soft);
   box-shadow: none;
   color: var(--warn-ink);
 }
-/* the popover opens to the right of the row, over the main pane, never over the list */
 .needs-menu.ctx-menu {
   min-width: 260px;
   max-width: 360px;
   transform-origin: left top;
 }
 
-/* the workspace switcher: the attention dot sits right after its tab's name */
 .app .sidebar .space-seg button {
   display: inline-flex;
   align-items: center;
@@ -1080,7 +1031,6 @@
   margin: 0;
 }
 
-/* more rows below: a hairline over the footer instead of fading the last rows */
 .app .sidebar .sb-scroll.more {
   mask-image: none;
   -webkit-mask-image: none;
@@ -1093,7 +1043,6 @@
   border-top-color: var(--line-soft);
 }
 
-/* ═════════════ confirm dialog (§9.9) ═════════════ */
 .backdrop.confirm-backdrop {
   z-index: var(--z-overlay);
   place-items: center;
@@ -1136,7 +1085,6 @@
   margin-top: var(--s-20);
 }
 
-/* ═════════════ `?` sheet: sticky title with a close button, tighter rows ═════════════ */
 .backdrop:has(> .keysheet) {
   place-items: center;
   padding: var(--s-24) 0;
@@ -1201,7 +1149,6 @@
   margin-left: auto;
 }
 
-/* ═════════════ account picker: provider and email ═════════════ */
 .acc-pop .acc-row {
   min-width: 0;
   gap: var(--s-6);
@@ -1218,11 +1165,6 @@
   color: var(--ink-3);
 }
 
-/* ═════════════ round 3 ═════════════ */
-
-/* the status glyph (Glyph from Sidebar.tsx) looks the same wherever a task's state shows:
-   sidebar, ⌘K, 내 차례, board, canvas, flow. 14px, static (§8). Review is a ring with a dot
-   in the accent, never a check and never green. */
 .sb-glyph.st-icon {
   width: 14px;
   height: 14px;
@@ -1285,7 +1227,6 @@
   color: var(--accent-text);
 }
 
-/* 내 차례 popover: the state word in its tone, like the sidebar row (병합 필요 in the attention colour) */
 .needs-menu .needs-word.tone-ask {
   color: var(--warn-ink);
 }
@@ -1299,7 +1240,6 @@
   font-weight: var(--fw-medium);
 }
 
-/* done folds under each project: the disclosure lines up with the job rows above it */
 .app .sidebar .sb-proj-jobs .sb-older {
   width: 100%;
   padding-left: var(--s-8);
@@ -1309,7 +1249,6 @@
   grid-template-columns: minmax(0, 1fr);
 }
 
-/* the devices view without one device picked: its section reads as the place you're in */
 .app .sidebar .sb-head.on {
   border-radius: var(--r-md);
   background: var(--row-selected);
@@ -1322,7 +1261,6 @@
   opacity: 1;
 }
 
-/* ⌘K: a task's state word in the tone its sidebar row uses */
 .palette-item .hint {
   margin-left: auto;
 }
@@ -1342,14 +1280,9 @@
   font-weight: var(--fw-medium);
 }
 
-/* ═════════════ round 4 ═════════════ */
-
-/* titles get the room: the sidebar grows with a wide window (264 at 1200 and below) */
 .app {
   --sidebar-w: clamp(264px, 22.3vw, 320px);
 }
-/* at rest a row holds only its title and its time; the subagent count and the
-   pin/archive buttons come in on hover (the title gives way then, not before) */
 .app .sidebar .sb-row .sb-trail.acts {
   min-width: 0;
 }
@@ -1369,12 +1302,10 @@
 }
 .app .sidebar .sb-row:hover .sb-kids,
 .app .sidebar .sb-row:focus-within .sb-kids,
-/* folded follow-ups stay in sight: their count says there is more under the job */
 .app .sidebar .sb-row.shut .sb-kids {
   display: inline-flex;
 }
 
-/* 내 차례 popover: glyph · title · state · project, the state words and the projects each in a column */
 .needs-menu.ctx-menu {
   display: grid;
   grid-template-columns: max-content minmax(0, 1fr) max-content max-content;
@@ -1407,9 +1338,6 @@
   color: var(--ink-4);
 }
 
-/* ═════════════ round 6 ═════════════ */
-
-/* discarded: the done check, muted (beats the accent done look above) */
 .app .sidebar .sb-glyph.done.discarded,
 .palette .st-icon.done.discarded,
 .needs-menu .st-icon.done.discarded {
@@ -1418,7 +1346,6 @@
   color: var(--ink-3);
 }
 
-/* 내 차례 with nothing waiting: the row stays (nothing below moves), greyed and inert */
 .app .sidebar .sb-todo.empty {
   cursor: default;
 }
@@ -1431,15 +1358,11 @@
   color: var(--ink-4);
 }
 
-/* the confirm's default button (Cancel) shows its ring however the dialog was opened */
 .confirm-foot .btn:focus {
   outline: 2px solid var(--focus);
   outline-offset: 1px;
 }
 
-/* ═════════════ round 8 ═════════════ */
-
-/* 내 차례 popover: the project is its own right-aligned column, no floating dot */
 .needs-menu .needs-where {
   justify-self: end;
   margin-left: var(--s-4);
@@ -1449,10 +1372,6 @@
   content: none;
 }
 
-/* ═════════════ round 9 ═════════════ */
-
-/* state glyphs read by shape, not only colour (Glyph / GlyphMark in Sidebar.tsx).
-   paused: the grey ring with two bars inside */
 .st-icon.paused {
   box-shadow: inset 0 0 0 1.5px var(--ink-3);
   border: 0;
@@ -1466,7 +1385,6 @@
   width: 100%;
   height: 100%;
 }
-/* whole pixels: 1.5px bars and a % height landed on half pixels, one bar drawn thinner and off centre */
 .st-icon.paused > .pz::before,
 .st-icon.paused > .pz::after {
   content: "";
@@ -1480,7 +1398,6 @@
 .st-icon.sm.paused > .pz::after {
   height: 6px;
 }
-/* discarded: a muted trash, no disc and no ring (never a check) */
 .st-icon.discarded.discarded {
   border: 0;
   border-radius: 0;
@@ -1493,10 +1410,6 @@
   height: 100%;
 }
 
-/* ═════════════ clarity ═════════════ */
-
-/* smaller windows: the sidebar narrows so the work gets the room, and titles take the row:
-   a running row's clock (its glyph already says it runs) gives way */
 @media (max-width: 1199px) {
   .app {
     --sidebar-w: 232px;
@@ -1506,7 +1419,6 @@
   }
 }
 
-/* update ready: a small blue round button by the window controls */
 .update-btn {
   flex: none;
   display: inline-grid;
@@ -1534,14 +1446,12 @@
 @media (prefers-reduced-motion: reduce) {
   .update-btn { animation: none; transition: none; }
 }
-/* folded sidebar: it sits before the show-sidebar button in the header */
 .head .update-btn { margin: 0 var(--s-4) 0 0; }
 .update-wrap {
   flex: none;
   display: inline-flex;
   align-items: center;
 }
-/* downloading: a quiet button whose ring fills with the download; solid blue once it's in */
 .update-btn {
   position: relative;
 }
@@ -1591,16 +1501,13 @@
 .keysheet-head .btn.sm:hover {
   color: var(--ink);
 }
-/* in the sidebar it sits at the right end of the 설정 row */
 .app .sidebar .sb-foot { gap: var(--s-4); }
 .app .sidebar .sb-foot .update-wrap,
 .app .sidebar .sb-foot > .update-btn { margin: 0 var(--s-6) 0 0; }
 .app .sidebar .sb-foot .update-btn { margin: 0; }
-/* at the row's end the ring keeps the edge and its percent reads before it */
 .app .sidebar .sb-foot .update-wrap { flex-direction: row-reverse; }
 .app .sidebar .sb-foot .update-pct { margin: 0; }
 
-/* /feedback: the words, whether the log goes along, and exactly what is sent */
 .fb-sheet {
   width: min(560px, calc(100vw - 32px));
 }
@@ -1675,7 +1582,6 @@
 .status-line .st-host.away {
   color: var(--warn);
 }
-/* the run location under the composer: which Mac new work goes to */
 .status-line .st-comp {
   gap: var(--s-6);
 }
@@ -1691,7 +1597,6 @@
   color: var(--warn);
 }
 
-/* ⌘Q's hint, as Chrome's: in the middle of the window while the key is down, gone a second after */
 .quit-hint {
   position: fixed;
   top: 50%;
@@ -1716,9 +1621,6 @@
   transition: opacity var(--dur-fast) var(--ease);
 }
 
-/* a job's browser floating in a corner (picture-in-picture): a small window of its own, a quiet
-   title row (live dot, the job, the site, 크게 보기, ×) over the page set inside a thin frame.
-   Placed by one transform (BrowserPip.tsx moves it), so drags and throws are one motion. */
 .pip {
   --pip-frame: var(--card);
   position: fixed;
@@ -1771,7 +1673,6 @@
   height: 34px;
   padding: 0 2px 0 9px;
 }
-/* live: a calm accent dot that breathes, not a recording-red light */
 .pip-live {
   position: relative;
   width: 6px;
@@ -1833,7 +1734,6 @@
 .pip:hover .pip-btn { opacity: 1; }
 .pip-btn:hover { background: color-mix(in srgb, var(--ink) 7%, transparent); color: var(--ink); }
 .pip-btn:active { transform: scale(0.92); }
-/* the page, set in the frame with its own hairline so a white page never melts into a white app */
 .pip-screen {
   position: relative;
   aspect-ratio: 16 / 10;
@@ -1883,7 +1783,6 @@
   .pip-live::after { animation: none; }
 }
 
-/* Ondra is in beta until 1.0: a quiet mark beside the app's name, 설정 and each version */
 .beta-chip {
   flex: none;
   display: inline-block;
@@ -1897,11 +1796,6 @@
   color: var(--ink-3);
 }
 
-/* ───────────── Mac bar: this Mac and the added ones at the foot of the sidebar (⌃1…⌃9) ─────────────
-   Quiet until used: each Mac is a small grey dot (or its emoji or icon); the one new work runs on
-   opens into a pill in its own color with its name. Not connected: a hollow ring (on an icon's
-   corner), and a grey pill when it is the one shown.
-   --mh / --mc (hue, chroma) are set per Mac inline. */
 .mbar-mac,
 .ml-pop,
 .ml-swatches button {
@@ -1916,13 +1810,11 @@
   }
 }
 
-/* the window, washed in the Mac in use's color when asked (Settings: 창에 색 입히기) */
 .app {
   background: var(--mac-wash, linear-gradient(transparent, transparent)), var(--canvas);
   transition: background 0.4s var(--ease);
 }
 
-/* the work area takes the Mac's colors too, blended over it so text and pictures keep theirs */
 .app > .main {
   position: relative;
 }
@@ -1950,7 +1842,6 @@
   align-items: center;
   gap: 2px;
   min-height: 40px;
-  /* the first mark sits under the settings row's icon */
   padding: 0 var(--s-8) var(--s-8) 12px;
 }
 .app .sidebar .mbar-mac {
@@ -1970,7 +1861,6 @@
     color 0.18s var(--ease),
     padding 0.18s var(--ease);
 }
-/* a question waits on a device not shown: its dot on the mark's corner */
 .app .sidebar .mbar-mac .space-alert {
   top: 2px;
   right: 2px;
@@ -1998,8 +1888,6 @@
 }
 .app .sidebar .mbar-emoji {
   flex: none;
-  /* a box the whole glyph fits in: WebKit draws a filtered element only inside its box, so with
-     line-height 1 a tall emoji (🖥️'s stand) lost its foot while the hover fade ran */
   display: inline-block;
   font-size: 15px;
   line-height: 1.35;
@@ -2020,7 +1908,6 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-/* the device shown (its workspaces and work): a pill in its color, with its name */
 .app .sidebar .mbar-mac.on {
   padding: 0 11px 0 9px;
   background: color-mix(in oklab, var(--tint) 16%, transparent);
@@ -2038,9 +1925,6 @@
   filter: none;
   opacity: 1;
 }
-/* another device's link: filled when connected, a ring when not, in its color: green connected,
-   amber trying (it pulses), red not connected, grey disconnected here on purpose. A dot mark is
-   colored itself; an icon or emoji gets the dot on its corner. The tooltip says it in words. */
 .app .sidebar .mbar-mac[data-link="ok"] {
   --link: var(--ok-ink);
 }
@@ -2088,7 +1972,6 @@
     opacity: 0.35;
   }
 }
-/* a device being dragged to another place: it dims, a line shows where it lands */
 :root.mbar-dragging,
 :root.mbar-dragging * {
   cursor: grabbing !important;
@@ -2112,19 +1995,14 @@
 .app .sidebar .mbar-mac.drop-after::before {
   right: -2px;
 }
-/* the device shown but not connected: its pill goes grey, not its color (its name says which) */
 .app .sidebar .mbar-mac.on.away {
   background: var(--hover);
   color: var(--ink-3);
 }
-/* a device with no workspaces here yet: its mark fades, not its link */
 .app .sidebar .mbar-mac.off:not(.on) :is(.mbar-ic, .mbar-emoji) {
   opacity: 0.3;
 }
 
-/* ── the cards that change one Mac: name, emoji or icon, color ── */
-/* .pop.pop: over the dark theme's `:root[data-theme="dark"] .pop` padding, which left the
-   emoji grid against the edge with its last column cut */
 .ml-pop.pop.pop {
   position: fixed;
   padding: var(--s-10);
@@ -2151,7 +2029,6 @@
   line-height: 1;
 }
 
-/* name */
 .ml-name-pop {
   display: flex;
   align-items: center;
@@ -2174,7 +2051,6 @@
   outline: none;
 }
 
-/* emoji or icon */
 .ml-icon-pop {
   width: 344px;
   display: grid;
@@ -2242,9 +2118,6 @@
   box-shadow: inset 0 0 0 1.5px color-mix(in oklab, var(--tint) 55%, transparent);
 }
 
-/* color: a dotted field to drag up to three dots over (direction = hue, distance from the middle =
-   how much color), the window's mode on it; presets; then a wave for how strongly the window takes
-   the color and a dial for its grain */
 .ml-color-pop {
   width: 312px;
   display: grid;
@@ -2277,7 +2150,6 @@
     --fl: 0.55;
   }
 }
-/* where the dots go: anywhere on the field, a dot's width in from its edge */
 .ml-pop .ml-area {
   position: absolute;
   inset: 21px;
@@ -2332,7 +2204,6 @@
 .ml-pop .ml-modes button.on {
   background: color-mix(in oklab, var(--ink) 10%, transparent);
   color: var(--ink);
-  /* inside the button: an outer ring stuck 2px past the field's edge on the first one only */
   box-shadow: inset 0 0 0 2px var(--accent);
 }
 .ml-pop .ml-count {
@@ -2422,7 +2293,6 @@
 .ml-pop .ml-reset:disabled {
   opacity: 0.35;
 }
-/* the wave: drawn up to the knob, the rest a plain track */
 .ml-pop .ml-wave {
   --x: calc(10px + var(--v) * (100% - 20px));
   position: relative;
@@ -2465,7 +2335,6 @@
 .ml-pop .ml-dial:focus-visible .ml-dial-face {
   box-shadow: 0 0 0 2px var(--accent-line), 0 1px 4px rgb(0 0 0 / 0.3);
 }
-/* the dial: dots around, a notch where it is turned to */
 .ml-pop .ml-dial {
   position: relative;
   flex: none;
@@ -2509,11 +2378,8 @@
 }
 
 
-/* every emoji, with search and categories */
 .ep {
   display: grid;
-  /* the card's width, not the search row's: the field's own width (20 characters) and the clear
-     button that comes with the first letter ran past the card */
   grid-template-columns: minmax(0, 1fr);
   gap: var(--s-6);
 }
@@ -2550,7 +2416,6 @@
 }
 .ep-list {
   height: 268px;
-  /* room for a hovered cell's scale at the edges */
   padding: 3px;
   overflow-y: auto;
   scrollbar-width: thin;
@@ -2638,14 +2503,12 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-/* a routine's run: a small repeat mark before its name */
 .app .sidebar .sb-rt {
   flex: none;
   color: var(--ink-4);
   margin-right: calc(-1 * var(--s-2, 2px));
 }
 
-/* the tip every `title` shows as (ui/tooltip.ts): the web view draws none of its own */
 .app-tip {
   position: fixed;
   z-index: 10000;
@@ -2676,7 +2539,6 @@
   }
 }
 
-/* a project row being dragged to another place: it dims, a line shows where it lands */
 .app .sidebar .sb-proj.dragging {
   opacity: 0.5;
 }

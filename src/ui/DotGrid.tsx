@@ -1,11 +1,6 @@
-// The canvas's dot grid, drawn rather than tiled. A CSS background tile of 20 × zoom px gets rounded
-// to whole pixels, differently at each zoom, so the dots jumped about while zooming; here each dot
-// sits at its exact place. When dots get too close (zoomed far out) every other one drops, as in
-// design tools, so the grid stays quiet and cheap.
 import { createEffect, onCleanup, onMount } from "solid-js";
 
 const STEP = 20;
-/** closer than this on screen and the grid thins out */
 const MIN_GAP = 11;
 const R = 1;
 
@@ -51,7 +46,6 @@ export function DotGrid(props: { pan: { x: number; y: number }; zoom: number; on
   onMount(() => {
     const ro = new ResizeObserver(measure);
     ro.observe(el);
-    // the theme changes the dot colour
     const mo = new MutationObserver(measure);
     mo.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme", "class", "style"] });
     const mq = window.matchMedia("(prefers-color-scheme: dark)");

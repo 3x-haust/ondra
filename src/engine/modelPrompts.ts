@@ -1,21 +1,5 @@
-// The job and subagent prompts are one text for every model, with a few sentences swapped and a
-// short note added per model, the way oh-my-openagent / Senpi keep a preset per model family
-// (code-yeongyu/senpi, packages/coding-agent/src/core/extensions/builtin/prompt-preset: each
-// note below carries the habit its preset corrects, in its words where they transfer).
-// Ondra's own jobs (Nov 5–15: 82 GPT-6 Astra, 40 Claude Opus 5.5 under one prompt) gave the swaps:
-// - GPT-6 errs toward too much: harnesses, helper apps and checker scripts built to verify, the
-//   same check run again, subagents writing tests, tests on prose and mockups ($15 a job on
-//   average against Opus's $4.9). Its sentences say less, and how to stop.
-// - Claude errs on mechanics: evidence refs written as summaries (56 bounced by the finishing
-//   gate), English lines between tool calls, bare `sleep N` calls, SKILL.md not read, a plan
-//   check or review that applied but never started. Those are spelled out for it, and for the
-//   families Senpi prompts the same way (GLM, Kimi, DeepSeek, Grok, Gemini).
-// gpt-oss, MiniMax and unknown models keep the shared text: gpt-oss is a small model that needs
-// the shared push to check, and Senpi has no preset for MiniMax.
-
 type Layer = { swaps?: [string, string][]; note?: string };
 
-/** [shared sentence, this layer's sentence]: each shared one occurs once in TASK_SYSTEM or SUB_SYSTEM (modelPrompts test). */
 const CHECK_LESS: [string, string][] = [
   [
     `Add a focused failing regression test when the test
@@ -84,7 +68,6 @@ or searched (another job is reached with job_read);`,
 ];
 
 export const LAYERS: Record<string, Layer> = {
-  // ── GPT
   "gpt-6": {
     swaps: CHECK_LESS,
     note: `A plan, a hypothesis, a status report or an offer to continue never stands
@@ -106,7 +89,6 @@ or inline python. Start working without an upfront plan speech or restating
 the goal, keep ordinary lookups to one broad search wave, and build exactly
 and only what was asked.`,
   },
-  // ── Claude
   claude: {
     swaps: [
       [
@@ -161,7 +143,6 @@ item: state the scope you applied. Look a fact up instead of reasoning past it.
 Start the subagents of a fan-out in the same turn. A new look follows the
 project or the brief, never a default cream/serif/terracotta style.`,
   },
-  // ── others Senpi tunes
   glm: {
     note: `A cheap tool call beats a long internal debate. Work in short act → look →
 check loops, so an early mistake shows before later steps build on it.`,
@@ -200,7 +181,6 @@ is asked before coding; zero type errors is not done.`,
   },
 };
 
-/** The layers a model gets, in order (most specific id first within a family). */
 export function layersOf(model?: string): string[] {
   const id = (model ?? "").split("/").pop()!.toLowerCase().replace(/[\s._:]+/g, "-");
   if (!id || id.includes("oss")) return [];
@@ -225,7 +205,6 @@ export function layersOf(model?: string): string[] {
   return [];
 }
 
-/** A role prompt (TASK_SYSTEM or SUB_SYSTEM) as the job's model gets it. */
 export function forModel(prompt: string, model?: string): string {
   const layers = layersOf(model).map((k) => LAYERS[k]);
   const swapped = layers.flatMap((l) => l.swaps ?? []).reduce((p, [from, to]) => p.replace(from, () => to), prompt);

@@ -1,10 +1,7 @@
-// Maps: matching region names (시도, countries) in whatever form the agent writes,
-// the Korea tile grid, seeded dot-density sampling and flow-arc geometry.
 import { geoBounds, geoContains } from "d3-geo";
 import { rng } from "./text";
 import { WORLD_NAMES } from "./worldNames";
 
-/** 시도: ISO 3166-2:KR number → [short, full name] */
 export const SIDO: Record<string, [string, string]> = {
   "11": ["서울", "서울특별시"], "26": ["부산", "부산광역시"], "27": ["대구", "대구광역시"], "28": ["인천", "인천광역시"],
   "29": ["광주", "광주광역시"], "30": ["대전", "대전광역시"], "31": ["울산", "울산광역시"], "50": ["세종", "세종특별자치시"],
@@ -18,7 +15,6 @@ const EN: Record<string, string> = {
 };
 const KO_LONG: Record<string, string> = { 충청북: "43", 충청남: "44", 전라북: "45", 전북: "45", 전라남: "46", 경상북: "47", 경상남: "48" };
 
-/** "서울", "서울시", "서울특별시", "Seoul", "KR-11", "11" → "11" */
 export function sidoCode(raw: unknown): string | undefined {
   if (raw == null) return undefined;
   let s = String(raw).trim();
@@ -35,7 +31,6 @@ export function sidoCode(raw: unknown): string | undefined {
   return undefined;
 }
 
-/** a tile grid of the 17 시도 (col, row), roughly where each sits on the map */
 export const SIDO_TILES: Record<string, [number, number]> = {
   "28": [0, 0], "11": [1, 0], "41": [2, 0], "42": [3, 0],
   "44": [0, 1], "50": [1, 1], "43": [2, 1], "47": [3, 1],
@@ -46,7 +41,6 @@ export const SIDO_TILES: Record<string, [number, number]> = {
 
 interface Country { atlas: string; a2: string; a3: string; ko: string }
 let countries: Country[] | undefined;
-// NFKD splits accents off (Côte → Cote); NFC then puts Hangul syllables back together
 const norm = (s: string) => s.toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g, "").normalize("NFC").replace(/[^a-z0-9가-힣]/g, "");
 const ALIAS: Record<string, string> = {
   한국: "KR", 남한: "KR", korea: "KR", republicofkorea: "KR", 조선: "KP", 미합중국: "US", usa: "US", us: "US", america: "US", unitedstates: "US",
@@ -60,7 +54,6 @@ function table(): Country[] {
     return { atlas, a2, a3, ko };
   }));
 }
-/** "KR", "KOR", "대한민국", "한국", "South Korea" → the world-atlas feature name */
 export function countryName(raw: unknown): string | undefined {
   if (raw == null) return undefined;
   const s = String(raw).trim();
@@ -75,10 +68,8 @@ export function countryName(raw: unknown): string | undefined {
   if (alias) return t.find((c) => c.a2 === alias)?.atlas;
   return (t.find((c) => norm(c.atlas) === n || norm(c.ko) === n) ?? t.find((c) => norm(c.ko).replace(/공화국$/, "") === n.replace(/공화국$/, "")))?.atlas;
 }
-/** the Korean name for a world-atlas feature name */
 export const countryKo = (atlas: string) => table().find((c) => c.atlas === atlas)?.ko ?? atlas;
 
-/** [lon, lat] from {lon, lat} / {lng, lat} / [lon, lat] / [lat, lon] when obviously so */
 export function lonLat(p: unknown): [number, number] | undefined {
   if (Array.isArray(p) && p.length >= 2) {
     const [a, b] = p.map(Number);
@@ -94,10 +85,6 @@ export function lonLat(p: unknown): [number, number] | undefined {
   return undefined;
 }
 
-/**
- * `n` points spread inside a GeoJSON feature (rejection sampling in its lon/lat
- * bounds), the same points every time for the same seed.
- */
 export function dotsIn(feature: any, n: number, seed: number): [number, number][] {
   const out: [number, number][] = [];
   if (!feature || n <= 0) return out;
@@ -110,10 +97,6 @@ export function dotsIn(feature: any, n: number, seed: number): [number, number][
   return out;
 }
 
-/**
- * A curved flow arc from a to b (screen space), bending left of the direction of
- * travel, stopping `trim` px short of b so an arrowhead can sit there.
- */
 export function flowArc(a: [number, number], b: [number, number], bend = 0.22, trim = 0): { d: string; mid: [number, number]; end: [number, number]; angle: number } {
   const dx = b[0] - a[0];
   const dy = b[1] - a[1];
@@ -124,28 +107,19 @@ export function flowArc(a: [number, number], b: [number, number], bend = 0.22, t
   return { d: `M${a[0]},${a[1]}Q${c[0]},${c[1]} ${e[0]},${e[1]}`, mid, end: e, angle };
 }
 
-/** nice legend steps for a value range: [min, max] split into `k` equal bins */
 export function bins(min: number, max: number, k = 5): number[] {
   if (!(max > min)) return [min, max];
   return Array.from({ length: k + 1 }, (_, i) => min + ((max - min) * i) / k);
 }
 
 export interface Classes {
-  /** linear: continuous min→max; quantile: equal-count classes; diverging: around 0 */
   kind: "linear" | "quantile" | "diverging";
   min: number;
   max: number;
-  /** class edges, min … max (quantile only) */
   breaks: number[];
-  /** 0..1 position on the sequential ramp (−1..1 when diverging) */
   t: (v: number) => number;
 }
 
-/**
- * How map values become colours. Data that crosses 0 diverges around it. Skewed
- * positive data (max/min over 5, or a long right tail) gets 5–7 quantile classes,
- * so a single big region doesn't paint every other one the same colour.
- */
 export function classify(vs: number[]): Classes {
   const xs = vs.filter(Number.isFinite).sort((a, b) => a - b);
   const min = xs[0] ?? 0;

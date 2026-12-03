@@ -1,4 +1,3 @@
-// A picture, big. ← → moves between the pictures it was opened with, Esc closes.
 import { revealLabel } from "../lib/native";
 import { createSignal, onCleanup, onMount, Show } from "solid-js";
 import { revealOn, srcOf, type Where } from "../engine/far";
@@ -9,11 +8,9 @@ import { t } from "../i18n";
 
 const [shown, setShown] = createSignal<{ list: string[]; i: number; host?: Where } | null>(null);
 
-// a drawn picture (cleaned SVG markup from an answer), shown big on its own
 const [drawn, setDrawn] = createSignal<string | null>(null);
 export const openDrawing = (markup: string) => setDrawn(markup);
 
-// a board (an answer's drawn explanation), big; a 3D part asked about goes to the composer it came from
 const [board, setBoard] = createSignal<{ src: string; ask?: (text: string) => void } | null>(null);
 export const openBoard = (src: string, ask?: (text: string) => void) => setBoard({ src, ask });
 
@@ -28,7 +25,6 @@ function BigBoard(props: { src: string; ask?: (text: string) => void }) {
   return <div class="lb-board" ref={host} onClick={(e) => e.stopPropagation()} />;
 }
 
-/** `host`: the pictures are another device's (a job running there) */
 export function openImage(path: string, list: string[] = [path], host?: Where) {
   const l = list.includes(path) ? list : [path, ...list];
   setShown({ list: l, i: l.indexOf(path), host });

@@ -37,10 +37,10 @@ describe("this device's 루틴 for a connected device's Settings", () => {
 
   it("refuses what the page here wouldn't make", () => {
     const add = (patch: unknown, alarm = false) => () => routineChange({ add: { space: "home", alarm, patch } }, "ko");
-    expect(add({ prompt: "x", when: { kind: "event", event: "ci" } })).toThrow(); // no project
+    expect(add({ prompt: "x", when: { kind: "event", event: "ci" } })).toThrow();
     expect(add({ prompt: "x", when: { kind: "every", minutes: 5 } })).toThrow();
     expect(add({ prompt: "x", when: { kind: "daily", time: "25:00" } })).toThrow();
-    expect(add({ prompt: "x", when: { kind: "event", event: "ci" }, project: "p-app" }, true)).toThrow(); // an alarm on GitHub
+    expect(add({ prompt: "x", when: { kind: "event", event: "ci" }, project: "p-app" }, true)).toThrow();
     expect(add({ prompt: "x", when: { kind: "daily", time: "09:00" }, project: "nowhere" })).toThrow();
     expect(add({ prompt: " ", when: { kind: "daily", time: "09:00" } })).toThrow();
     expect(() => routineChange({ add: { space: "work", patch: { prompt: "x", when: { kind: "daily", time: "09:00" } } } }, "ko")).toThrow();

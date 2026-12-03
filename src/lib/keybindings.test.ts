@@ -29,7 +29,6 @@ describe("chord text", () => {
     expect(chordText({ code: "", alt: true, meta: true })).toBe("alt+cmd");
     expect(parseChord("alt+cmd")).toEqual({ code: "", alt: true, meta: true });
     expect(chordLabel(chord("alt+cmd"))).toBe("⌥⌘");
-    // it is held, never pressed
     expect(matchesShortcut(press(chord("cmd")), chord("cmd"))).toBe(false);
   });
   it("shows the sheet's own key as ?", () => {
@@ -54,7 +53,6 @@ describe("effective binding", () => {
     expect(binding("sidebar", {})).toBe(shortcuts.sidebar);
     expect(binding("sidebar", { sidebar: "ctrl+cmd+KeyS" })).toEqual(chord("ctrl+cmd+KeyS"));
     expect(binding("sidebar", { sidebar: UNBOUND })).toBeUndefined();
-    // a stored chord that can't be read keeps the default
     expect(binding("sidebar", { sidebar: "nonsense" })).toBe(shortcuts.sidebar);
     expect(binding("noSuchId", {})).toBeUndefined();
   });
@@ -65,7 +63,6 @@ describe("effective binding", () => {
     const ctx = { overlay: false, editing: false, local: false };
     setState("settings", { keybindings: { sidebar: "ctrl+cmd+KeyS" } });
     expect(shortcutHint("sidebar")).toBe("⌃⌘S");
-    // `shortcuts.sidebar` stands for the id: code that matches the table follows the user
     expect(matchesShortcut(press(shortcuts.sidebar), shortcuts.sidebar)).toBe(false);
     expect(matchesShortcut(press(chord("ctrl+cmd+KeyS")), shortcuts.sidebar)).toBe(true);
     expect(shortcutLabel(shortcuts.sidebar)).toBe("⌃⌘S");
@@ -85,7 +82,6 @@ describe("effective binding", () => {
     const saved = JSON.parse(JSON.stringify(state.settings));
     setState("settings", { keybindings: undefined });
     expect(shortcutHint("sidebar")).toBe("⌘B");
-    // load merges what was saved over the defaults (store.ts)
     setState("settings", { ...state.settings, ...saved });
     expect(shortcutHint("sidebar")).toBe("⌃⌘S");
     expect(shortcutHint("panel")).toBe("⇧⌘M");
@@ -99,7 +95,6 @@ describe("changing a binding", () => {
     expect(assign({}, "sidebar", null)).toEqual({ sidebar: UNBOUND });
     expect(assign({ sidebar: UNBOUND }, "sidebar", shortcuts.sidebar)).toEqual({});
     expect(assign({}, "noSuchId", shortcuts.sidebar)).toEqual({});
-    // stale ids from an older version are dropped on the next write
     expect(assign({ gone: "cmd+KeyY" }, "sidebar", null)).toEqual({ sidebar: UNBOUND });
   });
 
@@ -107,7 +102,6 @@ describe("changing a binding", () => {
     expect(conflictOf(shortcuts.memory, "sidebar", {})).toBe("memory");
     expect(conflictOf(shortcuts.sidebar, "sidebar", {})).toBeUndefined();
     expect(conflictOf(chord("ctrl+cmd+KeyS"), "panel", { sidebar: "ctrl+cmd+KeyS" })).toBe("sidebar");
-    // an unbound command holds nothing
     expect(conflictOf(shortcuts.memory, "sidebar", { memory: UNBOUND })).toBeUndefined();
     expect(conflictOf(chord("ctrl+alt+cmd+KeyY"), "sidebar", {})).toBeUndefined();
   });
@@ -127,7 +121,6 @@ describe("changing a binding", () => {
     const one = reset(next, "sidebar");
     expect(one).toEqual({ memory: UNBOUND });
     expect(binding("sidebar", one)).toBe(shortcuts.sidebar);
-    // the default it goes back to may now be shared: the list shows both and the user picks
     expect(reset(one, "memory")).toEqual({});
   });
 });
@@ -154,11 +147,9 @@ describe("refused chords", () => {
   it("takes a hold of modifiers alone for the hints, and only there", () => {
     expect(refusal(chord("alt+cmd"), "hints")).toBeUndefined();
     expect(refusal(chord("ctrl"), "hints")).toBeUndefined();
-    // ⇧ alone is held while typing a capital
     expect(refusal(chord("shift"), "hints")).toBe("⌘, ⌃, ⌥ 중 하나와 함께 눌러 주세요");
     expect(refusal(chord("cmd+KeyB"), "hints")).toBe("⌘, ⌃, ⌥만 길게 눌러 주세요");
     expect(refusal(chord("alt+cmd"), "sidebar")).toBe("키를 함께 눌러 주세요");
-    // no press holds the same modifiers alone
     expect(conflictOf(chord("alt+cmd"), "hints", {})).toBeUndefined();
   });
 });
@@ -168,7 +159,6 @@ describe("keys that weren't commands", () => {
     expect(conflictOf(chord("alt+Space"), "sidebar", {})).toBe("capture");
     expect(conflictOf(chord("cmd+KeyQ"), "sidebar", {})).toBe("quit");
     expect(conflictOf(chord("cmd+KeyW"), "sidebar", {})).toBe("closePane");
-    // moved off ⌘W, the menu's Close leaves it free
     expect(conflictOf(chord("cmd+KeyW"), "sidebar", { closePane: "alt+cmd+KeyW" })).toBeUndefined();
     expect(refusal(chord("cmd+KeyQ"), "sidebar")).toBeUndefined();
     expect(refusal(chord("ctrl+alt+Space"), "capture")).toBe("macOS가 쓰는 단축키예요");
@@ -210,7 +200,6 @@ describe("on Windows", () => {
     for (const id of ids) {
       if (id === "hints") continue;
       const s = binding(id)!;
-      // asked as another command, so a default isn't let through as its own
       const why = refusal(s, id === "sidebar" ? "search" : "sidebar");
       expect([id, why]).not.toEqual([id, "Windows가 쓰는 단축키예요"]);
       expect([id, why]).not.toEqual([id, "글을 고칠 때 쓰는 단축키예요"]);
@@ -238,7 +227,6 @@ describe("on Windows", () => {
     expect(refusal(chord("ctrl+KeyC"), "sidebar")).toBe("글을 고칠 때 쓰는 단축키예요");
     expect(refusal(chord("ctrl+ArrowLeft"), "sidebar")).toBe("글을 고칠 때 쓰는 단축키예요");
     expect(refusal(chord("KeyD"))).toBe("Ctrl, Alt 중 하나와 함께 눌러 주세요");
-    // ⌘H is macOS's; nothing keeps Ctrl+H on Windows
     expect(refusal(chord("ctrl+KeyH"), "sidebar")).toBeUndefined();
   });
 

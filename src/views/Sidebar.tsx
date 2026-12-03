@@ -1,5 +1,3 @@
-// The left side: main on top, then one quiet row per job with a
-// static status glyph (DESIGN.md §8). The git-style flow lives in the right panel.
 import { routineOf } from "../engine/routines";
 import { messagesIn } from "../state/shared";
 import { version as appVersion } from "../../package.json";
@@ -31,11 +29,9 @@ import { Fold } from "../ui/Fold";
 import { archiveTask, togglePin } from "../engine/tasks";
 import { t as tr } from "../i18n";
 
-// what a job needs from you (bucket) and 내 차례 (needsYou) live in state/needs.ts, where tests reach them
 export { bucket, needsYou } from "../state/needs";
 import { bucket, needsYou, type Bucket } from "../state/needs";
 
-/** Jobs of a space, most urgent first (the order ⌘⇧[ ] walks). */
 function forkOrder(space: string): Task[] {
   const order: Bucket[] = ["you", "failed", "review", "work", "done"];
   return tasksShown(space as Task["space"])
@@ -52,7 +48,6 @@ const openId = () => {
   const v = view();
   return v.name === "task" ? v.id : undefined;
 };
-/** the open job's own top (a subagent's job) */
 const openTop = () => {
   let t = openId() ? taskById(openId()!) : undefined;
   while (t?.parentId) t = taskById(t.parentId);
@@ -60,13 +55,9 @@ const openTop = () => {
 };
 const openRoot = () => {
   let t = openTop() ? taskById(openTop()!) : undefined;
-  // a follow-up shows under the job it carries on
   return t && lineHead(t).id;
 };
 
-/** The follow-ups that carry each job on (by the job's id), kept as jobs come and go: the
- *  sidebar walks every row's line each second, and a scan of all jobs per row per step made
- *  that O(jobs²) of store reads on the clock alone. */
 const followers = createRoot(() =>
   createMemo(() => {
     const m = new Map<string, Task[]>();
@@ -80,7 +71,6 @@ const followers = createRoot(() =>
     return m;
   }),
 );
-/** every job down a job's line of follow-ups, oldest first */
 function followUps(t: Task): Task[] {
   const by = followers();
   if (!by.has(t.id)) return [];
@@ -100,20 +90,14 @@ function followUps(t: Task): Task[] {
   }
   return out.sort((a, b) => a.createdAt - b.createdAt);
 }
-/** still going: working, waiting on you, queued or paused */
 const going = (t: Task) => t.status === "running" || t.status === "waiting" || t.status === "queued" || t.status === "paused";
-/** a job and its follow-ups: the line sorts, folds away and counts as one */
 const lineOf = (t: Task) => [t, ...followUps(t)];
 
-/** A job's line ends when it was merged, thrown away, or had nothing to merge. */
-/** how long a finished job stays in the list */
 const DONE_FOR = 10 * 60_000;
 const ended = (t: Task) => (t.status === "done" && t.worktree?.state !== "open") || discarded(t);
 
 
 export type GlyphKind = "failed" | "waiting" | "inreview" | "running" | "paused" | "queued" | "done" | "discarded";
-/** The status glyph's shape (st-icon classes): what the row needs, not only its own status.
- *  One look everywhere a task's state shows: sidebar, ⌘K, 내 차례, header, board, canvas, flow. */
 export function glyphOf(x: Task): GlyphKind {
   const b = bucket(x);
   if (discarded(x)) return "discarded";
@@ -124,8 +108,6 @@ export function glyphOf(x: Task): GlyphKind {
   if (x.status === "paused" || x.status === "queued") return x.status;
   return "done";
 }
-/** A state's mark, read by shape as well as colour: done ✓, review ring + dot, paused ring + ‖,
- *  discarded a muted trash, queued a dashed ring, running a pie. For places with no one task. */
 export function GlyphMark(props: { g: GlyphKind; class?: string }) {
   return (
     <span class={`sb-glyph st-icon sm ${props.g} ${props.class ?? ""}`} aria-hidden="true">
@@ -142,8 +124,6 @@ export function Glyph(props: { t: Task; class?: string }) {
   return <GlyphMark g={glyphOf(props.t)} class={props.class} />;
 }
 
-/** What a task's row says on the right, and in which tone: its state when it needs something
- *  (응답 필요, 병합 필요, 실패 ...), else how long it has run or when it finished. Sidebar and ⌘K. */
 export function stateMeta(x: Task, kid = false): { text: string; tone: "bad" | "ask" | "review" | "idle" | "live" | "done" } {
   const b = bucket(x);
   if (discarded(x)) return { text: tr("버림"), tone: "idle" };
@@ -153,33 +133,24 @@ export function stateMeta(x: Task, kid = false): { text: string; tone: "bad" | "
   if (x.status === "queued") return { text: tr("대기"), tone: "idle" };
   if (x.status === "paused") return { text: tr("일시정지"), tone: "idle" };
   if (x.status === "running") return { text: x.startedAt ? (soon() - x.startedAt < 60_000 ? tr("방금") : compact(soon() - x.startedAt)) : "", tone: "live" };
-  // its branch is in a pull request, still open on GitHub: which one
   const pr = x.status === "done" && x.worktree?.state === "open" ? /\/pull\/(\d+)/.exec(x.worktree.pr ?? "")?.[1] : undefined;
   if (pr) return { text: `PR #${pr}`, tone: "done" };
-  // merged: when it was merged (older tasks without mergedAt: when it finished)
   return { text: ago(endTime(x)), tone: "done" };
 }
 
-// ───────────── one row per job (T3-style thread list)
 function Row(props: { t: Task; kid?: boolean; follow?: boolean; index: number }) {
   const t = () => props.t;
   const kids = () => [...kidsOf(t().id)].sort((a, b) => a.createdAt - b.createdAt);
   const ups = () => (props.kid || props.follow ? [] : followUps(t()));
-  // what folds under the row: its follow-ups and its subagents, opened and closed together
   const nested = () => kids().length + ups().length;
-  // opened or closed by hand: kept (per machine, as the sections are) until the job goes
   const open = () => fold(`t:${t().id}`);
   const setOpen = (v: boolean) => setFold(`t:${t().id}`, v);
-  // open by itself while something under it is going on, needs you, or is open. Opening the job
-  // itself leaves its subagents as they were; one of them open in the center opens the row, so it shows.
   const holdsOpen = () => openId() !== t().id && (openTop() === t().id || (ups().length > 0 && openRoot() === t().id));
   const showKids = () =>
     open() ??
     (holdsOpen() ||
       kids().some((k) => k.status === "waiting" || k.status === "failed") ||
       ups().some((f) => !ended(f) || needsYou(f)));
-  // folded, a line whose newest follow-up is still going stands for that one: its state shows on
-  // the row and a click goes there (opened, each row is its own job again)
   const liveUp = () => [...ups()].reverse().find(going);
   const face = () => (!showKids() && !going(t()) && liveUp()) || t();
   const foldTip = () => {
@@ -191,7 +162,6 @@ function Row(props: { t: Task; kid?: boolean; follow?: boolean; index: number })
   const b = () => bucket(t());
   const tone = () => stateMeta(face(), props.kid).tone;
   const meta = () => stateMeta(face(), props.kid).text;
-  // a task in review says so; its size is in the tooltip
   const tip = () => {
     const d = changes(t());
     if (face() !== t()) return `${t().title} → ${face().title}`;
@@ -204,7 +174,6 @@ function Row(props: { t: Task; kid?: boolean; follow?: boolean; index: number })
         classList={{ [`tone-${tone()}`]: true, menu: ctxFor() === `task:${t().id}`, on: openId() === t().id || openId() === face().id, kid: props.kid, follow: props.follow, shut: ups().length > 0 && !showKids(), hot: hoverTask() === t().id, past: ended(t()) }}
         style={{ "--i": props.index }}
         data-task={t().id}
-        // ⌥ or ⌘ opens it in a pane to the right; dragged, it goes where it is dropped
         onClick={(e) => (e.altKey || primaryKey(e) ? void openInSplit(face().id) : openTask(face().id))}
         onPointerDown={(e) => startTaskDrag(e, t().id)}
         {...hoverOn(() => (props.kid ? t().parentId! : t().id))}
@@ -214,7 +183,6 @@ function Row(props: { t: Task; kid?: boolean; follow?: boolean; index: number })
         }}
         title={tip()}
       >
-        {/* done shows on the job's own row only: a subagent or follow-up under it that finished keeps a blank slot */}
         <Show when={!((props.kid || props.follow) && glyphOf(face()) === "done")} fallback={<span class="sb-glyph sb-glyph-none" aria-hidden="true" />}>
           <Glyph t={face()} />
         </Show>
@@ -236,7 +204,6 @@ function Row(props: { t: Task; kid?: boolean; follow?: boolean; index: number })
             <Icon name="chevron" size={12} class="sb-kids-chev" />
           </span>
         </Show>
-        {/* the time and the hover actions share one slot: hovering swaps them, the title keeps its width */}
         <span class="sb-trail" classList={{ acts: !props.kid }}>
           <span class="sb-meta">
             <Show when={t().pinned && !props.kid}><Icon name="pin" size={12} class="sb-pin" fill /></Show>
@@ -268,14 +235,11 @@ function Row(props: { t: Task; kid?: boolean; follow?: boolean; index: number })
   );
 }
 
-/** a project's menu: open, start a task there, rename, show the folder, remove it from the list */
 function projectMenu(id: string): MenuEntry[] {
   const p = projectsShown(state.space).find((x) => x.id === id);
   if (!p) return [];
   const n = tasksShown(p.space).filter((t) => t.project === p.id && !t.parentId && !t.answer).length;
   const far = splitProjectId(p.id);
-  // another device's project: it is that device's, shown here as it is there (it goes when it goes there);
-  // it can be kept off the list here (Settings › 연결 brings it back)
   if (far)
     return [
       { id: "open", label: tr("열기"), icon: "arrow", run: () => goMain(p.id) },
@@ -290,7 +254,6 @@ function projectMenu(id: string): MenuEntry[] {
           toast(tr("{name} 프로젝트를 숨겼어요", { name: p.name }), "info", { label: tr("다시 보이기"), run: () => showHostProject(far.host, far.id) });
         },
       },
-      // its folder is there: Finder opens on that device's screen
       { id: "finder", label: tr("그 기기에서 위치 보기"), icon: "folder", run: () => void revealOn(far.host, p.folder) },
     ];
   return [
@@ -322,7 +285,6 @@ function projectMenu(id: string): MenuEntry[] {
 }
 const [renamingProject, setRenamingProject] = createSignal<string | null>(null);
 
-// a project row dragged up or down goes there (pointer events: the webview keeps HTML drag-and-drop for files)
 const [dragProj, setDragProj] = createSignal<{ id: string; to: number } | null>(null);
 let dragFrom: { id: string; y: number; pointer: number } | undefined;
 let justDragged = false;
@@ -349,12 +311,10 @@ function projUp() {
   dragFrom = undefined;
   setDragProj(null);
   if (!d) return;
-  // the click that ends a drag doesn't open the project
   justDragged = true;
   setTimeout(() => (justDragged = false), 0);
   moveProject(state.space, d.id, d.to);
 }
-/** where the dragged project would land: the line above this row, or below the last */
 function dropAt(id: string): "above" | "below" | undefined {
   const d = dragProj();
   if (!d || d.id === id) return undefined;
@@ -364,7 +324,6 @@ function dropAt(id: string): "above" | "below" | undefined {
   return undefined;
 }
 
-/** 내 차례: the tasks waiting on you, in a popover beside the row (§9.8) */
 const [needsMenu, setNeedsMenu] = createSignal<{ x: number; y: number; keyboard?: boolean } | null>(null);
 function NeedsMenu() {
   let el!: HTMLDivElement;
@@ -405,12 +364,10 @@ function NeedsMenu() {
           <For each={list()}>
             {(t) => (
               <button role="menuitem" onClick={() => (openTask(t.id), close())}>
-                {/* a job whose subagent failed shows the failure: red glyph, 실패 */}
                 <Show when={bucket(t) === "failed" && t.status !== "failed"} fallback={<Glyph t={t} />}>
                   <span class="sb-glyph st-icon sm failed" aria-hidden="true"><i /></span>
                 </Show>
                 <span class="row-title">{t.title}</span>
-                {/* the state word in its tone, as on the sidebar row; the project in its own right-aligned column */}
                 <span class={`needs-word tone-${bucket(t) === "failed" ? "bad" : bucket(t) === "you" ? "ask" : "review"}`}>{bucket(t) === "failed" ? tr("실패") : bucket(t) === "you" ? tr("응답 필요") : tr("병합 필요")}</span>
                 <span class="needs-where">{where(t) ?? tr("프로젝트 없음")}</span>
               </button>
@@ -424,10 +381,8 @@ function NeedsMenu() {
 
 const [renaming, setRenaming] = createSignal<string | null>(null);
 export { renaming, setRenaming };
-// the shared task menu's 이름 바꾸기 edits the title in the task's header
 onRename((id) => setRenaming(id));
 
-/** The sidebar from the keyboard: ↑↓ move between rows, F2 renames a job, ⇧F10 or the menu key opens its menu (Enter opens it, as a button). */
 function rowKeys(e: KeyboardEvent) {
   const row = (e.target as HTMLElement).closest<HTMLElement>(".sb-row");
   if (!row || e.isComposing || e.metaKey || e.ctrlKey || e.altKey) return;
@@ -452,11 +407,8 @@ function rowKeys(e: KeyboardEvent) {
   }
 }
 
-// what's folded in the sidebar (sections, and each project's jobs), per workspace: the way it was left,
-// on every device that shows that workspace (state/shared.ts)
 const fold = (k: string): boolean | undefined => peek(inSpace(state.space, `fold/${k}`)) as boolean | undefined;
 const setFold = (k: string, v: boolean) => put(inSpace(state.space, `fold/${k}`), v);
-// folds kept by an older version (on this device only) carry over once
 try {
   const old = JSON.parse(localStorage.getItem("ondra.sidebar.fold") ?? "null") as Record<string, boolean> | null;
   if (old) {
@@ -467,10 +419,8 @@ try {
     localStorage.removeItem("ondra.sidebar.fold");
   }
 } catch {
-  /* storage is a convenience */
 }
 
-/** A section title you can click to fold what's under it. */
 function Head(props: { id: string; label: string; count?: number; on?: boolean; children?: any }) {
   const shut = () => !!fold(props.id);
   return (
@@ -486,8 +436,6 @@ function Head(props: { id: string; label: string; count?: number; on?: boolean; 
   );
 }
 
-/** finished tasks folded away under their group; the count covers every row in the fold
- *  ("완료 2 · 버림 1" when some were thrown away); the open one shows in place, so its fold opens */
 function DoneFold(props: { id: string; tasks: Task[] }) {
   const has = () => props.tasks.some((t) => t.id === openRoot());
   const open = () => fold(`d:${props.id}`) ?? has();
@@ -507,15 +455,8 @@ function DoneFold(props: { id: string; tasks: Task[] }) {
   );
 }
 
-/**
- * A list of jobs as the sidebar shows it: a job with its follow-ups under it, pinned first, then by
- * the newest of its line; one finished a while ago folds away (its group's "완료 n개"), archived
- * ones apart. The sidebar's (the user's jobs) and the agent's 작업 (its own) are both this.
- */
 function jobList(all: () => readonly Task[], inList: (t: Task) => boolean) {
-  // every job in the list, follow-ups too (counts go by these)
   const every = createMemo(() => all().filter(inList));
-  // the rows: a job with its follow-ups under it, placed by the newest of its line
   const latest = (t: Task) => Math.max(...lineOf(t).map((x) => x.startedAt ?? x.createdAt));
   const pinned = (t: Task) => lineOf(t).some((x) => x.pinned);
   const roots = createMemo(() =>
@@ -523,7 +464,6 @@ function jobList(all: () => readonly Task[], inList: (t: Task) => boolean) {
       .filter((t) => !carriedOn(t))
       .sort((a, b) => Number(pinned(b)) - Number(pinned(a)) || latest(b) - latest(a)),
   );
-  // one row per archived line: a job that follows an archived one is under it (bringing it back brings the line)
   const underArchived = (t: Task) =>
     [t.follows, t.group].some((id) => {
       const p = id && id !== t.id ? taskById(id) : undefined;
@@ -531,21 +471,13 @@ function jobList(all: () => readonly Task[], inList: (t: Task) => boolean) {
     });
   const inArchive = (t: Task) => !t.parentId && t.archived && inList({ ...t, archived: false }) && !underArchived(t);
   const archived = createMemo(() => all().filter(inArchive).sort((a, b) => (b.finishedAt ?? b.createdAt) - (a.finishedAt ?? a.createdAt)));
-  // finished (and merged) jobs fold away under their group after a few minutes; opening one
-  // doesn't move it back up: it shows where it is, in its group's done fold
-  // a job paused and left for days folds away with them: nothing will pick it up by itself
   const old = (t: Task) => lineOf(t).every((x) => stale(x, soon()) || (!x.pinned && ended(x) && (x.finishedAt ?? x.createdAt) < soon() - DONE_FOR));
-  // worked out once a tick for every row, not again by each project's done fold
   const olds = createMemo(() => new Set(roots().filter(old).map((t) => t.id)));
   const isOld = (t: Task) => olds().has(t.id);
   const shown = createMemo(() => roots().filter((t) => !isOld(t)));
   return { every, roots, archived, isOld, shown };
 }
 
-/**
- * The Discord agent's own jobs (its 작업), shown the way the sidebar shows the user's: by project,
- * what is going first, finished ones folded away under each, then those of no project and the archive.
- */
 export function AgentJobs(props: { space: Task["space"] }) {
   const [showArchived, setShowArchived] = createSignal(false);
   const { roots, archived, isOld, shown } = jobList(() => tasksShown(props.space), agentListed);
@@ -620,24 +552,20 @@ export function Sidebar() {
   const [showArchived, setShowArchived] = createSignal(false);
   const { every, roots, archived, isOld, shown } = jobList(() => tasksShown(state.space), listed);
   const filed = (t: Task) => !!t.project && projectsShown(state.space).some((p) => p.id === t.project);
-  // jobs not filed under a project row (no project, or one not in this space)
   const loose = createMemo(() => shown().filter((t) => !filed(t)));
   const looseDone = createMemo(() => roots().filter((t) => isOld(t) && !filed(t)));
   const needs = createMemo(() => every().filter(needsYou).length);
   const boardLive = () => every().filter((t) => t.status === "running").length;
   const mainBusy = () => messagesIn(state.space).some((m) => !m.project && m.pending);
-  // the agent: on, or something of it here; in a connected device's workspace, that device's (when it sends it)
   const farAgent = () => { const far = splitSpaceId(state.space); return far ? mirror.hosts[far.host]?.agent : undefined; };
   const agentChat = () => messagesIn(state.space).filter((m) => m.project === AGENT_CHAT);
   const agentJobs = () => tasksShown(state.space).filter((x) => x.agent);
   const agentShown = () => !!(splitSpaceId(state.space) ? farAgent()?.on : state.settings.agent?.on) || agentChat().length > 0 || agentJobs().length > 0;
-  // its jobs going now, counted as a project row counts its own (top-level jobs only)
   const agentLive = () => agentJobs().filter((x) => !x.parentId && x.status === "running").length;
   const agentBusy = () => agentChat().some((m) => m.pending) || agentJobs().some((x) => x.status === "running");
   const agentAsks = () => agentDecisions().filter((d) => taskById(d.taskId)?.space === state.space).length;
   const curProject = () => (view().name === "main" ? (view() as { project?: string }).project : undefined);
   const tabs = () => deviceSpaces();
-  // another device's workspace: its projects are that device's own, added there
   const theirs = () => !!spaceById(state.space)?.host;
   const addFolder = async () => {
     const dir = await pickFolder(tr("프로젝트 폴더 선택"));
@@ -659,7 +587,6 @@ export function Sidebar() {
           <Icon name="panelLeft" size={16} />
         </button>
       </div>
-      {/* the workspaces of the device picked in the Mac bar below (each device has its own) */}
       <Show when={tabs().length > 1}>
       <div class="space-seg" style={{ "grid-template-columns": `repeat(${Math.min(3, tabs().length)}, minmax(0, 1fr))` }}>
         <For each={tabs()}>
@@ -676,9 +603,6 @@ export function Sidebar() {
       <div
         class="sb-scroll"
         ref={(el) => {
-          // more rows below the fold: the list fades out at the bottom instead of a clean cut
-          // measured once a frame at most: a row's clock ticking each second is a DOM change too,
-          // and measuring on each one forced a layout every time
           let frame = 0;
           const mark = () =>
             void (frame ||= requestAnimationFrame(() => {
@@ -717,7 +641,6 @@ export function Sidebar() {
           <span class="sb-title">{tr("결과물")}</span>
           <kbd class="sb-kbd">{shortcutHint("results")}</kbd>
         </button>
-        {/* the Discord agent's own place: its talk and work are there, not in main or the projects */}
         <Show when={agentShown()}>
           <button class="sb-row sb-main" classList={{ on: view().name === "agent" }} onClick={() => setView({ name: "agent" })}>
             <Icon name="pet" size={16} class="sb-main-ic" />
@@ -727,8 +650,6 @@ export function Sidebar() {
             </Show>
           </button>
         </Show>
-        {/* tasks anywhere in this space that need a reply or a merge: a row of its own, not under one section */}
-        {/* the row stays when nothing waits (greyed, no count), so nothing below it moves */}
           <button
             class="sb-row sb-main sb-todo"
             classList={{ open: !!needsMenu(), empty: !needs() }}
@@ -772,12 +693,9 @@ export function Sidebar() {
           >
             {(p) => {
               const busy = () => messagesIn(state.space).some((m) => m.project === p.id && m.pending);
-              // top-level tasks only, like every running count (a subagent is part of its task)
               const live = () => tasksShown(p.space).filter((t) => t.project === p.id && !t.parentId && !t.agent && t.status === "running").length;
-              // this project's jobs live under it; open by default while one is going or needs you
               const jobs = createMemo(() => shown().filter((t) => t.project === p.id));
               const done = createMemo(() => roots().filter((t) => isOld(t) && t.project === p.id));
-              // the number and the fold go by what the row holds: its jobs and its done fold
               const all = () => jobs().length + done().length;
               const open = () => fold(`p:${p.id}`) ?? (curProject() === p.id || jobs().some((t) => !ended(t)) || [...jobs(), ...done()].some((t) => t.id === openRoot()));
               return (
@@ -919,19 +837,16 @@ export function Sidebar() {
       <div class="sb-foot">
         <button class="row" data-shortcut="settings" onClick={() => setView({ name: "settings" })}>
           <Icon name="gear" size={16} />
-          {/* Ondra is in beta until 1.0: the mark sits right after the word */}
           <span class="row-title">{tr("설정")}<Show when={isBeta(appVersion)}><span class="beta-chip">{tr("베타")}</span></Show></span>
           <kbd class="sb-kbd">{shortcutHint("settings")}</kbd>
         </button>
         <UpdateButton />
       </div>
-      {/* this Mac, and once another is added, which Mac the current workspace's new work runs on (⌃1…) */}
       <MacBar />
     </aside>
   );
 }
 
-/** Shown in a header while the sidebar is folded away. */
 export function SidebarToggle() {
   const waiting = () => forkOrder(state.space).filter((t) => !t.archived && (bucket(t) === "you" || bucket(t) === "failed")).length;
   return (
@@ -945,7 +860,6 @@ export function SidebarToggle() {
   );
 }
 
-/** For shortcuts: the job ⌘⇧[ / ⌘⇧] lands on, and the next thing that needs you (⌘.). */
 export function stepFork(space: string, dir: 1 | -1): Task | undefined {
   const list = forkOrder(space).filter((t) => bucket(t) !== "done");
   if (!list.length) return undefined;

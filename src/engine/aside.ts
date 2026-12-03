@@ -1,12 +1,3 @@
-// Two ways to talk without disturbing the work (after 3xhaustPi's /btw and Side Chat):
-//  • btw: a quick question about anything in Ondra. It sees a text picture of
-//    every conversation (main chats, every job and sub-job, side chats; the one
-//    on screen in most detail) and may read the full session logs, nothing else.
-//    It answers once and leaves no trace in the conversation. One engine process
-//    per question.
-//  • side chat: a second, separate conversation per place (as btw). It can read files but
-//    never change them, and knows nothing of the main conversation unless told.
-//    Its messages are kept as text; the engine session under it is disposable.
 import { createStore } from "solid-js/store";
 import { projectById, setState, spaceById, state, taskById, uid } from "../state/store";
 import { inChat } from "./captain";
@@ -22,23 +13,14 @@ import { askHost } from "./hosts";
 import { splitSpaceId } from "../state/mirror";
 import { t as tr } from "../i18n";
 
-/** read-only tools, or none for a connection's model without tool calling */
 const readTools = (accountId: string, model: string | undefined) => (canUseTools(accountId, model) ? ["--tools", "read,grep,find,ls"] : ["--no-tools"]);
 
-// ───────────── btw
-
-/** The space a btw / side scope belongs to: "main:<space>[~project]", "task:<id>", "side:<space>". */
 function spaceOfScope(scope: string): SpaceId {
   const [kind, id = ""] = scope.split(/:(.*)/s);
   if (kind === "task") return (taskById(id)?.space ?? state.space) as SpaceId;
   return (id.split("~")[0] || state.space) as SpaceId;
 }
 
-/**
- * Each place keeps its own btws: main (per project) and every job ("main:<space>[~project]",
- * "task:<id>"). Which one each place's card shows (by id), or none; two panes side by side each
- * have theirs.
- */
 const [shown, setShown] = createStore<Record<string, string | null>>({});
 export const btwList = (scope: string) => (state.btws ?? []).filter((b) => b.scope === scope);
 export const btwIndex = (scope: string) => {
@@ -48,7 +30,6 @@ export const btwIndex = (scope: string) => {
 export const btw = (scope: string) => btwList(scope).find((b) => b.id === shown[scope]) ?? null;
 const setBtwAt = (scope: string, i: number) => setShown(scope, btwList(scope)[i]?.id ?? null);
 export const closeBtw = (scope: string) => setShown(scope, null);
-/** "/btw" with nothing after it: the latest one here */
 export function showBtw(scope: string, i = btwList(scope).length - 1) {
   const n = btwList(scope).length;
   if (!n) return false;
@@ -59,7 +40,6 @@ const patch = (id: string, v: Partial<BtwEntry>) => setState("btws", (b) => b.id
 
 const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n)}…` : s);
 
-/** A short text picture of what the user is looking at. */
 function observation(scope: string): string {
   const [kind, id] = scope.split(/:(.*)/s);
   if (kind === "main") {
@@ -68,7 +48,6 @@ function observation(scope: string): string {
       .filter((m) => inChat(m, id) && !m.pending)
       .slice(-16)
       .map((m) => (m.from === "me" ? `user: ${clip(m.text ?? "", 500)}` : `main: ${clip([m.reply, ...(m.routes ?? []).map((r) => (r.kind === "answer" ? r.text : r.kind === "new" ? `[새 일 ${taskById(r.taskId ?? "")?.title ?? ""}]` : ""))].filter(Boolean).join(" "), 700)}`))
-      // main reacting to a job's end may add nothing
       .filter((l) => l !== "main: ");
     const jobs = state.tasks
       .filter((t) => t.space === space && !t.parentId && !t.answer && !t.archived)
@@ -131,15 +110,9 @@ function chatLines(key: string, n: number): string[] {
         ? `user: ${clip(m.text ?? "", 500)}`
         : `main: ${clip([m.reply, ...(m.routes ?? []).map((r) => (r.kind === "answer" ? r.text : r.kind === "new" ? `[새 일 ${taskById(r.taskId ?? "")?.title ?? ""}]` : ""))].filter(Boolean).join(" "), 700)}`,
     )
-    // main reacting to a job's end may add nothing
     .filter((l) => l !== "main: ");
 }
 
-/**
- * Everything else in this space, newest first, cut to a budget: every chat with
- * main, every job and sub-job (title, ask, what the user added, how it ended), its
- * side chat. Spaces are separate workspaces: the other one is never in here.
- */
 function everything(scope: string): string {
   const space = spaceOfScope(scope);
   const here = scope.startsWith("task:") ? scope.slice(5) : "";
@@ -166,19 +139,16 @@ function everything(scope: string): string {
   return out.join("\n\n");
 }
 
-/** This space's logs only (a folder of links), refreshed each time; never the whole sessions folder. */
 async function logsOf(space: SpaceId): Promise<string> {
   return spaceLogs(space, state.tasks.filter((t) => t.space === space).map((t) => t.id)).catch(() => "");
 }
 
-/** This space's account; never another space's (none: NO_ACCOUNT). */
 function accountFor(space: SpaceId) {
   const a = spaceAccount(space);
   if (!a) throw new Error(tr(NO_ACCOUNT));
   return a;
 }
 
-/** What a btw question is sent with: the conversation on screen, everything else, where the full logs are. */
 export function btwPrompt(scope: string, q: string, logs: string): string {
   return [
     "Answer a BTW question. It is a side question: keep it separate from the conversations below and change nothing.",
@@ -198,7 +168,6 @@ export function btwPrompt(scope: string, q: string, logs: string): string {
   ].join("\n");
 }
 
-/** Ask a btw question. The answer streams into btw(); nothing is added anywhere. */
 export async function askBtw(scope: string, question: string, files: string[] = []) {
   const q = question.trim() || (files.length ? "이거 봐줘" : "");
   if (!q) return;
@@ -257,14 +226,9 @@ export async function askBtw(scope: string, question: string, files: string[] = 
   }
 }
 
-/** What "send to Main / to the job" says: the btw question and the answer it got, so the work can act on both. */
 export const btwForward = (question: string, answer: string) =>
   answer.trim() ? `${question}\n\n${tr("btw 답")}:\n${answer.trim()}` : question;
 
-// ───────────── side chat
-// One per place, as btw: main (per project) and every job ("main:<space>[~project]", "task:<id>").
-
-/** the place on screen, for its side chat: the job open, else the main chat (of the project open) */
 export function sideHere(): string {
   const v = view();
   if (v.name === "task" && taskById(v.id)) return `task:${v.id}`;
@@ -272,7 +236,6 @@ export function sideHere(): string {
   return `main:${p && p.space === state.space ? `${state.space}~${p.id}` : state.space}`;
 }
 
-/** the place a side message belongs to (older ones, kept per space, belong to its main chat) */
 export const sideScope = (m: Pick<SideMessage, "scope" | "space">) => m.scope ?? `main:${m.space}`;
 const sideAgent = (scope: string) => `side:${scope}`;
 const sideBusy = new Set<string>();
@@ -281,13 +244,10 @@ const sideText = new Map<string, string>();
 const sideErr = new Map<string, string>();
 const sideSettled = new Map<string, () => void>();
 const sideRecap = new Map<string, boolean>();
-/** a btw the user carried over: sent with their next side message */
 const sideCarry = new Map<string, string>();
-/** when the side chat last got the overview of everything (it changes as work goes on) */
 const sideSeen = new Map<string, number>();
 const SIDE_FRESH_MS = 3 * 60_000;
 
-/** Carry a btw question and its answer into the side chat of the same place, to go on talking about it there. */
 export function continueInSide(scope: string, question: string, answer: string) {
   const at = Date.now();
   const space = spaceOfScope(scope);
@@ -303,7 +263,6 @@ answer: ${clip(answer, 4000)}`);
 
 export const sideOf = (scope: string) => (state.side ?? []).filter((m) => sideScope(m) === scope);
 
-/** what the side chat sits beside, in a line for its prompt */
 function besideOf(scope: string): string {
   if (scope.startsWith("task:")) {
     const t = taskById(scope.slice(5));
@@ -358,7 +317,6 @@ async function ensureSide(scope: string) {
   sideRecap.set(scope, true);
 }
 
-/** Send a message to the side chat of a place (a main chat or a job). */
 export async function sendSide(scope: string, text: string) {
   const t = text.trim();
   if (!t || sideBusy.has(scope)) return;
@@ -369,7 +327,6 @@ export async function sendSide(scope: string, text: string) {
   setState("side", (list) => [...(list ?? []).slice(-400), me, reply]);
   sideBusy.add(scope);
   try {
-    // new jobs and sessions since the side chat started show up in its log folder
     void logsOf(space);
     await ensureSide(scope);
     const agent = sideAgent(scope);
@@ -377,7 +334,6 @@ export async function sendSide(scope: string, text: string) {
     sideErr.delete(scope);
     const done = new Promise<void>((r) => sideSettled.set(scope, r));
     const parts: string[] = [];
-    // what's going on everywhere, again when it may have moved on
     if (sideRecap.get(scope) || Date.now() - (sideSeen.get(scope) ?? 0) > SIDE_FRESH_MS) {
       parts.push(`# Everything going on (as of ${new Date().toLocaleTimeString("ko-KR")})`, everything(scope), "");
       sideSeen.set(scope, Date.now());
@@ -403,7 +359,6 @@ export async function sendSide(scope: string, text: string) {
 
 export const sideRunning = (scope: string) => sideOf(scope).some((m) => m.pending);
 
-/** Start this place's side chat over (its text goes too). */
 export function clearSide(scope: string) {
   setState("side", (list) => (list ?? []).filter((m) => sideScope(m) !== scope));
   sideCarry.delete(scope);
@@ -413,8 +368,6 @@ export function clearSide(scope: string) {
   sideAttached.delete(scope);
 }
 
-/** One question, one answer, no tools, nothing kept (for small helper asks). Another device's workspace
- *  (the Discord agent's, where that device talks for a channel: agentTalk.ts) is asked there. */
 export async function oneShot(space: SpaceId, cwd: string, prompt: string): Promise<string> {
   const far = splitSpaceId(space);
   if (far) return askHost<string>(far.host, "agentOneShot", [{ space: far.id, prompt }], 180_000).then((x) => (typeof x === "string" ? x : ""));

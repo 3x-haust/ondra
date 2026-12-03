@@ -1,6 +1,3 @@
-// The memory view's right side: one thing in full (a piece, a finished job, what
-// is going on in a project, a file), a folder's summary, the overview, or the
-// saved versions of the memory as a timeline.
 import { createMemo, createResource, createSignal, For, Match, Show, Switch } from "solid-js";
 import { faded, isLive, KINDS, kindLabel, kindOf, removeMemory, restoreMemory, retireMemory, setMemory, sourcesOf, updateMemory, userOwned } from "../engine/memory";
 import { tidyParts } from "../engine/tidy";
@@ -38,8 +35,6 @@ import {
 import { t } from "../i18n";
 
 type Version = { sha: string; at: number; msg: string };
-// the memory folder is a git repo only inside the app; the headless screenshots
-// put a few versions here to see the timeline (dev builds only)
 
 export function Detail(props: { model: Model; sel: string; onSel: (id: string) => void }) {
   const mem = () => (props.sel.startsWith("m:") ? props.model.memById.get(props.sel.slice(2)) : undefined);
@@ -63,7 +58,6 @@ export function Detail(props: { model: Model; sel: string; onSel: (id: string) =
 
 const homeOfMem = (model: Model, m: Memory) => [...model.homes.values()].find((h) => h.live.includes(m) || h.past.includes(m))?.id ?? "g";
 
-/** where a thing is: workspace › project › folder, then its own name (전체 공통 only for what is filed there) */
 function Crumbs(props: { model: Model; home?: string; trail?: { id: string; label: string }[]; last: string; onSel: (id: string) => void }) {
   const chain = () => {
     if (!props.home) return [];
@@ -85,7 +79,6 @@ function Crumbs(props: { model: Model; home?: string; trail?: { id: string; labe
   );
 }
 
-/** numbers in a row, each with its label under it */
 function Stats(props: { items: { n: number | string; label: string; go?: () => void; tone?: string }[] }) {
   return (
     <div class="mst" style={{ "--n": props.items.length, "--cols": props.items.length <= 4 ? props.items.length : 3 }}>
@@ -110,10 +103,8 @@ function H(props: { children: string; n?: number }) {
   );
 }
 
-/** "{n}개 더" opened in a list (`keep` names it) stays open when it is shown again */
 const moreOf = (keep: () => string) => kept(() => `fold/memory/${keep()}`, false, { many: true });
 
-/** a short list of pieces you can jump to */
 function PieceList(props: { list: Memory[]; onSel: (id: string) => void; limit?: number; keep: string }) {
   const [all, setAll] = moreOf(() => props.keep);
   const shown = () => (all() ? props.list : props.list.slice(0, props.limit ?? 8));
@@ -135,11 +126,8 @@ function PieceList(props: { list: Memory[]; onSel: (id: string) => void; limit?:
   );
 }
 
-/** finished jobs, newest first */
-/** how a finished task ended, drawn with the sidebar's glyph for that state */
 const OUTCOME_GLYPH: Record<Outcome, "done" | "failed" | "paused" | "inreview" | "discarded"> = { done: "done", failed: "failed", stopped: "paused", review: "inreview", discarded: "discarded" };
 
-/** when a finished task ended, as the sidebar and the board say it: merged, or finished (the entry's own time otherwise) */
 const endedAt = (e: JournalEntry) => {
   const x = taskById(e.taskId);
   return (x && ((x.worktree?.state === "merged" ? x.mergedAt : undefined) ?? x.finishedAt)) || e.at;
@@ -156,13 +144,11 @@ function EntryList(props: { list: JournalEntry[]; onSel: (id: string) => void; d
           <>
             <Show when={head(e, i())}><div class="ms-day">{dayLabel(e.at, true)}</div></Show>
             <button class={`ms-entry oc-${outcomeOf(e)}`} onClick={() => props.onSel(entryId(e))} title={e.ask}>
-              {/* the sidebar's glyph for how it ended (review: the blue ring with a dot) */}
               <span class="ms-glyph" title={t(OUTCOME[outcomeOf(e)])}>
                 <StateGlyph g={OUTCOME_GLYPH[outcomeOf(e)]} />
               </span>
               <span>{e.title || e.ask}</span>
               <Show when={e.learned?.length}><em class="ms-learn" title={t("배운 메모리")}>+{e.learned!.length}</em></Show>
-              {/* a discarded task says so where the time would be, as in the sidebar */}
               <Show when={outcomeOf(e) === "discarded"} fallback={<em>{props.days ? clock(e.at) : ago(endedAt(e))}</em>}>
                 <em title={props.days ? clock(e.at) : ago(endedAt(e))}>{t("버림")}</em>
               </Show>
@@ -181,9 +167,6 @@ function Empty(props: { children: string }) {
   return <div class="md-empty">{props.children}</div>;
 }
 
-// ───────────── overview and folders
-
-/** A folder (or everything): how much is in it, of what kind, about what, and what's new. */
 function Summary(props: { model: Model; id: string; onSel: (id: string) => void }) {
   const info = createMemo(() => {
     const id = props.id;
@@ -229,12 +212,10 @@ function Summary(props: { model: Model; id: string; onSel: (id: string) => void 
   const kindTarget = (k: MemoryKind) => (info().type === "home" ? kindFolderId(props.id, k) : undefined);
   const fadedN = () => list().filter((m) => isLive(m) && faded(m)).length;
   const live = () => list().filter(isLive);
-  /** finished jobs shown under 최근 작업 (the overview) */
   const recentJobs = () => [...props.model.journal].sort((a, b) => endedAt(b) - endedAt(a)).slice(0, 4);
   const nows = createMemo(() => {
     const i = info();
     const all = [...props.model.nows.values()].sort((a, b) => b.now.at - a.now.at);
-    // the overview lists recent tasks once: a project's 지금 only when its task isn't among them
     if (i.type === "all") return all.filter((n) => !recentJobs().some((e) => e.taskId === n.now.taskId));
     if (i.type === "home") return all.filter((n) => n.home === props.id || props.model.homes.get(n.home)?.parent === props.id);
     return [];
@@ -360,7 +341,6 @@ function Summary(props: { model: Model; id: string; onSel: (id: string) => void 
   );
 }
 
-/** when the quiet pass last ran, what it did, and up to which finished job it has learned */
 function TidyLine() {
   const tidy = () => state.memoryTidy;
   const parts = () => {
@@ -396,8 +376,6 @@ function TidyLine() {
     </Show>
   );
 }
-
-// ───────────── task log
 
 function JournalFolder(props: { model: Model; id: string; onSel: (id: string) => void }) {
   const k = () => (props.id === JOURNAL ? "" : props.id.slice(2));
@@ -516,8 +494,6 @@ function Now(props: { model: Model; n: { folder: string; home: string; now: { te
   );
 }
 
-// ───────────── one piece
-
 function Importance(props: { m: Memory }) {
   const v = () => props.m.importance ?? 3;
   return (
@@ -580,7 +556,6 @@ function Owner(props: { m: Memory }) {
   );
 }
 
-/** what this piece replaced and what replaced it, oldest first */
 function chainOf(model: Model, m: Memory): Memory[] {
   const out: Memory[] = [m];
   const seen = new Set([m.id]);
@@ -600,7 +575,6 @@ function chainOf(model: Model, m: Memory): Memory[] {
   return out;
 }
 
-/** One piece, editable, and what it's tied to. */
 function Piece(props: { model: Model; m: Memory; onSel: (id: string) => void }) {
   const m = () => props.m;
   const home = () => homeOfMem(props.model, m());
@@ -608,17 +582,14 @@ function Piece(props: { model: Model; m: Memory; onSel: (id: string) => void }) 
   const linked = () => (m().links ?? []).map((l) => props.model.memById.get(l)).filter((x): x is Memory => !!x);
   const chain = createMemo(() => chainOf(props.model, m()));
   const homeLabel = () => (props.model.homes.get(home()) ? homeName(props.model.homes.get(home())!) : t("워크스페이스|one"));
-  /** the finished jobs it came from (older pieces: the one job it was learned in) */
   const sources = () => {
     const s = sourcesOf(m());
     const e = learnedIn(m());
     return s.length ? s : e ? [e.taskId] : [];
   };
-  /** the use row: "2번", then quietly "같은 내용 1번 더 저장 · 마지막 3분 전", the parts that apply (seen counts the first save too) */
   const useMore = () =>
     [
       (m().seen ?? 1) > 1 ? t("같은 내용 {n}번 더 저장|inline", { n: m().seen! - 1 }) : "",
-      // never used: just 없음 (a restored piece has no use to date)
       m().uses && m().lastUsed ? t("마지막 {when}", { when: agoIn(m().lastUsed!) }) : "",
     ].filter(Boolean);
   return (
@@ -628,7 +599,6 @@ function Piece(props: { model: Model; m: Memory; onSel: (id: string) => void }) 
         <div class="md-past">
           <b>{t("지난 메모리")}</b>
           <span title={stampOf(m().invalidAt!)}>{ago(m().invalidAt!)}</span>
-          {/* "why · evidence": the reason is Ondra's words, the evidence is the code's */}
           <Show when={m().why}><span>{m().why!.split(" · ").map((p, i) => (i ? p : t(p))).join(" · ")}</span></Show>
         </div>
       </Show>
@@ -709,7 +679,6 @@ function Piece(props: { model: Model; m: Memory; onSel: (id: string) => void }) 
               const e = () => (state.journal ?? []).find((j) => j.taskId === id);
               const task = () => taskById(id);
               const at = () => e()?.at ?? task()?.finishedAt;
-              // opens the task; a deleted one still has its entry in 작업 기록
               return (
                 <button
                   class={`ms-entry oc-${e() ? outcomeOf(e()!) : "done"}`}
@@ -765,8 +734,6 @@ function Piece(props: { model: Model; m: Memory; onSel: (id: string) => void }) 
   );
 }
 
-// ───────────── files
-
 function FileSide(props: { path: string; model: Model; onSel: (id: string) => void }) {
   const [text] = createResource(() => props.path, (p) => fsRead(p).then((r) => r.text ?? "").catch(() => ""));
   const home = () => [...props.model.homes.values()].find((h) => h.files.includes(props.path))?.id;
@@ -785,9 +752,6 @@ function FileSide(props: { path: string; model: Model; onSel: (id: string) => vo
   );
 }
 
-// ───────────── versions
-
-/** "기억 +2 · 바뀜 1 · 내림 1" → its parts, each with a tone */
 function msgParts(msg: string): { text: string; tone: string }[] {
   const back = /^되돌림\s*·\s*(\w+)/.exec(msg);
   if (back) return [{ text: t("되돌림"), tone: "back" }, { text: back[1].slice(0, 7), tone: "sha" }];

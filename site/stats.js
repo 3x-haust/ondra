@@ -1,7 +1,3 @@
-// Anonymous visit numbers for the landing page, sent to the same PostHog project as the app
-// (docs/TELEMETRY.md). No cookies, nothing kept after the tab closes: a visit id lives in sessionStorage,
-// PostHog makes no person for it, and the project drops IP addresses. Do Not Track / Global Privacy Control
-// and local copies of the page send nothing.
 (function () {
   "use strict";
   var KEY = "phc_kR9CjET4y3vfCdvjqdef39MZr8yx8SKRmFTwL7Xgf56H";
@@ -24,11 +20,10 @@
     clearTimeout(timer); timer = undefined;
     if (!queue.length) return;
     var body = JSON.stringify({ api_key: KEY, batch: queue.splice(0, 50) });
-    // text/plain keeps it a simple request (no preflight), so it still goes out while the page closes
     try {
       if (nav.sendBeacon && nav.sendBeacon(HOST + "/batch/", new Blob([body], { type: "text/plain" }))) return;
-    } catch (e) { /* fall through */ }
-    try { fetch(HOST + "/batch/", { method: "POST", body: body, keepalive: true, headers: { "Content-Type": "text/plain" } }); } catch (e) { /* dropped */ }
+    } catch (e) {  }
+    try { fetch(HOST + "/batch/", { method: "POST", body: body, keepalive: true, headers: { "Content-Type": "text/plain" } }); } catch (e) {  }
   }
   var ref = document.referrer && document.referrer.indexOf(location.origin) !== 0 ? document.referrer : "";
   var common = {
@@ -49,13 +44,11 @@
   }
   window.ondraStat = send;
 
-  // the visit: where it came from (campaign tags included), screen class
   var q = new URLSearchParams(location.search);
   var pv = { $referrer: ref || "$direct", $referring_domain: ref ? new URL(ref).hostname : "$direct", $screen_width: screen.width, $viewport_width: innerWidth, mobile: matchMedia("(max-width: 720px)").matches };
   ["utm_source", "utm_medium", "utm_campaign", "utm_content", "ref"].forEach(function (k) { if (q.get(k)) pv[k] = q.get(k); });
   send("$pageview", pv);
 
-  // how far down people read
   var marks = [25, 50, 75, 100];
   var maxPct = 0;
   function onScroll() {
@@ -66,7 +59,6 @@
   }
   addEventListener("scroll", onScroll, { passive: true });
 
-  // which parts were seen: a section counts once half of it (or most of the screen) was in view for a second
   if ("IntersectionObserver" in window) {
     var seen = {};
     var timers = {};
@@ -85,7 +77,6 @@
     document.querySelectorAll("main section").forEach(function (s) { io.observe(s); });
   }
 
-  // clicks that matter: download, GitHub, language switch, FAQ
   function placeOf(el) {
     if (el.closest("header")) return "header";
     if (el.closest("footer")) return "footer";
@@ -107,7 +98,6 @@
     });
   });
 
-  // the film: it starts muted when it scrolls into view; sound on, how far it got and the end are what count
   var v = document.querySelector("#film video");
   if (v) {
     var got = {};
@@ -123,7 +113,6 @@
     document.addEventListener("fullscreenchange", function () { if (document.fullscreenElement === v) once("site_film_fullscreen"); });
   }
 
-  // leaving: how long and how far
   var t0 = Date.now();
   function leave() {
     if (leave.done) return; leave.done = 1;

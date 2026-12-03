@@ -1,21 +1,3 @@
-// bgguard: loaded (via DYLD_INSERT_LIBRARIES) into an app cuhost starts for background
-// work. It keeps the app a background app: the app can't turn itself into a regular
-// (Dock) app or bring itself to the front. Nothing else about the app changes.
-//
-// This loads only into an app that cannot enforce it away: a non-hardened app, or a
-// hardened app that ships allow-dyld-environment-variables with disable-library-
-// validation. cuhost checks that before injecting; otherwise it leaves the app alone
-// and falls back to a reactive front-guard (giveFrontBack).
-//
-// It also carries drag and drop out inside the app. A system drag follows the real
-// pointer, so a drag Ondra posts to the app starts but can never drop. When a drag
-// begins from one of Ondra's events (they carry ONDRA_MARK), the drag runs here
-// instead: the dragged items go on a private pasteboard, Ondra's following events
-// move the drag over the app's own drop targets, and the release drops it, through
-// the same source and destination calls AppKit makes. Drags the user makes are untouched.
-//
-// And it keeps every window of the app on cuhost's off-screen display (see below), so a panel
-// the app puts up on its own never lands over the user's windows.
 #import <AppKit/AppKit.h>
 #import <objc/runtime.h>
 #include <stdlib.h>
@@ -34,9 +16,7 @@ __attribute__((used)) static const struct { const void *replacement, *replacee; 
   { (const void *)guardSetFront, (const void *)SetFrontProcess },
 };
 
-// ───────────── drag and drop inside the app ─────────────
-
-#define ONDRA_MARK 0x4F4E4452  // kCGEventSourceUserData on every mouse event cuhost posts
+#define ONDRA_MARK 0x4F4E4452
 
 static BOOL fromOndra(NSEvent *e) {
   CGEventRef c = e ? [e CGEvent] : NULL;
@@ -55,10 +35,9 @@ static BOOL fromOndra(NSEvent *e) {
 - (void)enumerateDraggingItemsWithOptions:(NSDraggingItemEnumerationOptions)o forView:(NSView *)v classes:(NSArray *)c searchOptions:(NSDictionary *)so usingBlock:(void (NS_NOESCAPE ^)(NSDraggingItem *, NSInteger, BOOL *))b {}
 @end
 
-// What the drop target sees, as NSDraggingInfo.
 @interface OndraDragInfo : NSObject <NSDraggingInfo>
 @property(weak) NSWindow *win;
-@property NSPoint at;  // window coordinates
+@property NSPoint at;
 @property(strong) NSPasteboard *pb;
 @property(weak) id source;
 @property NSDragOperation mask;
@@ -86,7 +65,6 @@ static BOOL fromOndra(NSEvent *e) {
   NSArray *objs = [self.pb readObjectsForClasses:classes options:so];
   for (NSInteger i = 0; i < (NSInteger)objs.count && !stop; i++) block([[NSDraggingItem alloc] initWithPasteboardWriter:objs[i]], i, &stop);
 }
-// A destination may ask for something private; answer nothing rather than crash the app.
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)s { return [super methodSignatureForSelector:s] ?: [NSMethodSignature signatureWithObjCTypes:"@@:"]; }
 - (void)forwardInvocation:(NSInvocation *)inv {}
 @end
@@ -96,7 +74,6 @@ static NSDragOperation pickOp(NSDragOperation mask) {
   return NSDragOperationNone;
 }
 
-// The topmost view under the point that takes one of the pasteboard's types.
 static id dropTarget(NSWindow *w, NSPoint at, NSArray *types) {
   NSView *frame = w.contentView.superview ?: w.contentView;
   for (NSView *v = [frame hitTest:at]; v; v = v.superview)
@@ -106,7 +83,6 @@ static id dropTarget(NSWindow *w, NSPoint at, NSArray *types) {
 
 static BOOL dragging = NO;
 
-// Follows Ondra's dragged events to the release. `moved` and `ended` get screen points.
 static void runDrag(NSWindow *win, NSPoint start, NSPasteboard *pb, id source, NSDragOperation mask, NSInteger seq,
                     void (^moved)(NSPoint), void (^ended)(NSPoint, NSDragOperation)) {
   dragging = YES;
@@ -171,7 +147,6 @@ static NSDraggingSession *ondraBegin(NSView *self, SEL _cmd, NSArray<NSDraggingI
   NSWindow *win = self.window;
   NSPoint start = event ? event.locationInWindow : [win mouseLocationOutsideOfEventStream];
   s.at = [win convertPointToScreen:start];
-  // like AppKit, the drag starts once the event that began it is handled
   [[NSRunLoop mainRunLoop] performInModes:@[NSDefaultRunLoopMode] block:^{
     if ([source respondsToSelector:@selector(draggingSession:willBeginAtPoint:)]) [source draggingSession:s willBeginAtPoint:s.at];
     NSDragOperation mask = [source draggingSession:s sourceOperationMaskForDraggingContext:NSDraggingContextWithinApplication];
@@ -182,7 +157,6 @@ static NSDraggingSession *ondraBegin(NSView *self, SEL _cmd, NSArray<NSDraggingI
   return s;
 }
 
-// The older drag call, which returns only after the drop.
 typedef void (*DragImageFn)(id, SEL, NSImage *, NSPoint, NSSize, NSEvent *, NSPasteboard *, id, BOOL);
 static DragImageFn origViewDragImage, origWindowDragImage;
 static BOOL legacyDrag(NSWindow *win, NSPoint start, NSPasteboard *src, id source, NSEvent *event) {
@@ -205,14 +179,6 @@ static void ondraWindowDragImage(NSWindow *self, SEL c, NSImage *img, NSPoint at
   if (!legacyDrag(self, e ? e.locationInWindow : at, pb, src, e)) origWindowDragImage(self, c, img, at, off, e, pb, src, slide);
 }
 
-// ───────────── every window on the off-screen display ─────────────
-// cuhost puts the app on its off-screen display, but a window the app places itself — a floating
-// panel at the pointer or on the main display (orderFrontRegardless at a floating or status
-// level), a tooltip — would come up over the user's windows, where no raise of theirs can cover
-// it. Every frame the app sets and every window it orders in is moved onto the off-screen display
-// (ONDRA_CU_BACKDROP, its display id) at the same place relative to its display, before it shows.
-// A window already on that display (the app's own, a menu or sheet of one) is left as it is.
-
 static CGDirectDisplayID backdrop = 0;
 
 static NSScreen *backdropScreen(void) {
@@ -234,7 +200,6 @@ static NSRect ontoBackdrop(NSWindow *w, NSRect f) {
   NSPoint mid = NSMakePoint(NSMidX(f), NSMidY(f));
   for (NSScreen *s in NSScreen.screens) if (NSPointInRect(mid, s.frame)) { from = s.frame; break; }
   NSRect to = b.frame;
-  // the same offset from the top-left of its display, kept inside the off-screen one
   CGFloat x = NSMinX(to) + (NSMinX(f) - NSMinX(from));
   CGFloat top = NSMaxY(to) - (NSMaxY(from) - NSMaxY(f));
   x = MAX(NSMinX(to), MIN(x, NSMaxX(to) - MIN(f.size.width, to.size.width)));
@@ -273,7 +238,7 @@ static void keepOrderFront(NSWindow *self, SEL c, id s) { bringOver(self); origO
 static void swap(Class c, SEL s, IMP imp, IMP *orig) { Method m = class_getInstanceMethod(c, s); if (!m) return; IMP o = method_setImplementation(m, imp); if (orig) *orig = o; }
 
 __attribute__((constructor)) static void start(void) {
-  unsetenv("DYLD_INSERT_LIBRARIES");  // the app's own child processes start clean
+  unsetenv("DYLD_INSERT_LIBRARIES");
   Class app = objc_getClass("NSApplication");
   swap(app, @selector(setActivationPolicy:), (IMP)guardSetPolicy, (IMP *)&origSetPolicy);
   swap(app, @selector(activateIgnoringOtherApps:), (IMP)noActivateFlag, NULL);

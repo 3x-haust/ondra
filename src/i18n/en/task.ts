@@ -1,7 +1,4 @@
-// Task view, its header and the right panel: tabs, changes, files, PR, issues,
-// shell, flow, browser, overview and the context sheet.
 export default {
-  // header and ⋯ menu
   "더 보기": "More",
   "완료로 표시": "Mark as done",
   "끝내기": "End",
@@ -29,7 +26,6 @@ export default {
   "패널": "Panel",
   "프로젝트 노트 · 작업이 남긴 진행 상황": "Project notes · where its jobs left it",
 
-  // states (labels shared with the rest of the app)
   "진행 중": "Running",
   "응답 필요": "Needs reply",
   "답 필요": "Needs reply",
@@ -40,7 +36,6 @@ export default {
   "높음": "High",
   "낮음": "Low",
 
-  // above the composer
   "할 일": "To-dos",
   "요청|plan": "Asked",
   "일하는 중에 요청한 일이에요": "You asked for this while it worked",
@@ -64,14 +59,12 @@ export default {
   "작업 중에 말하기": "Message while it works",
   "이어서 말하기": "Follow up",
 
-  // slash commands
   "프로젝트 메모리에 저장": "Save to project memory",
   "변경 사항": "Changes",
   "파일": "Files",
   "셸": "Shell",
   "브라우저": "Browser",
 
-  // panel tabs
   "흐름": "Flow",
   "사이드챗": "Side chat",
   "결과물": "Results",
@@ -87,7 +80,6 @@ export default {
   "작업 화면": "Task screen",
   "PR 없음": "No pull request",
 
-  // changes: branch row and Git menu
   "버리기 확인": "Confirm discard",
   "{pr} 병합됨": "{pr} merged",
   "{into}에 병합됨": "Merged into {into}",
@@ -104,7 +96,6 @@ export default {
   "PR을 열었어요": "Opened PR",
   "PR 만들기": "Create PR",
 
-  // changes and files
   "파일 보기": "View file",
   "새 파일": "Added",
   "이름 바뀜": "Renamed",
@@ -137,7 +128,6 @@ export default {
   "{n}곳": "{n} match|{n} matches",
   "파일 없음": "No files",
 
-  // overview
   "결과": "Result",
   "지금": "Now",
   "폴더": "Folder",
@@ -150,7 +140,6 @@ export default {
   "이어서 작업": "Continued",
   "가져온 곳": "Imported from",
 
-  // shell
   "백그라운드": "Background",
   "출력 없음": "No output",
   "출력 대기 중": "Waiting for output",
@@ -160,7 +149,6 @@ export default {
   "끝난 명령 {n}개": "{n} finished command|{n} finished commands",
   "종료됨": "exited",
 
-  // browser
   "실시간": "Live",
   "열린 페이지 없음": "No page open",
   "주소 복사": "Copy address",
@@ -178,7 +166,6 @@ export default {
   "주소 또는 검색어": "Address or search",
   "브라우저를 열 수 없어요": "Couldn't open the browser",
 
-  // results
   "결과물 없음": "No results",
   "{n}개": "{n}",
   "모두 보기": "Show all",
@@ -186,7 +173,6 @@ export default {
   "다음": "Next",
   "미리 볼 수 없음": "No preview",
 
-  // PR
   "{n}분 전": "{n}m ago",
   "{n}시간 전": "{n}h ago",
   "PR을 불러오지 못했어요": "Couldn't load the PR",
@@ -212,7 +198,6 @@ export default {
   "넘김": "Sent",
   "작업에 넘기기": "Send to task",
 
-  // issues
   "내 이슈": "Assigned",
   "내가 작성": "Authored",
   "최근": "Recent",
@@ -228,7 +213,6 @@ export default {
   "댓글 {n}개": "{n} comment|{n} comments",
   "본문 없음": "No description",
 
-  // chat blocks
   "{n}줄 더": "{n} more line|{n} more lines",
   "{n}개 실패": "{n} failed",
   "모두 통과": "All passed",
@@ -238,7 +222,6 @@ export default {
   "오류": "Error",
   "새 커밋": "New",
 
-  // btw and side chat
   "메인": "Main",
   "보는 중": "Looking",
   "대화에는 남지 않아요": "Not kept in the conversation",
@@ -261,13 +244,11 @@ export default {
   "사이드챗에 말하기": "Message side chat",
   "보내기": "Send",
 
-  // flow
   "서브에이전트 {n}개": "{n} subagent|{n} subagents",
   "이전 작업 접기": "Hide earlier tasks",
   "이전 작업 {n}개": "{n} earlier task|{n} earlier tasks",
   "작업 없음": "No tasks",
 
-  // context sheet
   "메모리에서 열기": "Open in Memory",
   "도구 결과": "Tool result",
   "가장 큰 항목": "Largest",
@@ -298,7 +279,6 @@ export default {
   "갈래 요약": "Branch summary",
   "알림": "Notice",
   "시스템 변경": "System change",
-  // round 2
   "{n}개 확인 안 됨": "{n} unverified",
   "바이너리 분석": "Reverse engineering",
   "작업 흐름": "Flow",
@@ -321,12 +301,10 @@ export default {
   "검색 결과": "Search results",
   "폴더 목록": "Folder listing",
   "카드": "Card",
-  // round 3
   "실행 기록": "Runs",
   "{name} 닫기": "Close {name}",
   "작업이 끝나면 만들 수 있어요": "Available when the task finishes",
   "메시지 보내기": "Message",
-  // round 5
   "변경을 버렸어요": "Changes discarded",
   "변경 사항 열기": "Open changes",
   "파일 열기|panel": "Open files",
@@ -337,7 +315,6 @@ export default {
   "확장|one": "Extension",
   "검색해서 불러옴": "Loaded on demand",
   "위 메시지에 없는 토큰": "Tokens not in the messages above",
-  // clarity: a finished task's answer, proof and trays
   "확인|proof": "Checks",
   "확인 못 한 것": "Not checked",
   "작업이 한 말": "Job's word",
@@ -355,7 +332,6 @@ export default {
   "파일|proof": "File",
   "실행 중|bg": "running",
 
-  // the changes editor (views/Changes.tsx, ui/DiffEditor.tsx), in VS Code's own words, and its way in from the panel
   "크게 보기|diff": "View larger",
   "에디터로 열기": "Open in diff editor",
   "변경 사항 에디터": "Changes editor",

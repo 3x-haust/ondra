@@ -1,5 +1,3 @@
-// Cells: calendar heatmap, time × category heatmap, table heatmap, waffle and
-// pictogram (icon array).
 import { For, Show } from "solid-js";
 import { defineViz } from "../registry";
 import { div, seq, series, useTip } from "../kit";
@@ -10,8 +8,6 @@ import { dayWord, monthWord, yearMonth } from "../words";
 
 const unitOf = (b: any) => str(b.unit) || undefined;
 
-
-// ───────────── calendar
 
 defineViz({
   type: "calendar",
@@ -104,8 +100,6 @@ defineViz({
   ],
 });
 
-// ───────────── heatmap
-
 defineViz({
   type: "heatmap",
   family: "chart",
@@ -190,8 +184,6 @@ defineViz({
   ],
 });
 
-// ───────────── table heatmap
-
 defineViz({
   type: "heatTable",
   family: "chart",
@@ -266,9 +258,6 @@ defineViz({
   ],
 });
 
-// ───────────── waffle
-
-/** names, amounts and shares beside a part-to-whole figure */
 function PartRows(props: { ps: Part[]; shares: number[]; x: number; y: number; w: number; row: number; color: (i: number) => string; tip: (i: number) => any }) {
   const tip = useTip();
   return (
@@ -322,7 +311,6 @@ defineViz({
               <For each={Array.from({ length: cellsN }, (_, i) => i)}>
                 {(i) => {
                   const k = owner[i];
-                  // filled row by row from the top left, part by part
                   const col = i % cols, row = Math.floor(i / cols);
                   return (
                     <g class="viz-mark" {...hover(tip, () => tipOf(k))}>
@@ -355,9 +343,6 @@ defineViz({
   ],
 });
 
-// ───────────── pictogram
-
-/** a plain person shape in a 20 × 26 box */
 const PERSON = "M10 0.8a4.6 4.6 0 1 1 0 9.2a4.6 4.6 0 1 1 0-9.2ZM3.2 25.2V17.4C3.2 13.6 6 11.6 10 11.6S16.8 13.6 16.8 17.4V25.2Z";
 
 defineViz({
@@ -371,7 +356,6 @@ defineViz({
     if (!groups.length && isNum(toNum(b.value))) groups = [{ label: str(b.valueLabel, str(b.label, t("해당"))), value: toNum(b.value)! }];
     const sum = groups.reduce((n, g) => n + g.value, 0);
     const total = Math.max(total0 ?? sum, sum, 1);
-    // at most 100 icons; past that one icon stands for several
     const per = total > 100 ? Math.ceil(total / 100) : 1;
     const icons = Math.ceil(total / per);
     const counts = per === 1 ? groups.map((g) => Math.round(g.value)) : largestRemainder([...groups.map((g) => g.value), total - sum], icons).slice(0, groups.length);
@@ -385,7 +369,6 @@ defineViz({
     const perRow = (w: number) => {
       const fit = Math.max(1, Math.floor((w - 8 + GX) / (IW + GX)));
       if (icons <= 12 && icons <= fit) return icons;
-      // rows of 20, 10 or 5 so the count reads at a glance
       return [25, 20, 10, 5].find((k) => k <= fit && (icons > 25 || k <= icons) && !(k === 25 && icons % 25)) ?? fit;
     };
     const scale = (w: number) => (icons <= 20 && w >= 420 ? 1.3 : 1);

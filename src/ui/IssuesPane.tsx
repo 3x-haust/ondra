@@ -1,5 +1,3 @@
-// GitHub issues of the project's repo: quick filters, GitHub search,
-// and a way to hand an issue to a job. GitHub stays the record; nothing here edits it.
 import { createMemo, createResource, createSignal, For, Show } from "solid-js";
 import type { Task } from "../state/types";
 import { projectById, projectsIn, spaceById, state } from "../state/store";
@@ -37,8 +35,6 @@ const FILTERS = [
   { id: "recent", label: "최근", icon: "clock", q: "sort:updated-desc" },
 ] as const;
 
-/** the folder whose repo we show: the open job's, else the project in view, else the space's first
- *  (`host`: it is on another device, and gh runs there) */
 function folderOf(t?: Task): { dir: string; space: Task["space"]; project?: string; host?: string } | undefined {
   if (t) return { dir: expand(t.cwd), space: t.space, project: t.project, host: t.host };
   const v = view();
@@ -48,7 +44,6 @@ function folderOf(t?: Task): { dir: string; space: Task["space"]; project?: stri
   return sp?.folder ? { dir: expand(sp.folder), space: sp.id } : undefined;
 }
 
-/** jobs started from an issue, by issue url */
 const jobsByIssue = createMemo(() => {
   const m = new Map<string, Task>();
   for (const t of [...state.tasks, ...mirroredTasks()]) if (t.issue && !t.archived) m.set(t.issue.url, t);
@@ -77,7 +72,6 @@ export function IssuesPane(props: { t?: Task }) {
     const all = list() ?? [];
     return filter() === "working" && !typed().trim() ? all.filter((i) => jobsByIssue().has(i.url)) : all;
   };
-  // grouped: what an agent works on first, then open, then closed
   const groups = createMemo(() => {
     const g: { id: string; label: string; items: Issue[] }[] = [
       { id: "working", label: "작업 중|issue", items: [] },
@@ -156,7 +150,6 @@ export function IssuesPane(props: { t?: Task }) {
   );
 }
 
-/** one issue as gh gives it: on the Mac the folder is on */
 const issueText = (w: NonNullable<ReturnType<typeof folderOf>>, n: number) =>
   onMac(w.host, "far.ghIssue", [there(w.dir), n], async () => ghIssue(w.dir, n, await spaceEnv(spaceById(w.space)).catch(() => [])));
 

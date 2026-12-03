@@ -1,27 +1,10 @@
 #!/bin/sh
-# Builds the bundled Swift helpers into src-tauri/binaries, where tauri.conf.json's
-# externalBin picks them up:
-#   - ondra-simhelper: iOS simulator live screen/input.
-#   - ondra-cuhost:    background host computer use (AX + pid-targeted events +
-#                      ScreenCaptureKit window capture + an off-screen display to hold
-#                      background windows), signed with cuhost.entitlements. If a
-#                      per-source header (cuhost.h) exists it is imported.
-#   - ondra-dictate:   the composer's dictation (microphone + on-device speech recognition),
-#                      with dictate.plist linked in as its Info.plist and signed with
-#                      dictate.entitlements.
-#   - ondra-browser:   the browser tool jobs and the app drive Chrome with (browser/,
-#                      one Swift module: CDP client, session daemon, snapshot, stream).
-#   - ondra-bgguard.dylib: injected into an app cuhost starts in the background so the
-#                      app cannot turn itself into a Dock app or come to the front.
-#                      A plain resource (not externalBin); universal, team-signed.
 set -e
 here="$(cd "$(dirname "$0")" && pwd)"
 arch="$(uname -m)"
 case "$arch" in arm64) triple=aarch64-apple-darwin ;; *) triple=x86_64-apple-darwin ;; esac
 mkdir -p "$here/../binaries"
 
-# A 4th argument is an Info.plist linked into the binary: a command-line tool has no bundle
-# to read usage strings from, and the privacy APIs quit a process without them.
 build() {
   name="$1"; src="$2"; ents="$3"; plist="$4"
   out="$here/../binaries/$name-$triple"
@@ -42,7 +25,6 @@ build() {
   echo "$name: built $out"
 }
 
-# ondra-browser: every .swift file in browser/ is one program.
 build_browser() {
   out="$here/../binaries/ondra-browser-$triple"
   newest=$(find "$here/browser" -name '*.swift' -newer "$out" 2>/dev/null | head -1)
@@ -52,17 +34,10 @@ build_browser() {
   echo "ondra-browser: built $out"
 }
 
-# The guard is one universal dylib (both arches), named without a triple so cuhost can
-# load the same file on either host. It ships in the app's Resources, which Tauri does
-# not sign, so it is signed here with the release identity (hardened runtime + timestamp)
-# — both so notarization and `codesign --verify --deep --strict` of the app accept it,
-# and so library validation accepts it when it is injected into a hardened target app.
 build_guard() {
   out="$here/../binaries/ondra-bgguard.dylib"
   src="$here/bgguard.m"
   if [ -f "$out" ] && [ "$out" -nt "$src" ]; then echo "ondra-bgguard: up to date"; return 0; fi
-  # SetFrontProcess is used only as an interpose target (a function pointer, never called);
-  # its 10.9 deprecation is expected.
   xcrun clang -dynamiclib -arch arm64 -arch x86_64 -fobjc-arc -Wno-deprecated-declarations \
     -framework AppKit -framework ApplicationServices \
     -o "$out" "$src"
@@ -76,8 +51,6 @@ build_guard() {
   echo "ondra-bgguard: built $out"
 }
 
-# ondra-remote: remote control's private network (remote/host, Rust). Its own crate and a
-# newer Rust (iroh needs 1.91), so it builds apart from the app.
 build_remote() {
   out="$here/../binaries/ondra-remote-$triple"
   crate="$here/../../remote/host"

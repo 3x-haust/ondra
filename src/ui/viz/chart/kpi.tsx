@@ -1,5 +1,3 @@
-// Finance and KPIs: candlestick / OHLC with a volume pane, KPI tiles, a set of
-// goals, one big number with its comparison, and a sparkline table.
 import { For, Show } from "solid-js";
 import { line } from "d3-shape";
 import { scaleLinear } from "d3-scale";
@@ -12,8 +10,6 @@ import { Arrow, ChFrame, Crosshair, fmtC, fmtV, makeX, makeY, pct, Spark, TipBod
 const unitOf = (b: any) => str(b.unit) || undefined;
 const UP = "var(--viz-div-p2)";
 const DOWN = "var(--viz-div-n2)";
-
-// ───────────── candlestick
 
 defineViz({
   type: "candle",
@@ -141,8 +137,6 @@ defineViz({
   ],
 });
 
-// ───────────── KPI tiles
-
 function Delta(props: { delta: unknown; better?: unknown; unit?: string; vs?: string }) {
   const n = () => deltaNum(props.delta);
   const t = () => deltaTone(n(), props.better);
@@ -217,8 +211,6 @@ defineViz({
   ],
 });
 
-// ───────────── goals
-
 defineViz({
   type: "goals",
   family: "chart",
@@ -263,8 +255,6 @@ defineViz({
   ],
 });
 
-// ───────────── big number
-
 defineViz({
   type: "bigNumber",
   family: "chart",
@@ -299,8 +289,6 @@ defineViz({
     { label: "평균 배송 시간", value: 26.4, unit: "시간", delta: -3.1, deltaUnit: "시간", better: "down", vs: "지난달 대비" },
   ],
 });
-
-// ───────────── sparkline table
 
 defineViz({
   type: "sparkTable",

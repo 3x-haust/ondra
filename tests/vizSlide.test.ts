@@ -79,7 +79,6 @@ describe("slide: layout math", () => {
       ],
     }, readDecision)!;
     const ev = rollback(t)!;
-    // 0.6·50 + 0.4·(−20) = 22, minus the cost 10
     expect(ev).toBeCloseTo(12);
     expect(t.data.kind).toBe("decide");
     expect(t.kids[0].data.kind).toBe("chance");
@@ -114,7 +113,6 @@ describe("slide: dates and status", () => {
     expect(wk.length).toBe(5);
     expect(wk[0].label).toBe("11. 2.");
     const mo = dayTicks(day("2026-01-10")!, day("2026-12-20")!, 6);
-    // 11 month starts thinned to quarters
     expect(mo.map((t) => t.label)).toEqual(["4월", "7월", "10월"]);
   });
   it("judges a metric against its target", () => {

@@ -57,7 +57,6 @@ describe("answers the user gave again and again", () => {
     const text = "배포 전 확인을 물으면 스테이징 먼저";
     expect(run({ answers: [{ jobs: ["a"], quote: "스테이징 먼저", text }] }, ["a"]).dropped).toBe(1);
     expect(run({ answers: [{ jobs: ["a", "b"], quote: "스테이징 먼저", text }] }, []).dropped).toBe(1);
-    // in the Result line, not an answer
     expect(run({ answers: [{ jobs: ["a", "b"], quote: "스테이징에 먼저 올리고", text }] }, ["b"]).dropped).toBe(1);
     expect(state.memory).toHaveLength(0);
   });
@@ -74,7 +73,6 @@ describe("a rule said again becomes a check", () => {
     expect(wantsCheck({ ...ok, checkTask: "t1" }, now)).toBe(false);
     expect(wantsCheck({ ...ok, updatedAt: now - 30 * DAY }, now)).toBe(false);
     expect(wantsCheck({ ...ok, invalidAt: now }, now)).toBe(false);
-    // read from a note file (another tool's memory): written down, not said again
     expect(wantsCheck({ ...ok, from: "~/.claude/projects/-Users-u-Work-acme/memory/user-korean.md" }, now)).toBe(false);
   });
 
@@ -102,13 +100,10 @@ describe("a rule said again becomes a check", () => {
     expect(made).toHaveLength(1);
     expect(made[0]).toMatchObject({ space: "work", project: "acme", cwd: "~/Work/acme", ask: checkAsk(rule, "rule", 0, "~/Work/acme") });
     expect(made[0].ask).toContain('{"type":"merge","kind":"fix"}');
-    // the user doesn't know about it and is never asked
     expect(made[0].self).toBe("check");
     expect(made[0].ask).toContain("nobody is asked");
     expect(state.memory.find((m) => m.id === "r1")?.checkTask).toBe("t1");
-    // the first is still running: the second rule waits
     expect(await growChecks(undefined, now)).toBe(0);
-    // done: the next rule goes, the first is not handed over again
     setState("tasks", (t) => t.id === "t1", "status", "done");
     expect(await growChecks(undefined, now)).toBe(1);
     expect(made.map((f) => f.ask)).toEqual([checkAsk(rule, "rule", 0, "~/Work/acme"), checkAsk("px 값 금지", "rule", 0, "~/Work/acme")]);
@@ -136,15 +131,12 @@ describe("the way up widens", () => {
     expect(kept.seen).toBe(2);
     expect(state.memory.find((m) => m.id === "b")).toMatchObject({ echoOf: "a" });
     expect(state.memory.every((m) => !m.invalidAt)).toBe(true);
-    // the next pass sees the same pair: not counted twice
     run({ merge: [{ keep: "a", drop: ["b"] }] }, []);
     expect(state.memory.find((m) => m.id === "a")!.seen).toBe(2);
-    // and now it is worth a check
     expect(wantsCheck(state.memory.find((m) => m.id === "a")!)).toBe(true);
   });
 
   it("a note file read again is not the user saying it again", () => {
-    // the same Claude Code memory file read twice, worded a little differently each time
     const file = "~/.claude/projects/ondra/memory/ondra-cu-bench.md";
     const a = piece({ id: "a", text: "Ondra 작업에서는 ~/.codex/auth.json 내용을 절대 출력하지 말아요.", from: file });
     const b = piece({ id: "b", text: "~/.codex/auth.json의 내용은 절대 출력하지 않아야 해요.", from: file });
@@ -153,10 +145,8 @@ describe("the way up widens", () => {
     expect(state.memory.find((m) => m.id === "b")).toMatchObject({ echoOf: "a" });
     expect(state.memory.find((m) => m.id === "a")!.seen ?? 1).toBe(1);
     expect(wantsCheck(state.memory.find((m) => m.id === "a")!)).toBe(false);
-    // the same words read again from the file: not counted either
     addMemory(a.text, "project", { space: "work", project: "~/Work/acme", from: file, by: "user", quiet: true });
     expect(state.memory.find((m) => m.id === "a")!.seen ?? 1).toBe(1);
-    // said in a chat, though, it is said again
     addMemory(a.text, "project", { space: "work", project: "~/Work/acme", by: "user" });
     expect(state.memory.find((m) => m.id === "a")!.seen).toBe(2);
   });

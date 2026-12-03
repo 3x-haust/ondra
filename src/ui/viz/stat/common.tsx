@@ -1,8 +1,3 @@
-// Shared drawing parts for the stat family, on top of the kit: a plot with its own
-// margins measured from the tick labels (so nothing is clipped at any width),
-// numeric and log axes that thin their ticks instead of overlapping, category
-// axes that truncate or tilt, dots with a surface ring and a large hit area,
-// a nearest-point hover layer for dense plots, and colour-scale keys.
 import { scaleBand, scaleLinear, scaleLog } from "d3-scale";
 import { Delaunay } from "d3-delaunay";
 import { createMemo, createSignal, For, Show, type JSX } from "solid-js";
@@ -10,11 +5,9 @@ import { textW } from "../../Charts";
 import { compact, Frame, num, series, useTip, type Box } from "../kit";
 import { clamp, logTicks, thin } from "./math";
 
-/** SVG text sizes: the kit's base size and the small one for dense labels */
 export const FS = 13.5;
 export const SM = 12;
 export const tw = (s: string, size = FS, weight = 400) => (s ? textW(s, size, weight) : 0);
-/** the text cut with an ellipsis to fit `px` */
 export function ell(s: string, px: number, size = FS): string {
   if (!s) return "";
   if (tw(s, size) <= px) return s;
@@ -28,7 +21,6 @@ export function ell(s: string, px: number, size = FS): string {
 }
 export const str = (v: unknown): string => (typeof v === "string" ? v : typeof v === "number" ? String(v) : "");
 export const arr = <T = any,>(v: unknown): T[] => (Array.isArray(v) ? (v as T[]) : []);
-/** the colour of series i, the "기타" grey from the 9th on */
 export const col = series;
 
 type Pad = { t?: number; r?: number; b?: number; l?: number };
@@ -37,18 +29,14 @@ interface AxisSpec {
   log?: boolean;
   title?: string;
   fmt?: (v: number) => string;
-  /** round the domain out to nice ticks (linear only) */
   nice?: boolean;
-  /** explicit tick values */
   ticks?: number[];
   grid?: boolean;
-  /** no tick labels (e.g. embeddings, where the axis has no units) */
   hide?: boolean;
 }
 type NumScale = ((v: number) => number) & { invert: (v: number) => number };
 export interface Ctx {
   w: number; h: number;
-  /** plot area */
   x0: number; y0: number; iw: number; ih: number;
   X: NumScale; Y: NumScale;
 }
@@ -76,9 +64,7 @@ function ticksOf(s: AxisSpec, sc: any, count: number): { major: number[]; minor:
   }
   return { major: sc.ticks(count), minor: [] };
 }
-/** a tick label centred on x, unless that would run past the figure's edge */
 export const edge = (x: number, w: number, W: number) => (x + w / 2 > W ? "end" : x - w / 2 < 0 ? "start" : "middle");
-/** 10ⁿ for log axes when the numbers get long */
 const sup = (n: number) => String(n).split("").map((c) => "⁰¹²³⁴⁵⁶⁷⁸⁹"[+c] ?? (c === "-" ? "⁻" : c)).join("");
 function logFmt(v: number): string {
   const e = Math.log10(v);
@@ -86,7 +72,6 @@ function logFmt(v: number): string {
   return v >= 1e4 ? compact(v) : num(v);
 }
 
-/** an x scale whose end labels fit inside the figure */
 function fitX(xs: AxisSpec, xf: (v: number) => string, w: number, l0: number, r0: number, hide?: boolean) {
   let l = l0, r = r0;
   const make = () => {
@@ -108,10 +93,6 @@ function fitX(xs: AxisSpec, xf: (v: number) => string, w: number, l0: number, r0
   return { l, r, ...m };
 }
 
-/**
- * A chart with numeric x and y. Margins come from the measured tick labels and
- * titles; `left`/`right`/`top`/`bottom` add room for direct labels.
- */
 export function Plot(props: {
   label?: string;
   legend?: { label: string; color: string; dash?: boolean }[];
@@ -122,7 +103,6 @@ export function Plot(props: {
   y: AxisSpec | ((w: number) => AxisSpec);
   pad?: Pad | ((w: number) => Pad);
   below?: JSX.Element;
-  /** drawn under the axes' gridlines */
   under?: (c: Ctx) => JSX.Element;
   children: (c: Ctx) => JSX.Element;
 }) {
@@ -149,11 +129,9 @@ function PlotBody(props: { box: Box; x: AxisSpec | ((w: number) => AxisSpec); y:
     const yw = ys.hide ? 0 : Math.max(0, ...yt.major.map((v) => tw(yf(v))));
     let l = Math.max(ys.hide ? 8 : 24, yw + 10) + p.l;
     const xf = xs.log ? xs.fmt ?? logFmt : tickFmt(xs);
-    // the end tick labels are centred on the plot's edges: leave room for half of each
     const { l: l2, sc: xsc, t: xt, iw } = fitX(xs, xf, w, l, 12 + p.r, xs.hide);
     l = l2;
     const xw = xt.major.map((v) => tw(xf(v)));
-    // a label that would reach into the y labels' column starts at its tick instead of centring on it
     const xa = xt.major.map((v, i) => (xsc(v) - xw[i] / 2 < l - 4 && !ys.hide ? "start" : xsc(v) + xw[i] / 2 > w ? "end" : "middle"));
     const centre = xt.major.map((v, i) => xsc(v) + (xa[i] === "start" ? xw[i] / 2 - 2 : xa[i] === "end" ? -xw[i] / 2 : 0));
     const keep = new Set(thin(centre, xw, 10));
@@ -164,7 +142,6 @@ function PlotBody(props: { box: Box; x: AxisSpec | ((w: number) => AxisSpec); y:
     <g>
       <Show when={props.under}>{props.under!(L().ctx)}</Show>
       <g class="viz-axis">
-        {/* y */}
         <For each={L().yt.major}>
           {(v) => (
             <g transform={`translate(0,${L().ctx.Y(v)})`}>
@@ -174,7 +151,6 @@ function PlotBody(props: { box: Box; x: AxisSpec | ((w: number) => AxisSpec); y:
           )}
         </For>
         <For each={L().yt.minor}>{(v) => <line class="viz-base" x1={L().ctx.x0 - 3} x2={L().ctx.x0} y1={L().ctx.Y(v)} y2={L().ctx.Y(v)} />}</For>
-        {/* x */}
         <For each={L().xt.major}>
           {(v, i) => (
             <g transform={`translate(${L().ctx.X(v)},0)`}>
@@ -194,23 +170,16 @@ function PlotBody(props: { box: Box; x: AxisSpec | ((w: number) => AxisSpec); y:
   );
 }
 
-/**
- * A plot of rows (one per category) against a numeric x: the category labels sit in
- * a left column as wide as they need, up to 40% of the width, cut with an ellipsis.
- */
 export function RowPlot(props: {
   label?: string;
   legend?: { label: string; color: string; dash?: boolean }[];
   alt?: string;
   class?: string;
   rows: string[];
-  /** the widest the label column may get, as a share of the width (default 0.4) */
   labelMax?: number;
-  /** px per row */
   rowH?: number | ((w: number) => number);
   x: AxisSpec;
   pad?: Pad | ((w: number) => Pad);
-  /** labels under each category name (e.g. n = 32) */
   sub?: (i: number) => string | undefined;
   below?: JSX.Element;
   children: (c: Ctx & { band: number; rowY: (i: number) => number }) => JSX.Element;
@@ -274,10 +243,6 @@ export function RowPlot(props: {
   );
 }
 
-/**
- * Category labels under vertical bands: straight when they fit, else tilted and cut.
- * Returns the extra bottom margin it needs for the given band width.
- */
 function catLayout(cats: string[], band: number): { tilt: boolean; max: number; extra: number } {
   const widest = Math.max(0, ...cats.map((c) => tw(c)));
   if (widest <= band - 6) return { tilt: false, max: band - 6, extra: 0 };
@@ -303,10 +268,8 @@ function CatAxis(props: { cats: string[]; x: (i: number) => number; y: number; b
   );
 }
 
-/** a band scale over category indices, for vertical groups */
 export const bands = (n: number, x0: number, iw: number, pad = 0.3) => scaleBand<number>().domain(Array.from({ length: n }, (_, i) => i)).range([x0, x0 + iw]).paddingInner(pad).paddingOuter(pad / 2);
 
-/** a data dot: filled, with a ring in the surface colour and a 24px hit area */
 export function Dot(props: { x: number; y: number; r?: number; color: string; tip?: string; hollow?: boolean; opacity?: number; ring?: boolean }) {
   const tip = useTip();
   return (
@@ -320,10 +283,6 @@ export function Dot(props: { x: number; y: number; r?: number; color: string; ti
   );
 }
 
-/**
- * Hover for many marks: the pointer only has to be closest (Delaunay), not on the
- * dot. The hit point gets a ring; its tip shows its text.
- */
 export function Nearest(props: { pts: { x: number; y: number; tip: string; color?: string; r?: number }[]; box: { x0: number; y0: number; iw: number; ih: number }; reach?: number }) {
   const tip = useTip();
   const [hit, setHit] = createSignal<number>(-1);
@@ -353,10 +312,6 @@ export function Nearest(props: { pts: { x: number; y: number; tip: string; color
   );
 }
 
-/**
- * A vertical crosshair that snaps to the nearest x among `xs` (pixel positions) and
- * lists what `read(i)` gives for it.
- */
 export function Crosshair(props: { xs: number[]; box: { x0: number; y0: number; iw: number; ih: number }; read: (i: number) => string; dots?: (i: number) => { y: number; color: string }[] }) {
   const tip = useTip();
   const [at, setAt] = createSignal(-1);
@@ -382,7 +337,6 @@ export function Crosshair(props: { xs: number[]; box: { x0: number; y0: number; 
   );
 }
 
-/** a rect mark with its own tip */
 export function Cell(props: { x: number; y: number; w: number; h: number; fill: string; tip?: string; rx?: number; opacity?: number }) {
   const tip = useTip();
   return (
@@ -393,13 +347,11 @@ export function Cell(props: { x: number; y: number; w: number; h: number; fill: 
     />
   );
 }
-/** any mark group with a tip */
 export function Tip(props: { tip: string; children: JSX.Element }) {
   const tip = useTip();
   return <g class="viz-mark" onMouseMove={(e) => tip.show(e, props.tip)} onMouseLeave={tip.hide}>{props.children}</g>;
 }
 
-/** a key for a continuous colour scale, under the chart */
 export function ScaleKey(props: { stops: string[]; lo: string; hi: string; mid?: string; title?: string; after?: string }) {
   return (
     <div class="st-key">
@@ -414,14 +366,9 @@ export function ScaleKey(props: { stops: string[]; lo: string; hi: string; mid?:
 export const SEQ_STOPS = [1, 2, 3, 4, 5, 6, 7].map((i) => `var(--viz-seq-${i})`);
 export const DIV_STOPS = ["n3", "n2", "n1", "0", "p1", "p2", "p3"].map((k) => `var(--viz-div-${k})`);
 
-/**
- * Text on a ramp fill: white on dark steps, near-black on light ones. The ramps run
- * the other way in dark mode, so the class names the step and the CSS picks per theme.
- */
 export const onSeq = (t: number) => `st-on-s${Math.max(1, Math.min(7, Math.round(t * 6) + 1))}`;
 export const onDiv = (t: number) => `st-on-d${Math.abs(Math.max(-3, Math.min(3, Math.round(t * 3))))}`;
 
-/** groups of raw values from `series: [{label, values}]`, `values` or `items` */
 export function groupsOf(b: any): { label: string; values: number[]; em?: boolean }[] {
   const src = arr(b?.series).length ? arr(b.series) : arr(b?.groups).length ? arr(b.groups) : arr(b?.items).length ? arr(b.items) : null;
   if (src) return src.filter((g) => g && typeof g === "object").map((g: any, i) => ({ label: str(g.label) || `${i + 1}`, values: nums(g.values), em: !!(g.em ?? g.highlight) }));
@@ -430,7 +377,6 @@ export function groupsOf(b: any): { label: string; values: number[]; em?: boolea
 }
 export const nums = (v: unknown) => (Array.isArray(v) ? v.map((x) => (typeof x === "number" ? x : typeof x === "string" ? Number(x) : NaN)).filter(Number.isFinite) : []);
 
-/** "1.23 ± 0.04" */
 export const pm = (m: number, s?: number, d?: number) => (Number.isFinite(s) ? `${fix(m, d)} ± ${fix(s!, d)}` : fix(m, d));
 export function fix(v: number, d?: number): string {
   if (!Number.isFinite(v)) return "–";
@@ -439,10 +385,6 @@ export function fix(v: number, d?: number): string {
 }
 export const withU = (v: string, unit?: string) => (unit ? (unit === "%" ? `${v}%` : `${v} ${unit}`) : v);
 
-/**
- * A plot of columns (one per category) against a numeric y. Category names sit
- * under the columns, straight when they fit, otherwise tilted and cut.
- */
 export function ColPlot(props: {
   label?: string;
   legend?: { label: string; color: string; dash?: boolean }[];
@@ -503,7 +445,6 @@ export function ColPlot(props: {
   );
 }
 
-/** reference lines: `refs: [{x | y, label}]`, a thin dashed rule with its name at the end */
 export interface Ref { x?: number; y?: number; label?: string }
 export const refsOf = (v: unknown): Ref[] => arr<any>(v).filter((r) => r && (Number.isFinite(r.x) || Number.isFinite(r.y))).map((r) => ({ x: Number.isFinite(r.x) ? r.x : undefined, y: Number.isFinite(r.y) ? r.y : undefined, label: str(r.label) }));
 export function RefLines(props: { refs: Ref[]; c: Ctx }) {

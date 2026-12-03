@@ -1,5 +1,3 @@
-// The things to fill in on a question card (an ask block's `fields`): text, choices, a checkbox,
-// a number, a date, a password. Values live in the card; they go back with the choice pressed.
 import { For, Match, Show, Switch } from "solid-js";
 import type { SetStoreFunction } from "solid-js/store";
 import type { FormField } from "../state/types";
@@ -12,7 +10,6 @@ export function FormFields(props: { form: FormField[]; values: FormValues; set: 
     const now = (props.values[f.id] as string[] | undefined) ?? [];
     props.set(f.id, now.includes(o) ? now.filter((x) => x !== o) : [...now, o]);
   };
-  // Enter in a one-line field doesn't send the card: the choice buttons do
   const noEnter = (e: KeyboardEvent) => e.key === "Enter" && !e.isComposing && e.preventDefault();
   return (
     <div class="dform">

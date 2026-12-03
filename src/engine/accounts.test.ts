@@ -12,7 +12,6 @@ describe("accounts stay in their space", () => {
     setState("accountPick", {});
     expect(chooseAccount("work", "")).toBe("w1");
     expect(spaceAccount("home")?.id).toBe("default");
-    // a job saved with the other space's account moves to this space's
     expect(spaceAccount("work", "", "default")?.id).toBe("w1");
     setState("accounts", (l) => l.filter((a) => a.space !== "work"));
     expect(chooseAccount("work", "")).toBe("");

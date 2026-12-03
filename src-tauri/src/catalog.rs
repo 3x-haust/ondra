@@ -1,19 +1,10 @@
-//! The engine's model catalog, kept fresh for each account. The engine adds the models newer than
-//! its own build (GPT 6.2 on an engine built before it) from pi.dev's catalog, which it keeps per
-//! login folder in models-store.json. It only fetches that catalog when it may use the network at
-//! start, which the short-lived engine asked for an account's models never may. So a login made
-//! here showed only the engine's built-in models until some later session happened to refresh it.
-//! This fetches the catalog for each service the account signs in to, the way the engine does
-//! (same file, same entry, same 4-hour window, the etag to revalidate), before its models are asked.
 use serde_json::{json, Map, Value};
 use std::path::Path;
 use std::time::Duration;
 
 const CATALOG: &str = "https://pi.dev/api/models/providers/";
-/** the engine's REMOTE_CATALOG_REFRESH_INTERVAL_MS */
 const FRESH_MS: i64 = 4 * 60 * 60 * 1000;
 
-/// An HTTP date ("Wed, 18 Nov 2026 12:03:05 GMT") in ms since the epoch.
 fn http_date_ms(s: &str) -> Option<i64> {
     let mut p = s.split_whitespace().skip(1);
     let (day, mon, year, time) = (p.next()?.parse().ok()?, p.next()?, p.next()?.parse().ok()?, p.next()?);
@@ -23,7 +14,6 @@ fn http_date_ms(s: &str) -> Option<i64> {
     Some(at.and_utc().timestamp_millis())
 }
 
-/// The catalog's models for one service, each marked with it (the engine's parseCatalog).
 fn models_of(provider: &str, body: Value) -> Option<Vec<Value>> {
     let list = match body {
         Value::Array(a) => a,
@@ -47,7 +37,6 @@ fn models_of(provider: &str, body: Value) -> Option<Vec<Value>> {
     )
 }
 
-/// Whether a stored entry is due: never checked, never dated, or checked over 4 hours ago.
 fn due(entry: Option<&Value>, now: i64) -> bool {
     let Some(e) = entry else { return true };
     match (e["checkedAt"].as_i64(), e["lastModified"].as_i64()) {
@@ -56,7 +45,6 @@ fn due(entry: Option<&Value>, now: i64) -> bool {
     }
 }
 
-/// The entry to keep after one answer from the catalog (the engine's withRemoteCatalog).
 fn next_entry(provider: &str, stored: Option<&Value>, status: u16, etag: Option<String>, last_modified: Option<&str>, body: Option<Value>, now: i64) -> Option<Value> {
     let mut kept = stored.cloned().unwrap_or_else(|| json!({ "models": [] }));
     match status {
@@ -77,14 +65,11 @@ fn next_entry(provider: &str, stored: Option<&Value>, status: u16, etag: Option<
             }
             return Some(Value::Object(e));
         }
-        // a failure: the cached list and its etag stay; the next ask tries again
         _ => kept["checkedAt"] = json!(now),
     }
     Some(kept)
 }
 
-/// Bring the catalog of each service this login folder signs in to up to date (quietly: a
-/// failure leaves the store as it was).
 pub async fn refresh(dir: &Path) {
     let Ok(auth) = std::fs::read_to_string(dir.join("auth.json")) else { return };
     let Ok(Value::Object(auth)) = serde_json::from_str::<Value>(&auth) else { return };
@@ -114,7 +99,6 @@ pub async fn refresh(dir: &Path) {
     }
     if changed {
         if let Ok(text) = serde_json::to_string_pretty(&Value::Object(store)) {
-            // whole or not at all: an engine reading it never sees half a file
             let tmp = path.with_extension("json.ondra-tmp");
             if std::fs::write(&tmp, text).is_ok() {
                 #[cfg(unix)]
@@ -171,7 +155,6 @@ mod tests {
         assert_eq!((new["models"][0]["id"].as_str(), new["models"][0]["provider"].as_str(), new["etag"].as_str(), new["lastModified"].as_i64()), (Some("b"), Some("p"), Some("u"), Some(1_795_003_385_000)));
     }
 
-    /// against pi.dev itself: `cargo test --lib catalog -- --ignored`
     #[test]
     #[ignore]
     fn a_fresh_login_folder_gets_the_catalog() {

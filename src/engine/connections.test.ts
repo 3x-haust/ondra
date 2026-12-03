@@ -23,7 +23,6 @@ describe("presets", () => {
     expect(presetForm("ollama")).toEqual({ preset: "ollama", name: "Ollama", baseUrl: "http://localhost:11434/v1", api: "openai-completions", needsKey: false, keyless: true });
     expect(presetForm("lmstudio").baseUrl).toBe("http://localhost:1234/v1");
     expect(presetForm("openrouter")).toMatchObject({ baseUrl: "https://openrouter.ai/api/v1", api: "openai-completions", needsKey: true });
-    // the generic ones leave the name and address to the person
     expect(presetForm("anthropic")).toMatchObject({ name: "", baseUrl: "", api: "anthropic-messages", needsKey: false, keyless: false });
     expect(presetForm("custom")).toMatchObject({ name: "", baseUrl: "", api: "openai-completions" });
     expect(presetForm("nope").preset).toBe("custom");

@@ -1,6 +1,3 @@
-// Pull requests only compile the app (`cargo check`), without building what `pnpm bundle` puts beside
-// it. tauri-build still wants every sidecar and resource the platform's config names, so this puts
-// an empty stand-in wherever one is missing: node .github/check-stubs.mjs <target triple>
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -10,7 +7,6 @@ if (!triple) throw new Error("usage: node .github/check-stubs.mjs <target triple
 const tauri = join(dirname(fileURLToPath(import.meta.url)), "..", "src-tauri");
 const platform = triple.includes("-windows-") ? "windows" : triple.includes("-linux-") ? "linux" : "macos";
 
-// tauri.<platform>.conf.json is merged over tauri.conf.json as a JSON merge patch (RFC 7396)
 const merge = (base, patch) => {
   if (patch === null || typeof patch !== "object" || Array.isArray(patch)) return patch;
   const out = base && typeof base === "object" && !Array.isArray(base) ? { ...base } : {};

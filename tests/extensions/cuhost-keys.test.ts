@@ -1,7 +1,3 @@
-// Keys follow the user's keyboard layout and are pressed with real modifier keys; system
-// shortcuts are never sent; a ⌘ chord runs as the app's menu item for it (a background app
-// ignores many posted chords but presses its own item), after checking the command would act
-// on the window the caller was looking at.
 import { describe, expect, it } from "vitest";
 import { constant, decl, hasSwift, runSwift } from "./cuhost-swift";
 
@@ -21,9 +17,7 @@ describe("keys in the helper", () => {
     expect(press.indexOf("AXUIElementPerformAction(shortcut.item")).toBeLessThan(press.indexOf("postKey("));
     const menu = act.slice(act.indexOf('case "menu":'), act.indexOf('case "type":'));
     expect(menu.indexOf("checkMenuAim")).toBeLessThan(menu.indexOf("pressMenuPath"));
-    // editing chords act on the focused text: keys, not the menu
     expect(decl("func shortcutItem(")).toContain('["x", "c", "v", "a", "z"].contains(k)');
-    // the Apple menu's items are the system's
     expect(decl("func menuShortcuts(")).toContain("axChildren(b as! AXUIElement).dropFirst()");
   });
 

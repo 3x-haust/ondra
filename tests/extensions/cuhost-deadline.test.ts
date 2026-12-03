@@ -1,6 +1,3 @@
-// A hung app must not hang the helper: every AX call of a read is bounded by the read's deadline
-// (each element's messaging timeout is what is left of it), and a read past it shows what it got.
-// Waits stop when the caller cancels the request or goes away, and answer at once.
 import { describe, expect, it } from "vitest";
 import { CUHOST, decl } from "./cuhost-swift";
 
@@ -15,7 +12,6 @@ describe("the helper never waits on a hung app or a caller that left", () => {
     const node = decl("func elementNode(");
     expect(node).toContain("let late = pastDeadline()");
     expect(node).toContain('if count >= limit || pastDeadline() { node["truncated"] = true; break }');
-    // the global timeout still bounds every other call
     expect(CUHOST).toContain("AXUIElementSetMessagingTimeout(AXUIElementCreateSystemWide(), 1.5)");
   });
 

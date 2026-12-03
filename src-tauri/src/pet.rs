@@ -1,13 +1,3 @@
-//! The pets: small transparent windows ("pet-0", "pet-1", …, one per pet picked) that live on the
-//! whole screen, over other apps.
-//! It walks the bottom of the screen and the tops of other apps' windows, falls, is picked up
-//! and sleeps; it says when a job is done or needs the user. Its behaviour runs in the pet
-//! window's own page (src/pet); here are only what a page can't do itself:
-//!   - move and size its window every frame (pet_frame)
-//!   - the other apps' windows on screen, for ledges to stand on (pet_windows)
-//!   - the pets on disk (<data>/pets/<id>/pet.json + GIFs) and the folder jobs make them in
-//!   - a pet shared as one file (<name>.ondrapet: a zip of its pet.json and pictures) and taken in from one
-//!   - the main window's word passed on (pet_set / pet_say) and the pet's click passed back (pet_clicked)
 use serde::Serialize;
 use serde_json::Value;
 use std::sync::Mutex;
@@ -15,7 +5,6 @@ use tauri::{AppHandle, Emitter, Manager};
 #[cfg(not(target_os = "macos"))]
 use tauri::{LogicalPosition, LogicalSize};
 
-/// the last config the main window set: the pet page asks for it when it loads
 static CONFIG: Mutex<Option<Value>> = Mutex::new(None);
 
 pub fn pets_dir(app: &AppHandle) -> std::path::PathBuf {
@@ -28,11 +17,9 @@ pub fn pets_dir(app: &AppHandle) -> std::path::PathBuf {
 pub struct PetOnDisk {
     id: String,
     dir: String,
-    /// pet.json as written (the page checks it)
     json: String,
 }
 
-/// The pets jobs made: every folder in <data>/pets with a pet.json.
 #[tauri::command(async)]
 pub fn pet_list(app: AppHandle) -> Vec<PetOnDisk> {
     let dir = pets_dir(&app);
@@ -51,7 +38,6 @@ pub fn pet_list(app: AppHandle) -> Vec<PetOnDisk> {
     out
 }
 
-/// A pet made by a job, thrown away: its folder in <data>/pets (only a plain folder name there).
 #[tauri::command]
 pub fn pet_delete(app: AppHandle, id: String) -> Result<(), String> {
     if !pet_id_ok(&id) {
@@ -64,9 +50,6 @@ pub fn pet_delete(app: AppHandle, id: String) -> Result<(), String> {
     std::fs::remove_dir_all(&dir).map_err(|e| e.to_string())
 }
 
-// ───────────── sharing a pet as one file
-
-/// what a shared pet holds: its pet.json and its pictures (not source/ or preview.png: not shown)
 const SHARE_EXT: &str = "ondrapet";
 const SHARE_KINDS: [&str; 4] = ["json", "gif", "png", "webp"];
 const SHARE_MAX_FILE: u64 = 10 * 1024 * 1024;
@@ -77,7 +60,6 @@ fn pet_id_ok(id: &str) -> bool {
     !id.is_empty() && !id.starts_with('.') && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == '.')
 }
 
-/// a scratch folder of its own (removed when dropped)
 struct Scratch(std::path::PathBuf);
 impl Scratch {
     fn new(what: &str) -> Result<Self, String> {
@@ -93,7 +75,6 @@ impl Drop for Scratch {
     }
 }
 
-/// The files of a pet folder that are shared, checked: plain files (no links), a kind a pet uses, not too big.
 fn share_files(dir: &std::path::Path) -> Result<Vec<std::path::PathBuf>, String> {
     let mut out = vec![];
     let mut all = 0u64;
@@ -120,7 +101,6 @@ fn share_files(dir: &std::path::Path) -> Result<Vec<std::path::PathBuf>, String>
     Ok(out)
 }
 
-/// A pet as one file in Downloads (<its name>.ondrapet), to send to someone; its path.
 #[tauri::command]
 pub async fn pet_export(app: AppHandle, id: String) -> Result<String, String> {
     if !pet_id_ok(&id) {
@@ -135,7 +115,6 @@ pub async fn pet_export(app: AppHandle, id: String) -> Result<String, String> {
         .unwrap_or_else(|| id.clone());
     let clean: String = name.chars().filter(|c| !matches!(c, '/' | '\\' | ':' | '\0' | '.')).take(60).collect();
     let clean = if clean.trim().is_empty() { id.clone() } else { clean.trim().to_string() };
-    // staged as <id>/…: the archive's one folder names the pet when it is taken in
     let scratch = Scratch::new("pet-export")?;
     let stage = scratch.0.join(&id);
     std::fs::create_dir_all(&stage).map_err(|e| e.to_string())?;
@@ -162,8 +141,6 @@ pub async fn pet_export(app: AppHandle, id: String) -> Result<String, String> {
     Ok(out.to_string_lossy().into_owned())
 }
 
-/// A shared pet file taken in: a new folder in <data>/pets (another id when that one is taken); its id.
-/// Only its pet.json and pictures are kept, checked, whatever else the file holds.
 #[tauri::command]
 pub async fn pet_import(app: AppHandle, path: String) -> Result<String, String> {
     let src = std::path::PathBuf::from(&path);
@@ -176,7 +153,6 @@ pub async fn pet_import(app: AppHandle, path: String) -> Result<String, String> 
     if !ok.success() {
         return Err("펫 파일이 아니에요".into());
     }
-    // pet.json at the top, or in the one folder there (not macOS's __MACOSX)
     let root = if scratch.0.join("pet.json").is_file() {
         scratch.0.clone()
     } else {
@@ -197,7 +173,6 @@ pub async fn pet_import(app: AppHandle, path: String) -> Result<String, String> 
         return Err("pet.json에 동작이 없어요".into());
     }
     let files = share_files(&root)?;
-    // its id: the folder it came in, else the file's name, as letters, digits and -
     let base = if root != scratch.0 { root.file_name() } else { src.file_stem() }.map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
     let mut id: String = base.to_ascii_lowercase().chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect();
     id = id.trim_matches('-').chars().take(48).collect();
@@ -221,11 +196,8 @@ pub async fn pet_import(app: AppHandle, path: String) -> Result<String, String> 
     Ok(dest.file_name().unwrap_or_default().to_string_lossy().into_owned())
 }
 
-/// pet files opened with Ondra (double-clicked in Finder) not yet taken in: the page asks for them when it
-/// loads, and again on "pet:opened" (a file opened while it runs)
 static OPENED: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
-/// Files the system asked Ondra to open: the pet files among them wait for the page.
 pub fn opened(app: &AppHandle, paths: Vec<std::path::PathBuf>) {
     let pets: Vec<String> = paths
         .into_iter()
@@ -246,10 +218,8 @@ pub fn pet_opened() -> Vec<String> {
     OPENED.lock().map(|mut q| std::mem::take(&mut *q)).unwrap_or_default()
 }
 
-/// most pets on screen at once
 const MAX_PETS: usize = 5;
 
-/// One pet's window: transparent, no frame, over everything, on every desktop, never taking focus.
 fn open_pet(app: &AppHandle, i: usize) -> Option<tauri::WebviewWindow> {
     let label = format!("pet-{i}");
     if let Some(w) = app.get_webview_window(&label) {
@@ -272,8 +242,6 @@ fn open_pet(app: &AppHandle, i: usize) -> Option<tauri::WebviewWindow> {
         .ok()
 }
 
-/// The main window sets what the pets are (on, which ones, how big): a window per pet is opened (or
-/// closed), shown, and told.
 #[tauri::command]
 pub async fn pet_set(app: AppHandle, config: Value) {
     let on = config.get("on").and_then(|v| v.as_bool()).unwrap_or(false);
@@ -300,8 +268,6 @@ pub fn pet_get() -> Option<Value> {
     CONFIG.lock().unwrap().clone()
 }
 
-/// Something for the pets to say or do (a job ended, needs an answer, the answer came): every pet
-/// reacts, the first one says it.
 #[tauri::command]
 pub fn pet_say(app: AppHandle, word: Value) {
     for (label, w) in app.webview_windows() {
@@ -311,7 +277,6 @@ pub fn pet_say(app: AppHandle, word: Value) {
     }
 }
 
-/// The pet was clicked on what it said: the main window opens that job.
 #[tauri::command]
 pub fn pet_clicked(app: AppHandle, word: Value) {
     let _ = app.emit_to("main", "pet:open", word);
@@ -322,15 +287,11 @@ pub fn pet_clicked(app: AppHandle, word: Value) {
     }
 }
 
-/// From the pet, quietly: an answer to a job's question, or "hide me". The main window acts on it.
 #[tauri::command]
 pub fn pet_tell(app: AppHandle, word: Value) {
     let _ = app.emit_to("main", "pet:tell", word);
 }
 
-/// Where the pet's window is, in screen points (top-left origin), and how big. On macOS place and size
-/// change in one step (setFrame): two steps (size, then position) show the window at the new size in
-/// the old place for a frame, and the pet blinks and jumps.
 #[tauri::command]
 pub fn pet_frame(app: AppHandle, window: tauri::WebviewWindow, x: f64, y: f64, w: f64, h: f64) {
     let win = window;
@@ -357,8 +318,6 @@ pub struct Rect {
     h: f64,
 }
 
-/// Other apps' windows on screen, front to back, in points with the top-left origin
-/// (the window server's own coordinates: no permission is needed for bounds).
 #[tauri::command]
 pub fn pet_windows() -> Vec<Rect> {
     #[cfg(target_os = "macos")]
@@ -387,8 +346,6 @@ mod mac {
     unsafe extern "C" {
         fn CFRelease(cf: *const c_void);
     }
-    /// The pet window's frame, from top-left screen points to Cocoa's (origin at the main screen's bottom left),
-    /// in one call. Main thread only.
     pub fn set_frame(ns: usize, x: f64, y: f64, w: f64, h: f64) {
         use objc2::runtime::AnyClass;
         use objc2_foundation::{NSPoint, NSRect, NSSize};
@@ -409,7 +366,6 @@ mod mac {
         }
     }
 
-    /// kCGWindowListOptionOnScreenOnly | kCGWindowListExcludeDesktopElements
     const OPTIONS: u32 = 1 | 16;
 
     unsafe fn get(dict: &AnyObject, key: &str) -> Option<&'static AnyObject> {
@@ -430,13 +386,11 @@ mod mac {
             if list.is_null() {
                 return out;
             }
-            // a CFArray of CFDictionary is an NSArray of NSDictionary (toll-free bridged)
             let arr = &*(list as *const AnyObject);
             let n: usize = msg_send![arr, count];
             for i in 0..n {
                 let d: *mut AnyObject = msg_send![arr, objectAtIndex: i];
                 let Some(d) = d.as_ref() else { continue };
-                // layer 0: ordinary app windows (not the menu bar, the Dock or overlays)
                 if num(get(d, "kCGWindowLayer")) != Some(0.0) {
                     continue;
                 }

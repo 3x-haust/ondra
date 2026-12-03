@@ -34,7 +34,6 @@ describe("one review per job", () => {
       const emit = (ev: unknown) => events.get("agent:event")?.({ id, ev });
       emit({ id: command.id, type: "response", success: true, data: {} });
       if (command.type !== "prompt" || ++prompts > 1) return;
-      // the job asks for a second review and ends its turn to wait for it
       const text = 'Reviewing now.\n```blocks\n{"type":"subagent","review":true,"title":"코드 리뷰","task":"Use the code-review skill."}\n```';
       setTimeout(() => {
         emit({ type: "agent_start" });

@@ -69,7 +69,6 @@ describe("each device's own workspaces", () => {
     said({ t: "info", info: { spaces: [{ id: "home", label: "개인" }, { id: "s", label: "스튜디오" }], accounts: [], pick: {} } });
     expect(state.settings.hostProjects?.find((l) => l.id === "app")?.space).toBe(theirHome);
     expect(state.spaces.some((s) => s.id === "old")).toBe(false);
-    // something of this device's is in it: it stays, this device's own now
     const kept = state.spaces.find((s) => s.id === "kept");
     expect([kept?.label, kept?.only, kept?.host]).toEqual(["메모", undefined, undefined]);
     expect(state.space).toBe(`h:${A}:s`);
@@ -115,7 +114,6 @@ describe("removing a Mac this one works on", () => {
     removeHost(A);
     peer("closed", "timed out", A, true);
     expect(state.settings.leaving?.map((l) => l.id)).toEqual([A]);
-    // and never dials it as a Mac to work on again
     expect(state.settings.hosts?.some((h) => h.id === A)).toBe(false);
   });
   it("an older dial's word isn't the goodbye's: still to be told, and its connection let go", () => {
@@ -145,7 +143,6 @@ describe("that device removed this one", () => {
     expect(state.settings.hostProjects).toEqual([]);
     expect(state.settings.computers).toEqual({});
     expect(mirror.hosts[A]).toBeUndefined();
-    // nothing to tell it: it already forgot
     expect(state.settings.leaving).toEqual([]);
   });
   it("unknown or refused: the same", () => {
@@ -204,7 +201,6 @@ describe("a device that came in here (both ways)", () => {
     peer("denied", "unknown", C);
     expect(state.settings.hosts?.find((h) => h.id === C)).toMatchObject({ back: true });
     expect(removed).toEqual([]);
-    // it went away meanwhile: let go quietly, nothing was ever connected to it
     fromInSide({ cameIn: () => false, removedThere: (id) => void removed.push(id) });
     peer("denied", "unknown", C);
     expect(state.settings.hosts?.some((h) => h.id === C)).toBe(false);
@@ -236,10 +232,8 @@ describe("hiding one of its projects", () => {
     expect(mirror.hosts[A].tasks).toEqual([]);
     said({ t: "projects", list: [{ id: "app", name: "app", folder: "~/app", space: "개인" }, { id: "web", name: "web", folder: "~/web", space: "개인" }] });
     expect(state.settings.hostProjects?.map((p) => p.id)).toEqual(["web"]);
-    // a job of it sent again (one this Mac asked for) stays off too
     said({ t: "patch", tasks: [{ id: "t1", head: { id: "t1", space: "home", project: "app", title: "x", status: "running" }, from: 0, entries: [] }] });
     expect(mirror.hosts[A].tasks).toEqual([]);
-    // no longer kept: not asked for
     expect(sent.filter((c) => c.cmd === "peer-send").pop()).toMatchObject({ data: { t: "watch", projects: ["web"] } });
   });
   it("shows it again", () => {

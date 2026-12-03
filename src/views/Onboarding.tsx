@@ -1,6 +1,3 @@
-// First launch, one thing per screen: what Ondra does, a model account, what other tools
-// already have (only when something was found), the two macOS permissions, and the first
-// request, sent to Main so a task is already running when the window opens.
 import { createMemo, createResource, createSignal, For, Match, onCleanup, onMount, Show, Switch } from "solid-js";
 import { accountBase, setState, state, uid, updateAccount } from "../state/store";
 import { setView } from "../state/ui";
@@ -22,7 +19,6 @@ type Pane = "accessibility" | "screen";
 
 const quiet = () => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-// a plain browser (vite) always reports both permissions granted; dev builds can show the other case
 const [fakeStatus, setFakeStatus] = createSignal<Partial<ToolStatus> | null>(null);
 if (import.meta.env.DEV && typeof window !== "undefined") (window as any).__onb = { setStatus: setFakeStatus };
 
@@ -30,7 +26,6 @@ export function Onboarding() {
   const [realStatus, { refetch }] = createResource(toolStatus);
   const status = () => ({ ...realStatus(), ...fakeStatus() });
   const [login, setLogin] = createSignal<"sub" | "key" | null>(null);
-  /** the account the open sign-in makes: it exists only once the sign-in goes through */
   const [signing, setSigning] = createSignal("");
   const signIn = (way: "sub" | "key") => (setSigning(uid("acc")), setLogin(way));
   const [imported, setImported] = createSignal(false);
@@ -40,14 +35,12 @@ export function Onboarding() {
   const [leaving, setLeaving] = createSignal(false);
   const [dir, setDir] = createSignal<1 | -1>(1);
 
-  // the accounts already here (an older version's state) say what they're signed in to
   const refreshLogin = async () => {
     for (const a of state.accounts) {
       const p = await accountProviders(a.id).catch(() => a.providers);
       updateAccount(a.id, (x) => (x.providers = p));
     }
   };
-  /** the sign-in closed: signed in, the account is made (in the first workspace), else nothing is left */
   const signedIn = async () => {
     const id = signing();
     setLogin(null);
@@ -66,7 +59,6 @@ export function Onboarding() {
     void refreshLogin();
   });
 
-  // permissions: checked often while that screen is up, and when the window comes back from System Settings
   const timer = setInterval(() => !document.hidden && at() === "access" && refetch(), 1500);
   const recheck = () => refetch();
   window.addEventListener("focus", recheck);
@@ -113,7 +105,6 @@ export function Onboarding() {
     finish();
   };
 
-  // the one main action of each screen (Enter runs it)
   const primary = (): { label: string; run: () => void } | null => {
     switch (at()) {
       case "hello":
@@ -313,8 +304,6 @@ export function Onboarding() {
   );
 }
 
-/** What Ondra does, drawn with its own parts, played once: a request typed and sent, a task
- *  showing up beside it, the one before it finishing. Still under reduced motion. */
 function Demo() {
   return (
     <div class="onb-demo" aria-hidden="true">

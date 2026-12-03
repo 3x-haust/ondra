@@ -1,13 +1,9 @@
-// Process: chevrons, a staircase, a cycle, swimlanes, a customer journey with
-// its emotion curve, a fishbone (Ishikawa) and a conversion funnel.
 import { For, Show } from "solid-js";
 import { Frame, compact, num, seq, series, useTip, withUnit } from "../kit";
 import { t } from "../../../i18n";
 import { defineViz } from "../registry";
 import { Card, Tag, measure } from "./common";
 import { arr, around, clip, conversions, feel, item, items, pct, str, texts, toNum, wrapPx, type Checked, type Item } from "./util";
-
-/* ───────────── chevron process ───────────── */
 
 interface ChevB { label?: string; items?: unknown[] }
 defineViz<ChevB>({
@@ -45,8 +41,6 @@ defineViz<ChevB>({
     },
   ],
 });
-
-/* ───────────── staircase (maturity, step-up) ───────────── */
 
 interface StairB { label?: string; items?: unknown[]; now?: number }
 defineViz<StairB>({
@@ -88,8 +82,6 @@ defineViz<StairB>({
   ],
 });
 
-/* ───────────── cycle ───────────── */
-
 interface CycleB { label?: string; center?: string; items?: unknown[] }
 defineViz<CycleB>({
   type: "cycle",
@@ -107,7 +99,6 @@ defineViz<CycleB>({
           const cx = bx.x0 + bx.iw / 2, cy = bx.y0 + bx.ih / 2;
           const rx = bx.iw / 2 - nodeW / 2, ry = bx.ih / 2 - nodeH / 2;
           const ps = around(n, cx, cy, 1).map((p) => ({ x: cx + (p.x - cx) * rx, y: cy + (p.y - cy) * ry, a: p.a }));
-          // an arrow along the ellipse from node i to i+1, trimmed clear of both boxes
           const arc = (i: number) => {
             const a0 = ps[i].a, a1 = i + 1 < n ? ps[i + 1].a : ps[0].a + Math.PI * 2;
             const pt = (a: number) => ({ x: cx + Math.cos(a) * rx, y: cy + Math.sin(a) * ry });
@@ -162,8 +153,6 @@ defineViz<CycleB>({
   ],
 });
 
-/* ───────────── swimlane ───────────── */
-
 interface Step { id: string; lane: number; label: string; note?: string; col: number; to: string[]; em?: boolean; edge?: string }
 interface SwimB { label?: string; lanes?: unknown[]; steps?: unknown[] }
 function checkSwim(b: SwimB): Checked<SwimB & { _lanes: string[]; _steps: Step[] }> {
@@ -179,10 +168,8 @@ function checkSwim(b: SwimB): Checked<SwimB & { _lanes: string[]; _steps: Step[]
     const col = toNum(o.col);
     steps.push({ id: str(o.id) || String(i), lane: ln, label: it.label, note: it.note, em: it.em, col: col ?? -1, to: o.to === undefined ? [] : texts(o.to), edge: str(o.edge) || undefined });
   });
-  // columns: given, or one after another (a step in another lane right after its predecessor)
   let c = -1;
   for (const s of steps) c = s.col >= 0 ? s.col : c + 1, (s.col = c);
-  // no explicit links anywhere → a chain in the order written
   if (!steps.some((s) => s.to.length)) steps.forEach((s, i) => i + 1 < steps.length && s.to.push(steps[i + 1].id));
   const ids = new Set(steps.map((s) => s.id));
   for (const s of steps) {
@@ -210,7 +197,6 @@ defineViz<SwimB>({
           const tip = useTip();
           const v = vertical(bx.w);
           const head = v ? 30 : Math.min(96, Math.max(64, ...lanes.map((l) => measure(l, 12.5, 600) + 18)));
-          // geometry in one orientation; vertical swaps the axes
           const laneSz = v ? bx.iw / lanes.length : (bx.ih) / lanes.length;
           const colSz = v ? (bx.ih - head) / cols : (bx.iw - head) / cols;
           const bw = v ? Math.min(laneSz - 14, 170) : Math.min(colSz - 18, 170), bh = v ? 44 : 46;
@@ -289,8 +275,6 @@ defineViz<SwimB>({
   ],
 });
 
-/* ───────────── customer journey ───────────── */
-
 interface Stage { label: string; doing: string[]; touch: string[]; think?: string; pain?: string; idea?: string; feel?: number }
 interface JourneyB { label?: string; scale?: number; stages?: unknown[] }
 function checkJourney(b: JourneyB): Checked<JourneyB & { _s: Stage[] }> {
@@ -358,7 +342,6 @@ defineViz<JourneyB>({
           const Y = (f: number) => bx.y0 + ((2 - f) / 4) * bx.ih;
           const pts = s.map((x, i) => ({ i, x: X(i), y: x.feel === undefined ? undefined : Y(x.feel), f: x.feel }));
           const def = pts.filter((p) => p.y !== undefined) as { i: number; x: number; y: number; f: number }[];
-          // a smooth curve through the known points (monotone in x)
           const d = def.map((p, k) => {
             if (!k) return `M${p.x} ${p.y}`;
             const q = def[k - 1], mx = (q.x + p.x) / 2;
@@ -400,8 +383,6 @@ defineViz<JourneyB>({
   ],
 });
 
-/* ───────────── fishbone / Ishikawa ───────────── */
-
 interface FishB { label?: string; effect?: string; items?: unknown[] }
 defineViz<FishB>({
   type: "fishbone",
@@ -421,7 +402,6 @@ defineViz<FishB>({
       <Frame label={b.label} class="sl sl-fish" margin={{ t: 4, r: 4, b: 4, l: 4 }}
         height={(w) => {
           if (!narrow(w) && per(w) >= 130) return 2 * (34 + maxC() * 20) + 40;
-          // vertical: categories in two columns, the head at the bottom
           const rows = Math.ceil(cats().length / 2);
           return rows * (30 + maxC() * 19) + 64;
         }}>
@@ -464,7 +444,6 @@ defineViz<FishB>({
               </g>
             );
           }
-          // vertical
           const rows = Math.ceil(list.length / 2), rowH = (bx.ih - 60) / Math.max(1, rows);
           const cx = bx.x0 + bx.iw / 2, colW = bx.iw / 2 - 14;
           return (
@@ -506,8 +485,6 @@ defineViz<FishB>({
   ],
 });
 
-/* ───────────── funnel ───────────── */
-
 interface FunnelB { label?: string; unit?: string; items?: unknown[] }
 function checkFunnel(b: FunnelB): Checked<FunnelB & { _i: Item[] }> {
   const dropped: string[] = [];
@@ -532,7 +509,6 @@ defineViz<FunnelB>({
     const conv = conversions(list.map((i) => i.value!));
     const worst = conv.reduce((w, c, i) => (c.ofPrev !== null && (w < 0 || c.ofPrev < conv[w].ofPrev!) ? i : w), -1);
     const GAP = 24;
-    // wide: label | bar | value on one line; narrow: label and value above each bar
     const narrow = (w: number) => w - 8 < 460;
     const RH = (w: number) => (narrow(w) ? 44 : 30);
     return (
@@ -586,4 +562,3 @@ defineViz<FunnelB>({
     },
   ],
 });
-

@@ -1,8 +1,3 @@
-// Still frames of a film page, for the stills board and for review.
-// usage: node film-snap.mjs <film.html> <out-dir> [h|v|s] [t1,t2,...]
-//        node film-snap.mjs <film.html> <out-dir> [h|v|s] --cuts      a strip across every cut in __film.CUTS
-//                                                                     (-0.2 s, the last frame before, the cut, +0.2 s)
-// Without times: one still every second (at .5). Also writes board.jpg (all stills tiled) when ffmpeg is present.
 import fs from 'node:fs'; import path from 'node:path'; import { spawnSync } from 'node:child_process'; import { createRequire } from 'node:module';
 const args = process.argv.slice(2);
 const cutsMode = args.includes('--cuts');

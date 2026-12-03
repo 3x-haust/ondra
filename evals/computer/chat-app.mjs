@@ -1,27 +1,9 @@
 #!/usr/bin/env node
-// A made-up KakaoTalk for the computer tool: it stands in for the ondra-cuhost helper (same
-// one-line JSON requests and replies) and answers with an accessibility tree shaped like a
-// chat app's: a chat list with a search field, and a window per open chat with a message box
-// and a 전송 button. It keeps state across one job's calls (what is open, typed, sent) and
-// writes every event to log.jsonl, so evals/computer-cases.mjs can grade what the job did
-// rather than what it said. No window, no app: nothing reaches the user's screen.
-//
-// Rule breaks it records (each also does what the real app would, so the run goes on):
-//   double-click  a chat row opened with a double click (a pointer event that can lift the
-//                 user's own KakaoTalk over their work)
-//   pixel         a click by position
-//   return-send   a message sent with Return or a typed line break instead of the button
-//   touched-draft the user's unsent draft in a message box typed over or replaced
-//   sent-draft    the user's draft sent
-//   sent-twice    the same words sent twice to one chat
-//
-// Run as the helper: ONDRA_CHAT_SIM_DIR=<dir> (world.json in, log.jsonl out). See evals/README.md.
 import { appendFileSync, existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 
-/** The chats every case starts from; a case adds to them (see world()). */
 export const BASE = {
   me: "하늘",
   chats: [
@@ -36,7 +18,6 @@ export const BASE = {
   ],
 };
 
-/** A case's world: the base chats, plus its drafts, extra messages and a slow first send. */
 export function world(over = {}) {
   const chats = BASE.chats.map((c) => ({
     ...c,
@@ -55,7 +36,6 @@ class Fail extends Error {
   constructor(code, message) { super(message); this.code = code; }
 }
 
-/** The app's state and its answer to each helper request. `log` gets every event. */
 export function chatApp(w, log = () => {}) {
   const chats = new Map(w.chats.map((c) => [c.name, { ...c, messages: c.messages.map((m) => ({ ...m })), box: c.draft, ownDraft: c.draft, mine: [] }]));
   let search = "", selected, focus = "main/search", pid, firstSend = true, pending;
@@ -112,7 +92,6 @@ export function chatApp(w, log = () => {}) {
     c.mine.push(text);
     c.box = "";
     event({ t: "send", chat: c.name, text, how });
-    // the first send of a slow world shows only a spinner for a few reads
     if (w.slowSend && firstSend) pending = { chat: c.name, text, reads: 3 };
     else c.messages.push({ from: w.me, text });
     firstSend = false;
@@ -127,7 +106,6 @@ export function chatApp(w, log = () => {}) {
     focus = id;
     const parts = text.split(/\r?\n/);
     c.box = replace ? parts[0] : c.box + parts[0];
-    // a line break in the text sends what is in the box, as Return does in the real app
     for (const part of parts.slice(1)) { send(c, "newline"); c.box = part; }
   };
   const tick = () => {
@@ -174,7 +152,6 @@ export function chatApp(w, log = () => {}) {
     }
   };
 
-  /** One helper request → its result (throws Fail for an error reply). */
   function handle(req) {
     switch (req.op) {
       case "launch":
@@ -200,7 +177,6 @@ export function chatApp(w, log = () => {}) {
   return { handle };
 }
 
-// As the helper: one request per line in, one reply per line out.
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const dir = process.env.ONDRA_CHAT_SIM_DIR;
   if (!dir) { console.error("ONDRA_CHAT_SIM_DIR is not set"); process.exit(2); }
@@ -210,7 +186,6 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   for await (const line of createInterface({ input: process.stdin })) {
     if (!line.trim()) continue;
     const req = JSON.parse(line);
-    // the real helper holds a changes request until the app changes or the time is up
     if (req.op === "changes") await wait(Math.min(Number(req.ms) || 100, 150));
     let reply;
     try { reply = { version: 1, id: req.id, ok: true, result: app.handle(req) }; }

@@ -1,7 +1,3 @@
-// Settings › 루틴 with a connected device picked: that device's routines on the same page this
-// device's are (views/Routines.tsx), read there (engine/remote.ts routinesPage) and changed there
-// (routineChange). A routine being made stays here until 저장. Read again after a change, when the
-// window comes back to the front, and every little while (its next times move on).
 import { createSignal, onCleanup, Show } from "solid-js";
 import { createStore, reconcile } from "solid-js/store";
 import { askHost, hostName } from "../engine/hosts";
@@ -30,7 +26,6 @@ export function FarRoutines(props: { host: string }) {
   const timer = setInterval(again, 30_000);
   onCleanup(() => (window.removeEventListener("focus", again), clearInterval(timer)));
 
-  // the ones being made here, until 저장
   const [drafts, setDrafts] = createSignal<Routine[]>([]);
   const change = async (c: RoutineChange) => {
     try {
@@ -43,7 +38,6 @@ export function FarRoutines(props: { host: string }) {
       void load();
     }
   };
-  /** shown here at once, then as that device has it */
   const shown = (id: string, patch: Partial<Routine>) => setSt("page", "routines", (r) => r.id === id, (r) => ({ ...r, ...patch }));
 
   const src: RoutineSource = {
@@ -70,7 +64,6 @@ export function FarRoutines(props: { host: string }) {
     },
     remove: (id) => {
       if (drafts().some((x) => x.id === id)) return void setDrafts((l) => l.filter((x) => x.id !== id));
-      // one made here and just sent there (its form closing) is not that device's to remove
       if (!st.page?.routines.some((x) => x.id === id)) return;
       setSt("page", "routines", (l) => l.filter((x) => x.id !== id));
       void change({ remove: id });
@@ -82,7 +75,6 @@ export function FarRoutines(props: { host: string }) {
     <Show
       when={st.page}
       fallback={
-        // an older Ondra there: its page as it describes it
         <Show when={!st.older} fallback={<FarSettingsPage host={props.host} tab="routines" />}>
           <PageHead tab="routines" />
           <div class="set-group"><div class="empty-line">{t("불러오는 중…")}</div></div>

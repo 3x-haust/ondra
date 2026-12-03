@@ -1,6 +1,3 @@
-/* context viewer + tool list (owned by the context work) */
-
-/* colours of the parts of a context window: calm, told apart by hue, no gradients */
 :root {
   --cx-engine: #9ca3af;
   --cx-ondra: #1f6fd8;
@@ -29,7 +26,6 @@
   }
 }
 
-/* ───────── the chip in the status line opens the viewer */
 .status-line .st-ctx {
   cursor: pointer;
 }
@@ -38,7 +34,6 @@
   outline-offset: 1px;
 }
 
-/* ───────── sheet */
 .cx-backdrop {
   padding-top: 8vh;
 }
@@ -74,7 +69,6 @@
   color: var(--bad-ink);
 }
 
-/* summary: total, the bar, the legend */
 .cx-summary {
   display: grid;
   gap: var(--s-10);
@@ -167,7 +161,6 @@
   color: var(--ink-3);
 }
 
-/* parts: rows that open */
 .cx-parts {
   border: 1px solid var(--line);
   border-radius: var(--r-xl);
@@ -272,7 +265,6 @@
   margin-top: var(--s-2);
 }
 
-/* skills and tools inside the viewer */
 .cx-list {
   display: grid;
 }
@@ -321,7 +313,6 @@
   opacity: 0.55;
 }
 
-/* memory pieces: click to open in Memory */
 .cx-mems {
   display: grid;
   gap: 2px;
@@ -365,7 +356,6 @@
   opacity: 1;
 }
 
-/* conversation */
 .cx-talk {
   display: grid;
   gap: var(--s-6);
@@ -442,7 +432,6 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* ───────── Settings › 도구 */
 .tl-bar {
   display: flex;
   align-items: center;
@@ -583,7 +572,6 @@
   line-height: var(--lh-ui);
 }
 
-/* ───────── Settings › 스킬: open, read, edit */
 .sk-row {
   cursor: pointer;
   transition: background var(--dur-fast) var(--ease);
@@ -663,7 +651,6 @@
   margin: 0;
 }
 
-/* ───────── Settings › 훅 */
 .hk-row {
   display: grid;
   grid-template-columns: 1fr auto;
@@ -750,12 +737,10 @@
     transition: none;
   }
 }
-/* name · description · size · switch: the size keeps its own column */
 .tl-head .tl-size {
   grid-column: 3;
 }
 
-/* hooks: what a command gets, folded away until asked for */
 .hk-more {
   display: inline-flex;
   align-items: center;
@@ -795,7 +780,6 @@ dl.hk-doc dd {
   gap: var(--s-6);
 }
 
-/* ───────── Settings › 루틴, and its card in the chat */
 .rt-row {
   display: flex;
   align-items: center;
@@ -806,7 +790,6 @@ dl.hk-doc dd {
 .rt-row:last-child {
   border-bottom: 0;
 }
-/* off dims what it is, not what you can do with it (delete, cancel) */
 .rt-row.off .rt-main {
   opacity: 0.6;
 }
@@ -977,7 +960,6 @@ dl.hk-doc dd {
 .alarm-card .rt-card-prompt {
   color: var(--ink);
 }
-/* an alarm that rang: its words, plainly, with a snooze */
 .alarm-line {
   display: flex;
   align-items: center;

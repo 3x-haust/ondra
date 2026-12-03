@@ -6,7 +6,6 @@ export function pdfScale(current: number, factor: number) {
   return Math.min(MAX_PDF_SCALE, Math.max(MIN_PDF_SCALE, current * factor));
 }
 
-/** WebKit sends cumulative gesture scales; Chromium sends ctrl-wheel deltas. */
 export function bindPdfGestures(
   target: HTMLElement,
   viewport: HTMLElement,
@@ -24,9 +23,9 @@ export function bindPdfGestures(
   const consume = (e: Event) => { e.preventDefault(); e.stopPropagation(); };
   const wheel = (e: WheelEvent) => {
     e.stopPropagation();
-    if (!e.ctrlKey) return; // Keep native two-axis scrolling and momentum.
+    if (!e.ctrlKey) return;
     e.preventDefault();
-    if (gestureScale !== null) return; // Some WebKit versions also emit wheel.
+    if (gestureScale !== null) return;
     const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? viewport.clientHeight : 1;
     zoom(Math.exp(Math.max(-4, Math.min(4, -e.deltaY * unit / 100))), origin(e));
   };

@@ -1,12 +1,9 @@
-// Checks every main decision must pass, whatever the case expects.
-/** What every decision must get right, whatever the case expects. */
 export function lint(step, c, real = false) {
   const out = [];
   const routes = step.routes ?? [];
   const ids = new Set([...(c.tasks ?? []).map((t) => t.id), ...Array.from({ length: 20 }, (_, i) => `job-${i + 1}`)]);
   const spaces = ["work", "home"];
   if (step.error) return out;
-  // a job's end that needs nothing from the user may add nothing (its row in the chat says it)
   const event = (c.messages ?? []).some((m) => typeof m === "object" && m?.text === step.text);
   if (!routes.length && !event) out.push("lint: no routes");
   if (/할까요\?|원하시면|해 드릴까요/.test(step.reply ?? "")) out.push(`lint: offers work as a question: "${step.reply}"`);
@@ -29,4 +26,3 @@ export function lint(step, c, real = false) {
   }
   return out;
 }
-

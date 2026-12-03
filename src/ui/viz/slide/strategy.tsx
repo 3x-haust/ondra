@@ -1,6 +1,3 @@
-// Strategy frames: 2x2 / 3x3 matrices with placed items, positioning maps,
-// SWOT, PEST(LE), Porter's five forces, value chain, business and lean
-// canvases, Ansoff, 3C/4P/STP, risk matrix and empathy map.
 import { For, Index, Show } from "solid-js";
 import { Frame, series, useTip, type Box } from "../kit";
 import { t } from "../../../i18n";
@@ -8,13 +5,7 @@ import { defineViz } from "../registry";
 import { Card, measure } from "./common";
 import { arr, autoMax, clip, item, placeLabels, str, texts, toNum, type Checked, type Rect } from "./util";
 
-/* ───────────── shared: a labelled matrix of text cells (HTML) ───────────── */
-
 interface MCell { label: string; note?: string; points: string[]; em?: boolean; badge?: string; tone?: number }
-/**
- * Cells in reading order with optional column heads (x, left → right) and row
- * heads (y, top → bottom) and axis titles.
- */
 function Matrix(props: { n: number; cells: MCell[]; cols?: string[]; rows?: string[]; xLabel?: string; yLabel?: string; class?: string }) {
   return (
     <div class={`sl-mx ${props.class ?? ""}`} classList={{ "has-rows": !!props.rows?.length, "has-cols": !!props.cols?.length }} style={{ "--n": props.n }}>
@@ -43,8 +34,6 @@ function Matrix(props: { n: number; cells: MCell[]; cols?: string[]; rows?: stri
     </div>
   );
 }
-
-/* ───────────── shared: points on two axes (SVG) ───────────── */
 
 interface Pt { label: string; x: number; y: number; size?: number; note?: string; em?: boolean; group?: string }
 interface Ax { label?: string; lo?: string; hi?: string; min?: number; max?: number }
@@ -106,8 +95,6 @@ function Dots(props: { pts: Pt[]; sx: (v: number) => number; sy: (v: number) => 
   );
 }
 
-/* ───────────── quadrant ───────────── */
-
 interface QuadB { label?: string; x?: unknown; y?: unknown; n?: number; quads?: unknown[]; items?: unknown[] }
 const QUAD_POS = ["좌상", "우상", "좌하", "우하"];
 function checkQuad(b: QuadB): Checked<QuadB & { _pts: Pt[]; _cells: MCell[]; _n: number }> {
@@ -127,7 +114,6 @@ function Quadrant(props: { b: ReturnType<typeof checkQuad>["block"] }) {
   const n = () => props.b._n;
   const xmax = () => x().max ?? autoMax(pts().map((p) => p.x)), ymax = () => y().max ?? autoMax(pts().map((p) => p.y));
   const xmin = () => x().min ?? 0, ymin = () => y().min ?? 0;
-  // no placed items: a matrix of text cells (Eisenhower lists, 9-box)
   if (!pts().length)
     return (
       <Card label={props.b.label} class="sl-quad">
@@ -167,7 +153,6 @@ function Quadrant(props: { b: ReturnType<typeof checkQuad>["block"] }) {
     </Frame>
   );
 }
-/** low → high along each edge, and the axis titles */
 function Axes2(props: { x: Ax; y: Ax; bx: Box }) {
   const b = () => props.bx;
   const yl = () => `${props.y.label ?? ""}`;
@@ -221,8 +206,6 @@ defineViz<QuadB>({
     },
   ],
 });
-
-/* ───────────── positioning map ───────────── */
 
 interface PosB { label?: string; x?: unknown; y?: unknown; items?: unknown[] }
 function Positioning(props: { b: PosB & { _pts: Pt[] } }) {
@@ -292,8 +275,6 @@ defineViz<PosB>({
   ],
 });
 
-/* ───────────── SWOT ───────────── */
-
 interface SwotB { label?: string; s?: unknown; w?: unknown; o?: unknown; t?: unknown; so?: unknown; st?: unknown; wo?: unknown; wt?: unknown }
 const SWOT = [
   { k: "s", badge: "S", name: "강점", tone: 0 }, { k: "w", badge: "W", name: "약점", tone: 1 },
@@ -329,8 +310,6 @@ defineViz<SwotB>({
     },
   ],
 });
-
-/* ───────────── PEST / PESTLE ───────────── */
 
 interface PestB { label?: string; p?: unknown; e?: unknown; s?: unknown; t?: unknown; l?: unknown; env?: unknown }
 const PEST = [
@@ -371,8 +350,6 @@ defineViz<PestB>({
     },
   ],
 });
-
-/* ───────────── frameworks: 3C, 4P, STP, any N boxes ───────────── */
 
 interface FrameB { label?: string; preset?: string; flow?: boolean; items?: unknown[] }
 const PRESETS: Record<string, { badge: string; name: string }[]> = {
@@ -436,8 +413,6 @@ defineViz<FrameB>({
   ],
 });
 
-/* ───────────── Porter's five forces ───────────── */
-
 type Force = { level?: number; points: string[] };
 interface ForcesB { label?: string; rivalry?: unknown; entrants?: unknown; suppliers?: unknown; buyers?: unknown; substitutes?: unknown }
 const LEVEL: Record<string, number> = { "낮음": 1, low: 1, "보통": 3, mid: 3, medium: 3, "중간": 3, "높음": 5, high: 5, "매우 높음": 5 };
@@ -492,8 +467,6 @@ defineViz<ForcesB>({
   ],
 });
 
-/* ───────────── value chain ───────────── */
-
 interface ChainB { label?: string; support?: unknown[]; primary?: unknown[]; margin?: string }
 const SUPPORT = ["기업 인프라", "인적 자원 관리", "기술 개발", "조달"];
 const PRIMARY = ["입고 물류", "운영", "출고 물류", "마케팅·판매", "서비스"];
@@ -544,8 +517,6 @@ defineViz<ChainB>({
     },
   ],
 });
-
-/* ───────────── business model canvas, lean canvas ───────────── */
 
 const CANVAS_AREAS = ["a", "b", "c", "d", "e", "f", "g", "h", "i"] as const;
 function Canvas(props: { label?: string; names: string[]; keys: string[]; b: Record<string, unknown>; class: string }) {
@@ -599,8 +570,6 @@ defineViz<Record<string, unknown>>({
   ],
 });
 
-/* ───────────── Ansoff ───────────── */
-
 interface AnsoffB { label?: string; penetration?: unknown; product?: unknown; market?: unknown; diversification?: unknown; pick?: string }
 defineViz<AnsoffB>({
   type: "ansoff",
@@ -625,8 +594,6 @@ defineViz<AnsoffB>({
     },
   ],
 });
-
-/* ───────────── risk matrix ───────────── */
 
 interface RiskB { label?: string; x?: string; y?: string; n?: number; items?: unknown[] }
 interface Risk { no: number; label: string; note?: string; x: number; y: number }
@@ -694,8 +661,6 @@ defineViz<RiskB>({
   ],
 });
 
-/* ───────────── empathy map ───────────── */
-
 interface EmpathyB { label?: string; name?: string; says?: unknown; thinks?: unknown; does?: unknown; feels?: unknown; pains?: unknown; gains?: unknown }
 defineViz<EmpathyB>({
   type: "empathy",
@@ -730,4 +695,3 @@ defineViz<EmpathyB>({
     },
   ],
 });
-

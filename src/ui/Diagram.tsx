@@ -1,6 +1,3 @@
-// The "diagram" block: how something works, as boxes and arrows instead of prose.
-// Rows go top to bottom by dependency depth; arrows are drawn after layout so any
-// box size works. Each box can point at code (file:line) and say who decided it.
 import { createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import type { DiagramNode } from "../state/types";
 import { previewFile } from "../state/ui";
@@ -8,7 +5,6 @@ import { t } from "../i18n";
 
 type Edge = { from: string; to: string; label?: string };
 
-/** Longest-path depth from the roots; back edges (cycles) are ignored. */
 function rows(nodes: DiagramNode[], edges: Edge[]): DiagramNode[][] {
   const ids = new Set(nodes.map((n) => n.id));
   const out = new Map<string, string[]>();
@@ -30,7 +26,6 @@ function rows(nodes: DiagramNode[], edges: Edge[]): DiagramNode[][] {
   return grid.filter(Boolean);
 }
 
-/** "src/a.ts:12" → open it; a bare path works too. */
 const openCode = (ref: string) => {
   const path = ref.replace(/:\d+(:\d+)?$/, "");
   if (path.startsWith("/") || path.startsWith("~")) previewFile(ref);

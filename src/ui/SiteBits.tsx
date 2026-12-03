@@ -1,12 +1,8 @@
-// Sites shown by their own icons: the few a job's browser opened (overlapping, beside its row) and
-// the links a message carries (small cards under it). Icons and titles come from the pages
-// themselves (link_card, through the same cache as the link cards in replies).
 import { createResource, For, Show } from "solid-js";
 import { cardOf } from "./linkCard";
 import { openLink } from "./links";
 import { shortUrl, urlsIn } from "../lib/links";
 
-/** `letter`: until (or unless) the site has an icon, its first letter stands in */
 function SiteIcon(props: { url: string; host: string; letter?: boolean }) {
   const [card] = createResource(() => props.url, cardOf);
   return (
@@ -16,7 +12,6 @@ function SiteIcon(props: { url: string; host: string; letter?: boolean }) {
   );
 }
 
-/** up to four sites' icons, overlapping; only sites that have one (the names stay the words beside it) */
 export function SiteIcons(props: { hosts: string[] }) {
   const shown = () => [...new Set(props.hosts.map((h) => h.toLowerCase()).filter((h) => /^[a-z0-9.-]+\.[a-z]{2,}$/.test(h)))].slice(0, 4);
   return (
@@ -42,7 +37,6 @@ function LinkChip(props: { url: string }) {
   );
 }
 
-/** the web links in a message, as small cards */
 export function LinkChips(props: { text: string }) {
   const urls = () => urlsIn(props.text);
   return (

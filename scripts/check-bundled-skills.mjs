@@ -1,4 +1,3 @@
-// Checks the actual macOS bundle without personal skills, credentials or model calls.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
@@ -15,13 +14,11 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const contents = resolve(process.argv[2], "Contents");
 const resources = join(contents, "Resources");
 const bundled = join(resources, "app-skills");
-// the engine component inside the dmg's app; an app built before components had it in MacOS
 const engineDir = [join(resources, "components", "engine"), join(resources, "engine")].find((d) => existsSync(join(d, "package.json"))) ?? join(resources, "engine");
 const engine = [join(engineDir, "ondra-engine"), join(contents, "MacOS", "ondra-engine")].find(existsSync) ?? join(engineDir, "ondra-engine");
 const mimikyu = join(bundled, "mimikyu", "SKILL.md");
 const search = join(resources, "app-extensions", "skills.ts");
 
-// Check every supporting file too, preserving paths and bytes.
 function checkFiles(source, target) {
   const entries = readdirSync(source, { withFileTypes: true });
   assert.deepEqual(readdirSync(target).sort(), entries.map((e) => e.name).sort(), `File list differs: ${target}`);
@@ -36,7 +33,6 @@ checkFiles(join(root, "skills", "mimikyu"), join(bundled, "mimikyu"));
 assert.ok(existsSync(engine), `Missing bundled engine: ${engine}`);
 assert.ok(readFileSync(search).equals(readFileSync(join(root, "extensions", "skills.ts"))), "Bundled skill search differs");
 
-// Match worker_skills' immediate child SKILL.md paths, not Pi's auto-discovery.
 const paths = readdirSync(bundled).sort().map((name) => join(bundled, name, "SKILL.md")).filter(existsSync);
 assert.ok(paths.includes(mimikyu), "mimikyu is missing from worker skill paths");
 assert.ok(paths.includes(join(bundled, "browser-use", "SKILL.md")), "Missing browser-use prerequisite");
@@ -69,7 +65,6 @@ try {
   assert.equal(context?.success, true);
   assert.deepEqual(context.data.skills, []);
   assert.ok(!context.data.systemPrompt.includes("<available_skills>"));
-  // the skill tool isn't declared up front: use calls it by name in one step
   assert.ok(context.data.tools.some((tool) => tool.name === "skill" && !tool.active), "skill tool missing");
   assert.ok(context.data.tools.some((tool) => tool.name === "use" && tool.active && /skill\(query\)/.test(tool.description ?? "")), "use doesn't list skill");
   console.log(JSON.stringify({ bundle: resolve(process.argv[2]), filesMatch: true, personalSkills: false, modelCalls: 0, searchablePaths: paths.length }, null, 2));

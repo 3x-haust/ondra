@@ -1,5 +1,3 @@
-// The page-side JavaScript lives once, in the Swift tool's sources (src-tauri/helpers/browser):
-// each `let <name> = #"""` … `"""#` raw string there becomes a `pub const` here.
 use std::{env, fs, path::Path};
 
 fn main() {

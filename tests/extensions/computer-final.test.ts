@@ -18,9 +18,7 @@ describe("finalKind: a control's name that sends or pays", () => {
   ])("%s → %s", (label, kind) => expect(finalKind(label)).toBe(kind));
 
   it.each([
-    // more input follows (macOS's ellipsis), arranging shapes, pages about money
     "Send File…", "보내기...", "Send Backward", "Send to Back", "Purchase History", "Pay Later", "Order Details", "Payment Method",
-    // the word inside a longer name, a state or a place, not a command
     "Sent", "Sender", "Payment", "Payments", "PayPal", "결제 수단", "결제 완료", "주문 내역", "보내기 취소", "전송됨", "보낸 메시지함",
     "받은 파일 전송 내역 보기 화면", "Send a message to everyone in the team channel now", "Reply", "답장", "Order", "Subscribe",
     "Save", "확인", "", undefined,
@@ -63,9 +61,6 @@ describe("searchLike and sendKey", () => {
   });
 });
 
-// A chat app's two windows in one tree: the list (a search field, a chat named 결제) and a
-// chat (its message box, a 전송 button with the word as text inside). Focus follows typing; an
-// optional draft starts in the box, focused, as the user left it.
 function chatHelper(draft = "") {
   const dir = mkdtempSync(join(tmpdir(), "cu-final-"));
   const path = join(dir, "chat.mjs"), log = join(dir, "acts.jsonl");
@@ -118,7 +113,6 @@ describe("ComputerHostSession: a step that sends or pays waits for the user's ye
     const sent = () => readFileSync(log, "utf8").trim().split("\n").filter(Boolean).map((l) => JSON.parse(l));
     return { session, sent };
   };
-  // refs in the tree's order: 1 app · 2 chat window · 3 box · 4 send · 5 its text · 6 emoji · 7 list window · 8 search · 9 table · 10 row
   const refs = { box: 3, send: 4, sendText: 5, emoji: 6, search: 8, row: 10 };
 
   it("holds a press on 전송 until a yes, naming the chat and the words; nothing goes on no, or with no card to show", async () => {

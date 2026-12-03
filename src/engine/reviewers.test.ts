@@ -54,9 +54,7 @@ describe("code review by several models together (Settings › 코드 리뷰)", 
       ["far", "openai-codex/gpt-6-astra"],
       ["far", "openai-codex/gpt-6-astra"],
     ]);
-    // home has no list of its own: the shared one
     expect(lensKids(job, "x").map((k) => k.extra.model)).toEqual(["anthropic/claude-opus-5-5", "anthropic/claude-opus-5-5"]);
-    // an empty list of its own is "the job's own model", not the shared one
     setState("settings", "reviewersBySpace", { work: [], home: [astra] });
     expect(lensKids(workJob, "x")).toHaveLength(2);
     for (const k of lensKids(workJob, "x")) expect(k.extra.model).toBeUndefined();

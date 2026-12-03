@@ -1,7 +1,3 @@
-// The browser tool's read-back after `fill` (src-tauri/helpers/browser/Checks.swift, fieldJS;
-// the Rust build runs the same script): what a field shows after typing is judged by meaning,
-// never loosely. A field may add a currency sign; regrouped digits may mean another amount, so
-// they are only "unsure"; a moved point, a lost sign or a number inside a longer one is wrong.
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
@@ -9,7 +5,6 @@ const swift = readFileSync(new URL("../src-tauri/helpers/browser/Checks.swift", 
 const source = swift.match(/let fieldJS = #"""\n([\s\S]*?)\n"""#/)![1];
 const fieldJS = new Function(`return (${source})`)() as (this: object, typed: string, set: boolean) => { verdict: string };
 
-/** the verdict for a plain text input that shows `shown` after `typed` was typed */
 function verdict(typed: string, shown: string, type = "text") {
   (globalThis as { document?: unknown }).document = { activeElement: null };
   const input = {

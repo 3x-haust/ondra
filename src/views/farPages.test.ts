@@ -3,12 +3,10 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { freshState, setState, state } from "../state/store";
 import type { FarPage } from "./farPages";
 
-// the pages share their helpers with this device's own tabs, whose modules hook their clicks on a document
 vi.hoisted(() => {
   const on = { addEventListener() {}, removeEventListener() {} };
   Object.assign(globalThis, { window: Object.assign(globalThis, on, { innerWidth: 1200, innerHeight: 800, matchMedia: () => ({ matches: false, ...on }) }), document: { ...on, documentElement: { style: {}, dataset: {} } } });
 });
-// this device's files and keychain, as the settings pages reach them
 const disk = vi.hoisted(() => ({ hooks: "[]", secrets: { global: [] as string[], projects: {} as Record<string, string[]> }, set: [] as unknown[] }));
 vi.mock("../lib/native", async (orig) => ({
   ...(await orig<object>()),

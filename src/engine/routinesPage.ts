@@ -1,7 +1,3 @@
-// This device's Settings › 루틴 for a connected device's Settings (engine/remote.ts routinesPage,
-// routineChange): its routines as they are here, with what this device says of each (next time, last
-// run) and the projects they may work in, in that device's language; and a change made there, checked
-// here as the page here would make it. The Discord agent's routines are in its 에이전트 tab.
 import { ownSpaces, projectsShown, state } from "../state/store";
 import type { Routine, RoutineWhen, SpaceId } from "../state/types";
 import { inLang, t, type Lang } from "../i18n";
@@ -12,9 +8,7 @@ export interface FarRoutinesPage {
   spaces: { id: string; label: string }[];
   routines: Routine[];
   lines: Record<string, string>;
-  /** the projects a routine of each workspace may work in */
   projects: Record<string, { id: string; label: string }[]>;
-  /** the names of the projects the routines work in */
   names: Record<string, string>;
 }
 
@@ -40,7 +34,6 @@ function need(ok: unknown): asserts ok {
   if (!ok) throw bad();
 }
 
-/** a "when" as the page here makes them */
 function checkWhen(v: unknown, alarm: boolean): RoutineWhen {
   const w = (v ?? {}) as Record<string, unknown>;
   if (w.kind === "daily") {
@@ -60,7 +53,6 @@ function checkWhen(v: unknown, alarm: boolean): RoutineWhen {
   return { kind: "event", event: w.event as never, ...(w.filter ? { filter: w.filter as string } : {}) };
 }
 
-/** what may be changed of a routine there, checked: its words, project, when, how it runs, on or off */
 function checkPatch(space: SpaceId, alarm: boolean, v: unknown): Partial<Routine> {
   const p = (v ?? {}) as Record<string, unknown>;
   const out: Partial<Routine> = {};
@@ -80,7 +72,6 @@ function checkPatch(space: SpaceId, alarm: boolean, v: unknown): Partial<Routine
 
 export type RoutineChange = { save: string; patch: unknown } | { add: { space: string; alarm?: boolean; patch: unknown } } | { remove: string } | { run: string };
 
-/** a change made from there; what it did, when it says ("시작했어요") */
 export function routineChange(c: RoutineChange, l: Lang): string | undefined {
   need(c && typeof c === "object");
   if ("add" in c) {

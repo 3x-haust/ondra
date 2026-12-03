@@ -1,7 +1,3 @@
-// Settings › 코드 리뷰: the models that review a change together, per workspace (each on that
-// workspace's own accounts). Each reads it through both lenses (설계 검토, 코드 검토) and the job
-// gets their findings merged: where they agree first, where they differ checked once. None set:
-// the job's own model, as before. Laid out like the account list: one row per reviewer.
 import { createSignal, For, Index, Show } from "solid-js";
 import { setState, state, ownSpaces } from "../state/store";
 import type { Account, Reviewer, SpaceId } from "../state/types";
@@ -13,19 +9,15 @@ import { Icon } from "../ui/Icon";
 import { GroupTitle } from "./Settings";
 import { t } from "../i18n";
 
-/** at most this many models on one review (each runs both lenses) */
 export const MAX_REVIEWERS = 3;
 const MAX = MAX_REVIEWERS;
-/** the models that review a workspace's changes */
 export const setReviewers = (space: SpaceId, next: Reviewer[]) => setState("settings", "reviewersBySpace", (m) => ({ ...(m ?? {}), [space]: next }));
 
-/** the service an account logs in to, for its mark */
 const brand = (a?: Account) => {
   const p = a?.providers[0] ?? "";
   return /anthropic|claude/.test(p) ? "claude" : /codex|chatgpt|openai/.test(p) ? "openai" : /gemini|google/.test(p) ? "googlegemini" : /copilot/.test(p) ? "githubcopilot" : "";
 };
 
-/** what the group reads and writes: this device's reviewers (the default), or a connected device's */
 export interface ReviewSource {
   spaces: () => { id: string; label: string }[];
   now: string;
@@ -45,7 +37,6 @@ const localReview = (): ReviewSource => ({
 export function ReviewSettings(props: { src?: ReviewSource }) {
   const src = props.src ?? localReview();
   const [space, setSpace] = createSignal<SpaceId>(src.now);
-  // the workspace's own accounts that have models
   const accounts = () => src.accounts(space());
   const list = () => src.list(space());
   const save = (next: Reviewer[]) => src.save(space(), next);
@@ -63,7 +54,6 @@ export function ReviewSettings(props: { src?: ReviewSource }) {
           </div>
         </Show>
       </GroupTitle>
-      {/* its pickers open past the group's edge: the group doesn't clip them */}
       <div class="set-group prov-list rv-list">
         <Show
           when={list().length}
@@ -78,7 +68,6 @@ export function ReviewSettings(props: { src?: ReviewSource }) {
           }
         >
           <Index each={list()}>
-            {/* by place, so changing a reviewer's model or effort keeps its row (and an open picker) */}
             {(r, i) => {
               const acc = () => src.accounts(space()).find((a) => a.id === r().account);
               return (

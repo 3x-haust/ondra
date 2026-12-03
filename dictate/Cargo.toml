@@ -6,8 +6,6 @@ edition = "2021"
 publish = false
 rust-version = "1.88"
 
-# Its own workspace: its ONNX Runtime (through transcribe-rs) is another version than the one the app links
-# for memory search, and two of them can't be linked into one build.
 [workspace]
 
 [dependencies]

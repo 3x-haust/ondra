@@ -1,18 +1,3 @@
-// ondra-dictate for Windows and Linux: the composer's dictation, as helpers/dictate.swift does it
-// on the Mac, with the same lines in and out. The microphone is turned into text on this computer
-// by SenseVoiceSmall (model.rs); no audio leaves it. The model is fetched once, the first time.
-//
-//   ondra-dictate --lang ko-KR --models <dir> [--max 120]
-//
-// One JSON object per line on stdout:
-//   {"download":0.42}    fetching the model the first time, 0…1 (before anything else)
-//   {"ready":true}       recording has begun
-//   {"level":0.42}       the input level, 0…1, about 20 a second
-//   {"partial":"…"}      the words so far
-//   {"limit":true}       --max seconds of recording passed: it stops, a final follows
-//   {"final":"…"}        all of it (empty when nothing was heard); the helper exits after it
-//   {"error":"mic-denied|no-mic|no-model|failed","detail":"…"}
-// stdin: "stop" (or EOF) ends the recording and waits for the final text; "cancel" quits at once.
 mod audio;
 mod model;
 
@@ -24,15 +9,11 @@ use std::time::{Duration, Instant};
 use transcribe_rs::onnx::sense_voice::{SenseVoiceModel, SenseVoiceParams};
 use transcribe_rs::onnx::Quantization;
 
-/// The open stretch of audio is cut at a pause once it passes this, so each pass stays short.
 const CUT_AFTER: usize = 20 * audio::RATE;
-/// The pause is looked for this far back from there.
 const CUT_FROM: usize = 15 * audio::RATE;
-/// New audio that makes a new partial worth it.
 const PARTIAL_EVERY: usize = audio::RATE / 2;
 
 fn emit(v: Value) {
-    // println! holds stdout for the whole line: lines from the audio thread never interleave
     println!("{v}");
 }
 
@@ -46,7 +27,6 @@ fn finish(words: &str) -> ! {
     std::process::exit(0);
 }
 
-/// The model's language for a BCP 47 tag ("ko-KR" → "ko"); one it doesn't know is guessed.
 fn model_lang(tag: &str) -> &'static str {
     match tag.split(['-', '_']).next().unwrap_or("").to_ascii_lowercase().as_str() {
         "ko" => "ko",
@@ -58,7 +38,6 @@ fn model_lang(tag: &str) -> &'static str {
     }
 }
 
-/// Where to cut `open` (longer than CUT_AFTER): after its quietest 30 ms between CUT_FROM and CUT_AFTER.
 fn cut_point(open: &[f32]) -> usize {
     const FRAME: usize = 480;
     (CUT_FROM..CUT_AFTER.min(open.len()).saturating_sub(FRAME) + 1)
@@ -71,7 +50,6 @@ fn energy(frame: &[f32]) -> f32 {
     frame.iter().map(|s| s * s).sum()
 }
 
-/// No 30 ms of it reaches the bottom of the level meter (-50 dBFS).
 fn silent(samples: &[f32]) -> bool {
     samples.chunks(480).all(|f| audio::level_of((energy(f) / f.len() as f32).sqrt()) == 0.0)
 }
@@ -87,7 +65,6 @@ struct Recognizer {
 
 impl Recognizer {
     fn text(&mut self, samples: &[f32]) -> String {
-        // the model makes up a word or a lone "." out of silence
         if silent(samples) {
             return String::new();
         }
@@ -99,16 +76,13 @@ impl Recognizer {
     }
 }
 
-/// What was heard, cut into stretches each recognized once, and the open one after them.
 struct Heard {
     audio: Vec<f32>,
-    /// where the open stretch begins
     cut: usize,
     done: Vec<String>,
 }
 
 impl Heard {
-    /// Recognize the stretches that grew long enough to close, then the open one: all of it.
     fn text(&mut self, r: &mut Recognizer) -> String {
         while self.audio.len() - self.cut > CUT_AFTER {
             let at = self.cut + cut_point(&self.audio[self.cut..]);
@@ -139,7 +113,6 @@ fn main() {
     }
     let Some(models) = models else { fail("failed", "no --models folder") };
 
-    // stdin on its own thread: "cancel" quits at once, "stop" or the pipe closing ends the recording
     let (stop_tx, stop_rx) = mpsc::channel::<()>();
     std::thread::spawn(move || {
         for line in std::io::stdin().lock().lines() {
@@ -152,7 +125,6 @@ fn main() {
         }
         let _ = stop_tx.send(());
     });
-    // a stop before recording began: nothing was said
     let stopped = |rx: &mpsc::Receiver<()>| !matches!(rx.try_recv(), Err(mpsc::TryRecvError::Empty));
 
     let mut beat = Instant::now() - Duration::from_secs(1);
@@ -170,7 +142,6 @@ fn main() {
         finish("");
     }
 
-    // the model loads (a second or two) while recording already runs: nothing said is lost
     let params = SenseVoiceParams { language: Some(model_lang(&lang).to_string()), use_itn: Some(true) };
     let loader = std::thread::spawn(move || SenseVoiceModel::load(&dir, &Quantization::Int8).map(|model| Recognizer { model, params }).map_err(|e| e.to_string()));
     let (audio_tx, audio_rx) = mpsc::channel::<Vec<f32>>();
@@ -197,7 +168,6 @@ fn main() {
         if recognizer.is_none() && loader.as_ref().is_some_and(|l| l.is_finished()) {
             recognizer = Some(join(loader.take()));
         }
-        // the next pass as soon as the last one is over and there is something new to hear
         if let Some(r) = recognizer.as_mut() {
             if heard.audio.len() >= seen + PARTIAL_EVERY {
                 seen = heard.audio.len();
@@ -244,7 +214,6 @@ mod tests {
         open[quiet..quiet + 960].fill(0.0);
         let at = cut_point(&open);
         assert!((quiet..=quiet + 960).contains(&at), "{at}");
-        // all equally loud: the first frame looked at
         assert_eq!(cut_point(&vec![0.5f32; 22 * audio::RATE]), CUT_FROM + 480);
     }
 

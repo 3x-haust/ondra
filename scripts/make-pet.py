@@ -1,7 +1,3 @@
-"""Ondra's built-in pet ("온디"): its GIFs in src/pet/default/, drawn by the pet-maker skill's pixel example.
-
-usage: python3 scripts/make-pet.py   (needs Pillow)
-"""
 import runpy
 import sys
 from pathlib import Path

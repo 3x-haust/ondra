@@ -17,7 +17,6 @@ describe("a round of questions (the sharpen skill)", () => {
     expect(r.qs.map((q) => q.recommend)).toEqual(["최근 회차 하나만 남겨요", "매일 · 매주", "이번 회차를 끝냄"]);
     expect(r.qs[0].note).toBe("운동이 세 개씩 쌓이지 않게");
     expect(readRound({ type: "ask", question: "한 개", options: ["a"] })).toBeUndefined();
-    // asked as a person asks: one question, its answer back before the next
     expect(readRound(block)!.qs.map((q) => q.question)).toEqual(["밀린 회차는 어떻게 할까요?"]);
     expect(readRound({ type: "ask", questions: [{ question: "", recommend: "x" }] })).toBeUndefined();
   });
@@ -77,7 +76,6 @@ describe("answering a round", () => {
     await decide("d1", "o0");
     expect(state.decisions.map((d) => d.question)).toEqual(["반복 종류는요?"]);
     expect(state.tasks[0].entries.map((e) => (e as { text?: string }).text)).toEqual(['"밀린 회차는 어떻게 할까요?" → 최근 회차 하나만 남겨요']);
-    // an answer typed in the chat box instead of the recommendation
     await decide(state.decisions[0].id, "매일만");
     await decide(state.decisions[0].id, "o0");
     expect(state.decisions).toHaveLength(0);

@@ -1,8 +1,3 @@
-// A Chrome DevTools Protocol client over one browser-level WebSocket, with flat sessions.
-//
-// `call` blocks the calling thread until the reply comes; events are delivered in order
-// on their own thread, so an event handler may `send` (fire and forget) but must not `call`.
-
 use crate::util::{Get, Json, Res};
 use serde_json::Value;
 use std::collections::HashMap;
@@ -32,7 +27,6 @@ fn config() -> WebSocketConfig {
 }
 
 impl Cdp {
-    /// `endpoint`: a DevTools port, `host:port`, an http(s) URL or a ws(s) URL.
     pub fn connect(endpoint: &str) -> Res<Arc<Cdp>> {
         let ws = resolve(endpoint)?;
         let rest = ws.strip_prefix("ws://").ok_or_else(|| format!("only ws:// endpoints are supported: {ws}"))?;
@@ -55,7 +49,6 @@ impl Cdp {
         let (tx, rx) = channel::<(String, Json, Option<String>)>();
         let me = Arc::downgrade(&cdp);
         std::thread::spawn(move || {
-            // events, in order
             while let Ok((m, p, s)) = rx.recv() {
                 let Some(c) = me.upgrade() else { return };
                 if m == "\u{0}close" {
@@ -102,7 +95,6 @@ impl Cdp {
                 }
             }
         });
-        // the first call proves the socket is up
         cdp.call("Browser.getVersion", Json::new(), None, 10.0)?;
         Ok(cdp)
     }
@@ -155,7 +147,6 @@ impl Cdp {
         }
     }
 
-    /// Fire and forget (for event handlers).
     pub fn send(&self, method: &str, params: Json, session: Option<&str>) {
         if self.closed() {
             return;
@@ -165,7 +156,6 @@ impl Cdp {
     }
 }
 
-/// The browser's WebSocket URL for an endpoint.
 pub fn resolve(endpoint: &str) -> Res<String> {
     if endpoint.starts_with("ws://") || endpoint.starts_with("wss://") {
         return Ok(endpoint.to_string());
@@ -184,7 +174,6 @@ pub fn resolve(endpoint: &str) -> Res<String> {
     j.str("webSocketDebuggerUrl").map(String::from).ok_or_else(|| format!("no browser at {endpoint}"))
 }
 
-/// A plain HTTP GET to a local DevTools endpoint; the body.
 pub fn http_get(hostport: &str, path: &str) -> Res<String> {
     let addr = hostport.to_socket_addrs().map_err(|e| e.to_string())?.next().ok_or("no address")?;
     let mut s = TcpStream::connect_timeout(&addr, Duration::from_secs(5)).map_err(|e| e.to_string())?;

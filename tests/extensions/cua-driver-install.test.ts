@@ -10,7 +10,6 @@ import { CUA_DRIVER, driverAsset, driverUrl, ensureCuaDriver, type InstallDeps }
 const archive = Buffer.from("a stand-in for the driver zip");
 const sha = (b: Buffer) => createHash("sha256").update(b).digest("hex");
 
-/** A fake release: serves `body` in two chunks; extract writes the files the real zip has. */
 function deps(body: Buffer, files = ["cua-driver.exe", "cua-driver-uia.exe"]) {
   const fetch = vi.fn<InstallDeps["fetch"]>(async () => ({
     ok: true, status: 200,
@@ -40,7 +39,6 @@ describe("cua-driver install", () => {
       expect(driverUrl(a)).toBe(`https://github.com/trycua/cua/releases/download/${CUA_DRIVER.tag}/${a.name}`);
     }
     expect(driverAsset("ia32")).toBeUndefined();
-    // the notices name the version that is fetched
     expect(readFileSync(fileURLToPath(new URL("../../scripts/notices.mjs", import.meta.url)), "utf8")).toContain(`version: "${CUA_DRIVER.version}"`);
   });
 
@@ -52,7 +50,6 @@ describe("cua-driver install", () => {
     expect(exe).toBe(join(root, CUA_DRIVER.version, "cua-driver.exe"));
     expect(d.fetch).toHaveBeenCalledWith(driverUrl(driverAsset(arch)!), expect.objectContaining({ redirect: "follow" }));
     expect(d.extract).toHaveBeenCalledTimes(1);
-    // nothing is left of the staging folder
     expect(readdirSync(root)).toEqual([CUA_DRIVER.version]);
     const again = deps(archive);
     expect(await ensureCuaDriver(root, { arch, deps: again })).toBe(exe);
@@ -101,7 +98,6 @@ describe("cua-driver install", () => {
     await expect(ensureCuaDriver(root, { arch: "ia32" })).rejects.toThrow(/UNSUPPORTED_ARCH/);
   });
 
-  // Only a Windows runner has System32's tar: unpack a real zip the way a user's PC will.
   it.runIf(process.platform === "win32")("unpacks a real zip with Windows' own tar", async () => {
     const src = mkdtempSync(join(tmpdir(), "cua-zip-src-"));
     writeFileSync(join(src, "cua-driver.exe"), "MZ-real");

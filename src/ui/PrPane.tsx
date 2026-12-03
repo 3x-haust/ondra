@@ -1,7 +1,3 @@
-// A job's pull request inside the app: state and branches, checks, the review
-// conversation (comments, reviews, line threads) and the changed files with
-// their diffs, line comments under their lines. Read-only, apart from handing
-// a comment to the job.
 import { createMemo, createResource, createSignal, For, Match, onCleanup, onMount, Show, Switch } from "solid-js";
 import type { Task } from "../state/types";
 import { gitEnv, passPrNote, prOf } from "../engine/tasks";
@@ -19,10 +15,8 @@ import { DiffCard, parsePatch, type Line } from "./Review";
 
 const STATE: Record<PrView["state"], [string, string]> = { OPEN: ["열림", "open"], MERGED: ["병합됨", "merged"], CLOSED: ["닫힘", "closed"] };
 const REVIEW: Record<string, string> = { APPROVED: "승인", CHANGES_REQUESTED: "수정 요청", COMMENTED: "코멘트", DISMISSED: "취소됨" };
-/** the review decision as a pill: [label, tone] */
 const DECISION: Record<string, [string, string]> = { APPROVED: ["승인", "ok"], CHANGES_REQUESTED: ["수정 요청", "warn"], REVIEW_REQUIRED: ["리뷰 대기", ""] };
 
-/** how long ago the PR was read: "방금", "3분 전" */
 function freshness(at: number): string {
   const m = Math.floor(Math.max(0, now() - at) / 60_000);
   if (m < 1) return tr("방금");
@@ -38,7 +32,6 @@ export function PrPane(props: { t: Task }) {
     setErr("");
     setFetchedAt(Date.now());
     try {
-      // a job of another device: read there, with gh signed in as that device is
       const raw = await onMac(props.t.host, "far.prView", [props.t.id], async () => ghPrView(u, await gitEnv(props.t)));
       return raw ? parsePrView(raw) : undefined;
     } catch (e) {
@@ -46,7 +39,6 @@ export function PrPane(props: { t: Task }) {
       return undefined;
     }
   });
-  // back to the window after a while: look again (never on a timer)
   const onFocus = () => {
     if (Date.now() - fetchedAt() > 30_000) void refetch();
   };
@@ -85,7 +77,6 @@ function PrBody(props: { v: PrView; t: Task; refresh: () => void; busy: boolean;
     setOpen((s) => new Set(s).add(path));
     queueMicrotask(() => refs.get(path)?.scrollIntoView({ block: "start", behavior: "smooth" }));
   };
-  // line threads by file, then by the side and line they sit on
   const byFile = createMemo(() => {
     const m = new Map<string, PrThread[]>();
     for (const th of v().threads) m.set(th.path, [...(m.get(th.path) ?? []), th]);
@@ -95,7 +86,6 @@ function PrBody(props: { v: PrView; t: Task; refresh: () => void; busy: boolean;
     const here = (byFile().get(path) ?? []).filter((th) => th.line !== undefined && (th.side === "LEFT" ? l.kind === "del" && l.old === th.line : l.kind !== "del" && l.new === th.line));
     return here.length ? <div class="prv-inline"><For each={here}>{(th) => <Thread th={th} t={props.t} url={v().url} me={v().me} />}</For></div> : undefined;
   };
-  // many checks: the passing ones fold away, what failed or still runs stays in sight
   const foldOk = () => v().checks.length > 6 && okChecks().length > 0;
   const okChecks = () => v().checks.filter((c) => c.state === "ok" || c.state === "skip");
   const shownChecks = () => (foldOk() ? v().checks.filter((c) => c.state === "bad" || c.state === "run") : v().checks);

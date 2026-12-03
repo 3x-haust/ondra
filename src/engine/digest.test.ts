@@ -5,7 +5,6 @@ import { digestInput, digestPrompt, parseDigest } from "./digest";
 const job = (entries: unknown[]): Task => ({ id: "t1", ask: "이거 분석해서 원리 알려줘", summary: "원리 분석, 불가 확인, 방안 정리", entries } as unknown as Task);
 
 describe("digest", () => {
-  // Hologram (Nov 16): the report, then two bounces by the finishing gate, then words about rerunning
   const hologram = job([
     { kind: "user", text: "이거 분석해서 원리 알려줘" },
     { kind: "tool", tool: { name: "bash" } },

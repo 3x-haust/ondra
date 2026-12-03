@@ -1,10 +1,3 @@
-//! Files carried between Macs (Settings › 연결). The Mac doing the work reads a piece of a
-//! file to send; the Mac looking on keeps what it got in a cache of its own, and the Mac doing
-//! the work keeps attachments sent to it. Pieces travel as base64 inside the JSON lines of the
-//! remote helper, so each stays small and the job updates keep flowing between them.
-//! Which paths another Mac may ask for is decided on the TypeScript side (engine/farHost.ts);
-//! writes here only ever go into this app's own folders.
-
 use base64::{engine::general_purpose::STANDARD, Engine};
 use serde::Serialize;
 use std::{
@@ -14,13 +7,9 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
-/// one piece, at most (a bigger one would hold up the job updates on the same line)
 const MAX_PIECE: u64 = 1 << 20;
-/// a file put together here, at most
 const MAX_PUT: u64 = 256 << 20;
-/// cached files of another Mac are dropped after a week unused
 const CACHE_DAYS: u64 = 7;
-/// when the page copies were last looked over (seconds)
 static SITES_PRUNED: AtomicU64 = AtomicU64::new(0);
 
 fn ms(t: std::io::Result<SystemTime>) -> u64 {
@@ -36,7 +25,6 @@ pub struct Stat {
 
 #[derive(Serialize)]
 pub struct Piece {
-    /// the bytes, base64
     data: String,
     size: u64,
     modified: u64,
@@ -63,14 +51,12 @@ fn piece(path: &str, offset: u64, len: u64) -> Result<Piece, String> {
     Ok(Piece { data: STANDARD.encode(&buf), size, modified: ms(m.modified()) })
 }
 
-/// A file name that stays inside its folder: letters, digits and . - _ only, never "." or "..".
 fn safe_name(name: &str) -> Option<String> {
     let s: String = name.chars().filter(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_')).take(120).collect();
     let s = s.trim_start_matches('.').to_string();
     (!s.is_empty() && local_name(&s)).then_some(s)
 }
 
-/// Win32 drops trailing dots/spaces and treats device names specially even with an extension.
 fn local_name(name: &str) -> bool {
     if !cfg!(windows) { return true; }
     let stem = name.split('.').next().unwrap_or_default().trim_end_matches(' ').to_ascii_uppercase();
@@ -83,16 +69,12 @@ fn dir_for(data: &Path, kind: &str) -> Result<PathBuf, String> {
     match kind {
         "cache" => Ok(data.join("remote").join("cache")),
         "upload" => Ok(data.join("attachments").join("remote")),
-        // a page of another Mac with the files it uses, laid out as there (so its relative links work)
         "site" => Ok(data.join("remote").join("sites")),
-        // a workspace moving in from another Mac, kept apart until it is all here (moves_in)
         "move" => Ok(data.join("remote").join("moves")),
         _ => Err("unknown".into()),
     }
 }
 
-/// A path under a folder, as given ("a/b/c.png"): every part a real name (never "." or ".."),
-/// so it stays inside that folder.
 fn safe_rel(name: &str) -> Option<PathBuf> {
     let parts: Vec<&str> = name.split('/').filter(|p| !p.is_empty()).collect();
     if parts.is_empty() || parts.len() > 64 || name.contains('\0') || name.contains('\\') {
@@ -108,8 +90,6 @@ fn safe_rel(name: &str) -> Option<PathBuf> {
     Some(out)
 }
 
-/// Put a piece into `dir/name` at `offset`: 0 starts the file over, the rest must follow on.
-/// A site's name is a path under its folder; any other's a plain file name.
 fn put(dir: &Path, name: &str, offset: u64, data: &str) -> Result<String, String> {
     put_at(dir, &PathBuf::from(safe_name(name).ok_or("이름이 잘못됐어요")?), offset, data)
 }
@@ -125,7 +105,6 @@ fn put_at(dir: &Path, name: &Path, offset: u64, data: &str) -> Result<String, St
         std::fs::File::create(&path).map_err(|e| e.to_string())?
     } else {
         let f = std::fs::OpenOptions::new().append(true).open(&path).map_err(|e| e.to_string())?;
-        // a piece out of order (or one sent twice) would garble the file
         if f.metadata().map_err(|e| e.to_string())?.len() != offset {
             return Err("조각 순서가 맞지 않아요".into());
         }
@@ -135,7 +114,6 @@ fn put_at(dir: &Path, name: &Path, offset: u64, data: &str) -> Result<String, St
     Ok(path.display().to_string())
 }
 
-/// Cached files not used for a week go (looked at when a new one starts), in the folders under it too.
 fn prune(dir: &Path) {
     let Ok(rd) = std::fs::read_dir(dir) else { return };
     let old = SystemTime::now() - Duration::from_secs(CACHE_DAYS * 86_400);
@@ -163,7 +141,6 @@ pub async fn far_piece(path: String, offset: u64, len: u64) -> Result<Piece, Str
     tauri::async_runtime::spawn_blocking(move || piece(&path, offset, len)).await.map_err(|e| e.to_string())?
 }
 
-/// Where each path really is (links followed); None when it doesn't exist.
 #[tauri::command]
 pub fn far_real(paths: Vec<String>) -> Vec<Option<String>> {
     paths.iter().map(|p| std::fs::canonicalize(p).ok().map(|r| r.display().to_string())).collect()
@@ -178,7 +155,6 @@ pub async fn far_put(app: tauri::AppHandle, kind: String, name: String, offset: 
             if offset == 0 && rel.components().count() <= 1 {
                 return Err("이름이 잘못됐어요".into());
             }
-            // a whole tree: looked over at most once an hour
             let now = ms(Ok(SystemTime::now())) / 1000;
             if offset == 0 && now.saturating_sub(SITES_PRUNED.load(Ordering::Relaxed)) > 3600 {
                 SITES_PRUNED.store(now, Ordering::Relaxed);
@@ -187,7 +163,6 @@ pub async fn far_put(app: tauri::AppHandle, kind: String, name: String, offset: 
             return put_at(&dir, &rel, offset, &data);
         }
         if kind == "move" {
-            // <transfer>/<kind>/<name>/…: never a bare file at the top of a transfer
             let rel = safe_rel(&name).filter(|r| r.components().count() >= 3).ok_or("이름이 잘못됐어요")?;
             return put_at(&dir, &rel, offset, &data);
         }
@@ -200,7 +175,6 @@ pub async fn far_put(app: tauri::AppHandle, kind: String, name: String, offset: 
     .map_err(|e| e.to_string())?
 }
 
-/// The app folders a moved workspace's files go into (under the data folder, by the same name).
 const MOVE_KINDS: &[&str] = &["sessions", "artifacts", "skills", "accounts", "spaces"];
 
 #[derive(serde::Deserialize)]
@@ -210,8 +184,6 @@ pub struct MoveItem {
     to: String,
 }
 
-/// Put what came in `<data>/remote/moves/<transfer>/<kind>/<from>` at `<data>/<kind>/<to>`, only
-/// where nothing is yet: this Mac's own files are never replaced. Whether each one went.
 fn moves_in(data: &Path, transfer: &str, items: &[MoveItem]) -> Vec<bool> {
     let Some(t) = safe_name(transfer) else { return vec![false; items.len()] };
     let stage = data.join("remote").join("moves").join(t);
@@ -238,7 +210,6 @@ pub async fn space_moves_in(app: tauri::AppHandle, transfer: String, items: Vec<
     tauri::async_runtime::spawn_blocking(move || moves_in(&data, &transfer, &items)).await.unwrap_or_default()
 }
 
-/// A transfer is over (moved in, or given up): what is left of it goes.
 #[tauri::command]
 pub fn space_move_clear(app: tauri::AppHandle, transfer: String) {
     if let Some(t) = safe_name(&transfer) {
@@ -246,7 +217,6 @@ pub fn space_move_clear(app: tauri::AppHandle, transfer: String) {
     }
 }
 
-/// A file already cached from another Mac, if it is.
 #[tauri::command]
 pub fn far_cached(app: tauri::AppHandle, name: String) -> Option<String> {
     let path = dir_for(&crate::engine::data_dir(&app), "cache").ok()?.join(safe_name(&name)?);
@@ -272,11 +242,9 @@ mod tests {
         assert_eq!(a.size, 3000);
         let out = root.join("out");
         assert!(put(&out, "x.bin", 0, &a.data).is_ok());
-        // out of order: refused
         assert!(put(&out, "x.bin", 5, &b.data).is_err());
         let p = put(&out, "x.bin", 1000, &b.data).unwrap();
         assert_eq!(std::fs::read(p).unwrap(), bytes);
-        // past the end: nothing, no error
         assert_eq!(piece(&s, 9999, 10).unwrap().data, "");
         let _ = std::fs::remove_dir_all(&root);
     }

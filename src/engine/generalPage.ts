@@ -1,7 +1,3 @@
-// This device's Settings › 일반 rows the shared settings (engine/appSettings.ts) don't carry, for a
-// connected device's Settings drawn the same (views/Settings.tsx General): its screen size, the
-// default model of each account, its own checks, the models that review, what it runs with and its
-// update. Read in that device's language; a change checked here as the page here would make it.
 import { androidSdkStatus, toolStatus } from "../lib/native";
 import type { RemoteModels } from "../ui/ModelPicker";
 import { accountById, ownSpaces, state, updateAccount } from "../state/store";
@@ -23,7 +19,6 @@ export interface FarModelRow {
   label: string;
   model: string;
   thinking: string;
-  /** the effort each model is set to */
   efforts: Record<string, string>;
   remote: RemoteModels;
 }
@@ -47,7 +42,6 @@ const mine = (id: unknown) => {
 };
 const signed = () => state.accounts.filter((a) => mine(a.id));
 
-/** the service an account logs in to, for its mark (views/ReviewSettings.tsx) */
 const brand = (p = "") => (/anthropic|claude/.test(p) ? "claude" : /codex|chatgpt|openai/.test(p) ? "openai" : /gemini|google/.test(p) ? "googlegemini" : /copilot/.test(p) ? "githubcopilot" : "");
 
 function remoteOf(id: string, name: string): RemoteModels {
@@ -118,7 +112,6 @@ export async function generalRead(l: Lang): Promise<FarGeneral> {
   });
 }
 
-/** a model of the account's (none: its own), and an effort it takes */
 function checkModel(id: string, model: unknown, effort: unknown): [string, string] {
   need(typeof model === "string" && (!model || (modelsNow(id) ?? []).includes(model)));
   const m = model || accountById(id)?.model || "";

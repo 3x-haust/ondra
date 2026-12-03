@@ -1,6 +1,3 @@
-// Structure: pyramid (and inverted), onion layers, a layer stack, hub and
-// spoke, an issue tree (MECE), a decision tree with expected values, and the
-// strategy house (roof, pillars, foundation).
 import { For, Show } from "solid-js";
 import { Frame, num, seq, series, useTip, withUnit } from "../kit";
 import { t } from "../../../i18n";
@@ -9,8 +6,6 @@ import { Card, measure } from "./common";
 import { arr, around, clip, item, items, layTree, readDecision, readTree, rollback, str, texts, wrapPx, type Checked, type DNode, type Item, type TNode } from "./util";
 
 const FS = 13, FN = 12;
-
-/* ───────────── pyramid ───────────── */
 
 interface PyrB { label?: string; invert?: boolean; unit?: string; items?: unknown[] }
 defineViz<PyrB>({
@@ -88,8 +83,6 @@ defineViz<PyrB>({
   ],
 });
 
-/* ───────────── onion / concentric layers ───────────── */
-
 interface OnionB { label?: string; items?: unknown[] }
 defineViz<OnionB>({
   type: "onion",
@@ -120,7 +113,6 @@ defineViz<OnionB>({
           });
           return (
             <g>
-              {/* outermost first so inner rings sit on top */}
               <For each={[...list()].map((it, i) => ({ it, i })).reverse()}>
                 {({ it, i }) => {
                   const r = step * (i + 1);
@@ -165,8 +157,6 @@ defineViz<OnionB>({
   ],
 });
 
-/* ───────────── stack (tech stack, layered architecture) ───────────── */
-
 interface StackB { label?: string; items?: unknown[]; side?: unknown[] }
 defineViz<StackB>({
   type: "stack",
@@ -209,8 +199,6 @@ defineViz<StackB>({
     },
   ],
 });
-
-/* ───────────── hub and spoke ───────────── */
 
 interface HubB { label?: string; center?: unknown; items?: unknown[] }
 defineViz<HubB>({
@@ -266,8 +254,6 @@ defineViz<HubB>({
   ],
 });
 
-/* ───────────── issue tree / logic tree ───────────── */
-
 interface Node1 { label: string; note?: string; em?: boolean }
 interface IssueB { label?: string; root?: unknown; items?: unknown[] }
 function checkIssue(b: IssueB): Checked<IssueB & { _t?: TNode<Node1> }> {
@@ -298,7 +284,6 @@ defineViz<IssueB>({
           const tip = useTip();
           const colW = bx.iw / Math.max(1, cols);
           const d = (n: TNode<Node1>) => n.depth - (hasRoot ? 0 : 1);
-          // too narrow for columns: an indented outline with guide lines
           if (colW < 112) {
             const order = all;
             return (
@@ -365,8 +350,6 @@ defineViz<IssueB>({
   ],
 });
 
-/* ───────────── decision tree ───────────── */
-
 interface DecB { label?: string; unit?: string; root?: unknown }
 function checkDec(b: DecB): Checked<DecB & { _t?: TNode<DNode> }> {
   const dropped: string[] = [];
@@ -395,7 +378,6 @@ defineViz<DecB>({
           const valW = Math.max(...lay.all.filter((n) => !n.kids.length).map((n) => measure(f(n.data.ev), 12.5, 600)), 30) + 14;
           const colW = (bx.iw - valW - 14) / Math.max(1, lay.depth);
           const X = (n: TNode<DNode>) => bx.x0 + 10 + n.depth * colW, Y = (n: TNode<DNode>) => bx.y0 + n.y * RH + RH / 2;
-          // a branch not chosen at some decision above it is drawn faint, with everything under it
           const off = new Set<TNode<DNode>>();
           const walk = (n: TNode<DNode>, o: boolean) => (o && off.add(n), n.kids.forEach((k) => walk(k, o || (n.data.kind === "decide" && !k.data.best))));
           walk(root, false);
@@ -463,8 +445,6 @@ defineViz<DecB>({
   ],
 });
 
-/* ───────────── strategy house: roof, pillars, foundation ───────────── */
-
 interface HouseB { label?: string; roof?: string; items?: unknown[]; base?: unknown }
 defineViz<HouseB>({
   type: "pillars",
@@ -509,4 +489,3 @@ defineViz<HouseB>({
     },
   ],
 });
-

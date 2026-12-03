@@ -1,9 +1,3 @@
-// Pictures from everyday engineering work, the way they look in review tools:
-//   diff     → the few hunks that matter (red/green lines), not a paragraph about them
-//   tests    → suites as pass/fail bars, failures listed with where they broke
-//   options  → the approaches that were weighed, the chosen one marked, and why (ADR)
-//   trace    → a request as a waterfall of spans on one time axis (where the time goes)
-//   git      → branches as lanes with their commits and merges
 import { createMemo, For, Show } from "solid-js";
 import { previewFile } from "../state/ui";
 import { t } from "../i18n";
@@ -16,7 +10,6 @@ const openRef = (ref?: string) => {
 const Label = (p: { text?: string }) => <Show when={p.text}><div class="blk-label">{p.text}</div></Show>;
 const ms = (v: number, unit = "ms") => (unit === "ms" && v >= 1000 ? `${(v / 1000).toFixed(v >= 10_000 ? 0 : 1)}s` : `${Math.round(v * 10) / 10}${unit}`);
 
-// ───────────── diff
 export type Hunk = { at?: number; lines: string[] };
 export function Diff(props: { label?: string; path: string; ref?: string; note?: string; hunks: Hunk[] }) {
   const MAX = 24;
@@ -60,7 +53,6 @@ export function Diff(props: { label?: string; path: string; ref?: string; note?:
   );
 }
 
-// ───────────── tests
 export function Tests(props: {
   label?: string;
   suites: { name: string; pass: number; fail?: number; skip?: number; ms?: number }[];
@@ -115,7 +107,6 @@ export function Tests(props: {
   );
 }
 
-// ───────────── options (considered options, the chosen one marked)
 export function Options(props: { label?: string; criteria: string[]; options: { name: string; scores: string[]; chosen?: boolean; note?: string }[]; why?: string }) {
   const tone = (v: string) => (/^(좋음|빠름|낮음|쉬움|있음|예|good|fast|low|easy|yes|✓)/i.test(v) ? "good" : /^(나쁨|느림|높음|어려움|없음|아니오|bad|slow|high|hard|no|✗)/i.test(v) ? "bad" : "");
   return (
@@ -145,7 +136,6 @@ export function Options(props: { label?: string; criteria: string[]; options: { 
   );
 }
 
-// ───────────── trace (waterfall)
 export function Trace(props: { label?: string; unit?: string; spans: { id: string; label: string; start: number; dur: number; parent?: string | null; service?: string; error?: boolean }[] }) {
   const unit = () => props.unit ?? "ms";
   const end = () => Math.max(1, ...props.spans.map((s) => s.start + s.dur));
@@ -161,7 +151,6 @@ export function Trace(props: { label?: string; unit?: string; spans: { id: strin
     return out;
   });
   const services = createMemo(() => [...new Set(props.spans.map((s) => s.service ?? ""))].filter(Boolean));
-  // the slowest span that isn't just its children added up: where the time actually goes
   const slow = createMemo(() => {
     const own = (s: (typeof props.spans)[number]) => s.dur - props.spans.filter((k) => k.parent === s.id).reduce((a, k) => a + k.dur, 0);
     return [...props.spans].sort((a, b) => own(b) - own(a))[0]?.id;
@@ -201,15 +190,13 @@ export function Trace(props: { label?: string; unit?: string; spans: { id: strin
   );
 }
 
-// ───────────── git graph (lanes)
 export function Git(props: { label?: string; commits: { id: string; branch: string; msg: string; parents?: string[]; tag?: string; state?: "new" }[] }) {
   const ROW = 30, LANE = 22, X0 = 14;
   const g = createMemo(() => {
     const branches: string[] = [];
     for (const c of props.commits) if (!branches.includes(c.branch)) branches.push(c.branch);
-    // main-ish branch first
     branches.sort((a, b) => Number(/^(main|master|develop)$/.test(b)) - Number(/^(main|master|develop)$/.test(a)));
-    const list = [...props.commits].reverse(); // newest on top
+    const list = [...props.commits].reverse();
     const pos = new Map(list.map((c, i) => [c.id, { x: X0 + branches.indexOf(c.branch) * LANE, y: 14 + i * ROW }]));
     const lines: { d: string; lane: number }[] = [];
     for (const c of list) {

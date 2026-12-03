@@ -1,17 +1,3 @@
-//! The big parts that seldom change (the agent engine, the browser, the binary analyzer) live
-//! outside the app, in `<data dir>/components/<name>/<version>/`, so an app update carries only
-//! the app. The app ships `components.json` (name, version, sha256, size and url of each).
-//!
-//! At launch each one is made ready in the background, in order: already installed; else cloned
-//! from the app bundle (the dmg's app carries them, so a fresh install works offline and nothing
-//! downloads twice); else downloaded, resumed when cut, checked against its sha256, unpacked next
-//! to the old version and moved into place with one rename. The old version stays until the new
-//! one is in, and goes only when no running process uses it.
-//!
-//! Everything that runs a component finds it through [`path`]: the installed version, the copy in
-//! the bundle, the repo's `src-tauri/resources/<name>` in a development build, or the newest
-//! version installed before (offline, with the new one not in yet).
-
 use serde::{Deserialize, Serialize};
 use std::{
     cmp::Ordering,
@@ -44,7 +30,6 @@ impl Manifest {
     }
 }
 
-/// A name or version is used as a folder name: plain characters only, never `..` or a path.
 fn plain(s: &str) -> bool {
     !s.is_empty() && s.len() <= 96 && !s.starts_with('.') && s.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
 }
@@ -68,8 +53,6 @@ pub fn parse_manifest(text: &str) -> Result<Manifest, String> {
     Ok(m)
 }
 
-/// Dotted numbers compare as numbers (157.0.8103.38 is newer than 157.0.8103.9); what follows
-/// the first `-` (a content hash) only breaks ties.
 pub fn compare_versions(a: &str, b: &str) -> Ordering {
     let (an, ar) = a.split_once('-').unwrap_or((a, ""));
     let (bn, br) = b.split_once('-').unwrap_or((b, ""));
@@ -107,7 +90,6 @@ pub fn sha256_file(path: &Path) -> std::io::Result<String> {
     Ok(hash.finalize().iter().map(|b| format!("{b:02x}")).collect())
 }
 
-/// The downloaded archive is exactly the one the manifest names.
 pub fn verify(path: &Path, size: u64, sha256: &str) -> Result<(), String> {
     let len = std::fs::metadata(path).map_err(|e| e.to_string())?.len();
     if len != size {
@@ -120,7 +102,6 @@ pub fn verify(path: &Path, size: u64, sha256: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// A folder holds the whole component (what each one runs is there).
 pub fn complete(name: &str, dir: &Path) -> bool {
     match name {
         "engine" => dir.join(if cfg!(windows) { "ondra-engine.exe" } else { "ondra-engine" }).is_file() && dir.join("package.json").is_file(),
@@ -130,12 +111,10 @@ pub fn complete(name: &str, dir: &Path) -> bool {
     }
 }
 
-/// The first complete folder among the candidates, in order.
 pub fn resolve(candidates: impl IntoIterator<Item = PathBuf>, complete: impl Fn(&Path) -> bool) -> Option<PathBuf> {
     candidates.into_iter().find(|d| complete(d))
 }
 
-/// Versions installed under `<root>/<name>`, newest first (dot folders are unfinished work).
 pub fn installed(dir: &Path) -> Vec<String> {
     let mut list: Vec<String> = std::fs::read_dir(dir)
         .map(|r| r.flatten().filter(|e| e.path().is_dir()).filter_map(|e| e.file_name().into_string().ok()).filter(|n| plain(n)).collect())
@@ -144,8 +123,6 @@ pub fn installed(dir: &Path) -> Vec<String> {
     list
 }
 
-/// Where to look, in order: the version this app wants, the bundle's copy, the repo (development
-/// builds only), then any version installed before.
 pub fn candidates(root: Option<&Path>, want: Option<&str>, bundle: Option<&Path>, dev: Option<&Path>, name: &str) -> Vec<PathBuf> {
     let mut list = Vec::new();
     if let (Some(root), Some(v)) = (root, want) {
@@ -163,11 +140,8 @@ pub fn candidates(root: Option<&Path>, want: Option<&str>, bundle: Option<&Path>
     list
 }
 
-// ───────────── this app's manifest and folders ─────────────
-
 static MANIFEST: OnceLock<Manifest> = OnceLock::new();
 
-/// What this build needs. Development builds use the repo's resources and never download.
 pub fn manifest(app: &AppHandle) -> &'static Manifest {
     MANIFEST.get_or_init(|| {
         if cfg!(debug_assertions) {
@@ -193,11 +167,9 @@ fn dev_dir() -> Option<PathBuf> {
     cfg!(debug_assertions).then(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("resources"))
 }
 
-/// The folder `name` runs from, if any copy of it is here.
 pub fn path(app: &AppHandle, name: &str) -> Option<PathBuf> {
     #[cfg(not(target_os = "macos"))]
     if name == "engine" {
-        // The Windows and Linux installers carry the engine and its assets together, not a component archive.
         return app.path().resource_dir().ok().map(|d| d.join("engine")).filter(|d| complete(name, d));
     }
     let want = manifest(app).get(name).map(|c| c.version.as_str());
@@ -205,13 +177,10 @@ pub fn path(app: &AppHandle, name: &str) -> Option<PathBuf> {
     resolve(candidates(root(app).as_deref(), want, bundle.as_deref(), dev_dir().as_deref(), name), |d| complete(name, d))
 }
 
-/// Where the wanted version will be once it is in (for a tool that waits for it).
 pub fn expected(app: &AppHandle, name: &str) -> Option<PathBuf> {
     let c = manifest(app).get(name)?;
     Some(root(app)?.join(name).join(&c.version))
 }
-
-// ───────────── progress, for the window and for whoever waits ─────────────
 
 #[derive(Serialize, Clone, Copy, PartialEq, Eq, Debug)]
 #[serde(rename_all = "lowercase")]
@@ -229,7 +198,6 @@ pub struct Status {
     pub name: String,
     pub version: String,
     pub state: State,
-    /// 0..=100 while downloading
     pub percent: i32,
     pub size: u64,
     pub error: Option<String>,
@@ -266,8 +234,6 @@ pub fn components_status() -> Vec<Status> {
     board().list.lock().unwrap().clone()
 }
 
-/// Block until `name` is ready, failed for now, or `limit` passed. A component this build doesn't
-/// manage (development, or one still inside the app) counts as ready.
 pub fn wait(name: &str, limit: Duration) -> State {
     let b = board();
     let until = Instant::now() + limit;
@@ -282,8 +248,6 @@ pub fn wait(name: &str, limit: Duration) -> State {
     }
 }
 
-/// Wait for `name` only when no copy of it is usable: while a newer version comes in, the one
-/// installed before keeps working.
 pub fn wait_usable(app: &AppHandle, name: &str, limit: Duration) -> State {
     if path(app, name).is_some() {
         return State::Ready;
@@ -291,15 +255,11 @@ pub fn wait_usable(app: &AppHandle, name: &str, limit: Duration) -> State {
     wait(name, limit)
 }
 
-/// Wait (off the main thread) for a component a job is about to use.
 #[tauri::command]
 pub async fn components_wait(app: AppHandle, name: String) -> State {
     tauri::async_runtime::spawn_blocking(move || wait_usable(&app, &name, Duration::from_secs(15 * 60))).await.unwrap_or(State::Failed)
 }
 
-// ───────────── getting each one in place ─────────────
-
-/// Make every component ready, in the background (release builds with a manifest only).
 pub fn start(app: &AppHandle) {
     let Some(root) = root(app) else { return };
     let wanted = manifest(app).components.clone();
@@ -334,7 +294,6 @@ pub fn start(app: &AppHandle) {
             if failed.is_empty() {
                 return;
             }
-            // no network, or GitHub hiccuped: try again later, less and less often
             tokio_sleep(pause).await;
             pause = (pause * 3).min(Duration::from_secs(10 * 60));
             pending = failed;
@@ -350,7 +309,6 @@ async fn blocking<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> 
     tauri::async_runtime::spawn_blocking(f).await.map_err(|e| e.to_string())
 }
 
-/// One component into `<root>/<name>/<version>`, unless it is there already.
 async fn prepare(app: &AppHandle, root: &Path, c: &Component) -> Result<(), String> {
     let home = root.join(&c.name);
     let dir = home.join(&c.version);
@@ -358,7 +316,6 @@ async fn prepare(app: &AppHandle, root: &Path, c: &Component) -> Result<(), Stri
         return Ok(());
     }
     std::fs::create_dir_all(&home).map_err(|e| e.to_string())?;
-    // another Ondra (a second copy of the app) may be on the same component: one at a time
     let lock = {
         let at = home.join(".lock");
         blocking(move || Lock::take(&at)).await??
@@ -379,7 +336,6 @@ async fn prepare(app: &AppHandle, root: &Path, c: &Component) -> Result<(), Stri
         let fetching = home.join(".fetching");
         download(c, &part, &|percent| {
             set(app, &c.name, State::Downloading, percent, None);
-            // a tool waiting for this component sees it's still coming
             let _ = std::fs::write(&fetching, b"");
         })
         .await?;
@@ -395,15 +351,12 @@ async fn prepare(app: &AppHandle, root: &Path, c: &Component) -> Result<(), Stri
     result
 }
 
-/// Fill a hidden folder next to the final one, check it, then rename it into place.
 pub fn install_from(name: &str, dir: &Path, fill: impl FnOnce(&Path) -> Result<(), String>) -> Result<(), String> {
     let home = dir.parent().ok_or("no parent")?;
     let version = dir.file_name().and_then(|n| n.to_str()).ok_or("no version")?;
     let tmp = home.join(format!(".{version}.{}.tmp", std::process::id()));
     let _ = std::fs::remove_dir_all(&tmp);
     let filled = fill(&tmp).and_then(|_| if complete(name, &tmp) { Ok(()) } else { Err(format!("{name} {version} is incomplete")) });
-    // a copy out of an app installed from the dmg carries its quarantine flag; the app was
-    // opened already, and its parts should start the way they did inside it
     #[cfg(target_os = "macos")]
     if filled.is_ok() {
         let _ = Command::new("/usr/bin/xattr").args(["-dr", "com.apple.quarantine"]).arg(&tmp).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status();
@@ -416,7 +369,6 @@ pub fn install_from(name: &str, dir: &Path, fill: impl FnOnce(&Path) -> Result<(
         let _ = std::fs::remove_dir_all(&tmp);
         return Ok(());
     }
-    // a folder under that name without its program (left by hand, or by an older build) is no copy
     if dir.exists() {
         let _ = std::fs::remove_dir_all(dir);
     }
@@ -426,7 +378,6 @@ pub fn install_from(name: &str, dir: &Path, fill: impl FnOnce(&Path) -> Result<(
     })
 }
 
-/// Copy-on-write clone (APFS: instant and takes no space); a plain copy across volumes.
 fn clone_tree(src: &Path, tmp: &Path) -> Result<(), String> {
     let quiet = |c: &mut Command| c.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok_and(|s| s.success());
     if quiet(Command::new("/bin/cp").arg("-cRp").arg(src).arg(tmp)) {
@@ -439,14 +390,11 @@ fn clone_tree(src: &Path, tmp: &Path) -> Result<(), String> {
     Err(format!("could not copy {}", src.display()))
 }
 
-/// The archive is a tar (xz) of the component folder's contents, or on Windows and Linux the
-/// zip Chrome for Testing publishes.
 fn unpack(archive: &Path, tmp: &Path) -> Result<(), String> {
     std::fs::create_dir_all(tmp).map_err(|e| e.to_string())?;
     #[cfg(not(target_os = "macos"))]
     {
         let file = std::fs::File::open(archive).map_err(|e| e.to_string())?;
-        // keeps each file's unix mode (the browser stays executable)
         return zip::ZipArchive::new(file).and_then(|mut z| z.extract(tmp)).map_err(|e| format!("unpack: {e}"));
     }
     #[cfg(target_os = "macos")]
@@ -459,7 +407,6 @@ fn unpack(archive: &Path, tmp: &Path) -> Result<(), String> {
     }
 }
 
-/// Unfinished work an earlier run left (we hold the lock, so it's no one's now).
 fn sweep(home: &Path) {
     for e in std::fs::read_dir(home).into_iter().flatten().flatten() {
         let n = e.file_name().to_string_lossy().into_owned();
@@ -481,15 +428,11 @@ pub fn client() -> Result<reqwest::Client, String> {
         .map_err(|e| e.to_string())
 }
 
-/// Download into `part`, carrying on from what an earlier try left. A part that turns out wrong
-/// is thrown away and fetched once more from the start.
 pub async fn download(c: &Component, part: &Path, progress: &(dyn Fn(i32) + Sync)) -> Result<(), String> {
     let (size, sha) = (c.size, c.sha256.clone());
     fetch(&c.url, c.size, part, move |p| verify(p, size, &sha), &|have| progress(((have * 100) / size.max(1)).min(99) as i32)).await
 }
 
-/// Download `url` (`size` bytes) into `part` the same way, checked by `check`; `progress` gets
-/// the bytes in so far.
 pub async fn fetch(url: &str, size: u64, part: &Path, check: impl Fn(&Path) -> Result<(), String> + Clone + Send + 'static, progress: &(dyn Fn(u64) + Sync)) -> Result<(), String> {
     std::fs::create_dir_all(part.parent().ok_or("no parent")?).map_err(|e| e.to_string())?;
     let http = client()?;
@@ -529,7 +472,6 @@ async fn fetch_part(http: &reqwest::Client, url: &str, size: u64, part: &Path, p
     let append = match res.status().as_u16() {
         206 if have > 0 => true,
         200 => false,
-        // what we have can't be carried on: start over next time
         416 => {
             let _ = std::fs::remove_file(part);
             return Err("range not satisfiable".into());
@@ -560,10 +502,6 @@ async fn fetch_part(http: &reqwest::Client, url: &str, size: u64, part: &Path, p
     Ok(())
 }
 
-// ───────────── old versions ─────────────
-
-/// Commands of every running process (a process runs from a folder when its command names it);
-/// None where they can't be read, and then no installed version is removed.
 #[cfg(target_os = "macos")]
 fn running() -> Option<Vec<String>> {
     let out = Command::new("/bin/ps").args(["-axww", "-o", "command="]).stderr(Stdio::null()).output().ok()?;
@@ -576,13 +514,11 @@ fn running() -> Option<Vec<String>> {
     Some(procs.filter_map(|e| std::fs::read(e.path().join("cmdline")).ok()).map(|c| String::from_utf8_lossy(&c).replace('\0', " ")).collect())
 }
 
-/// Windows: the program path of every process (a command line can't be read without more rights).
 #[cfg(windows)]
 fn running() -> Option<Vec<String>> {
     use windows_sys::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
     use windows_sys::Win32::System::Diagnostics::ToolHelp::{CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS};
     let mut pids = Vec::new();
-    // SAFETY: a snapshot handle we own, walked with a correctly sized entry.
     unsafe {
         let snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
         if snap == INVALID_HANDLE_VALUE {
@@ -605,8 +541,6 @@ fn running() -> Option<Vec<String>> {
     None
 }
 
-/// Which installed versions may go: everything but the wanted one and the newest other one,
-/// and never one a running process uses.
 pub fn removable(installed: &[String], want: &str, in_use: impl Fn(&str) -> bool) -> Vec<String> {
     let mut others = installed.iter().filter(|v| v.as_str() != want);
     let _previous = others.next();
@@ -626,7 +560,6 @@ fn clean(root: &Path, keep: &[Component]) {
             let _ = std::fs::remove_dir_all(home.join(v));
         }
     }
-    // half downloads of versions no one wants any more
     for e in std::fs::read_dir(root.join(".downloads")).into_iter().flatten().flatten() {
         let n = e.file_name().to_string_lossy().into_owned();
         if !keep.iter().any(|c| n == format!("{}-{}.part", c.name, c.version)) {
@@ -634,8 +567,6 @@ fn clean(root: &Path, keep: &[Component]) {
         }
     }
 }
-
-// ───────────── one process at a time per component ─────────────
 
 struct Lock(#[allow(dead_code)] std::fs::File);
 
@@ -645,7 +576,6 @@ impl Lock {
         #[cfg(target_os = "macos")]
         {
             use std::os::fd::AsRawFd;
-            // SAFETY: flock on a descriptor we own; it is released when the file closes.
             if unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX) } != 0 {
                 return Err(std::io::Error::last_os_error().to_string());
             }
@@ -667,7 +597,6 @@ mod tests {
 
     const SHA: &str = "b94d27b9934d3e08a52e52d7da7dabfac484efe37a5380ee9088f7ace2efcde9";
 
-    /// Chrome for Testing's zip unpacks into a folder the app finds the browser in, still executable.
     #[cfg(not(target_os = "macos"))]
     #[test]
     fn chrome_zip_unpacks_into_a_runnable_browser() {
@@ -778,11 +707,9 @@ mod tests {
         assert_eq!(found(Some(&dev)), None);
         analyzer(&in_repo);
         assert_eq!(found(Some(&dev)), Some(in_repo.clone()));
-        // a release build has no repo to fall back on
         assert_eq!(found(None), None);
         analyzer(&in_bundle);
         assert_eq!(found(Some(&dev)), Some(in_bundle.clone()));
-        // a folder without its program is not a component (an unfinished copy)
         std::fs::create_dir_all(&want).unwrap();
         assert_eq!(found(Some(&dev)), Some(in_bundle.clone()));
         analyzer(&want);
@@ -797,7 +724,6 @@ mod tests {
         for v in ["6.2.5-a", "6.2.9-b", "6.2.10-c"] {
             analyzer(&root.join("binary-analysis").join(v));
         }
-        // unfinished work is never picked
         analyzer(&root.join("binary-analysis/.6.3.0-d.1.tmp"));
         assert_eq!(installed(&root.join("binary-analysis")), vec!["6.2.10-c", "6.2.9-b", "6.2.5-a"]);
         let found = resolve(candidates(Some(&root), Some("7.0.0-new"), None, None, "binary-analysis"), |p| complete("binary-analysis", p));
@@ -810,7 +736,6 @@ mod tests {
         let list: Vec<String> = ["9", "8", "7", "6"].iter().map(|s| s.to_string()).collect();
         assert_eq!(removable(&list, "9", |_| false), vec!["7", "6"]);
         assert_eq!(removable(&list, "9", |v| v == "6"), vec!["7"]);
-        // the wanted one isn't installed yet: the newest installed stays as the fallback
         assert_eq!(removable(&list, "10", |_| false), vec!["8", "7", "6"]);
         assert!(removable(&list[..1], "9", |_| false).is_empty());
     }
@@ -838,7 +763,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
     }
 
-    #[cfg(target_os = "macos")] // the macOS component archive and clone tools
+    #[cfg(target_os = "macos")]
     #[test]
     fn unpacks_an_archive_and_clones_a_bundled_copy() {
         let d = tmp("unpack");
@@ -858,8 +783,6 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
     }
 
-    /// A tiny HTTP server for `body`: honours `Range` when `ranges` is on. Returns its url and
-    /// the Range header each request carried.
     fn serve(body: Vec<u8>, ranges: bool, requests: usize) -> (String, std::sync::Arc<Mutex<Vec<Option<String>>>>) {
         use std::io::{BufRead, BufReader};
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
@@ -907,20 +830,17 @@ mod tests {
         let part = d.join(".downloads/chrome-1.part");
         let run = |c: &Component| tauri::async_runtime::block_on(download(c, &part, &|_| {}));
 
-        // from nothing
         let (url, seen) = serve(body.clone(), true, 1);
         run(&component(&url, &body)).unwrap();
         assert_eq!(std::fs::read(&part).unwrap(), body);
         assert_eq!(*seen.lock().unwrap(), vec![None]);
 
-        // a cut download carries on from where it stopped
         std::fs::write(&part, &body[..80_000]).unwrap();
         let (url, seen) = serve(body.clone(), true, 1);
         run(&component(&url, &body)).unwrap();
         assert_eq!(std::fs::read(&part).unwrap(), body);
         assert_eq!(*seen.lock().unwrap(), vec![Some("80000".to_string())]);
 
-        // a part that was wrong fails the checksum: thrown away, fetched again in full
         let mut bad = body[..80_000].to_vec();
         bad[10] ^= 0xff;
         std::fs::write(&part, &bad).unwrap();
@@ -929,13 +849,11 @@ mod tests {
         assert_eq!(std::fs::read(&part).unwrap(), body);
         assert_eq!(*seen.lock().unwrap(), vec![Some("80000".to_string()), None]);
 
-        // a server that ignores Range sends it all: written from the start
         std::fs::write(&part, &body[..80_000]).unwrap();
         let (url, _) = serve(body.clone(), false, 1);
         run(&component(&url, &body)).unwrap();
         assert_eq!(std::fs::read(&part).unwrap(), body);
 
-        // what the server sends is not what the manifest names: nothing stays
         let (url, _) = serve(body.clone(), true, 2);
         let mut other = component(&url, &body);
         other.sha256 = SHA.into();

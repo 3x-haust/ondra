@@ -137,7 +137,6 @@ describe("jobLines", () => {
   it("a running job: its step, how long so far, and how far against the usual time", () => {
     const [win] = jobLines([run], typical, T0 + 18 * 60_000);
     expect(win).toEqual({ name: "windows", state: "running", step: "Build app", ms: 18 * 60_000, typical: 25 * 60_000, frac: 0.72 });
-    // past the usual time the bar stays full
     expect(jobLines([run], typical, T0 + 40 * 60_000)[0].frac).toBe(1);
   });
 
@@ -182,7 +181,7 @@ describe("typicalMs", () => {
     const m = typicalMs([
       { jobs: [job("windows", "success", 0, 24), job("lint", "success", 0, 2)] },
       { jobs: [job("windows", "success", 0, 26)] },
-      { jobs: [job("windows", "success", 0, 90)] }, // a cold cache doesn't move it
+      { jobs: [job("windows", "success", 0, 90)] },
       { jobs: [job("windows", "failure", 0, 3)] },
     ]);
     expect(m.get("windows")).toBe(26 * 60_000);

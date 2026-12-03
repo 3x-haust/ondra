@@ -129,7 +129,6 @@ describe("a restart waits for the jobs at work", () => {
     await u.installNow();
     expect(native.installed).toEqual(["0.31.0"]);
     expect(u.restartQueued()).toBe(false);
-    // the jobs ending later doesn't restart a second time
     setState("tasks", 0, "status", "done");
     await vi.advanceTimersByTimeAsync(10_000);
     expect(native.installed).toEqual(["0.31.0"]);

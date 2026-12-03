@@ -1,10 +1,3 @@
-// `snapshot`: the page's accessibility tree as indented lines, with refs (`@e3`) for the
-// things a command can act on.
-//
-//   - role "name" [prop=value, ref=eN]: value
-//
-// Refs stay the same for the same element across snapshots of one page.
-
 use crate::daemon::Daemon;
 use crate::page_js::{CLICKABLE_JS, DEEP_QUERY_JS};
 use crate::tab::{RefEntry, Tab};
@@ -22,18 +15,15 @@ pub struct SnapOptions {
 
 impl Default for SnapOptions {
     fn default() -> Self {
-        // Swift's Int.max, as the --delta key spells it
         SnapOptions { compact: false, interactive: false, selector: None, urls: false, depth: i64::MAX }
     }
 }
 
-/// Roles that get a ref.
 const REF_ROLES: &[&str] = &[
     "link", "button", "textbox", "searchbox", "combobox", "checkbox", "radio", "switch", "slider", "spinbutton", "tab", "menuitem", "menuitemcheckbox", "menuitemradio", "option", "treeitem", "DisclosureTriangle", "heading", "listbox",
     "MenuListOption", "ToggleButton", "PopUpButton",
 ];
 
-/// Wrappers that say nothing on their own: their children take their place.
 const HOISTED: &[&str] = &["generic", "none", "GenericContainer", "Ignored", "IgnoredRole", "Section", "RootWebArea", "WebArea"];
 
 struct Line {
@@ -56,7 +46,6 @@ fn prop<'a>(n: &'a Json, name: &str) -> Option<&'a Value> {
 }
 
 impl Daemon {
-    /// The clickable plain elements: backend node id → why.
     fn clickables(&self, tab: &Tab) -> HashMap<i64, String> {
         let mut out = HashMap::new();
         let Ok(r) = self.call("Runtime.evaluate", obj!({ "expression": CLICKABLE_JS, "returnByValue": false }), tab) else { return out };
@@ -83,7 +72,6 @@ impl Daemon {
         out
     }
 
-    /// Every accessibility node of the page, frames included: id → node, and the root's id.
     pub fn ax_tree(&self, tab: &Tab) -> Res<(HashMap<String, Json>, Option<String>)> {
         let r = self.cdp.call("Accessibility.getFullAXTree", Json::new(), Some(&tab.session_id), 60.0)?;
         let mut nodes: HashMap<String, Json> = HashMap::new();
@@ -96,7 +84,6 @@ impl Daemon {
             }
             nodes.insert(id, n);
         }
-        // same-process frames: graft each frame's tree under its <iframe>
         if let Some(top) = self.call("Page.getFrameTree", Json::new(), tab).ok().and_then(|t| t.obj("frameTree").cloned()) {
             fn collect(f: &Json, out: &mut Vec<String>) {
                 for c in f.arr("childFrames").cloned().unwrap_or_default() {
@@ -275,7 +262,6 @@ impl Daemon {
             if let Some(w) = &why {
                 line += &format!(" clickable [{w}]");
             }
-            // text that only repeats the name or the value adds nothing
             let said = if name.is_empty() && shown_value.is_empty() { String::new() } else { format!("{name}\u{1}{shown_value}") };
             let mut me = Line { text: line, has_ref, is_text: false, kids: vec![] };
             for k in &kids {
@@ -322,9 +308,8 @@ impl Daemon {
         for l in &top {
             emit(l, false, 0, o, &mut lines);
         }
-        // a hoisted wrapper leaves its children deeper than their new parent: re-indent
         let mut out = Vec::new();
-        let mut stack: Vec<(usize, i64)> = Vec::new(); // (raw depth, shown depth)
+        let mut stack: Vec<(usize, i64)> = Vec::new();
         for raw in lines {
             let spaces = raw.chars().take_while(|c| *c == ' ').count();
             let d = spaces / 2;
@@ -338,8 +323,6 @@ impl Daemon {
         Ok((out.join("\n"), refs_out))
     }
 
-    /// A ref's element now. A node the page replaced is found again by its role and name
-    /// when exactly one matches, and only while the page is the one the ref was made on.
     fn resolve_ref(&self, tab: &Tab, r: &str) -> Res<String> {
         let (found, resets, stale_up_to) = {
             let s = tab.s();
@@ -361,7 +344,6 @@ impl Daemon {
             }
         }
         let (nodes, _) = self.ax_tree(tab)?;
-        // a new document came in meanwhile: its look-alike is not the element the ref named
         if tab.s().ref_resets != resets {
             return Err(stale());
         }
@@ -389,7 +371,6 @@ impl Daemon {
         x.obj("object").and_then(|o| o.str("objectId")).map(String::from).ok_or_else(|| format!("{r} could not be found"))
     }
 
-    /// `@e3`, `e3`, `ref=e3`, or a CSS selector (also `text=…`, `xpath=…`): the element's remote object id.
     pub fn element(&self, tab: &Tab, target: &str) -> Res<String> {
         let mut t = target.trim_matches(' ');
         t = t.strip_prefix("ref=").unwrap_or(t);

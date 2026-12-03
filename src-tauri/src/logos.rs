@@ -1,18 +1,3 @@
-//! Official logos for the boxes of an `arch` diagram, from the internet, kept on disk.
-//!
-//! The diagram draws a simple-icons glyph (or nothing) first and asks here for the
-//! brand's own colour mark. Sources, in order (after caru-ini/stack-diagram, MIT):
-//!   1. svgl              api.svgl.app?search=… , an exact title match only
-//!   2. devicon           cdn.jsdelivr.net/gh/devicons/devicon/icons/{s}/{s}-original.svg
-//!   3. gilbarbara/logos  cdn.jsdelivr.net/gh/gilbarbara/logos/logos/{s}-icon.svg, then {s}.svg
-//!
-//! Only brand names reach this command (the UI sends a block's `logo` or the title of a
-//! brand a label matched, never other text). Requests go to those hosts only, a file is
-//! at most `MAX_BYTES`, SVG or PNG, and an SVG is cleaned (`sanitize_svg`) before it is
-//! kept or shown: no script, event handler, outside link or foreignObject is left.
-//! Found logos stay in `<data>/logos/`; a brand no source has is remembered for a day.
-//! A network failure is not remembered, so the next diagram simply tries again.
-
 use base64::Engine;
 use quick_xml::events::{BytesStart, Event};
 use quick_xml::Reader;
@@ -27,14 +12,9 @@ const HOSTS: [&str; 3] = ["api.svgl.app", "svgl.app", "cdn.jsdelivr.net"];
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Official {
-    /// data: URL of the mark (for a light background when the source has two)
     pub light: String,
-    /// data: URL of the source's variant for a dark background
     pub dark: Option<String>,
-    /// "dark" / "light" when the whole mark is that dark or light, so it would vanish on
-    /// a background of the same tone (the UI turns it over there)
     pub tone: Option<String>,
-    /// where it came from: svgl · devicon · gilbarbara
     pub source: String,
 }
 
@@ -48,7 +28,6 @@ fn now() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
 }
 
-/// The official logo for a brand name, from the disk cache or the internet.
 #[tauri::command]
 pub async fn logo_fetch(app: AppHandle, name: String) -> Option<Official> {
     let key = cache_key(&name)?;
@@ -70,15 +49,10 @@ pub async fn logo_fetch(app: AppHandle, name: String) -> Option<Official> {
     found
 }
 
-// ───────────── names → where to look
-
-/// Lowercase letters and digits only: how titles are compared.
 pub fn norm(s: &str) -> String {
     s.chars().filter(|c| c.is_ascii_alphanumeric()).map(|c| c.to_ascii_lowercase()).collect()
 }
 
-/// A brand name fit to look up and to name a cache file: short, plain characters only.
-/// Anything else (a sentence, a path, an address) is never sent anywhere.
 pub fn cache_key(name: &str) -> Option<String> {
     let name = name.trim();
     if name.is_empty() || name.len() > 60 || !name.chars().all(|c| c.is_ascii_alphanumeric() || " .+-_".contains(c)) {
@@ -98,7 +72,6 @@ pub fn cache_key(name: &str) -> Option<String> {
     (!key.is_empty()).then_some(key)
 }
 
-/// File names the CDNs use for a brand: "Node.js" → nodejs, node-js, node.
 pub fn slugs(name: &str) -> Vec<String> {
     let lower = name.trim().to_ascii_lowercase();
     let plain: String = lower.chars().filter(|c| c.is_ascii_alphanumeric()).collect();
@@ -116,9 +89,6 @@ pub fn slugs(name: &str) -> Vec<String> {
     seen
 }
 
-/// What to ask svgl's search, and the titles that count as the brand. Its search matches
-/// title substrings ("nextjs" misses "Next.js"), so the name is also tried with its
-/// separators as spaces and without a trailing "js"; only an exact title is taken.
 pub fn svgl_queries(name: &str) -> (Vec<String>, Vec<String>) {
     let name = name.trim();
     let spaced = name.split(|c: char| "-_.".contains(c)).filter(|w| !w.is_empty()).collect::<Vec<_>>().join(" ");
@@ -126,7 +96,6 @@ pub fn svgl_queries(name: &str) -> (Vec<String>, Vec<String>) {
     let mut targets = vec![norm(name)];
     let n = norm(name);
     if n.len() > 4 && n.ends_with("js") {
-        // "Vue.js" → "Vue": the last two letters, then a separator left before them
         let cut = name.char_indices().rev().filter(|(_, c)| c.is_ascii_alphanumeric()).nth(1).map_or(0, |(i, _)| i);
         let bare = name[..cut].trim_end_matches(['.', '-', '_', ' ']);
         queries.push(bare.to_string());
@@ -141,15 +110,12 @@ pub fn svgl_queries(name: &str) -> (Vec<String>, Vec<String>) {
     (q, targets)
 }
 
-/// The search URL for one svgl query.
 pub fn svgl_url(query: &str) -> String {
     let mut u = reqwest::Url::parse("https://api.svgl.app/").expect("static url");
     u.query_pairs_mut().append_pair("search", query);
     u.to_string()
 }
 
-/// svgl's answer → (mark for light backgrounds, mark for dark ones) of the item whose
-/// title is the brand exactly. Links elsewhere than svgl are not followed.
 pub fn svgl_pick(items: &serde_json::Value, targets: &[String]) -> Option<(String, Option<String>)> {
     let ok = |u: &str| allowed(u).then(|| u.to_string());
     for it in items.as_array()? {
@@ -174,7 +140,6 @@ pub fn svgl_pick(items: &serde_json::Value, targets: &[String]) -> Option<(Strin
     None
 }
 
-/// The fallbacks after svgl, in order, with their source names.
 pub fn cdn_urls(name: &str) -> Vec<(&'static str, String)> {
     let s = slugs(name);
     let mut out: Vec<(&'static str, String)> = s.iter().map(|s| ("devicon", format!("https://cdn.jsdelivr.net/gh/devicons/devicon/icons/{s}/{s}-original.svg"))).collect();
@@ -185,12 +150,9 @@ pub fn cdn_urls(name: &str) -> Vec<(&'static str, String)> {
     out
 }
 
-/// https to one of the sources' hosts, nothing else.
 pub fn allowed(url: &str) -> bool {
     reqwest::Url::parse(url).is_ok_and(|u| u.scheme() == "https" && u.host_str().is_some_and(|h| HOSTS.contains(&h)) && u.port().is_none())
 }
-
-// ───────────── fetching
 
 fn client() -> Result<reqwest::Client, ()> {
     if rustls::crypto::CryptoProvider::get_default().is_none() {
@@ -207,8 +169,6 @@ fn client() -> Result<reqwest::Client, ()> {
         .map_err(|_| ())
 }
 
-/// The body of `url`: Ok(None) when the source says it has no such file (or it is too
-/// big), Err when the network or the server failed (worth trying again later).
 async fn get(http: &reqwest::Client, url: &str) -> Result<Option<Vec<u8>>, ()> {
     if !allowed(url) {
         return Ok(None);
@@ -279,9 +239,6 @@ async fn lookup(name: &str) -> Result<Option<Official>, ()> {
     if failed { Err(()) } else { Ok(None) }
 }
 
-/// A fetched file as a data: URL with its tone: a cleaned SVG or a PNG, roughly square
-/// (a wide wordmark would be a speck in a box's logo spot). `trusted_shape`: svgl's marks
-/// are icons already, keep them whatever their proportions.
 fn mark(bytes: &[u8], trusted_shape: bool) -> Option<(String, Option<String>)> {
     let b64 = |b: &[u8]| base64::engine::general_purpose::STANDARD.encode(b);
     if bytes.len() < 50 {
@@ -314,7 +271,6 @@ fn png_size(b: &[u8]) -> Option<(u32, u32)> {
     Some((u32::from_be_bytes(b[16..20].try_into().ok()?), u32::from_be_bytes(b[20..24].try_into().ok()?)))
 }
 
-/// width / height of a cleaned SVG, from its viewBox (or width and height).
 pub fn aspect(svg: &str) -> Option<f64> {
     let mut r = Reader::from_str(svg);
     loop {
@@ -339,25 +295,19 @@ pub fn aspect(svg: &str) -> Option<f64> {
     }
 }
 
-// ───────────── cleaning an SVG
-
-/// Elements that draw. Anything else goes, with everything inside it.
 const KEEP: [&str; 37] = [
     "svg", "g", "defs", "title", "desc", "path", "rect", "circle", "ellipse", "line", "polyline", "polygon", "text", "tspan",
     "lineargradient", "radialgradient", "stop", "clippath", "mask", "pattern", "symbol", "use", "style", "image", "filter",
     "feblend", "fecolormatrix", "fecomposite", "feflood", "fegaussianblur", "femerge", "femergenode", "feoffset", "fedropshadow",
     "femorphology", "fetile", "metadata",
 ];
-/// Elements dropped while what they hold stays (a link around the drawing).
 const UNWRAP: [&str; 2] = ["a", "switch"];
 
-/// A CSS text (a style attribute or a <style> element) with no outside reference in it.
 fn css_ok(css: &str) -> bool {
     let l = css.to_ascii_lowercase();
     if ["@import", "expression(", "javascript:", "behavior:", "-moz-binding"].iter().any(|w| l.contains(w)) {
         return false;
     }
-    // url(…) only to the picture's own parts: url(#id)
     let mut rest = l.as_str();
     while let Some(i) = rest.find("url(") {
         rest = &rest[i + 4..];
@@ -368,17 +318,13 @@ fn css_ok(css: &str) -> bool {
     true
 }
 
-/// Keep this attribute on this element?
 fn attr_ok(element: &str, name: &str, value: &str) -> bool {
     let n = name.to_ascii_lowercase();
     let v = value.trim().to_ascii_lowercase();
-    // event handlers; xmlns is written fresh on the root; other tools' namespaces go
-    // with their elements (sodipodi:, inkscape:…), so their attributes must go too
     if n.starts_with("on") || n == "xmlns" || n.contains(':') && !(n.starts_with("xlink:") || n == "xml:space" || n == "xmlns:xlink") {
         return false;
     }
     if n == "href" || n == "xlink:href" || n == "src" {
-        // a link to its own parts, or (on <image>) a picture carried inside the file
         let raster = ["data:image/png;", "data:image/jpeg;", "data:image/gif;", "data:image/webp;"].iter().any(|p| v.starts_with(p));
         return v.starts_with('#') || element == "image" && raster;
     }
@@ -411,7 +357,6 @@ fn esc(s: &str) -> String {
     quick_xml::escape::escape(s).into_owned()
 }
 
-/// `<name a="…"` with only the attributes worth keeping (the caller closes it).
 fn open_tag(e: &BytesStart, name: &str, local: &str, root: bool, out: &mut String) {
     out.push('<');
     out.push_str(name);
@@ -426,19 +371,15 @@ fn open_tag(e: &BytesStart, name: &str, local: &str, root: bool, out: &mut Strin
     }
 }
 
-/// The SVG with only what draws left in it: no script, no event handler, no
-/// foreignObject, no link or url() outside itself, no DOCTYPE (so no entities).
-/// None when it isn't an SVG or can't be read.
 pub fn sanitize_svg(src: &str) -> Option<String> {
     if src.len() > MAX_BYTES {
         return None;
     }
     let mut r = Reader::from_str(src);
     let mut out = String::with_capacity(src.len());
-    // per open element: its name when written, None when unwrapped
     let mut stack: Vec<Option<String>> = Vec::new();
-    let mut skip = 0usize; // depth inside a dropped element
-    let mut style: Option<String> = None; // the text of an open <style>
+    let mut skip = 0usize;
+    let mut style: Option<String> = None;
     let mut drew = false;
     loop {
         match r.read_event().ok()? {
@@ -449,7 +390,6 @@ pub fn sanitize_svg(src: &str) -> Option<String> {
                     continue;
                 }
                 match verdict(&e) {
-                    // the root must be <svg>
                     Verdict::Keep(_, local) if stack.is_empty() && local != "svg" => return None,
                     Verdict::Keep(name, local) => {
                         open_tag(&e, &name, &local, stack.is_empty(), &mut out);
@@ -492,7 +432,6 @@ pub fn sanitize_svg(src: &str) -> Option<String> {
                     out.push_str("</");
                     out.push_str(&name);
                     out.push('>');
-                    // something inside the root was kept
                     drew |= !stack.is_empty();
                 }
                 if stack.is_empty() {
@@ -521,7 +460,6 @@ pub fn sanitize_svg(src: &str) -> Option<String> {
                 if skip > 0 || stack.is_empty() {
                     continue;
                 }
-                // &#…; and the five XML ones; any other entity is dropped, never expanded
                 let ch = if g.is_char_ref() {
                     g.resolve_char_ref().ok().flatten()
                 } else {
@@ -541,17 +479,12 @@ pub fn sanitize_svg(src: &str) -> Option<String> {
                     }
                 }
             }
-            // declarations, processing instructions, comments, DOCTYPE (and its entities)
             _ => {}
         }
     }
     (drew && stack.is_empty()).then_some(out)
 }
 
-// ───────────── tone
-
-/// A paint value's colour: Some(None) when it paints nothing of its own, None when it
-/// is a colour this can't read (counted as a colour).
 fn paint_rgb(v: &str) -> Option<Option<(u8, u8, u8)>> {
     let v = v.trim().to_ascii_lowercase();
     if v.is_empty() || ["none", "transparent", "currentcolor", "inherit"].contains(&v.as_str()) || v.starts_with("url(") {
@@ -576,9 +509,6 @@ fn paint_rgb(v: &str) -> Option<Option<(u8, u8, u8)>> {
     }
 }
 
-/// "dark" / "light" when every paint in the SVG is of that tone: greys, or colours as dark
-/// as Sentry's ink purple (no paint at all is black); else None. Such a mark would vanish
-/// on a background of the same tone, so the UI turns its lightness over (keeping its hue).
 pub fn tone(svg: &str) -> Option<&'static str> {
     let l = svg.to_ascii_lowercase();
     let mut lum = Vec::new();
@@ -599,7 +529,6 @@ pub fn tone(svg: &str) -> Option<&'static str> {
                 Some(Some((r, g, b))) => {
                     let y = 0.2126 * r as f64 + 0.7152 * g as f64 + 0.0722 * b as f64;
                     let grey = r.max(g).max(b) - r.min(g).min(b) <= 24;
-                    // a colour counts only when it is about as dark as black or as light as white
                     if !grey && (75.0..=215.0).contains(&y) {
                         return None;
                     }
@@ -611,7 +540,7 @@ pub fn tone(svg: &str) -> Option<&'static str> {
         }
     }
     if unpainted_shape(svg) {
-        lum.push(0.0); // drawn in the default black
+        lum.push(0.0);
     }
     if lum.iter().all(|&x| x < 90.0) {
         Some("dark")
@@ -622,11 +551,8 @@ pub fn tone(svg: &str) -> Option<&'static str> {
     }
 }
 
-/// Is a shape drawn with no fill of its own or from a group around it (so in black)?
-/// Shapes in defs, masks and clip paths don't count; a class may paint it, so it counts as painted.
 fn unpainted_shape(svg: &str) -> bool {
     let mut r = Reader::from_str(svg);
-    // per open element: (fill given here or above, inside defs/mask/clipPath…)
     let mut stack: Vec<(bool, bool)> = vec![(false, false)];
     loop {
         let (e, empty) = match r.read_event() {
@@ -690,7 +616,6 @@ mod tests {
         ]);
         assert_eq!(svgl_pick(&items, &["vercel".into()]), Some(("https://svgl.app/library/vercel.svg".into(), Some("https://svgl.app/library/vercel_dark.svg".into()))));
         assert_eq!(svgl_pick(&items, &["verce".into()]), None);
-        // a route elsewhere than svgl is not followed
         let odd = serde_json::json!([{"title": "Neon", "route": "https://evil.example/neon.svg"}]);
         assert_eq!(svgl_pick(&odd, &["neon".into()]), None);
     }
@@ -745,10 +670,8 @@ mod tests {
         assert_eq!(sanitize_svg("<svg><path d='M0 0'></svg>"), None);
         assert_eq!(sanitize_svg("not xml"), None);
         assert_eq!(sanitize_svg("<svg viewBox='0 0 1 1'></svg>"), None);
-        // written with end tags only (svgl's Next.js mark is), ids with colons
         let s = sanitize_svg(r#"<svg viewBox="0 0 180 180"><mask id=":r8:m" style="mask-type: alpha;"><circle r="90"></circle></mask><g mask="url(#:r8:m)"><circle fill="black" r="90"></circle></g></svg>"#).unwrap();
         assert!(s.contains(r#"<g mask="url(#:r8:m)"><circle fill="black" r="90"></circle></g>"#), "{s}");
-        // a <style> reaching outside goes whole
         let s = sanitize_svg("<svg><style>@import url(https://x/y.css);</style><path d='M0 0'/></svg>").unwrap();
         assert!(!s.contains("import"));
     }
@@ -760,14 +683,11 @@ mod tests {
         assert_eq!(tone(r##"<svg><path fill="#fff"/><path fill="white" fill-rule="evenodd"/></svg>"##), Some("light"));
         assert_eq!(tone(r##"<svg><path fill="#00e599"/><path fill="#000"/></svg>"##), None);
         assert_eq!(tone(r##"<svg><path fill="#888"/></svg>"##), None);
-        // Sentry's ink purple is as dark as black on a dark screen; Stripe's purple is not
         assert_eq!(tone(r##"<svg><path fill="#362D59"/></svg>"##), Some("dark"));
         assert_eq!(tone(r##"<svg><path fill="#635BFF"/></svg>"##), None);
         assert_eq!(tone(r##"<svg><path fill="#7B42BC"/></svg>"##), None);
-        // a black circle (no fill given) under a white mark: both tones, nothing to turn
         let next = r##"<svg viewBox="0 0 128 128"><circle cx="64" cy="64" r="64"/><path fill="url(#a)" d="M1 1"/><defs><linearGradient id="a"><stop stop-color="#fff"/></linearGradient><clipPath id="c"><rect width="1" height="1"/></clipPath></defs></svg>"##;
         assert_eq!(tone(next), None);
-        // white only, with an unfilled shape in a clip path: still white
         assert_eq!(tone(r##"<svg><defs><clipPath id="c"><rect/></clipPath></defs><g fill="#fff"><path d="M0 0"/></g></svg>"##), Some("light"));
     }
 
@@ -782,8 +702,6 @@ mod tests {
         assert_eq!(tone, None);
     }
 
-    /// The real sources, over the network: `cargo test --lib logos -- --ignored`.
-    /// LOGO_NAMES="Next.js,Neon" LOGO_DUMP=out.json writes what each name gets.
     #[test]
     #[ignore]
     fn live_sources_answer() {

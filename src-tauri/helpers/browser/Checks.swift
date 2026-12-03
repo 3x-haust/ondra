@@ -1,21 +1,5 @@
-// Page-side checks around acting on an element, run with the element as `this`. The Rust
-// build (browser/) uses the same scripts: browser/build.rs copies each `let …JS = #"""` raw
-// string here into `crate::page_js`, so both tools judge a page the same way.
-
 import Foundation
 
-/// Where a press on the element lands, or what is in its way. Scrolls it into view (at once,
-/// then until it stops moving), then hit-tests its own root (a shadow root asks itself):
-///   - the box centre when the element or a descendant is there;
-///   - else a point on one of its own line boxes, the element itself first, then a
-///     descendant with no separate control (link, button, …) between it and the element;
-///   - a hidden input (tiny or transparent) is pressed on its face: a label of its own, or
-///     the label around it / the element right after it when that is what covers it;
-///   - a fixed or sticky box over part of the window: scroll the element clear of it;
-///   - an open <details> menu's full-window catcher: `catcher` (pressing it only closes it);
-///   - anything else in the way is a `cover`; one over (nearly) the whole window names the
-///     dialog behind it and its buttons.
-/// An <option> of a closed <select> answers `option` (a pick, not a press).
 let locateJS = #"""
 async function (o) {
   o = o || {};
@@ -182,11 +166,6 @@ async function (o) {
 }
 """#
 
-/// Pick options of a native <select> (the element, an <option> of it, or something holding
-/// one). Sets them through the prototype's setters, not the element's own `value`: a framework
-/// that tracks the value on the element (React) would otherwise see no change and keep its
-/// old choice. Then tells the page (input, change). No values: the <option> itself. No match:
-/// the error lists the options there are.
 let pickJS = #"""
 function (vals) {
   const s = this.tagName === 'SELECT' ? this : this.tagName === 'OPTION' ? this.closest('select') : this.querySelector('select');
@@ -224,7 +203,6 @@ function (vals) {
 }
 """#
 
-/// What a <select> holds now (read back after a pick), or `gone` when the page replaced it.
 let pickedJS = #"""
 function () {
   const s = this.tagName === 'SELECT' ? this : this.tagName === 'OPTION' ? this.closest('select') : this.querySelector('select');
@@ -233,8 +211,6 @@ function () {
 }
 """#
 
-/// Wait until the DOM has been quiet for `quiet` ms (at most `cap` ms): the page has
-/// answered what was just done.
 let settleJS = #"""
 (quiet, cap) => new Promise((done) => {
   const t0 = performance.now();
@@ -249,16 +225,6 @@ let settleJS = #"""
 })
 """#
 
-/// After typing `typed` into the element: what the field the keys reached holds (the element,
-/// or the editor inside it that has focus), judged against what was typed:
-///   ok      it holds the text; a whole number may gain a currency sign or ".00"
-///   unsure  the field rewrote it in a way that may mean the same or not (regrouped digits,
-///           "three zeros after a separator", a mask, a code with letters around it, more text)
-///   bad     anything else: a dropped or added sign, a moved decimal point, a number that is
-///           part of a longer one, other text
-/// `set`: first put the text in with the setter of the element's own prototype and tell the
-/// page (for when the keys did not take). Something that is not a field is never given a value:
-/// the answer says what it shows instead. `list`: a combobox's list is open under it.
 let fieldJS = #"""
 function (typed, set) {
   if (!this.isConnected) return { gone: true };

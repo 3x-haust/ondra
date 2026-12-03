@@ -1,6 +1,3 @@
-// Typing is judged by what the field holds afterwards: text goes in at the caret through the
-// field's selected text (no keys, no focus to win), line breaks and tabs that go as keys are the
-// real Return and Tab keys, and a value write is read back (a web field reports late).
 import { describe, expect, it } from "vitest";
 import { CUHOST, decl, hasSwift, runSwift } from "./cuhost-swift";
 

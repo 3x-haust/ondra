@@ -1,28 +1,20 @@
-// Which job's browser floats in the corner, and which corner: kept apart from the view so it can be tested.
 import type { Task } from "../state/types";
 
 export type Corner = "tl" | "tr" | "bl" | "br";
 const CORNERS: Corner[] = ["tl", "tr", "bl", "br"];
 
-/** The job whose browser floats in the corner: only the running, browsing job open on screen
- *  (you went into it to watch it). Anywhere else (another job, a project, the main page) nothing
- *  floats over what you are doing; a job closed here stays closed. */
 export function pipJob(tasks: Task[], closed: ReadonlySet<string>, viewing?: string): Task | undefined {
   const here = viewing ? tasks.find((t) => t.id === viewing) : undefined;
   return here && !!here.browser && here.status === "running" && !closed.has(here.id) ? here : undefined;
 }
 
-/** the corner nearest to where the window was let go (its centre, in a w×h window) */
 export function nearestCorner(x: number, y: number, w: number, h: number): Corner {
   return `${y < h / 2 ? "t" : "b"}${x < w / 2 ? "l" : "r"}` as Corner;
 }
 
-/** the preview's width (its height follows the page, 16:10) */
 export const PIP_W = 320;
-/** room left clear: the title bar above, the composer below, the window's sides */
 const EDGE = { top: 60, bottom: 104, side: 16 };
 
-/** where its top-left sits in a corner of a w×h window */
 export function cornerSpot(c: Corner, w: number, h: number, pw: number, ph: number): { x: number; y: number } {
   return {
     x: c.endsWith("l") ? EDGE.side : Math.max(EDGE.side, w - EDGE.side - pw),
@@ -30,12 +22,9 @@ export function cornerSpot(c: Corner, w: number, h: number, pw: number, ph: numb
   };
 }
 
-/** Where a thrown preview would come to rest: its centre carried on by its speed (px/ms) as if
- *  slowing down at a steady rate, so a flick crosses the window and a slow let-go stays near. */
 export function projectRelease(at: { x: number; y: number }, v: { x: number; y: number }): { x: number; y: number } {
-  const carry = 180; // ms of travel a release is worth
+  const carry = 180;
   return { x: at.x + v.x * carry, y: at.y + v.y * carry };
 }
 
-/** a stored corner, or the default (bottom right, where macOS puts its own picture-in-picture) */
 export const cornerOf = (v: unknown): Corner => (CORNERS.includes(v as Corner) ? (v as Corner) : "br");

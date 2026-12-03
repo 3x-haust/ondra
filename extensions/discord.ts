@@ -1,7 +1,3 @@
-// The Discord agent's own hands, for main (the agent is main: Settings › 에이전트):
-//   discord → everything a bot can do: channels, messages with buttons, menus, embeds, polls and
-//             files, edits, reactions, reading, deleting, slash commands, and any other bot API call.
-// Through the app's local door (ONDRA_BRIDGE + token). Main only: a job never gets it.
 import { Type } from "typebox";
 
 const URL_ = process.env.ONDRA_BRIDGE;
@@ -21,7 +17,6 @@ async function call(args: Record<string, unknown>, signal?: AbortSignal): Promis
 const out = (v: unknown) => ({ content: [{ type: "text", text: typeof v === "string" ? v : JSON.stringify(v, null, 1) }], details: v });
 
 export default function (pi: any) {
-  // the Discord agent's own chat only (captain:<space>~@agent), not the user's main
   if (!URL_ || !TOKEN || !WORKER || !MAIN || !WORKER.endsWith("~@agent")) return;
   pi.registerTool({
     name: "discord",

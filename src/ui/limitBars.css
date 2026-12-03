@@ -1,4 +1,3 @@
-/* plan windows as T3 Code-style bars (LimitBars.tsx) */
 .lim-bars {
   display: grid;
   gap: var(--s-4);
@@ -27,7 +26,6 @@
   overflow: hidden;
   border-radius: 6px;
 }
-/* what is left: the service's colour, tinted */
 .lim-fill {
   position: absolute;
   inset: 0 auto 0 0;
@@ -35,7 +33,6 @@
   background: var(--lim-color);
   opacity: 0.35;
 }
-/* what is used: faint hatching (a whole-pixel tile, so every stripe is the same width) */
 .lim-used {
   position: absolute;
   inset: 0 0 0 auto;
@@ -46,7 +43,6 @@
 .lim-row.low .lim-bar {
   --lim-color: var(--warn);
 }
-/* where even spending would be: a thin grey line a little past the bar's edges */
 .lim-tick {
   position: absolute;
   top: -3px;
@@ -86,13 +82,10 @@
 .lim-bars .lim-credits {
   padding-left: calc(2.4em + var(--s-8));
 }
-/* in the account picker: under the account's name */
 .acc-pop .lim-bars {
   width: 240px;
   margin-top: var(--s-6);
 }
-/* Settings › 계정: a card per window under the account's row, as T3 Code's usage page */
-/* the cards stack the bar under the numbers when they are narrow (the query below) */
 .lim-cards {
   display: grid;
   gap: var(--s-8);
@@ -167,7 +160,6 @@
   padding-left: var(--s-4);
   font-size: var(--fs-xs);
 }
-/* the row lets the cards take a line of their own, lined up with the name */
 .settings-inner .prov-row.has-lim {
   flex-wrap: wrap;
   row-gap: var(--s-12);
@@ -182,4 +174,3 @@
     grid-template-columns: 1fr;
   }
 }
-

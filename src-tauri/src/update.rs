@@ -1,8 +1,3 @@
-//! Updates from GitHub Releases: the app reads `latest.json` from the newest
-//! release, and installs the signed `.app.tar.gz` it points at, then restarts.
-//! The package holds only the app (the engine, the browser and the analyzer are
-//! components, see components.rs), and it is fetched in the background as soon as a
-//! newer version is seen, so installing is only the swap and the restart: no network.
 use serde::Serialize;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
@@ -18,20 +13,15 @@ pub struct Available {
 #[derive(Serialize, Clone)]
 struct Progress {
     version: String,
-    /// 0..=100, or -1 while the size is unknown
     percent: i32,
 }
 
-/// the verified package of a newer version, ready to install
 static READY: Mutex<Option<(Update, Vec<u8>)>> = Mutex::new(None);
-/// the newer release the last check saw (so fetching it needs no second check)
 static FOUND: Mutex<Option<Update>> = Mutex::new(None);
 static FETCHING: AtomicBool = AtomicBool::new(false);
 
 const LATEST: &str = "https://github.com/3x-haust/ondra/releases/latest/download/latest.json";
 
-/// The newest release, if newer. GitHub's download CDN sometimes caches a failure (a 504) for the
-/// plain address for a while; a second try asks with a query no one else used, which skips that cache.
 async fn latest(app: &AppHandle) -> Result<Option<Update>, String> {
     let first = app.updater().map_err(|e| e.to_string())?.check().await;
     let found = match first {
@@ -47,7 +37,6 @@ async fn latest(app: &AppHandle) -> Result<Option<Update>, String> {
     Ok(found)
 }
 
-/// Download and verify, telling the window how far along it is.
 async fn fetch(app: &AppHandle, update: &Update) -> Result<Vec<u8>, String> {
     let version = update.version.clone();
     let (mut got, mut last) = (0u64, -2i32);
@@ -70,7 +59,6 @@ async fn fetch(app: &AppHandle, update: &Update) -> Result<Vec<u8>, String> {
     Ok(bytes)
 }
 
-/// The newer version, if there is one. Development builds never update.
 #[tauri::command]
 pub async fn update_check(app: AppHandle) -> Result<Option<Available>, String> {
     if cfg!(debug_assertions) {
@@ -80,13 +68,11 @@ pub async fn update_check(app: AppHandle) -> Result<Option<Available>, String> {
     Ok(update.map(|u| Available { version: u.version.clone(), notes: u.body.clone() }))
 }
 
-/// Fetch the newer version's package ahead of time. True once it is ready.
 #[tauri::command]
 pub async fn update_prepare(app: AppHandle) -> Result<bool, String> {
     if cfg!(debug_assertions) {
         return Ok(false);
     }
-    // the check that just ran found it: no need to ask GitHub again
     let found = FOUND.lock().unwrap().clone();
     let update = match found {
         Some(u) => u,
@@ -106,12 +92,8 @@ pub async fn update_prepare(app: AppHandle) -> Result<bool, String> {
     done.map(|_| true)
 }
 
-/// Install the newer version and restart into it. A package already fetched and verified
-/// installs right away (the background checks every few minutes keep it the newest); only
-/// without one does this ask GitHub and download first.
 #[tauri::command]
 pub async fn update_install(app: AppHandle) -> Result<(), String> {
-    // kept (not taken): if installing fails, a second press still has it
     let ready = READY.lock().unwrap().clone();
     let (update, bytes) = match ready {
         Some(r) => r,

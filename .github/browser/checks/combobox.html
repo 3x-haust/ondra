@@ -1,6 +1,5 @@
 <!doctype html><html lang="en"><head><title>Pick a city</title>
 <style>[role=listbox] { list-style: none; margin: 0; padding: 0; border: 1px solid #999; width: 200px } [aria-selected=true] { background: #def }</style></head><body>
-<!-- a WAI-ARIA combobox: typing opens a list, and the field keeps a value only when one is picked -->
 <label for="city">From</label>
 <input id="city" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="cities">
 <ul id="cities" role="listbox" hidden></ul>

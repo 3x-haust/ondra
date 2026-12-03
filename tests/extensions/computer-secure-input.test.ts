@@ -4,8 +4,6 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import computer from "../../extensions/computer";
 
-// The OS boundary only: protocol replies stand in for live AX windows. These
-// tests prove the tool's approval contract, not macOS secure-field support.
 function fixture() {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), "cu-secure-")));
   const bin = join(dir, "helper.mjs"), log = join(dir, "requests.jsonl"), changed = join(dir, "changed");
@@ -51,7 +49,6 @@ for await (const line of createInterface({input: process.stdin})) {
 }
 `);
   chmodSync(bin, 0o755);
-  // A separate, empty artifact directory makes a refused look's lack of files observable.
   const art = realpathSync(mkdtempSync(join(tmpdir(), "cu-secure-art-")));
   vi.stubEnv("ONDRA_COMPUTER_HOST", "1");
   vi.stubEnv("ONDRA_COMPUTER_HOST_BIN", bin);
@@ -166,7 +163,6 @@ describe("computer secure input", () => {
     await current.call(late, confirm);
     expect(current.requests().filter(r => r.op === "secrets").map(({id: _, ...r}) => r)).toEqual([{op: "secrets", values: {LATE_SECRET: "late!"}}]);
     expect(current.requests().filter(r => r.op === "commit-approval")).toHaveLength(2);
-    // a name Ondra didn't save is never handed over, whatever the environment holds
     vi.stubEnv("PATH_LIKE", "x");
     await expect(current.call({action: "act", input: {kind: "fill-secret", ref: 2, secret: "PATH_LIKE"}}, confirm)).rejects.toThrow("SECRET_UNAVAILABLE");
     expect(current.requests().filter(r => r.op === "secrets")).toHaveLength(1);

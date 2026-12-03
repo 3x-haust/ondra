@@ -169,9 +169,7 @@ describe("relation: sets", () => {
     expect(ex.get(0b111)).toBe(1);
     expect(ex.get(0b001)).toBe(10 - 4 - 3 + 1);
     expect(ex.get(0b011)).toBe(3);
-    // no triple given: regions that need it stay unknown
     expect(exclusive(names, items.filter((i) => i.sets.length < 3)).get(0b001)).toBeUndefined();
-    // C ⊆ B, so A∩B∩C = A∩C
     const sub = cleanSets([{ sets: ["A"], value: 10 }, { sets: ["B"], value: 8 }, { sets: ["C"], value: 3 }, { sets: ["A", "B"], value: 4 }, { sets: ["A", "C"], value: 2 }, { sets: ["B", "C"], value: 3 }]);
     expect(exclusive(names, sub.items).get(0b111)).toBe(2);
   });
@@ -244,7 +242,6 @@ describe("relation: maps", () => {
     expect(c.breaks.length - 1).toBeLessThanOrEqual(7);
     expect(c.breaks[0]).toBe(39);
     expect(c.breaks[c.breaks.length - 1]).toBe(1369);
-    // every class is used, and the colours spread across the ramp
     const ts = new Set(pop.map(c.t));
     expect(ts.size).toBe(c.breaks.length - 1);
     expect(c.t(39)).toBe(0);

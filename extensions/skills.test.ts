@@ -2,7 +2,6 @@ import { readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { reconcile } from "solid-js/store";
-// the engine provides these at run time
 vi.mock("@earendil-works/pi-coding-agent", () => ({ loadSkills: () => ({ skills: [], diagnostics: [] }), stripFrontmatter: (s: string) => s, parseFrontmatter: () => ({ frontmatter: {}, body: "" }) }));
 vi.mock("typebox", () => ({ Type: new Proxy({}, { get: () => () => ({}) }) }));
 import { freshState, setState } from "../src/state/store";
@@ -14,7 +13,6 @@ import { runMessage } from "../src/engine/routines";
 import { fromJob } from "../src/engine/jobs";
 import { messageHint, searchSkills, SkillRouter, skillHint, taskQuery, toolHint, triggersOf, userWords, type Triggers } from "./skills";
 
-// The bundled skills as the engine reads them: name and (folded) description from the frontmatter.
 const root = resolve("skills");
 const bundled = readdirSync(root).flatMap((dir) => {
   const filePath = join(root, dir, "SKILL.md");
@@ -135,7 +133,6 @@ describe("taskQuery", () => {
   });
 });
 
-// The bundled skills' own triggers, read from their frontmatter metadata lines.
 const triggers = new Map<string, Triggers>(
   bundled.map((s) => {
     const text = readFileSync(s.filePath, "utf8");
@@ -161,9 +158,7 @@ describe("skill router", () => {
     expect(r.forTool("write", { path: ".github/workflows/ci.yml" })?.skill.name).toBe("test-ci");
     expect(r.forTool("computer", {})?.skill.name).toBe("computer-use");
     expect(r.forTool("device", {})?.skill.name).toBe("device-use");
-    // the skill's own `browse` steps into it too
     expect(router().forTool("bash", { command: "browse open https://example.com" })?.skill.name).toBe("browser-use");
-    // an office file read or written
     expect(router().forTool("read", { path: "/Users/me/Downloads/견적서.xlsx" })?.skill.name).toBe("office-docs");
     expect(router().forTool("write", { path: "out/report.docx" })?.skill.name).toBe("office-docs");
   });
@@ -194,7 +189,6 @@ describe("skill router", () => {
     expect(r.forMessage("README 오타 고쳐줘")).toEqual([]);
     expect(r.forMessage("이제 이 앱 바이너리를 분석해줘").map((s) => s.name)).toContain("reverse-engineering");
     expect(r.forMessage("https://www.figma.com/design/abc/Page?node-id=1-2 이대로").map((s) => s.name)[0]).toBe("mimikyu");
-    // said once is enough until the conversation is compacted
     expect(r.forMessage("바이너리 하나 더 분석")).toEqual([]);
     r.reset();
     expect(r.forMessage("바이너리 하나 더 분석").map((s) => s.name)).toContain("reverse-engineering");
@@ -269,7 +263,6 @@ describe("a project's own skills", () => {
     mkdirSync(join(home, "code", ".cursor", "skills"), { recursive: true });
     writeFileSync(join(repo, ".git"), "gitdir: elsewhere");
     expect(projectSkillDirs(join(repo, "web"), home)).toEqual([join(repo, "web", ".claude", "skills"), join(repo, ".agents", "skills")]);
-    // a folder that isn't a repo: up to home, not home itself
     expect(projectSkillDirs(join(home, "code"), home)).toEqual([join(home, "code", ".cursor", "skills")]);
     expect(projectSkillDirs(home, home)).toEqual([]);
   });
@@ -326,7 +319,6 @@ describe("code-map skill", () => {
   it("ships its script executable, shows each command, and credits Groma in the app's notices", () => {
     expect(statSync(script).mode & 0o111).not.toBe(0);
     for (const cmd of ["where", "survey", "check --stamp", "owner", "blocks --container", "from-groma"]) expect(body).toContain(`codemap ${cmd}`);
-    // credited in the app's notices, not in the skill
     expect(readFileSync(join(map.baseDir, "..", "..", "notices", "skills", "code-map", "NOTICE.md"), "utf8")).toContain("Copyright (c) 2026 Alex Gavrilescu");
     expect(readFileSync(join(map.baseDir, "references", "format.md"), "utf8")).toContain("## Fields");
     expect(skillLine(map)).toBe("코드 구조를 지도로 그려 설명하고 최신으로 지켜요");
@@ -361,7 +353,6 @@ describe("code-map skill", () => {
     sh("git", "-c", "user.name=t", "-c", "user.email=t@t", "add", ".");
     sh("git", "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "init");
 
-    // the map lives in the shared git folder, never in the working tree
     const where = run("where").out.trim();
     expect(where).toBe(join(realpathSync(repo), ".git", "ondra", "code-map", "map.json"));
     expect(run("check").code).toBe(2);
@@ -379,7 +370,6 @@ describe("code-map skill", () => {
       ],
       relations: [{ from: "checkout", to: "orders", label: "주문 생성" }, { from: "orders", to: "stripe", label: "청구" }],
     }));
-    // a glob that matches nothing is an error, and nothing is stamped
     const bad = run("check", "--stamp");
     expect(bad.code).toBe(1);
     expect(bad.out).toContain('ghost: path "api/gone/**" matches no file');
@@ -392,7 +382,6 @@ describe("code-map skill", () => {
     expect(ok.out).toContain("3/3 (100%)");
     expect(JSON.parse(readFileSync(where, "utf8")).built.commit).toMatch(/^[0-9a-f]{40}$/);
 
-    // after a change: the parts whose files changed, and a new file no part owns
     writeFileSync(join(repo, "api", "orders", "create.ts"), "export const create = () => 2;\n");
     mkdirSync(join(repo, "jobs"));
     writeFileSync(join(repo, "jobs", "mail.ts"), "export const mail = 1;\n");
@@ -404,12 +393,10 @@ describe("code-map skill", () => {
     expect(run("owner", "web/checkout.ts").out).toContain("→ 주문: 주문 생성");
 
     const blocks = (args: string[]) => run("blocks", ...args).out.split("\n").filter((l) => l.startsWith("{")).map((l) => JSON.parse(l));
-    // the system: containers, with relations lifted from their components
     const [sys] = blocks([]);
     expect(sys.type).toBe("arch");
     expect(sys.nodes.map((n: { id: string }) => n.id)).toEqual(["web", "api", "stripe"]);
     expect(sys.edges).toEqual([{ from: "web", to: "api", label: "주문 생성" }, { from: "api", to: "stripe", label: "청구" }]);
-    // one container: its components in its zone, its neighbours around it
     const [api] = blocks(["--container", "api"]);
     expect(api.zones).toEqual([{ id: "api", label: "API" }]);
     expect(api.nodes.find((n: { id: string }) => n.id === "orders").zone).toBe("api");
@@ -453,11 +440,9 @@ describe("code-map skill", () => {
     writeFileSync(join(dir, "map", "map.json"), JSON.stringify(map));
     const check = run("check").out;
     expect(check).toContain('"agent_spawn" names code');
-    // eight parts fold into containers: Me, UI, Core, Native, LLM; hops inside one container go
     const [flow] = run("blocks", "--flow", "go").out.split("\n").filter((l) => l.startsWith("{")).map((l) => JSON.parse(l));
     expect(flow.actors).toEqual(["Me", "UI", "Core", "Native", "LLM"]);
     expect(flow.steps.map((x: { label: string }) => x.label)).toEqual(["입력", "작업 시작", "agent_spawn", "모델에게 묻기"]);
-    // both ways is one line with both verbs, the request's way; overview:false stays out
     const [sys] = run("blocks").out.split("\n").filter((l) => l.startsWith("{")).map((l) => JSON.parse(l));
     expect(sys.edges).toContainEqual({ from: "ui", to: "core", label: "작업 시작 ⇄ 결과 돌려주기" });
     expect(sys.edges.filter((x: { from: string; to: string }) => [x.from, x.to].sort().join() === "core,ui")).toHaveLength(1);
@@ -500,7 +485,6 @@ describe("the skill tool: one call", () => {
     const { pickSkill } = await import("./skills");
     expect(pickSkill(bundled, "reverse-engineering").load?.name).toBe("reverse-engineering");
     expect(pickSkill(bundled, "다른 앱의 컴퓨터유즈가 어떻게 동작하는지 분석").load?.name).toBe("reverse-engineering");
-    // the only one a word of it names
     expect(pickSkill(bundled, "문서").load?.name).toBe("office-docs");
     const vague = pickSkill(bundled, "디자인");
     expect(vague.load).toBeUndefined();

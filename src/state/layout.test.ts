@@ -5,7 +5,6 @@ import { keepLayout, layoutOf } from "./panes";
 
 const room: L.Room = { w: 1200, h: 800, gap: 8, minW: 360, minH: 220 };
 const base = () => L.single("a", "A");
-/** a | b, with b split into b over c */
 const three = () => L.split(L.split(base(), "a", "right", "b", "B"), "b", "down", "c", "C");
 
 describe("layout tree", () => {
@@ -26,7 +25,6 @@ describe("layout tree", () => {
     expect(L.leaves(r.root)).toEqual(["a", "b"]);
     expect(r.focus).toBe("b");
     expect(r.panes.c).toBeUndefined();
-    // closing the left pane gives the focus to the nearest pane on its right
     const r2 = L.remove({ ...t, focus: "a" }, "a");
     expect(r2.focus).toBe("b");
     const one = base();
@@ -50,14 +48,11 @@ describe("layout tree", () => {
     const r = L.resize(t, "c", "right", 100, room);
     const top = r.root as L.Split;
     expect(top.ratio).toBeCloseTo(0.5 + 100 / (1200 - 8));
-    // the vertical split between b and c moves for up/down
     const d = L.resize(t, "c", "up", 80, room);
     expect(((d.root as L.Split).b as L.Split).ratio).toBeCloseTo(0.5 - 80 / (800 - 8));
-    // far past the edge: each side keeps its 360px
     const far = L.resize(t, "a", "right", 5000, room);
     const w = L.rects(far.root, room).get("b")!.w;
     expect(w).toBeCloseTo(360);
-    // a pane without a split on that axis changes nothing
     const one = base();
     expect(L.resize(one, "a", "left", 50, room)).toBe(one);
   });
@@ -80,13 +75,11 @@ describe("layout tree", () => {
     expect(r.get("a")!.w).toBeCloseTo(1 / 3);
     expect(r.get("b")!.w).toBeCloseTo(1 / 3);
     expect(r.get("c")!.w).toBeCloseTo(1 / 3);
-    // nested splits even out too, whichever changed
     let t = three();
     t = L.setRatio(L.setRatio(t, (t.root as L.Split).id, 0.3), ((t.root as L.Split).b as L.Split).id, 0.7);
     const te = L.rects(L.equalize(t).root);
     expect(te.get("a")!.w).toBeCloseTo(0.5);
     expect(te.get("b")!.h).toBeCloseTo(0.5);
-    // one split only (a double-click on its divider)
     const one = L.equalize(l, ((l.root as L.Split).b as L.Split).id);
     expect((one.root as L.Split).ratio).toBe(0.8);
   });
@@ -135,7 +128,6 @@ describe("panes in the app", () => {
     focusPane("p1");
     expect(view()).toEqual({ name: "task", id: "t1" });
     expect(canStep(1)).toBe(false);
-    // a job already open beside: it gets the focus instead of a second copy
     setView({ name: "task", id: "t2" });
     expect(layout().focus).toBe(right);
     expect(layout().panes.p1.view).toEqual({ name: "task", id: "t1" });
@@ -179,7 +171,6 @@ describe("panes in the app", () => {
     const views = Object.values(back.panes).map((p) => p.view);
     expect(views).toContainEqual({ name: "task", id: "kept" });
     expect(views).not.toContainEqual({ name: "task", id: "gone" });
-    // a pane on settings comes back where it was before
     expect(views.some((v) => v.name === "settings")).toBe(false);
     expect(layoutOf("company", () => true)).toBeNull();
   });

@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { bodyBox, bodyHeight } from "./spec";
 
-/** a w×h picture, see-through but for the rows listed */
 const pic = (w: number, h: number, rows: number[]) => {
   const d = new Uint8ClampedArray(w * h * 4);
   for (const y of rows) d[(y * w + Math.floor(w / 2)) * 4 + 3] = 255;

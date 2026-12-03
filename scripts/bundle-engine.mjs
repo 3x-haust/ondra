@@ -1,6 +1,3 @@
-// The Windows and Linux variants of 3xhaustpi's packages/coding-agent (not its separate 3xhaustpi CLI).
-// Mirrors scripts/build-binaries.sh in that repository: the Bun entry and its two workers
-// are compiled together, and the runtime files come from the same built checkout.
 import { execFileSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";

@@ -1,8 +1,3 @@
-// Connected services (Gmail, Slack, Notion …): MCP servers, each workspace its own. A space's
-// servers and their sign-ins live in its own folder (the native side gives every engine of the
-// space `PI_MCP_DIR`), so the work space's Slack is never the home space's. Its main chat and jobs
-// load the engine's MCP extension when the space has any; the model reaches their tools through
-// `use` (extensions/use.ts), so none of them is declared up front.
 import { mcpCli, mcpSave, mcpSecretDelete, mcpSecretFrom, mcpSecretSet, mcpServers } from "../lib/native";
 
 export type Server = {
@@ -16,14 +11,11 @@ export type Server = {
   description?: string;
 };
 
-/** A service to connect with one click: its server, and whether it needs the user's own OAuth app. */
 export type Preset = {
   id: string;
   name: string;
   url: string;
-  /** what it gives the model */
   about: string;
-  /** Google and Slack take no client they don't know: the user's own app's id and secret */
   ownApp?: { help: string; link: string; scope?: string };
 };
 
@@ -55,10 +47,8 @@ export const PRESETS: Preset[] = [
   { id: "google-drive", name: "Google Drive", url: "https://drivemcp.googleapis.com/mcp/v1", about: "파일 찾기, 읽기, 올리기", ownApp: google(["drive.readonly", "drive.file"]) },
 ];
 
-/** Slack registers one redirect URL with its app, so its sign-in listens on a fixed port */
 const FIXED_PORT: Record<string, number> = { slack: 8788 };
 
-/** a server name the engine takes (letters, digits, - and _) */
 export const serverName = (s: string) =>
   s
     .trim()
@@ -67,15 +57,10 @@ export const serverName = (s: string) =>
     .replace(/^-+|-+$/g, "")
     .slice(0, 40);
 
-/** the env var its client secret reaches the engine in (see src-tauri/src/mcp.rs) */
 export const secretVar = (name: string) => `ONDRA_MCP_SECRET_${name.replace(/[^A-Za-z0-9]/g, "_").toUpperCase()}`;
 
 export const readServers = (space: string): Promise<Record<string, Server>> => mcpServers(space).catch(() => ({}));
 
-/**
- * The config Ondra writes for a server: its tools deferred (reached through `use`, nothing declared
- * up front), and a client secret kept in the keychain, named here by its env var only.
- */
 export function serverConfig(o: { name: string; url?: string; command?: string; args?: string[]; clientId?: string; secret?: boolean; scope?: string; about?: string }): Server {
   const s: Server = o.command ? { command: o.command, ...(o.args?.length ? { args: o.args } : {}) } : { type: "http", url: o.url };
   if (o.clientId) {
@@ -87,14 +72,12 @@ export function serverConfig(o: { name: string; url?: string; command?: string; 
   return s;
 }
 
-/** Add (or replace) a server of the space; its client secret goes to the keychain, not the file. */
 export async function addServer(space: string, name: string, server: Server, secret?: string): Promise<void> {
   if (secret?.trim()) await mcpSecretSet(space, name, secret.trim());
   const all = await readServers(space);
   await mcpSave(space, { ...all, [name]: server });
 }
 
-/** a server named by the user: an address is a remote server; anything else a command run on this device */
 export async function addCustomServer(space: string, typedName: string, at: string): Promise<string> {
   const name = serverName(typedName);
   const where = at.trim();
@@ -105,7 +88,6 @@ export async function addCustomServer(space: string, typedName: string, at: stri
 }
 
 export async function removeServer(space: string, name: string): Promise<void> {
-  // its sign-in goes too, then its entry and its secret
   await mcpCli(space, ["logout", name]).catch(() => undefined);
   const all = await readServers(space);
   delete all[name];
@@ -123,7 +105,6 @@ export async function setEnabled(space: string, name: string, on: boolean): Prom
 
 export type ServerState = { name: string; state: string; tools: string[]; error?: string };
 
-/** each server's state as the engine finds it now: connected (with its tools), needs-auth, failed … */
 export async function serverStates(space: string): Promise<ServerState[]> {
   const r = await mcpCli(space, ["list", "--json"]);
   const json = r.out.slice(r.out.indexOf("{"));
@@ -134,7 +115,6 @@ export async function serverStates(space: string): Promise<ServerState[]> {
   }
 }
 
-/** Sign in to a server in the browser; resolves when it's done (or failed, with the engine's words). */
 export async function signIn(space: string, name: string): Promise<{ ok: boolean; said: string }> {
   const r = await mcpCli(space, ["login", name, "--timeout", "300"]);
   return { ok: r.code === 0, said: r.out.trim().split("\n").pop() ?? "" };
@@ -144,15 +124,12 @@ export async function signOut(space: string, name: string): Promise<void> {
   await mcpCli(space, ["logout", name]);
 }
 
-/** whether the space has a service turned on: then its engines load the MCP extension */
 export const anyOn = (servers: Record<string, Server>) => Object.values(servers).some((s) => s && s.enabled !== false);
 
-/** the engine flags for a space's connected services (none when it has none) */
 export async function mcpArgs(space: string): Promise<string[]> {
   return anyOn(await readServers(space)) ? ["--extension", "builtin:mcp"] : [];
 }
 
-/** what main was started with: a change (a service added, removed, turned off) restarts an idle main */
 export async function mcpSig(space: string): Promise<string> {
   const all = await readServers(space);
   return Object.entries(all)
@@ -165,11 +142,6 @@ export async function mcpSig(space: string): Promise<string> {
 type Args = Record<string, unknown>;
 const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
 
-/**
- * The `services` tool (extensions/ondra.ts), for main or a job of `space`: what is connected, and
- * connecting, signing in, turning off or removing one for the user. A client secret comes by the
- * NAME of a saved secret (Settings › 시크릿) and moves natively; its value never reaches the model.
- */
 export async function servicesHands(space: string, a: Args): Promise<unknown> {
   const action = str(a.action) || "list";
   const name = serverName(str(a.name) || str(a.preset));

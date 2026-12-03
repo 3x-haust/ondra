@@ -27,7 +27,6 @@ describe("telemetry", () => {
     expect(vet("job_started", { ...job, isolated: true, from_issue: false })).toBeNull();
     expect(vet("view_opened", { view: "board" })).toBeNull();
     expect(vet("telemetry_off", {})).toBeNull();
-    // words have no shape to travel in
     expect(vet("job_started", { ...job, isolated: true, from_issue: false, title: "fix login" })).toMatch(/unknown property title/);
     expect(vet("job_started", { ...job, model: "my-private-model", isolated: true, from_issue: false })).toMatch(/model is not in its set/);
     expect(vet("view_opened", { view: "/Users/me/secret" })).toMatch(/view is not in its set/);

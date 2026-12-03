@@ -1,7 +1,3 @@
-/* ═════════════ onboarding: one thing per screen ═════════════
-   A thin progress line on top, one column, a big line and a short one, then the action.
-   Screens slide in sideways in the direction you went; the first one plays a short,
-   one-time picture of what Ondra does. Nothing loops; reduced motion shows the end state. */
 .onb {
   --onb-in: calc(var(--dur-drawer) * 1.5);
   --onb-gap: calc(var(--dur-fast) / 3);
@@ -16,7 +12,6 @@
   outline: none;
 }
 
-/* ── top: back, progress ── */
 .onb-top {
   position: relative;
   display: grid;
@@ -49,8 +44,6 @@
   width: var(--s-32);
 }
 
-/* ── the column ── */
-/* every screen's title sits on the same line, so only what changes moves */
 .onb-stage {
   display: grid;
   justify-items: center;
@@ -79,7 +72,6 @@
   text-wrap: pretty;
 }
 
-/* ── actions: the one main button (Enter) and a quiet way past ── */
 .onb-actions {
   display: flex;
   align-items: center;
@@ -110,7 +102,6 @@
   padding: 0 var(--s-14);
   color: var(--ink-3);
 }
-/* alone, its words line up with the column */
 .onb-later:first-child {
   margin-left: calc(var(--s-14) * -1);
 }
@@ -120,7 +111,6 @@
   opacity: 0.85;
 }
 
-/* ── rows: account, permissions ── */
 .onb-group {
   margin-top: var(--s-28);
   border: 1px solid var(--line);
@@ -196,7 +186,6 @@
   animation: onb-check var(--dur-drawer) var(--ease-drawer) both;
 }
 
-/* ── import: what was found, three numbers ── */
 .onb-counts {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
@@ -241,7 +230,6 @@
   color: var(--ink-2);
 }
 
-/* ── the first request ── */
 .onb-composer {
   margin-top: var(--s-28);
   border: 1px solid var(--line);
@@ -297,7 +285,6 @@
   color: var(--ink-4);
 }
 
-/* ── the picture on the first screen: a small Ondra window ── */
 .onb-demo {
   display: grid;
   grid-template-columns: minmax(calc(var(--s-40) * 3), 34%) 1fr;
@@ -409,7 +396,6 @@
   color: var(--ink-4);
 }
 
-/* ── motion (plays once; the resting styles above are the end state) ── */
 @media (prefers-reduced-motion: no-preference) {
   .onb-pane > * {
     animation: onb-in var(--onb-in) var(--ease-drawer) both;
@@ -434,7 +420,6 @@
     transform: translateX(var(--s-8));
   }
 
-  /* the picture: typed → sent → a task joins the list → the one before it finishes */
   .od-typed {
     animation: od-type 1.1s var(--ease) 0.6s both;
   }

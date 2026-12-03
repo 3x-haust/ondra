@@ -1,6 +1,3 @@
-// A page of a connected device's settings, read and written whole (engine/farSettingsHost.ts over
-// engine/remote.ts settingsRead, settingsWrite), for a settings page drawn the same for both devices.
-// Read when it opens, again after a change and when the window comes back to the front.
 import { onCleanup, Show, type JSX } from "solid-js";
 import { createStore, reconcile } from "solid-js/store";
 import { askHost, hostName } from "../engine/hosts";
@@ -9,10 +6,8 @@ import { lang, t } from "../i18n";
 import { FarSettingsPage } from "./FarSettingsPage";
 import { PageHead } from "./Settings";
 
-/** an older Ondra there doesn't know the question */
 export const older = (e: unknown) => (e instanceof Error ? e.message : String(e)).startsWith("unknown:");
 
-/** why a change there didn't go, said here */
 export function farFail(host: string, e: unknown) {
   const name = hostName(host);
   const msg = e instanceof Error ? e.message : String(e);
@@ -34,11 +29,8 @@ export function farData<T extends object>(host: string, page: string) {
     data: () => st.v as T | undefined,
     older: () => !!st.older,
     load,
-    /** shown here at once */
     show: (f: (v: T) => T) => st.v && setSt("v", reconcile(f(JSON.parse(JSON.stringify(st.v))), { merge: true }) as never),
-    /** a change there that answers: its answer, or why not (said by the page) */
     ask: <R,>(v: unknown, kind = page) => askHost<R>(host, "settingsWrite", [kind, v], 120_000),
-    /** written there; read again after. Whether it went */
     write: async (v: unknown, kind = page): Promise<boolean> => {
       try {
         await askHost(host, "settingsWrite", [kind, v], 120_000);
@@ -53,7 +45,6 @@ export function farData<T extends object>(host: string, page: string) {
   };
 }
 
-/** the page once that device's settings are read; an older Ondra there: its page as it describes it */
 export function FarLoaded(props: { host: string; tab: SettingsTab; ready: boolean; older: boolean; children: JSX.Element }) {
   return (
     <Show

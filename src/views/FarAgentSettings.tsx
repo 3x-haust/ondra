@@ -1,7 +1,3 @@
-// Settings › 에이전트 with a connected device picked: that device's Discord agent settings on the same
-// page this device's are (views/AgentSettings.tsx), read there (engine/remote.ts agentPage, agentRooms)
-// and changed there (setAgentSetting): shown at once, then as that device has them. Read again when its
-// agent changes and when the window comes back to the front.
 import { createEffect, createResource, on, onCleanup, Show } from "solid-js";
 import { createStore, reconcile } from "solid-js/store";
 import { mirror } from "../state/mirror";
@@ -14,7 +10,6 @@ import { AgentSettings as LocalAgentSettings, AgentSettingsPage } from "./AgentS
 import type { AgentSource, Room } from "./agentSource";
 import { farPicked, PageHead, sharingDevices } from "./Settings";
 
-/** the 에이전트 page: this device's settings, or the picked device's (an older Ondra there sends none) */
 export function AgentPage() {
   return (
     <Show when={farPicked(sharingDevices())} keyed fallback={<LocalAgentSettings />}>
@@ -40,10 +35,8 @@ function Note(props: { host: string; loading?: boolean }) {
 
 const older = (e: unknown) => (e instanceof Error ? e.message : String(e)).startsWith("unknown:");
 
-/** a change sent there: each key as that device's settings take it (engine/appSettings.ts AGENT_SHARED) */
 function changesOf(now: AgentSettings, patch: Partial<AgentSettings>): [string, unknown][] {
   const out: [string, unknown][] = [];
-  // a new place picks its account again there, as here
   const moved = "space" in patch && (patch.space ?? "") !== (now.space ?? "");
   if (moved) out.push(["agent.space", patch.space ?? "none"]);
   else if ("account" in patch && (patch.account ?? "") !== (now.account ?? "")) out.push(["agent.account", patch.account ?? "auto"]);
@@ -64,7 +57,6 @@ function FarAgentSettings(props: { host: string }) {
       (p) => (setSt("page", reconcile(p, { merge: true })), setSt("older", false)),
       (e) => older(e) && setSt("older", true),
     );
-  // read again as its agent changes there (its status, its settings) and when the window is back
   createEffect(on(() => JSON.stringify(mirror.hosts[props.host]?.agent ? { ...mirror.hosts[props.host].agent, notes: undefined, routines: undefined } : null), () => void load()));
   createEffect(on(() => mirror.hosts[props.host]?.hub, () => void load(), { defer: true }));
   const again = () => void load();
@@ -80,7 +72,6 @@ function FarAgentSettings(props: { host: string }) {
     const msg = e instanceof Error ? e.message : String(e);
     toast(older(e) ? t("{name}의 Ondra를 업데이트하면 바꿀 수 있어요", { name: name() }) : `${t("{name}의 설정을 바꾸지 못했어요", { name: name() })}${msg && msg !== "bad request" ? ` · ${msg}` : ""}`, "bad");
   };
-  /** settings changed there, in order: shown here at once, then as that device has them */
   const send = async (changes: [string, unknown][]) => {
     try {
       for (const [k, v] of changes) await askHost(props.host, "setAgentSetting", [k, v], 60_000);

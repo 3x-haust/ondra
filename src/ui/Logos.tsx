@@ -1,8 +1,3 @@
-// Official logos for services and tools (simple-icons, CC0; marks belong to their
-// owners). Only the ones below are bundled, for Settings, sign-in and pickers. Names
-// are matched loosely: "Postgres", "pg", "postgresql" all find the same logo; nothing
-// found → no logo. Diagrams look further (all of simple-icons, then the brand's own
-// mark from the internet): see brandLogo.ts.
 import { Show } from "solid-js";
 import {
   siAndroid, siAnthropic, siApachekafka, siApple, siAmazondynamodb, siAmazons3, siAmazonsqs, siBun, siClaude, siCloudflare, siDeno, siDiscord, siDjango,
@@ -24,7 +19,6 @@ const ALL: SimpleIcon[] = [
 ];
 const BY_SLUG = new Map(ALL.map((i) => [i.slug, i]));
 
-/** other names people use → simple-icons slug */
 const ALIAS: Record<string, string> = {
   postgres: "postgresql", pg: "postgresql", psql: "postgresql",
   k8s: "kubernetes", kube: "kubernetes",
@@ -36,18 +30,15 @@ const ALIAS: Record<string, string> = {
   elastic: "elasticsearch", es: "elasticsearch", rabbit: "rabbitmq", mongo: "mongodb", gh: "github", actions: "githubactions",
 };
 
-/** the simple-icons slug another name stands for ("postgres" → postgresql), if any */
 export const aliasOf = (name: string): string | undefined => ALIAS[key(name)];
 
 const key = (s: string) => s.toLowerCase().replace(/\(.*?\)/g, "").replace(/[^a-z0-9-]+/g, "").trim();
 
-/** the logo for a service / tool name, if we have it */
 export function logoFor(name?: string): SimpleIcon | undefined {
   if (!name) return undefined;
   const k = key(name);
   const direct = BY_SLUG.get(ALIAS[k] ?? k) ?? BY_SLUG.get(k.replace(/-/g, ""));
   if (direct) return direct;
-  // "order-api (Node)" or "Postgres 16": try each word
   for (const w of name.toLowerCase().split(/[\s/·,()]+/)) {
     const kw = key(w);
     const hit = kw.length >= 2 && (BY_SLUG.get(ALIAS[kw] ?? kw) ?? undefined);
@@ -56,7 +47,6 @@ export function logoFor(name?: string): SimpleIcon | undefined {
   return undefined;
 }
 
-/** dark marks (OpenAI, GitHub, Vercel…) would vanish on a dark screen: those take the text colour */
 const dark = (hex: string) => {
   const n = parseInt(hex, 16);
   const [r, g, b] = [(n >> 16) & 255, (n >> 8) & 255, n & 255];
@@ -84,5 +74,4 @@ export function Logo(props: { name?: string; icon?: SimpleIcon; size?: number; m
   );
 }
 
-/** a glyph's colour in a diagram: its brand colour, or the text colour for a dark one */
 export const glyphColor = (hex: string) => (dark(hex) ? "var(--ink)" : `#${hex}`);

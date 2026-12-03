@@ -1,5 +1,3 @@
-// Settings › 연결: the devices connected to this one, both ways. This Mac uses each (its projects show in
-// the sidebar, their jobs run there) and each may use this Mac; one link and one 허용 connect both.
 import { createResource, createSignal, For, onCleanup, Show } from "solid-js";
 import { setState, state, ownSpaces } from "../state/store";
 import { mirror } from "../state/mirror";
@@ -17,23 +15,18 @@ import { t } from "../i18n";
 
 const [mine] = createResource(() => import("@tauri-apps/api/app").then((m) => m.getVersion()).catch(() => ""));
 
-/** one device as the page shows it, as the device whose page it is has it */
 export interface DeviceView {
   id: string;
   name: string;
-  /** one it uses: its name can be changed, 다시 연결 offered */
   uses: boolean;
   dot: string;
   said: string;
   projects: number;
-  /** the workspaces it may use there, when not every one */
   spaces?: number;
   version?: { mine: string; theirs: string };
   hidden: { id: string; name: string }[];
   reconnect: boolean;
-  /** 연결 끊기 or 다시 연결 (one it uses), 연결 끊기 (one only let in, connected now) */
   connect?: "disconnect" | "reconnect" | "drop";
-  /** the workspaces it may use, to switch (one let in, more than one workspace) */
   may: { id: string; label: string; on: boolean }[];
   jobs: number;
 }
@@ -41,11 +34,9 @@ export interface RemoteView {
   devices: DeviceView[];
   leaving: string[];
   awake: { shown: boolean; on: boolean; desc: string };
-  /** devices asking to connect there */
   asks: { conn: number; name: string }[];
 }
 
-/** the page's devices, as this device has them (also for a connected device's Settings, in its language) */
 export function remoteView(version: string): RemoteView {
   const ids = (state.settings.hosts ?? []).map((h) => h.id);
   const all = [...ids, ...remote().devices.map((d) => d.id).filter((id) => !ids.includes(id))];
@@ -84,10 +75,8 @@ export function remoteView(version: string): RemoteView {
   };
 }
 
-/** what the page reads and does: this device's connections, or a connected device's (FarRemote) */
 export interface RemoteSource {
   view: () => RemoteView | undefined;
-  /** whose page: none for this device's own */
   device?: string;
   rename: (id: string, name: string) => void;
   reconnect: (id: string) => void;
@@ -96,7 +85,6 @@ export interface RemoteSource {
   stopJobs: (id: string) => Promise<number>;
   remove: (id: string) => void;
   show: (host: string, project: string) => void;
-  /** its one-time connect link, and when it stops working */
   link: () => Promise<{ link?: string; until?: number }>;
   add: (link: string) => Promise<boolean>;
   awake: (on: boolean) => void;
@@ -117,10 +105,8 @@ const localRemote = (): RemoteSource => ({
   awake: (v) => (setState("settings", "remoteAwake", v), keepAwake()),
 });
 
-/** one device connected there: that device's connection to it, its projects added there, what it may use there */
 function DeviceRow(props: { d: DeviceView; src: RemoteSource }) {
   const d = () => props.d;
-  // a name of the user's own for it, used everywhere (sidebar, the run chip, jobs)
   const [naming, setNaming] = createSignal(false);
   const rename = (v: string) => {
     setNaming(false);
@@ -180,7 +166,6 @@ function DeviceRow(props: { d: DeviceView; src: RemoteSource }) {
           </button>
         </div>
       </div>
-      {/* its projects hidden there (목록에서 숨기기 in the sidebar): each can come back */}
       <For each={d().hidden}>
         {(p) => (
           <div class="set-row cn-proj">
@@ -198,7 +183,6 @@ function DeviceRow(props: { d: DeviceView; src: RemoteSource }) {
   );
 }
 
-/** a device removed here that hasn't heard it yet: it will when it can be reached */
 function LeavingRow(props: { name: string }) {
   return (
     <div class="set-row cn-host">
@@ -212,8 +196,6 @@ function LeavingRow(props: { name: string }) {
   );
 }
 
-/** 기기 추가: that device's link for the other device, or the other device's link pasted there. Either way,
- *  once the other side allows it, both use each other. */
 function AddDevice(props: { src: RemoteSource }) {
   const [open, setOpen] = createSignal(false);
   const [link, setLink] = createSignal("");
@@ -274,15 +256,12 @@ function AddDevice(props: { src: RemoteSource }) {
   );
 }
 
-/** may that device use every workspace here (none picked out) */
 const allSpaces = (id: string) => !state.settings.deviceSpaces?.[id];
 
-/** one device: its name (one used), 연결 끊기 or 다시 연결, the workspaces it may use, its jobs, 제거 */
 function deviceMenu(d: DeviceView, src: RemoteSource, rename: () => void): MenuEntry[] {
   const toggle = (space: string) => {
     const may = d.may.filter((x) => x.on).map((x) => x.id);
     const next = may.includes(space) ? may.filter((x) => x !== space) : [...may, space];
-    // every one of them again: back to "all" (a workspace made later is included too)
     src.setSpaces(d.id, d.may.every((x) => next.includes(x.id)) ? undefined : next);
   };
   const stop = () =>
@@ -315,7 +294,6 @@ export function RemoteSettings() {
   return <RemotePage src={localRemote()} />;
 }
 
-/** Settings › 연결 of a connected device: its connections on this same page, changed there */
 export function FarRemote(props: { host: string }) {
   const far = farData<RemoteView>(props.host, "remote");
   const timer = setInterval(() => !document.hidden && void far.load(), 5000);
@@ -361,7 +339,6 @@ function RemotePage(props: { src: RemoteSource }) {
   return (
     <>
       <PageHead tab="remote" />
-      {/* a device asking to connect there: answered here too (there it is asked on its screen) */}
       <For each={src.answer ? (v()?.asks ?? []) : []}>
         {(a) => (
           <div class="rc-ask" role="alertdialog" aria-label={t("연결 요청")}>
@@ -393,7 +370,6 @@ function RemotePage(props: { src: RemoteSource }) {
   );
 }
 
-/** a device asking to connect: asked wherever the user is, until they say yes or no */
 export function PairAskDialog() {
   const ask = () => remote().asks[0];
   return (

@@ -1,4 +1,3 @@
-// Every registered chart kind with its examples, in both themes (open with ?gallery).
 import { createSignal, For } from "solid-js";
 import { BlockView } from "../ui/Blocks";
 import { allViz } from "../ui/viz";

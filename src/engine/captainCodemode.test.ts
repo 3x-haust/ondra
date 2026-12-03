@@ -18,7 +18,6 @@ describe("codemode in main", () => {
     const args = await mainTools();
     expect(args).toContain("/extensions/codemode.ts");
     expect(args.slice(args.indexOf("--tools"), args.indexOf("--tools") + 2)).toEqual(["--tools", "+codemode"]);
-    // an older copy of the extensions without it: as before
     vi.mocked(native.workerExtensions).mockResolvedValue(["/extensions/lazy-core.ts", "/extensions/use.ts"]);
     expect(await mainTools()).not.toContain("--tools");
   });
@@ -28,7 +27,6 @@ describe("codemode in main", () => {
     expect(mainStep("codemode", { code: "…" }, true)).toBe("여러 단계 한 번에 함");
   });
 
-  /** main answering one message: `calls` are the tool events it sends before it answers */
   async function answer(calls: Record<string, unknown>[]) {
     const events = new Map<string, (payload: unknown) => void>();
     vi.spyOn(native, "onEvent").mockImplementation(async (name, fn) => {

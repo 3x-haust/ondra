@@ -1,6 +1,3 @@
-// Results: what finished jobs came back with, in their own words. A list on
-// the left (pinned first, then newest by day), the report on the right.
-// Pick several with ⌘/⇧-click; ⌫ removes them (with undo), ↑↓ move.
 import { createEffect, createMemo, createSignal, For, onCleanup, Show } from "solid-js";
 import { pinResult, removeResults, restoreResults, resultCopy, resultPreview, resultsIn, resultText } from "../engine/results";
 import { ignoredKey, primaryKey } from "../lib/shortcuts";
@@ -20,7 +17,6 @@ import { PaneControls, PanelButton } from "./PaneControls";
 import { useView } from "../state/panes";
 
 const locale = () => (lang() === "en" ? "en-US" : "ko-KR");
-/** days back from today: 0 today, 1 yesterday */
 const daysAgo = (at: number) => {
   const start = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
   return Math.round((start(new Date()) - start(new Date(at))) / 86_400_000);
@@ -34,9 +30,7 @@ const whenOf = (at: number) => (daysAgo(at) === 0 ? timeOf(at) : dayOf(at));
 
 export function ResultsView() {
   const [q, setQ] = createSignal("");
-  // the project filter stays as it was left, per workspace
   const [picks, setProj] = kept(() => inSpace(state.space, "results.project"), "");
-  // a project that has no results any more (or is the only place left) filters nothing
   const proj = () => (places().length > 1 && places().some((p) => `:${p.id}` === picks()) ? picks() : "");
   const [picked, setPicked] = createSignal<string[]>([]);
   const [anchor, setAnchor] = createSignal<string>();
@@ -44,19 +38,16 @@ export function ResultsView() {
   let listEl: HTMLDivElement | undefined;
   let searchEl: HTMLInputElement | undefined;
 
-  /** a discarded task's work is gone: its result isn't listed */
   const all = createMemo(() => resultsIn(state.space).filter((r) => {
     const task = taskById(r.taskId);
     return !task || !discarded(task);
   }));
-  /** the project of the task a result came from (as the sidebar files it); none: 프로젝트 없음 */
   const projectOf = (r: ResultEntry) => {
     const task = taskById(r.taskId);
     const id = task ? task.project : r.project;
     return projectById(id, r.space) ? id : undefined;
   };
   const where = (r: ResultEntry) => projectById(projectOf(r), r.space)?.name ?? t("프로젝트 없음");
-  /** the places results came from, for the filter (only when there is more than one) */
   const places = createMemo(() => {
     const seen = new Map<string, string>();
     for (const r of all()) seen.set(projectOf(r) ?? "", where(r));
@@ -74,10 +65,8 @@ export function ResultsView() {
     const id = v.name === "results" ? v.id : undefined;
     return list().find((r) => r.id === id) ?? list()[0];
   });
-  /** what an action applies to: the picked rows, or the one in view */
   const targets = () => (picked().length > 1 ? picked() : sel() ? [sel()!.id] : []);
   const many = () => picked().length > 1;
-  /** where the chat shows it: what main said about it, else the job's row (older results: main's report) */
   const chatMsg = (r: ResultEntry) => {
     const by = (id?: string) => (id ? state.captain.find((m) => m.id === id) : undefined);
     return by(r.msg) ?? by(r.id) ?? [...state.captain].reverse().find((m) => m.space === r.space && (m.routes ?? []).some((x) => (x.kind === "new" || x.kind === "append") && x.taskId === r.taskId));
@@ -131,7 +120,6 @@ export function ResultsView() {
       await navigator.clipboard.writeText(resultCopy(r));
       toast(t("복사했어요"));
     } catch {
-      /* clipboard can be blocked */
     }
   };
   const pin = (ids: string[]) => {
@@ -178,7 +166,6 @@ export function ResultsView() {
     window.removeEventListener("click", closeMenu);
     window.removeEventListener("blur", closeMenu);
   });
-  // a filter or search that hides picked rows drops them
   createEffect(() => {
     const ids = new Set(list().map((r) => r.id));
     if (picked().some((id) => !ids.has(id))) setPicked(picked().filter((id) => ids.has(id)));
@@ -242,7 +229,6 @@ export function ResultsView() {
                       <Show when={r.pinned}>
                         <Icon name="pin" size={12} class="res-pin" fill />
                       </Show>
-                      {/* under a day's header only the time; pinned rows have no day header */}
                       <span class="res-time">{r.pinned ? whenOf(r.at) : timeOf(r.at)}</span>
                       <span class="res-acts">
                         <button class="res-act" classList={{ on: r.pinned }} title={r.pinned ? t("고정 해제") : t("고정")} aria-label={r.pinned ? t("고정 해제") : t("고정")} onClick={(e) => (e.stopPropagation(), pinResult(r.id, !r.pinned))}>
@@ -262,7 +248,6 @@ export function ResultsView() {
               )}
             </For>
           </div>
-          {/* each result is read from where it was left (another one from its top) */}
           <div class="res-read" ref={scrollKept(() => inSpace(state.space, `results/${sel()?.id ?? ""}`))}>
             <Show
               when={!many()}

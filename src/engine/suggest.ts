@@ -1,6 +1,3 @@
-// What to ask next, written by the model from the work actually going on in a
-// space (or one project): unmerged branches, jobs that stopped, next steps of
-// what just finished. Kept for a few hours so the empty screen opens instantly.
 import { createSignal } from "solid-js";
 import { projectById, projectsIn, setState, spaceById, state } from "../state/store";
 import { lang, langName } from "../i18n";
@@ -39,7 +36,6 @@ function picture(space: SpaceId, project?: string): string {
   ].join("\n");
 }
 
-/** Make new suggestions if the kept ones are old (or forced). */
 export async function refreshSuggestions(space: SpaceId, project?: string, force = false) {
   const key = project ? `${space}~${project}` : space;
   const have = state.suggest?.[key];
@@ -65,7 +61,6 @@ export async function refreshSuggestions(space: SpaceId, project?: string, force
       .map((x) => ({ text: x.text!.trim(), why: String(x.why ?? "").trim() }));
     if (items.length) setState("suggest", (s) => ({ ...(s ?? {}), [key]: { at: Date.now(), items } }));
   } catch {
-    /* keep the old ones */
   } finally {
     setLoading(null);
   }

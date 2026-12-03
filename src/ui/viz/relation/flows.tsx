@@ -1,5 +1,3 @@
-// Flows: sankey (stages, a highlighted route), alluvial (categories over time),
-// chord (who exchanges with whom) and the arc diagram (links along one axis).
 import { createSignal, For, Show } from "solid-js";
 import { chord, chordDirected, ribbon, ribbonArrow } from "d3-chord";
 import { arc as d3arc } from "d3-shape";
@@ -13,7 +11,6 @@ import { Empty, FS, FS_SM, Safe, fit, legendOf, tw, val } from "./ui";
 
 const pct = (v: number, total: number) => (total > 0 ? ` · ${Math.round((v / total) * 100)}%` : "");
 
-/** node labels beside sankey/alluvial nodes: name (and value when there is room), kept apart */
 function NodeLabels(props: { nodes: SNode[]; gap: number; lastW: number; unit?: string; showValue?: boolean }) {
   const lastX = () => Math.max(...props.nodes.map((n) => n.x1));
   const placed = () => {
@@ -48,10 +45,8 @@ function NodeLabels(props: { nodes: SNode[]; gap: number; lastW: number; unit?: 
   );
 }
 
-/** room kept right of the last column for its labels */
 const lastCol = (labels: string[], w: number) => Math.min(Math.max(40, ...labels.map((l) => tw(l, FS, 500))) + 10, Math.max(60, w * 0.28));
 
-// ───────────── sankey
 interface SankeyB { label?: string; unit?: string; nodes?: unknown; links?: unknown; path?: unknown }
 
 function Sankey(b: SankeyB) {
@@ -59,7 +54,6 @@ function Sankey(b: SankeyB) {
   const nodes = () => cleanNodes(b.nodes, links());
   const path = () => arr(b.path).map(toStr).filter(Boolean) as string[];
   const tip = useTip();
-  // the tallest column decides the height
   const height = () => {
     const depth = new Map<string, number>();
     for (let k = 0; k < 8; k++) for (const l of links()) depth.set(l.to, Math.max(depth.get(l.to) ?? 0, (depth.get(l.from) ?? 0) + 1));
@@ -163,7 +157,6 @@ defineViz<SankeyB>({
   ],
 });
 
-// ───────────── alluvial
 interface AlluvialB { label?: string; unit?: string; stages?: unknown; items?: unknown }
 
 function Alluvial(b: AlluvialB) {
@@ -255,7 +248,6 @@ defineViz<AlluvialB>({
   ],
 });
 
-// ───────────── chord
 interface ChordB { label?: string; unit?: string; names?: unknown; matrix?: unknown; links?: unknown; directed?: boolean }
 
 function Chord(b: ChordB) {
@@ -351,7 +343,6 @@ defineViz<ChordB>({
   ],
 });
 
-// ───────────── arc diagram
 interface ArcB { label?: string; unit?: string; nodes?: unknown; links?: unknown }
 
 function ArcDiagram(b: ArcB) {

@@ -1,7 +1,3 @@
-// The off-screen display is attached once, when the app starts, and shared by every job: a job
-// that attached or dropped one made macOS re-lay out the user's Stage Manager stage, and a
-// window of theirs shrank for a moment. The app's holder also keeps the user's pointer and
-// windows off it.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -10,7 +6,6 @@ const read = (p: string) => readFileSync(join(__dirname, "../..", p), "utf8");
 const swift = read("src-tauri/helpers/cuhost.swift");
 const lib = read("src-tauri/src/lib.rs");
 
-/** The body of a Swift function, from its declaration to the next top-level-ish declaration. */
 function body(source: string, decl: string): string {
   const start = source.indexOf(decl);
   expect(start, `${decl} is missing`).toBeGreaterThan(-1);
@@ -43,9 +38,6 @@ describe("computer-use off-screen display", () => {
     expect(keeper).toMatch(/pullBackWindows\(of:/);
   });
 
-  // macOS brings a display back in the arrangement it saved for that set of screens. A saved
-  // mirror put the user's screen in a mirror of this one when the app started, at this one's
-  // 1920x1200 at 1x: a large monitor lost its resolution and went blurry.
   it("comes up beside the user's screens, never mirrored with one, at their own resolution", () => {
     const ensure = body(swift, "func ensure(hold: Bool = false) -> Bool {");
     const made = ensure.indexOf("CGVirtualDisplay(descriptor:");
@@ -58,8 +50,6 @@ describe("computer-use off-screen display", () => {
     expect(after.indexOf("kCGNullDirectDisplay")).toBeLessThan(after.indexOf("var corner"));
   });
 
-  // Off the bottom-right corner, a window dragged into that corner landed on it, out of sight,
-  // and apps saw the pointer there before it was put back.
   it("sits above the user's screens, where no window reaches, and no app sees the pointer on it", () => {
     const ensure = body(swift, "func ensure(hold: Bool = false) -> Bool {");
     expect(ensure).toMatch(/var corner = CGPoint\(x: screens\.map\(\\\.maxX\)\.max\(\)!, y: screens\.map\(\\\.minY\)\.min\(\)! - /);

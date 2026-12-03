@@ -1,6 +1,3 @@
-// Bring over what the user already set up in other agent tools: instructions,
-// skills, memory notes, and sessions to continue. Read-only on their side;
-// tokens are never copied.
 import { createSignal } from "solid-js";
 import { setState, state } from "../state/store";
 import type { SpaceId } from "../state/types";
@@ -29,16 +26,12 @@ interface ImportPick {
   memories: boolean;
 }
 
-/** Import everything picked from the given sources. Safe to run again (no duplicates). */
-/** Imports go into one space (the one on screen), never into every space. */
 export function importFrom(list: ImportSource[], pick: ImportPick, space: SpaceId = state.space) {
   let rules = 0;
   let skills = 0;
   let memories = 0;
   for (const src of list) {
     if (pick.rules) {
-      // another tool's global instructions become pinned pieces, one per line (the
-      // same structure as everything else), not a block of text in settings
       for (const r of src.rules) {
         const text = stripFront(r.text);
         const h = `${text.length}:${text.slice(0, 64)}`;
@@ -72,7 +65,6 @@ export function importFrom(list: ImportSource[], pick: ImportPick, space: SpaceI
   return { rules, skills, memories };
 }
 
-/** Continue a session from another tool as an Ondra task. */
 export async function continueSession(s: ImportSession, space: SpaceId, sourceName: string): Promise<string> {
   const tr = await readTranscript(s.source, s.path);
   const cwd = tr.cwd || s.cwd;
@@ -101,7 +93,6 @@ export async function continueSession(s: ImportSession, space: SpaceId, sourceNa
   });
 }
 
-/** All sessions across sources, newest first. */
 export const allSessions = () =>
   sources()
     .flatMap((s) => s.sessions.map((x) => ({ ...x, sourceName: s.name })))

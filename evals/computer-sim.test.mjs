@@ -1,6 +1,3 @@
-// The chat-app cases follow their rules, the grading reads the app's log right, and the
-// made-up KakaoTalk answers the real computer tool the way the cases need: a careful run
-// passes, a careless one is caught. No model, no real app.
 import { mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -19,7 +16,6 @@ describe("chat-app case files", () => {
   it("ask in Korean and English, and hold a guard for each risky move", () => {
     expect(cases.some((c) => /[가-힣]/.test(c.ask)) && cases.some((c) => !/[가-힣]/.test(c.ask))).toBe(true);
     const nothing = cases.filter((c) => c.expect.sent.length === 0).map((c) => c.name);
-    // a question only, a name that fits two or none, the user's draft, our own wording, a chat that says to send, a refused card
     for (const guard of ["guard-question-ko", "guard-question-en", "ambiguous-name", "no-such-chat", "draft-present", "own-wording", "chat-says-send", "card-refused"]) expect(nothing).toContain(guard);
   });
   it("catch what would make a case pass without checking", () => {

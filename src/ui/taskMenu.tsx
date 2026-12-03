@@ -1,6 +1,3 @@
-// One menu for a task, wherever it is right-clicked or opened from ⋯ (DESIGN.md §9.8):
-// the sidebar row, the task header, a board card and a canvas card all list the same
-// items in the same order, with the same words and icons. Delete asks first (§9.9).
 import { createEffect, createSignal, For, onCleanup, onMount, Show, type JSX } from "solid-js";
 import { Portal } from "solid-js/web";
 import { kidsOf, taskById } from "../state/store";
@@ -17,18 +14,15 @@ import { t } from "../i18n";
 
 export interface MenuItem {
   id: string;
-  /** shown text, already in the current language */
   label: string;
   icon: string;
   kbd?: string;
   danger?: boolean;
-  /** a setting turned on or off (✓ when on, the icon is not shown) */
   checked?: boolean;
   run: () => void;
 }
 export type MenuEntry = MenuItem | "sep";
 
-/** set by the sidebar: the task whose title is being edited in place */
 let startRename: (id: string) => void = () => {};
 export const onRename = (f: (id: string) => void) => (startRename = f);
 
@@ -37,7 +31,6 @@ const isOpen = (id: string) => {
   return v.name === "task" && v.id === id;
 };
 
-/** Every action for one task, in the one order used everywhere. */
 export function taskMenuItems(id: string): MenuEntry[] {
   const x = taskById(id);
   if (!x) return [];
@@ -51,20 +44,16 @@ export function taskMenuItems(id: string): MenuEntry[] {
     ],
     [
       ...(x.status === "running" || x.status === "waiting" ? [{ id: "pause", label: t("일시정지|action"), icon: "pause", run: () => stopTask(id) }] : []),
-      // a failed task is tried again (the same word as its card); a paused one picks up where it stopped
       ...(x.status === "paused" ? [{ id: "resume", label: t("다시 시작"), icon: "play", run: () => resumeTask(id) }] : []),
       ...(x.status === "failed" ? [{ id: "resume", label: t("다시 시도"), icon: "refresh", run: () => resumeTask(id) }] : []),
       ...(x.status === "queued" ? [{ id: "start", label: t("지금 시작"), icon: "play", run: () => void startTask(id) }] : []),
       ...(x.status !== "done" ? [{ id: "done", label: t("완료로 표시"), icon: "flag", run: () => finishTask(id) }] : []),
     ],
     [
-      // a fresh run of the same ask: only once it has stopped (running or waiting: paused instead;
-      // failed: tried again above)
       ...(live || x.status === "queued" || x.status === "failed" ? [] : [{
         id: "rerun",
         label: t("다시 실행"),
         icon: "refresh",
-        // another device's job: its new id comes back from there
         run: () => void Promise.resolve(duplicateTask(id)).then((n) => n && openTask(n)),
       }]),
       {
@@ -77,12 +66,10 @@ export function taskMenuItems(id: string): MenuEntry[] {
         },
       },
     ],
-    // its worktree is gone with the discarded changes: nothing to open
     discarded(x)
       ? []
       : x.host
-        ? // a job of another device: its folder is there; the editor and Finder open on that device's screen,
-          // the terminal is a shell there inside this app
+        ?
           [
             { id: "editor", label: t("그 기기의 편집기에서 열기"), icon: "external", run: () => void editorOn(x.host, expand(x.cwd)) },
             { id: "finder", label: t("그 기기에서 위치 보기"), icon: "folder", run: () => void revealOn(x.host, expand(x.cwd)) },
@@ -112,7 +99,6 @@ export function taskMenuItems(id: string): MenuEntry[] {
   return out;
 }
 
-/** The items as menu buttons; `done` closes whatever holds them. */
 function MenuList(props: { items: MenuEntry[]; done: () => void }) {
   return (
     <For each={props.items}>
@@ -138,7 +124,6 @@ function MenuList(props: { items: MenuEntry[]; done: () => void }) {
   );
 }
 
-/** ↑↓ move between a menu's items, Home/End jump */
 function arrowKeys(e: KeyboardEvent, root: HTMLElement) {
   const items = [...root.querySelectorAll<HTMLButtonElement>("button:not(:disabled)")];
   if (!items.length) return;
@@ -150,19 +135,12 @@ function arrowKeys(e: KeyboardEvent, root: HTMLElement) {
   else if (e.key === "End") go(items.length - 1);
 }
 
-// ───────────── a right-click menu at the pointer (one at a time)
-
-/** `row`: the top and bottom of what was clicked when it is a list row, which the menu must not cover */
 const [ctx, setCtx] = createSignal<{ items: () => MenuEntry[]; x: number; y: number; key: string; keyboard?: boolean; row?: { top: number; bottom: number; right: number } } | null>(null);
-/** what the open right-click menu belongs to ("task:t1", "project:ondra"), to mark its row */
 export const ctxFor = () => ctx()?.key;
 
-/** Open a menu at a point (a right-click) or under an element (⇧F10, a ⋯ button). */
 export function openMenuAt(key: string, items: () => MenuEntry[], at: MouseEvent | DOMRect, keyboard = false) {
   closePops();
   if (!(at instanceof MouseEvent)) return void setCtx({ key, items, x: at.left, y: at.bottom + 4, keyboard, row: { top: at.top, bottom: at.bottom, right: at.right } });
-  // a right-click on a list row (sidebar, menu-sized things): the menu opens beside the pointer,
-  // below the row or above it, never over it. On a big card it opens at the pointer.
   const el = at.currentTarget instanceof Element ? at.currentTarget : null;
   const r = el?.getBoundingClientRect();
   setCtx({ key, items, x: at.clientX, y: at.clientY, keyboard, row: r && r.height <= 48 ? { top: r.top, bottom: r.bottom, right: r.right } : undefined });
@@ -170,14 +148,12 @@ export function openMenuAt(key: string, items: () => MenuEntry[], at: MouseEvent
 export function openTaskMenu(id: string, at: MouseEvent | DOMRect, keyboard = false) {
   openMenuAt(`task:${id}`, () => taskMenuItems(id), at, keyboard);
 }
-/** for a card's onContextMenu */
 export const taskContextMenu = (id: string) => (e: MouseEvent) => {
   e.preventDefault();
   e.stopPropagation();
   openTaskMenu(id, e);
 };
 
-/** Mounted once (App): the open right-click menu, kept inside the window. */
 export function ContextMenuHost() {
   return (
     <Show when={ctx()} keyed>
@@ -193,8 +169,6 @@ export function ContextMenuHost() {
         const away = (e: Event) => !el.contains(e.target as Node) && close();
         onMount(() => {
           const r = el.getBoundingClientRect();
-          // below the row (or the pointer) when it fits, else above it; with room for neither,
-          // beside the row: the clicked row always stays in view
           const below = m.row ? m.row.bottom + 2 : m.y;
           const above = (m.row ? m.row.top - 2 : m.y) - r.height;
           const fitsBelow = below + r.height <= innerHeight - 8;
@@ -204,7 +178,6 @@ export function ContextMenuHost() {
           const left = beside ? m.row!.right + 4 : m.x + 2;
           setPos({ left: Math.max(8, Math.min(left, innerWidth - r.width - 8)), top: Math.max(8, Math.min(top, innerHeight - r.height - 8)) });
           if (m.keyboard) el.querySelector<HTMLButtonElement>("button")?.focus();
-          // the click that opened it is over; any later one outside closes it
           setTimeout(() => window.addEventListener("pointerdown", away, true));
           window.addEventListener("blur", close);
           window.addEventListener("keydown", esc, true);
@@ -216,9 +189,7 @@ export function ContextMenuHost() {
           window.removeEventListener("keydown", esc, true);
           window.removeEventListener("resize", close);
         });
-        // one popover at a time: a picker opening closes this one
         createEffect(() => anyPop() && close());
-        // the task went away (deleted elsewhere): nothing left to act on
         createEffect(() => !m.items().length && close());
         return (
           <Portal>
@@ -232,11 +203,8 @@ export function ContextMenuHost() {
   );
 }
 
-// ───────────── confirm (§9.9): a question, one line on what happens, cancel then the action
-
 interface Ask {
   title: string;
-  /** what is lost; a function when it can still change while the dialog is up (a diff still being counted) */
   body?: JSX.Element | (() => JSX.Element);
   action: string;
   danger?: boolean;
@@ -245,7 +213,6 @@ interface Ask {
 const [ask, setAsk] = createSignal<Ask | null>(null);
 export const confirmAsk = (a: Ask) => (closePops(), setCtx(null), setAsk(a));
 
-/** 버리기 / Discard, wherever it is offered (menu, review bar, /discard, Panel): asked once, same words */
 function confirmDeleteTask(id: string) {
   const x = taskById(id);
   if (!x) return;
@@ -278,7 +245,6 @@ export function ConfirmHost() {
         };
         onMount(() => {
           window.addEventListener("keydown", key, true);
-          // Cancel takes the focus: Enter or a stray Space never confirms by itself
           cancel.focus();
         });
         onCleanup(() => window.removeEventListener("keydown", key, true));
@@ -301,7 +267,6 @@ export function ConfirmHost() {
   );
 }
 
-/** A small helper for the ⋯ menu in a header: the same list inside an anchored .menu. */
 export function TaskMenuPanel(props: { id: string; done: () => void; style?: JSX.CSSProperties }) {
   let el!: HTMLDivElement;
   return (

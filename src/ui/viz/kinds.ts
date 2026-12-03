@@ -1,6 +1,3 @@
-// Every registered kind, by family. Pure (no JSX) so types and tests can read it.
-// A family keeps `export const KINDS = [...] as const` in ./<family>/kinds.ts and adds
-// itself to FAMILY_KINDS and to VizKind below.
 import { KINDS as CHART } from "./chart/kinds";
 import { KINDS as RELATION } from "./relation/kinds";
 import { KINDS as SLIDE } from "./slide/kinds";

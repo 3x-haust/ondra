@@ -10,7 +10,6 @@ export function ShortcutHints(props: { commands: () => ShortcutCommand[]; enable
   const [visible, setVisible] = createSignal(false);
   let layer!: HTMLDivElement;
   let anchors: { el: HTMLElement; rect: DOMRect }[] = [];
-  // an empty composer is where focus rests: hints still show there
   const emptyComposer = (el: Element | null) => el instanceof HTMLTextAreaElement && !el.value && !!el.closest(".composer");
   const allowed = () => props.enabled() && !document.hidden && !shortcutOverlay()
     && (!editableTarget(document.activeElement) || emptyComposer(document.activeElement)) && !localKeysTarget(document.activeElement);
@@ -29,13 +28,10 @@ export function ShortcutHints(props: { commands: () => ShortcutCommand[]; enable
       const top = document.elementFromPoint(x, y);
       if (!top || !el.contains(top)) continue;
       anchors.push({ el, rect: r });
-      // a small button in a sidebar heading: its badge lines up with the rows' badges
       const row = el.closest<HTMLElement>(".sb-head")?.getBoundingClientRect();
       next.push({ id: command.id, label: shortcutLabel(command.shortcut), rect: r, row });
     }
     setHints(next);
-    // Each badge sits inside its own control: centered on a small button, at the right
-    // end of a row, in the top-right corner of a large box. Never outside, never stacked.
     const placed: DOMRect[] = [];
     const badges = layer.querySelectorAll<HTMLElement>(".shortcut-hint");
     next.forEach((hint, i) => {
@@ -63,7 +59,6 @@ export function ShortcutHints(props: { commands: () => ShortcutCommand[]; enable
   };
   onMount(() => {
     const stop = watchShortcutHold(window, allowed, show, hide);
-    // A menu, navigation, or disabled control must not leave stale hints behind.
     const observer = new MutationObserver((changes) => {
       if (!visible() || changes.every((c) => layer.contains(c.target))) return;
       if (!allowed() || anchors.some(({ el, rect }) => {

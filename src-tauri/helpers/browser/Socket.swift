@@ -1,5 +1,3 @@
-// Unix-domain sockets between the CLI and a session's daemon: one JSON line each way.
-
 import Foundation
 
 private func withAddress<R>(_ path: String, _ body: (UnsafePointer<sockaddr>, socklen_t) -> R) -> R? {
@@ -56,7 +54,6 @@ func writeAll(_ fd: Int32, _ data: Data) -> Bool {
     }
 }
 
-/// Read up to the first newline (the newline is dropped). nil on EOF before one, or a timeout.
 func readLine(_ fd: Int32, limit: Int = 256 << 20) -> Data? {
     var out = Data()
     var buf = [UInt8](repeating: 0, count: 65536)

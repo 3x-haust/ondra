@@ -1,6 +1,3 @@
-// The Discord agent on two connected devices, each a whole copy of the app's modules (as in
-// twoDevices.test.ts): one holds the bot's connection, the other takes it over only once the first let
-// go, and the agent's work runs on the device that has the workspace.
 import { reconcile } from "solid-js/store";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
@@ -17,7 +14,6 @@ interface Device {
 }
 const devices = new Map<string, Device>();
 let conns = 0;
-/** what each device did with its Discord connection, in order: "B stop", "A start" */
 const discord: string[] = [];
 const later = (f: () => void) => setTimeout(f, 5);
 const wire = <T,>(x: T): T => JSON.parse(JSON.stringify(x));
@@ -99,7 +95,6 @@ beforeAll(async () => {
   a.m.store.setState("spaces", [{ id: "work", label: "회사", folder: "~", rules: "" }]);
   b.m.store.setState("spaces", [{ id: "home", label: "개인", folder: "~", rules: "" }]);
   b.m.store.setState("projects", [{ id: "pomo", space: "home", name: "pomo", folder: "/b/pomo" }]);
-  // B holds the agent: its memory, ways and routine, a channel that works in A's 회사
   b.m.store.setState("settings", "agent", {
     on: true,
     name: "메타몽",
@@ -139,14 +134,12 @@ describe("one device holds the Discord connection", () => {
     expect(ag.on).toBe(true);
     expect(ag.hub).toBeUndefined();
     expect(ag.voice).toBe("짧게");
-    // the places as this device names them: its own 회사, B's 개인 as B's tab here (B's account stays there)
     expect(ag.places).toEqual([
       { channel: "111111", label: "#회사일 · 서버", space: "work" },
       { channel: "222222", space: `h:${B}:home` },
     ]);
     expect(a.m.store.state.agentNotes?.map((n) => n.text)).toEqual(["민수는 존댓말"]);
     expect(a.m.store.state.routines?.map((r) => [r.id, r.space])).toEqual([["r1", "work"]]);
-    // B let go, knows who holds it now, and its memory went
     const bg = b.m.store.state.settings.agent!;
     expect(bg.on).toBe(false);
     expect(bg.hub).toBe(A);
@@ -158,7 +151,6 @@ describe("one device holds the Discord connection", () => {
   it("can't take it while the device holding it isn't connected", async () => {
     a.m.mirror.setMirror("hosts", B, "status", "lost");
     b.m.store.setState("settings", "agent", "hub", A);
-    // B's view: A holds it but isn't connected
     b.m.mirror.setMirror("hosts", A, "status", "lost");
     discord.length = 0;
     await expect(b.m.hub.takeHere()).rejects.toThrow();
@@ -173,26 +165,21 @@ describe("its work runs on the device that has the workspace", () => {
   it("a job asked from the hub in the other device's workspace is the agent's job there, and its thread is kept there", async () => {
     const id = a.m.tasks.createTask({ space: `h:${B}:home`, title: "타이머", topic: "pomo", ask: "타이머 고쳐 줘", project: `r:${B}:pomo`, agent: { channel: "222222" } });
     await wait(() => expect(b.m.store.taskById(id)?.agent?.channel).toBe("222222"));
-    // hidden from B's own lists, in its agent tab
     expect(b.m.store.listed(b.m.store.taskById(id)!)).toBe(false);
     expect(b.m.store.agentListed(b.m.store.taskById(id)!)).toBe(true);
-    // the hub sees it as the agent's work
     await wait(() => expect(a.m.jobs.agentTasks().some((t) => t.id === id && t.host === B)).toBe(true));
     a.m.jobs.setJobAgent(id, { thread: "333333", threadIn: "222222" });
-    // at once on the hub, and stored where the job is
     expect(a.m.jobs.jobAgent(a.m.store.taskById(id))?.thread).toBe("333333");
     await wait(() => expect(b.m.store.taskById(id)?.agent?.thread).toBe("333333"));
   });
 
   it("a device that never turned the agent on still keeps the thread of the hub's job there", async () => {
     b.m.store.setState("settings", "agent", undefined);
-    // connected again: the hub says it holds it
     b.hear({ ev: "peer", peer: A, state: "ok" });
     await wait(() => expect(b.m.mirror.mirror.hosts[A]?.hub?.on).toBe(true));
     const id = a.m.tasks.createTask({ space: `h:${B}:home`, title: "스킬 등록", topic: "pomo", ask: "스킬 등록해 줘", project: `r:${B}:pomo`, agent: { channel: "222222" } });
     await wait(() => expect(a.m.jobs.agentTasks().some((t) => t.id === id && t.host === B)).toBe(true));
     a.m.jobs.setJobAgent(id, { thread: "444444", threadIn: "222222", head: "555555", folded: false });
-    // stored where the job is, so the hub doesn't post its head again once it restarts
     await wait(() => expect(b.m.store.taskById(id)?.agent).toMatchObject({ thread: "444444", head: "555555" }));
     await wait(() => expect(a.m.mirror.mirroredTasks().find((t) => t.id === id)?.agent?.head).toBe("555555"));
   });

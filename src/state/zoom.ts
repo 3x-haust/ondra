@@ -1,4 +1,3 @@
-// How big the whole app is drawn (⌘= / ⌘−, Settings › 화면 크기), kept with the settings.
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { inTauri } from "../lib/native";
 import { setState, state } from "./store";
@@ -18,7 +17,6 @@ export function setZoom(z: number, say = false) {
   if (say) toast(t("화면 크기 {p}%", { p: Math.round(z * 100) }), "info", undefined, { ms: 1200 });
 }
 
-/** one step bigger (+1) or smaller (−1) on the ladder */
 export function stepZoom(dir: 1 | -1) {
   const now = zoom();
   const i = ZOOMS.findIndex((z) => Math.abs(z - now) < 0.001);

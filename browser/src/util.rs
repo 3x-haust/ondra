@@ -1,5 +1,3 @@
-// Shared pieces of ondra-browser: errors, JSON, paths, globs, small helpers.
-
 use serde_json::{Map, Value};
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
@@ -8,7 +6,6 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 pub type Json = Map<String, Value>;
 pub type Res<T> = Result<T, String>;
 
-/// Typed reads of a JSON object, like the Swift tool's dictionary helpers.
 pub trait Get {
     fn str(&self, k: &str) -> Option<&str>;
     fn int(&self, k: &str) -> Option<i64>;
@@ -40,7 +37,6 @@ impl Get for Json {
     }
 }
 
-/// `json!({...})` as an object.
 #[macro_export]
 macro_rules! obj {
     ($($t:tt)*) => {
@@ -48,7 +44,6 @@ macro_rules! obj {
     };
 }
 
-/// Whole numbers as integers (37, not 37.0), as the Swift build prints them.
 pub fn whole(v: Value) -> Value {
     match v {
         Value::Number(n) => match n.as_f64() {
@@ -73,9 +68,6 @@ pub fn quote(s: &str) -> String {
     json_string(&Value::String(s.to_string()))
 }
 
-// ───────────── where sessions live ─────────────
-
-/// Session state files and logs: one folder per user.
 pub fn base_dir() -> &'static Path {
     static DIR: OnceLock<PathBuf> = OnceLock::new();
     DIR.get_or_init(|| {
@@ -99,7 +91,6 @@ pub fn safe_name(session: &str) -> String {
         s = "default".into();
     }
     if s.chars().count() > 72 {
-        // FNV-1a: the same long name maps to the same file in every process
         let h = s.bytes().fold(0xcbf29ce484222325u64, |h, b| (h ^ b as u64).wrapping_mul(0x100000001b3));
         s = format!("{}-{}", s.chars().take(56).collect::<String>(), radix36(h));
     }
@@ -152,16 +143,12 @@ pub fn write_state(session: &str, state: &Json) {
     }
 }
 
-/// Change the state file in place (read, change, write).
 pub fn update_state(session: &str, f: impl FnOnce(&mut Json)) {
     let mut st = read_state(session);
     f(&mut st);
     write_state(session, &st);
 }
 
-// ───────────── text ─────────────
-
-/// `*` matches any run of characters (slashes too), `?` one character. Case-insensitive.
 pub fn glob_match(pattern: &str, text: &str) -> bool {
     let p: Vec<char> = pattern.to_lowercase().replace("**", "*").chars().collect();
     let t: Vec<char> = text.to_lowercase().chars().collect();
@@ -201,9 +188,7 @@ pub fn quote_for_snapshot(s: &str) -> String {
     s.replace('\\', "\\\\").replace('"', "\\\"").replace('\n', " ")
 }
 
-/// A path given by the client, made absolute against the client's working directory.
 pub fn absolute_path(p: &str, cwd: &str) -> String {
-    // Git Bash spells C:\x as /c/x
     #[cfg(windows)]
     let p = &{
         let b = p.as_bytes();
@@ -238,7 +223,6 @@ pub fn sleep_ms(ms: f64) {
     }
 }
 
-/// Poll `check` until it returns a value or the time is up.
 pub fn poll<T>(timeout_ms: f64, every_ms: f64, what: &str, mut check: impl FnMut() -> Res<Option<T>>) -> Res<T> {
     let until = now_ms() + timeout_ms;
     loop {
@@ -252,7 +236,6 @@ pub fn poll<T>(timeout_ms: f64, every_ms: f64, what: &str, mut check: impl FnMut
     }
 }
 
-/// A program on PATH.
 pub fn which(name: &str) -> Option<PathBuf> {
     let path = std::env::var_os("PATH")?;
     let exts: &[&str] = if cfg!(windows) { &[".exe", ".cmd", ""] } else { &[""] };
@@ -267,7 +250,6 @@ pub fn which(name: &str) -> Option<PathBuf> {
     None
 }
 
-/// Split a command line the way a shell would (quotes and backslashes; no expansion).
 pub fn shell_split(s: &str) -> Vec<String> {
     let mut out = Vec::new();
     let mut cur = String::new();
@@ -312,21 +294,19 @@ pub fn shell_split(s: &str) -> Vec<String> {
     out
 }
 
-/// A random hex token (the key to a session's port).
 pub fn token() -> String {
     let mut b = [0u8; 16];
     let _ = getrandom::fill(&mut b);
     b.iter().map(|x| format!("{x:02x}")).collect()
 }
 
-/// A command for a program this tool starts in the background: never a console window on Windows.
 pub fn quiet_command(program: impl AsRef<std::ffi::OsStr>) -> std::process::Command {
     #[allow(unused_mut)]
     let mut cmd = std::process::Command::new(program);
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
-        cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+        cmd.creation_flags(0x0800_0000);
     }
     cmd
 }

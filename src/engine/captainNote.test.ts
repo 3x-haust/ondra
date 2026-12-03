@@ -44,7 +44,6 @@ afterEach(async () => {
 
 describe("a note for the model alone", () => {
   it("goes to the model with the words, but not into the job the words start", async () => {
-    // a work memory that shares words with the note only, none with what the user said
     setState("memory", [{ id: "mnote", text: "Explicit words outrank defaults: People, servers and lessons go in your personal memory, not the work memory", keys: ["personal memory", "servers", "lessons", "outrank"], scope: "global", source: "ondra", createdAt: Date.now(), updatedAt: Date.now(), uses: 0 }]);
     const replyId = throwThought(WORDS, "home", { project: "@agent", note: NOTE });
     await vi.waitFor(() => expect(state.captain.find((m) => m.id === replyId)?.pending).toBe(false));
@@ -52,12 +51,10 @@ describe("a note for the model alone", () => {
     const prompt = String(vi.mocked(native.agentSend).mock.calls.find(([, c]) => c.type === "prompt")![1].message);
     expect(prompt).toContain(WORDS);
     expect(prompt).toContain(NOTE);
-    // memory is recalled for what the user said, not for the note's wording
     expect(prompt).not.toContain("Explicit words outrank defaults");
 
     const job = state.tasks.find((t) => t.title === "고치기")!;
     expect(job).toBeTruthy();
-    // the job's first message, as its view shows it: the user's words only
     const first = job.entries.find((e) => e.kind === "user")!;
     expect(first.text).toBe(WORDS);
   });

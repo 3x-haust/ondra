@@ -1,6 +1,3 @@
-/* memory view: folder tree + graph (owned by the memory-tree work) */
-
-/* ───────── tree */
 .mt-list {
   padding: var(--s-6) var(--s-6) var(--s-12);
   outline: none;
@@ -81,7 +78,6 @@
   font-weight: normal;
   font-variant-numeric: tabular-nums;
 }
-/* a faint guide line down each open folder, like Obsidian */
 .mt-kids {
   position: relative;
 }
@@ -107,7 +103,6 @@
   color: var(--ink-3);
 }
 
-/* ───────── graph */
 .mg-where {
   position: absolute;
   left: var(--s-12);
@@ -177,7 +172,6 @@
   font-weight: normal;
   font-size: 0.85em;
 }
-/* far and faded pieces step back by their shape; their names keep the one colour */
 .mg-node.far > :is(circle, rect) {
   opacity: 0.55;
 }
@@ -211,7 +205,6 @@
   stroke-opacity: 1;
 }
 @media (prefers-reduced-motion: no-preference) {
-  /* new nodes fade in where they grow out; nothing moves on its own afterwards */
   .mg-node {
     animation: mg-in 0.32s var(--ease) backwards;
   }
@@ -225,7 +218,6 @@
   }
 }
 
-/* ───────── side: folder summary */
 .ms .md-why.mono {
   font-family: var(--mono);
 }
@@ -385,14 +377,10 @@
   fill: var(--ink-2);
 }
 
-/* ═════════ memory view: header, tree marks, side panel, versions ═════════ */
-
-/* outcome of a finished job */
 .oc-done { --oc: var(--ok); }
 .oc-failed { --oc: var(--bad); }
 .oc-stopped { --oc: var(--ink-4); }
 
-/* ───────── header */
 .mem-count {
   display: inline-flex;
   align-items: baseline;
@@ -438,7 +426,6 @@
   background: var(--card);
 }
 
-/* ───────── tree: a calm row, marks on the right */
 .mt-row {
   min-height: 26px;
   gap: 6px;
@@ -540,7 +527,6 @@
   color: var(--ink-4);
 }
 
-/* badges on a piece: path rule, skill, cited files, seen count, the user's own */
 .mb {
   flex: none;
   display: inline-flex;
@@ -582,7 +568,6 @@
   color: var(--ink-3);
 }
 
-/* ───────── graph */
 .mg {
   background-color: var(--bg);
   background-image: radial-gradient(color-mix(in srgb, var(--ink) 7%, transparent) 1px, transparent 1px);
@@ -619,7 +604,6 @@
   color: var(--ink-2);
 }
 
-/* ───────── side */
 .md-side {
   background: var(--bg);
 }
@@ -707,7 +691,6 @@
   display: none;
 }
 
-/* numbers in a row */
 .mst {
   display: grid;
   grid-template-columns: repeat(var(--cols, 4), minmax(0, 1fr));
@@ -717,7 +700,6 @@
   background: var(--line-soft);
   overflow: hidden;
 }
-/* five: three over two, the last one fills the row */
 .mst-c:nth-child(5):last-child {
   grid-column: span 2;
 }
@@ -761,7 +743,6 @@
   text-overflow: ellipsis;
 }
 
-/* lists in the side */
 .ms-row {
   min-height: 28px;
 }
@@ -783,7 +764,6 @@
 .ms-piece i {
   transform: none;
 }
-/* one line each, cut at the end (the whole piece is in the tooltip and a click away) */
 .ms-piece > span:not(.mb) {
   flex: 1;
   display: block;
@@ -885,10 +865,8 @@
   padding-top: 0;
 }
 
-/* properties of a piece */
 .mp {
   display: grid;
-  /* labels never break: as wide as the longest one, within reason */
   grid-template-columns: minmax(56px, max-content) minmax(0, 1fr);
   align-items: center;
   gap: 2px 10px;
@@ -931,7 +909,6 @@
   outline: none;
   border-color: var(--accent-line);
 }
-/* kind: a segmented control in two rows of three, so no name is ever cut */
 .md-kinds {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -974,7 +951,6 @@ button.md-kinds .chip:hover,
   margin-right: 0;
 }
 
-/* importance: five steps */
 .mi {
   display: inline-flex;
   align-items: flex-end;
@@ -1007,7 +983,6 @@ button.md-kinds .chip:hover,
   align-self: center;
 }
 
-/* who owns it */
 .seg-mini {
   display: inline-flex;
   padding: 2px;
@@ -1034,7 +1009,6 @@ button.md-kinds .chip:hover,
   box-shadow: 0 0 0 1px var(--line), var(--shadow-card);
 }
 
-/* path rules */
 .mp-globs {
   display: flex;
   flex-wrap: wrap;
@@ -1176,7 +1150,6 @@ button.md-kinds .chip:hover,
   border-top: 1px solid var(--line-soft);
 }
 
-/* a finished job */
 .md-line {
   display: flex;
   flex-wrap: wrap;
@@ -1279,7 +1252,6 @@ button.md-kinds .chip:hover,
   color: var(--ink-3);
 }
 
-/* 지금 */
 .md-now {
   display: grid;
   gap: 6px;
@@ -1300,7 +1272,6 @@ button.md-kinds .chip:hover,
   font-weight: var(--fw-medium);
 }
 
-/* 확인 필요: the user's own piece, the learned one against it, and the two choices */
 .mc-list {
   display: grid;
 }
@@ -1339,13 +1310,11 @@ button.mc-row:hover {
 .mc-row span {
   overflow-wrap: anywhere;
 }
-/* "· 작업 2개" stays whole: the line breaks before it, never between the dot and the count */
 .mc-row small {
   font-size: var(--fs-2xs);
   color: var(--ink-3);
   white-space: nowrap;
 }
-/* the two choices, and in their place 바꾸기 · 취소 with what happens to yours: buttons start under 내 것 / 새 것 */
 .mc-acts {
   display: flex;
   flex-wrap: wrap;
@@ -1364,7 +1333,6 @@ button.mc-row:hover {
   margin-left: 2px;
 }
 
-/* 정리 */
 .md-tidy {
   display: grid;
   gap: var(--s-10);
@@ -1382,7 +1350,6 @@ button.mc-row:hover {
 .md-dots {
   gap: 0 !important;
 }
-/* each part whole; the dot trails a part, so a wrapped line never starts with one */
 .md-dots span {
   white-space: nowrap;
 }
@@ -1392,7 +1359,6 @@ button.mc-row:hover {
   color: var(--ink-4);
 }
 
-/* ───────── timeline (versions, and what replaced what) */
 .tl {
   list-style: none;
   margin: 0;
@@ -1542,7 +1508,6 @@ button.mc-row:hover {
   box-shadow: inset 0 0 0 1.5px var(--accent);
 }
 
-/* what this piece replaced, and what replaced it */
 .tl-mini .tl-i {
   padding-bottom: 8px;
 }
@@ -1615,7 +1580,6 @@ button.mc-row:hover {
   line-height: inherit;
 }
 
-/* the tree is the memory folder: folders and .md files as on disk */
 .mt-ic.dir {
   color: var(--ink-3);
 }
@@ -1640,7 +1604,6 @@ button.mc-row:hover {
   color: var(--ink-2);
 }
 
-/* ───────── narrow (a panel open beside it, a small window): the view sizes by its own width */
 .mem-view { container-type: inline-size; }
 .mst-c b,
 .mst-c span {
@@ -1658,7 +1621,6 @@ button.mc-row:hover {
 @container (max-width: 720px) {
   .mem-count { display: none; }
 }
-/* the header's buttons go to their icons before anything in it is cut */
 @container (max-width: 520px) {
   .mem-view > .head .mem-act { display: none; }
 }
@@ -1667,7 +1629,6 @@ button.mc-row:hover {
   .mem-body > :first-child { border-right: 0; border-bottom: 1px solid var(--line-soft); }
 }
 
-/* ── memory graph: names at one brightness, hubs a step bolder than pieces */
 .mg-node text,
 .mg-node.k-global text,
 .mg-node.k-space text,
@@ -1694,18 +1655,15 @@ button.mc-row:hover {
 .mg-node .mg-n {
   fill: var(--ink-4);
   font-weight: normal;
-  /* never under the 11px floor the names keep */
   font-size: 1em;
 }
 .mg-node.sel text {
   fill: var(--ink-2);
 }
-/* what the shapes mean */
 .mg-legend {
   position: absolute;
   left: var(--s-12);
   bottom: var(--s-12);
-  /* clear of the fit button on the right; short of room, a whole item goes to the next row */
   max-width: calc(100% - var(--s-12) * 2 - 40px);
   display: flex;
   flex-wrap: wrap;
@@ -1738,16 +1696,13 @@ button.mc-row:hover {
   transform: rotate(45deg) scale(0.85);
 }
 
-/* ── round 3 */
 .oc-review { --oc: var(--warn); }
 .mst-c b.accent {
   color: var(--accent-text);
 }
-/* waiting on you (병합 필요): the attention colour, as everywhere */
 .mst-c b.warn {
   color: var(--warn-ink);
 }
-/* two folders with the same name: the folder each sits in, muted */
 .mt-hint,
 .ms-row .mt-hint {
   color: var(--ink-3);
@@ -1757,7 +1712,6 @@ button.mc-row:hover {
   fill: var(--ink-3);
   font-weight: normal;
 }
-/* the crumbs end in the thing's own name, cut to one line */
 .md-crumbs {
   min-width: 0;
   flex-wrap: nowrap;
@@ -1772,12 +1726,10 @@ button.mc-row:hover {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-/* graph names: one colour; pieces a size smaller than folders */
 .mg-node.k-memory text,
 .mg-node.k-file text {
   fill: var(--ink-2);
 }
-/* narrow (1100 window): the three columns stay, each a little narrower */
 @container (max-width: 900px) {
   .mem-body {
     grid-template-columns: minmax(168px, 26%) minmax(0, 1fr) minmax(240px, 32%);
@@ -1795,11 +1747,9 @@ button.mc-row:hover {
   }
 }
 
-/* 종류: one label column as wide as the longest kind (Preference never cuts), the bars start together */
 .ms-kinds {
   grid-template-columns: max-content max-content minmax(24px, 1fr) max-content;
 }
-/* the row's 8px insets live on the dot and the count (a subgrid's padding would push them out of their tracks) */
 .ms-kinds .ms-kind {
   display: grid;
   grid-column: 1 / -1;
@@ -1821,13 +1771,11 @@ button.mc-row:hover {
   margin-right: 8px;
 }
 
-/* 변경 wraps onto more lines: its first line stays level with the label */
 .md-tidy .mp dd.md-dots {
   align-content: flex-start;
   padding: 4px 0;
 }
 
-/* another device's project (RemoteMemory.tsx): each piece edited where it is, then forgotten from there */
 .ms-piece.far {
   align-items: flex-start;
 }
@@ -1846,8 +1794,6 @@ button.mc-row:hover {
   margin: 0 0 var(--s-8);
 }
 
-/* ── memory graph, the way Obsidian draws one: a plain ground, soft nodes with no rings, faint
-   links, and on hover the node and its links in the accent while the rest steps back */
 .mg {
   background-image: none;
 }
@@ -1872,7 +1818,6 @@ button.mc-row:hover {
   stroke: none;
   transition: fill 0.15s var(--ease), opacity 0.15s var(--ease);
 }
-/* hubs one soft grey (bigger for more inside), the kinds their colour toned down */
 .mg-node.k-global circle,
 .mg-node.k-space circle,
 .mg-node.k-project circle {
@@ -1899,7 +1844,6 @@ button.mc-row:hover {
   stroke: color-mix(in srgb, var(--ink) 55%, transparent);
   stroke-width: 1;
 }
-/* names: small and quiet, a thin ground behind them instead of a thick outline */
 .mg-node text {
   stroke-width: 2px;
   stroke: color-mix(in srgb, var(--bg) 85%, transparent);
@@ -1909,7 +1853,6 @@ button.mc-row:hover {
 .mg-node.k-project text {
   fill: var(--ink-2);
 }
-/* hovered and picked: the accent, as Obsidian lights the node under the pointer */
 .mg-node:hover > :is(circle, rect),
 .mg-node.sel > :is(circle, rect) {
   fill: var(--accent);

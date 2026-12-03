@@ -1,6 +1,3 @@
-//! What a task changed in its folder: `git status` + numstat + a unified diff
-//! (untracked files shown as new files), for the Changes panel.
-
 use crate::engine::user_path;
 use serde::Serialize;
 use std::{collections::HashMap, path::Path, process::Command};
@@ -25,8 +22,6 @@ pub struct GitChanges {
     patch: String,
 }
 
-/// Put a space's environment (`space_env`: its git identity, GitHub login, ssh
-/// config, CLI shims) on a command Ondra runs for that space. Its PATH goes first.
 pub fn space_env_into(cmd: &mut Command, env: &[(String, String)]) {
     cmd.env("PATH", crate::engine::scoped_path(env, user_path()));
     for (k, v) in env {
@@ -70,8 +65,6 @@ fn untracked_diff(full: &Path, path: &str, budget: usize) -> (String, u64) {
     (out, lines.len() as u64)
 }
 
-/// Changes in `cwd`: against HEAD, or against `base` (a task worktree's start
-/// commit) so the agent's own commits are included too.
 #[cfg(test)]
 pub fn changes(cwd: &str, base: Option<&str>) -> GitChanges {
     panel_changes(cwd, base, false)
@@ -82,7 +75,6 @@ fn commit_oid(cwd: &str, rev: &str) -> Option<String> {
         .map(|s| s.trim().to_owned()).filter(|s| matches!(s.len(), 40 | 64) && s.bytes().all(|c| c.is_ascii_hexdigit()))
 }
 
-/// Remote diffs are produced for the project, not filtered after Git has included its siblings.
 fn panel_diff(cwd: &str, scoped: bool, options: &[&str]) -> Option<String> {
     let mut args = vec!["diff"];
     if scoped { args.extend(["--relative", "--no-ext-diff", "--no-textconv", "--ignore-submodules=all"]); }
@@ -109,7 +101,6 @@ fn panel_changes(cwd: &str, base: Option<&str>, scoped: bool) -> GitChanges {
         status_args.extend(["--ignore-submodules=all", "--", "."]);
     }
 
-    // status: XY path\0 (renames carry the old path as the next field)
     let mut statuses: Vec<(String, String)> = vec![];
     if let Some(raw) = git(cwd, &status_args) {
         let mut fields = raw.split('\0').filter(|s| !s.is_empty());
@@ -137,7 +128,6 @@ fn panel_changes(cwd: &str, base: Option<&str>, scoped: bool) -> GitChanges {
         }
     }
     if let Some(b) = since {
-        // committed + uncommitted changes since the task started
         if let Some(raw) = panel_diff(cwd, scoped, &["--name-status", "-z", b]) {
             let mut fields = raw.split('\0').filter(|s| !s.is_empty());
             while let Some(code) = fields.next() {
@@ -158,7 +148,6 @@ fn panel_changes(cwd: &str, base: Option<&str>, scoped: bool) -> GitChanges {
         for line in raw.lines() {
             let mut parts = line.splitn(3, '\t');
             let (Some(a), Some(d), Some(p)) = (parts.next(), parts.next(), parts.next()) else { continue };
-            // Renames look like "old => new" or "dir/{old => new}"; key by the new path.
             let p = if let (Some(l), Some(r)) = (p.find('{'), p.find('}')) {
                 let inner = &p[l + 1..r];
                 let new = inner.split(" => ").last().unwrap_or(inner);
@@ -219,19 +208,13 @@ pub async fn git_changes(cwd: String, base: Option<String>, scoped: Option<bool>
     })
 }
 
-/// One side of a changed file, for the changes editor: the file at a commit
-/// (`rev`), or as it is on disk now (`rev` None). Paths are from the repo top,
-/// as `git diff` prints them.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FileAt {
-    /// None when binary or missing at that side.
     text: Option<String>,
     size: u64,
     binary: bool,
-    /// not there at that side (an added file's old side, a deleted file's new one)
     missing: bool,
-    /// longer than FILE_CAP: only the start is in `text`
     cut: bool,
 }
 
@@ -288,13 +271,11 @@ pub async fn git_file_at(cwd: String, rev: Option<String>, path: String, scoped:
         .unwrap_or(FileAt { text: None, size: 0, binary: false, missing: true, cut: false })
 }
 
-/// What `from`..`to` changed, in the same shape as `changes` (commits only, nothing on disk).
 fn changes_between(cwd: &str, from: &str, to: &str, scoped: bool) -> GitChanges {
     let branch = None;
     let mut files = vec![];
     let mut counts: HashMap<String, (u64, u64)> = HashMap::new();
     if let Some(raw) = panel_diff(cwd, scoped, &["--numstat", "-z", from, to]) {
-        // "a\td\tpath\0", or "a\td\t\0old\0new\0" for a rename
         let mut fields = raw.split('\0');
         while let Some(head) = fields.next() {
             let mut parts = head.splitn(3, '\t');
@@ -330,9 +311,6 @@ fn changes_between(cwd: &str, from: &str, to: &str, scoped: bool) -> GitChanges 
     GitChanges { is_repo: true, branch, files, patch }
 }
 
-/// A merged job's work, after its worktree is gone: the merge `into` made of
-/// `branch` (from the reflog: the commit before it and the one it made), or, while
-/// the branch is still there (a pull request kept it), `base`..`branch`.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Merged {
@@ -372,7 +350,6 @@ pub async fn git_merged(repo: String, branch: String, into: Option<String>, base
 
 #[cfg(test)]
 mod tests {
-    /// `cargo test -- --ignored --nocapture git_` against a real repo on this machine.
     #[test]
     #[ignore]
     fn git_real_repo() {
@@ -494,19 +471,16 @@ mod tests {
         sh(&home, &["checkout", "-q", "main"]);
         assert_eq!(super::sync_home(&home, &[]).unwrap().state, "current");
 
-        // on main: it moves up
         merged_on_github("b.txt");
         merged_on_github("c.txt");
         let s = super::sync_home(&home, &[]).unwrap();
         assert_eq!((s.state.as_str(), s.note.as_str()), ("updated", "2"));
         assert!(root.join("home/c.txt").exists());
 
-        // a change the user is making elsewhere: it moves up, their change stays
         std::fs::write(root.join("home/a.txt"), "mine").unwrap();
         merged_on_github("d.txt");
         assert_eq!(super::sync_home(&home, &[]).unwrap().state, "updated");
         assert_eq!(std::fs::read_to_string(root.join("home/a.txt")).unwrap(), "mine");
-        // …and one in the way: left as it is
         commit("other", "a.txt", "theirs");
         sh(&p("other"), &["push", "-q", "origin", "HEAD:main"]);
         assert_eq!(super::sync_home(&home, &[]).unwrap().note, "uncommitted changes in the way");
@@ -514,7 +488,6 @@ mod tests {
         sh(&home, &["checkout", "-q", "--", "a.txt"]);
         sh(&home, &["merge", "-q", "--ff-only", "origin/main"]);
 
-        // another branch checked out: main moves up, the working tree doesn't
         sh(&home, &["checkout", "-q", "-b", "feature"]);
         merged_on_github("e.txt");
         let s = super::sync_home(&home, &[]).unwrap();
@@ -522,7 +495,6 @@ mod tests {
         assert!(!root.join("home/e.txt").exists());
         assert_eq!(super::git(&home, &["rev-parse", "main"]), super::git(&home, &["rev-parse", "origin/main"]));
 
-        // their main has a commit of its own: no merge commit made
         sh(&home, &["checkout", "-q", "main"]);
         commit("home", "mine.txt", "mine");
         merged_on_github("f.txt");
@@ -531,8 +503,6 @@ mod tests {
     }
 }
 
-/// Run a command in `cwd` with the space's environment and return stdout, or the
-/// last lines of stderr as the error.
 fn run(cwd: &str, cmd: &str, args: &[&str], env: &[(String, String)]) -> Result<String, String> {
     let mut c = crate::engine::background_command(cmd);
     c.args(args).current_dir(cwd).env("GIT_TERMINAL_PROMPT", "0");
@@ -547,10 +517,6 @@ fn run(cwd: &str, cmd: &str, args: &[&str], env: &[(String, String)]) -> Result<
     }
 }
 
-// Commit, push and PR run as the job's space: its git name and email, its
-// GitHub login, its ssh keys (`env` = that space's `space_env`).
-
-/// Commit everything in the folder with a message. Returns the short hash.
 #[tauri::command]
 pub async fn git_commit(cwd: String, message: String, env: Option<Vec<(String, String)>>) -> Result<String, String> {
     let env = env.unwrap_or_default();
@@ -559,7 +525,6 @@ pub async fn git_commit(cwd: String, message: String, env: Option<Vec<(String, S
     run(&cwd, "git", &["rev-parse", "--short", "HEAD"], &env)
 }
 
-/// Push the current branch to origin (sets upstream the first time).
 #[tauri::command]
 pub async fn git_push(cwd: String, env: Option<Vec<(String, String)>>) -> Result<String, String> {
     let env = env.unwrap_or_default();
@@ -568,7 +533,6 @@ pub async fn git_push(cwd: String, env: Option<Vec<(String, String)>>) -> Result
     Ok(branch)
 }
 
-/// Open a pull request for the current branch with the GitHub CLI. Returns its URL.
 #[tauri::command]
 pub async fn git_pr(cwd: String, title: String, body: String, env: Option<Vec<(String, String)>>) -> Result<String, String> {
     let _ = git_push(cwd.clone(), env.clone()).await?;
@@ -576,28 +540,19 @@ pub async fn git_pr(cwd: String, title: String, body: String, env: Option<Vec<(S
         .map(|out| out.lines().last().unwrap_or("").to_string())
 }
 
-/// The folder's `origin` is on GitHub: its work lands through PRs, and Ondra keeps the folder
-/// itself as GitHub has it instead of merging into it.
 #[tauri::command]
 pub async fn git_on_github(cwd: String) -> bool {
     git(&cwd, &["remote", "get-url", "origin"]).is_some_and(|u| u.contains("github.com"))
 }
 
-/// What `sync_home` did with the user's own folder.
 #[derive(Serialize, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Synced {
-    /// "updated" (moved to origin's latest), "current" (already there) or "skipped"
     pub state: String,
     pub branch: String,
-    /// updated: the commits it moved past; skipped: why
     pub note: String,
 }
 
-/// After a job's PR is merged: the user's local default branch (main) becomes origin's latest,
-/// always as a fast-forward, so nothing of theirs is lost or mixed. Checked out: merged
-/// fast-forward in place (git itself refuses when an uncommitted change is in the way). Another
-/// branch checked out: only the `main` ref moves, the working tree stays as it is.
 pub fn sync_home(cwd: &str, env: &[(String, String)]) -> Result<Synced, String> {
     let branch = run(cwd, "git", &["rev-parse", "--abbrev-ref", "HEAD"], env)?;
     let main = run(cwd, "git", &["symbolic-ref", "--short", "refs/remotes/origin/HEAD"], env)
@@ -612,16 +567,13 @@ pub fn sync_home(cwd: &str, env: &[(String, String)]) -> Result<Synced, String> 
         run(cwd, "git", &["fetch", "-q", "origin", &main], env)?;
         let target = format!("origin/{main}");
         if run(cwd, "git", &["merge", "--ff-only", "-q", &target], env).is_err() {
-            // behind origin and still refused: an uncommitted change is in the way
             let behind = run(cwd, "git", &["merge-base", "--is-ancestor", "HEAD", &target], env).is_ok();
             return skip(if behind { "uncommitted changes in the way".into() } else { "local commits not on origin".into() });
         }
     } else if before.is_empty() {
-        // no local main yet: nothing to keep up to date
         run(cwd, "git", &["fetch", "-q", "origin", &main], env)?;
         return Ok(Synced { state: "current".into(), branch: main, note: String::new() });
     } else if run(cwd, "git", &["fetch", "-q", "origin", &format!("{main}:{main}")], env).is_err() {
-        // a non-fast-forward is refused: their main has commits of its own
         return skip("local commits not on origin".into());
     }
     let after = run(cwd, "git", &["rev-parse", &local], env)?;
@@ -637,9 +589,6 @@ pub async fn git_sync_home(cwd: String, env: Option<Vec<(String, String)>>) -> R
     tauri::async_runtime::spawn_blocking(move || sync_home(&cwd, &env.unwrap_or_default())).await.map_err(|e| e.to_string())?
 }
 
-/// A pull request as the job's space sees it, for watching: its state, checks,
-/// comments and reviews (`pr`), its line comments (`lines`) and who this space
-/// is on GitHub (`me`). One JSON object; the app works out what is new.
 #[tauri::command]
 pub async fn gh_pr_state(url: String, env: Option<Vec<(String, String)>>) -> Result<String, String> {
     tauri::async_runtime::spawn_blocking(move || pr_json(&url, &env.unwrap_or_default(), "state,mergeable,headRefOid,statusCheckRollup,comments,reviews", false))
@@ -647,8 +596,6 @@ pub async fn gh_pr_state(url: String, env: Option<Vec<(String, String)>>) -> Res
         .map_err(|e| e.to_string())?
 }
 
-/// Everything the PR view shows: the watch fields plus title, branches, files
-/// and the diff (`diff`, cut at PR_DIFF_MAX bytes; `cut` says it was).
 #[tauri::command]
 pub async fn gh_pr_view(url: String, env: Option<Vec<(String, String)>>) -> Result<String, String> {
     tauri::async_runtime::spawn_blocking(move || {
@@ -663,8 +610,6 @@ pub async fn gh_pr_view(url: String, env: Option<Vec<(String, String)>>) -> Resu
     .map_err(|e| e.to_string())?
 }
 
-/// Issues of the repo the folder belongs to (gh finds it from the git remote),
-/// with a GitHub search such as `is:open assignee:@me`. A JSON array.
 #[tauri::command]
 pub async fn gh_issues(cwd: String, search: String, env: Option<Vec<(String, String)>>) -> Result<String, String> {
     tauri::async_runtime::spawn_blocking(move || {
@@ -680,7 +625,6 @@ pub async fn gh_issues(cwd: String, search: String, env: Option<Vec<(String, Str
     .map_err(|e| e.to_string())?
 }
 
-/// One issue with its body and comments, for reading it and handing it to a job.
 #[tauri::command]
 pub async fn gh_issue(cwd: String, number: u64, env: Option<Vec<(String, String)>>) -> Result<String, String> {
     tauri::async_runtime::spawn_blocking(move || {
@@ -695,10 +639,6 @@ pub async fn gh_issue(cwd: String, number: u64, env: Option<Vec<(String, String)
     .map_err(|e| e.to_string())?
 }
 
-/// What a routine watches on the folder's GitHub repo (raw JSON for routineEvents.ts): `issue` and `pr`
-/// (open ones, newest first), `review` (PRs asking me to review), `comment` (my open PRs with their
-/// comments and reviews, each PR tagged with my login as `me`), `ci` (finished runs on the default
-/// branch), `release`. `search` narrows issue/pr/review with GitHub search words.
 #[tauri::command]
 pub async fn gh_watch(cwd: String, event: String, search: Option<String>, env: Option<Vec<(String, String)>>) -> Result<String, String> {
     tauri::async_runtime::spawn_blocking(move || {
@@ -734,8 +674,6 @@ pub async fn gh_watch(cwd: String, event: String, search: Option<String>, env: O
     .map_err(|e| e.to_string())?
 }
 
-/// Where a CI lookup runs: the repo the command named (`owner/name`), else the
-/// job's folder, whose git remote tells gh the repo.
 fn ci_place(cwd: &str, repo: &Option<String>) -> Result<(String, Vec<String>), String> {
     match repo.as_deref().map(str::trim).filter(|r| !r.is_empty()) {
         Some(r) if r.split('/').count() == 2 && r.chars().all(|c| c.is_ascii_alphanumeric() || "/._-".contains(c)) => {
@@ -747,7 +685,6 @@ fn ci_place(cwd: &str, repo: &Option<String>) -> Result<(String, Vec<String>), S
     }
 }
 
-/// One Actions run (`gh run view <id> --json <fields>`), for showing a wait on CI as progress.
 #[tauri::command]
 pub async fn gh_run_view(cwd: String, run: String, repo: Option<String>, fields: String, env: Option<Vec<(String, String)>>) -> Result<String, String> {
     if run.is_empty() || !run.chars().all(|c| c.is_ascii_digit()) {
@@ -766,7 +703,6 @@ pub async fn gh_run_view(cwd: String, run: String, repo: Option<String>, fields:
     .map_err(|e| e.to_string())?
 }
 
-/// The latest successful runs of a workflow (ids only), to learn how long its jobs usually take.
 #[tauri::command]
 pub async fn gh_run_list(cwd: String, workflow: String, repo: Option<String>, env: Option<Vec<(String, String)>>) -> Result<String, String> {
     tauri::async_runtime::spawn_blocking(move || {
@@ -779,15 +715,12 @@ pub async fn gh_run_list(cwd: String, workflow: String, repo: Option<String>, en
     .map_err(|e| e.to_string())?
 }
 
-/// A PR's checks (`statusCheckRollup`), whose links name the runs it waits on.
-/// An empty `pr` is the folder's branch, as `gh pr checks` with no PR means.
 #[tauri::command]
 pub async fn gh_pr_checks(cwd: String, pr: String, repo: Option<String>, env: Option<Vec<(String, String)>>) -> Result<String, String> {
     if pr.starts_with('-') {
         return Err(format!("not a PR: {pr}"));
     }
     tauri::async_runtime::spawn_blocking(move || {
-        // no PR named: only the folder knows which branch it is on
         let (dir, place) = ci_place(&cwd, if pr.is_empty() { &None } else { &repo })?;
         let mut args: Vec<&str> = vec!["pr", "view"];
         if !pr.is_empty() {

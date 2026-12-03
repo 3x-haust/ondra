@@ -1,10 +1,3 @@
-//! The Android SDK for a computer that has none (no Android Studio). adb comes in by itself the
-//! first time the device hub or the `device` tool needs it (a few MB); the emulator and a system
-//! image (about a gigabyte and a half) come in once the user agrees to the license. Both straight
-//! from Google's repository, the XML sdkmanager reads, so no Java is needed. They live in
-//! `<data dir>/android/sdk`, never in the app bundle. An SDK the user installed comes first
-//! (`super::sdk`); this one is used only for what that one lacks, and then whole, never mixed.
-
 use serde::Serialize;
 use std::{
     collections::HashMap,
@@ -16,11 +9,9 @@ use std::{
 use tauri::{AppHandle, Emitter};
 
 const REPO: &str = "https://dl.google.com/android/repository/repository2-3.xml";
-/// AOSP images: the smallest (no Google Play services)
 const IMAGES: &str = "https://dl.google.com/android/repository/sys-img/android/sys-img2-3.xml";
 const BASE: &str = "https://dl.google.com/android/repository/";
 const IMAGES_BASE: &str = "https://dl.google.com/android/repository/sys-img/android/";
-/// The AVD made for the downloaded image
 pub const AVD: &str = "Pixel";
 
 static DATA: OnceLock<PathBuf> = OnceLock::new();
@@ -31,25 +22,18 @@ pub fn init(app: &AppHandle) {
     let _ = APP.set(app.clone());
 }
 
-/// The app's data folder, under which Ondra's SDK lives.
 pub fn set_data(dir: PathBuf) {
     let _ = DATA.set(dir);
 }
 
-/// Where Ondra keeps its own Android SDK (None before the app set it up, as in tests).
 pub fn managed() -> Option<PathBuf> {
     DATA.get().map(|d| d.join("android").join("sdk"))
 }
 
-/// While Ondra's own SDK is in use: the agent-device state folder that goes with it. Each such
-/// folder runs its own agent-device daemon, and a daemon finds adb only through the environment
-/// it started with, so one started before this SDK came in would never find it.
 pub fn agent_device_state() -> Option<PathBuf> {
     let ours = managed()?;
     (super::sdk() == ours).then(|| ours.with_file_name("agent-device"))
 }
-
-// ───────────── Google's repository ─────────────
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Archive {
@@ -60,32 +44,26 @@ pub struct Archive {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Package {
-    /// "platform-tools", "emulator", "system-images;android-36;default;x86_64"
     pub path: String,
     pub license: String,
     pub archive: Archive,
 }
 
-/// This computer in the repository's words: host-os and host-arch.
 pub fn host() -> (&'static str, &'static str) {
     let os = if cfg!(target_os = "macos") { "macosx" } else if cfg!(windows) { "windows" } else { "linux" };
     let arch = if cfg!(target_arch = "aarch64") { "aarch64" } else { "x64" };
     (os, arch)
 }
 
-/// The system image ABI this computer runs fast.
 pub fn abi() -> &'static str {
     if cfg!(target_arch = "aarch64") { "arm64-v8a" } else { "x86_64" }
 }
 
-/// The stable (channel-0) packages of one repository XML with an archive for this host,
-/// and the license texts it carries.
 pub fn parse(xml: &str, base: &str, os: &str, arch: &str) -> (Vec<Package>, HashMap<String, String>) {
     use quick_xml::{events::Event, Reader};
     let mut r = Reader::from_str(xml);
     let mut stack: Vec<String> = Vec::new();
     let (mut packages, mut licenses) = (Vec::new(), HashMap::new());
-    // the package being read: path, channel, license, archives (os, arch, url, size, sha1)
     let mut path = String::new();
     let (mut channel, mut license) = (String::new(), String::new());
     let mut archives: Vec<(String, String, Archive)> = Vec::new();
@@ -170,7 +148,6 @@ pub fn parse(xml: &str, base: &str, os: &str, arch: &str) -> (Vec<Package>, Hash
     (packages, licenses)
 }
 
-/// The newest stable AOSP image for `abi` ("system-images;android-36;default;x86_64").
 pub fn newest_image<'a>(images: &'a [Package], abi: &str) -> Option<&'a Package> {
     let api = |p: &Package| -> Option<u32> {
         let mut parts = p.path.split(';');
@@ -181,7 +158,6 @@ pub fn newest_image<'a>(images: &'a [Package], abi: &str) -> Option<&'a Package>
     images.iter().filter_map(|p| api(p).map(|a| (a, p))).max_by_key(|(a, _)| *a).map(|(_, p)| p)
 }
 
-/// What the emulator needs from the repository: the emulator and an image, with their licenses.
 #[derive(Clone, Debug)]
 pub struct Plan {
     pub tools: Option<Package>,
@@ -220,9 +196,6 @@ async fn plan() -> Result<Plan, String> {
     Ok(p)
 }
 
-// ───────────── getting a package in place ─────────────
-
-/// Where a package goes in the SDK: `;` in its path is a folder level.
 pub fn place(sdk: &Path, package: &str) -> PathBuf {
     package.split(';').fold(sdk.to_path_buf(), |p, part| p.join(part))
 }
@@ -242,15 +215,12 @@ fn sha1_file(path: &Path) -> Result<String, String> {
     Ok(h.finalize().iter().map(|b| format!("{b:02x}")).collect())
 }
 
-/// Unpack a repository zip into `dest`, without its one top folder (`platform-tools/`,
-/// `emulator/`, `x86_64/`), keeping what may run and the links between files.
 pub fn unzip(archive: &Path, dest: &Path) -> Result<(), String> {
     let file = std::fs::File::open(archive).map_err(|e| e.to_string())?;
     let mut zip = zip::ZipArchive::new(file).map_err(|e| e.to_string())?;
     std::fs::create_dir_all(dest).map_err(|e| e.to_string())?;
     for i in 0..zip.len() {
         let mut entry = zip.by_index(i).map_err(|e| e.to_string())?;
-        // enclosed_name refuses `..` and absolute paths
         let Some(name) = entry.enclosed_name() else { continue };
         let inner: PathBuf = name.components().skip(1).collect();
         if inner.as_os_str().is_empty() {
@@ -269,7 +239,6 @@ pub fn unzip(archive: &Path, dest: &Path) -> Result<(), String> {
         if mode.is_some_and(|m| m & 0o170000 == 0o120000) {
             let mut target = String::new();
             entry.read_to_string(&mut target).map_err(|e| e.to_string())?;
-            // a link may only point inside the package
             let at = out.parent().unwrap_or(dest).join(&target);
             if Path::new(&target).is_absolute() || !normalized(&at).starts_with(dest) {
                 continue;
@@ -291,7 +260,6 @@ pub fn unzip(archive: &Path, dest: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// `a/b/../c` → `a/c`, without touching the disk.
 fn normalized(p: &Path) -> PathBuf {
     let mut out = PathBuf::new();
     for c in p.components() {
@@ -306,8 +274,6 @@ fn normalized(p: &Path) -> PathBuf {
     out
 }
 
-/// One package into `<sdk>/<its place>`: downloaded (carried on when cut), checked, unpacked
-/// next to the place and moved in with one rename.
 async fn install(sdk: &Path, p: &Package, progress: &(dyn Fn(u64) + Sync)) -> Result<(), String> {
     let downloads = sdk.parent().ok_or("no parent")?.join("downloads");
     let file = p.archive.url.rsplit('/').next().unwrap_or("package.zip");
@@ -343,10 +309,6 @@ async fn install(sdk: &Path, p: &Package, progress: &(dyn Fn(u64) + Sync)) -> Re
     Ok(())
 }
 
-// ───────────── the AVD, without avdmanager ─────────────
-
-/// An AVD for a downloaded image: `<avd home>/<name>.ini` and `<name>.avd/config.ini`, the files
-/// avdmanager would write for a Pixel-sized phone.
 pub fn make_avd(home: &Path, name: &str, image: &str, abi: &str) -> Result<(), String> {
     let mut parts = image.split(';').skip(1);
     let target = parts.next().ok_or("bad image")?.to_string();
@@ -381,10 +343,6 @@ pub fn make_avd(home: &Path, name: &str, image: &str, abi: &str) -> Result<(), S
     std::fs::write(home.join(format!("{name}.ini")), ini).map_err(|e| e.to_string())
 }
 
-// ───────────── hardware acceleration ─────────────
-
-/// Why an emulator can't run fast here, when it can't: "windows" (Windows Hypervisor Platform
-/// is off) or "kvm" (no usable /dev/kvm). Ondra can't switch either on; the user can.
 pub fn accel_missing(sdk: &Path) -> Option<&'static str> {
     if cfg!(target_os = "macos") {
         return None;
@@ -416,28 +374,19 @@ pub fn accel_missing(sdk: &Path) -> Option<&'static str> {
     }
 }
 
-// ───────────── what the app and jobs see ─────────────
-
 #[derive(Serialize, Clone, Default, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct Status {
-    /// the SDK in use (the user's, else Ondra's)
     pub sdk: String,
     pub adb: bool,
     pub emulator: bool,
-    /// an AVD to boot exists
     pub avd: bool,
-    /// "adb" | "emulator" while that comes in
     pub busy: Option<String>,
     pub percent: i32,
     pub error: Option<String>,
-    /// bytes the emulator and its image download (0: unknown, or nothing for this computer)
     pub size: u64,
-    /// the license texts to agree to before the emulator comes in
     pub license: Option<String>,
-    /// "windows" | "kvm" when the emulator can't run fast here (see accel_missing)
     pub accel: Option<String>,
-    /// AGENT_DEVICE_STATE_DIR for this SDK (see agent_device_state)
     pub state_dir: Option<String>,
 }
 
@@ -453,8 +402,6 @@ fn has(sdk: &Path, rel: &str) -> bool {
     sdk.join(format!("{rel}{}", std::env::consts::EXE_SUFFIX)).is_file()
 }
 
-/// Where things stand; with `full`, also the download size, license and acceleration (these ask
-/// the repository and the system, so the device hub reads them only once nothing runs).
 pub async fn status(full: bool) -> Status {
     let sdk = super::sdk();
     let mut s = Status {
@@ -502,8 +449,6 @@ fn set_work(busy: Option<&str>, percent: i32, error: Option<String>) {
     emit();
 }
 
-/// Bring in adb ("adb", no question asked) or the emulator with its image and an AVD
-/// ("emulator", once the user agreed), in the background. Nothing when it's there or coming.
 pub fn get(what: &str) {
     let what = if what == "emulator" { "emulator" } else { "adb" };
     {
@@ -522,9 +467,6 @@ pub fn get(what: &str) {
     });
 }
 
-/// What has to come in for `what` while `current` is the SDK in use. The emulator comes only
-/// into Ondra's own SDK, and only when the SDK in use has none (the user's emulator is theirs to
-/// set up), together with its own adb and an image: Ondra's SDK is then used whole.
 fn needed(p: &Plan, what: &str, current: &Path) -> Result<Vec<Package>, String> {
     let sdk = managed().ok_or("no data folder")?;
     let mut list = Vec::new();
@@ -573,7 +515,6 @@ async fn fetch_all(what: &str) -> Result<(), String> {
         before += pkg.archive.size;
     }
     if what == "emulator" {
-        // an SDK root the emulator accepts has a platforms folder, even an empty one
         let _ = std::fs::create_dir_all(sdk.join("platforms"));
         let image = p.image.ok_or("no system image for this computer")?;
         let home = super::avd_home();
@@ -589,13 +530,11 @@ pub async fn android_sdk_status(full: Option<bool>) -> Status {
     status(full.unwrap_or(false)).await
 }
 
-/// `what`: "adb" or "emulator" (only after the user agreed to the license and size).
 #[tauri::command]
 pub fn android_sdk_get(what: String) {
     get(&what);
 }
 
-/// Wait until nothing comes in any more (tests and the probe; jobs ask the status instead).
 #[allow(dead_code)]
 pub fn wait_idle(limit: Duration) -> bool {
     let t = std::time::Instant::now();
@@ -639,7 +578,6 @@ mod tests {
         assert_eq!(p[1].path, "emulator");
         assert_eq!(p[1].archive, Archive { url: "https://x/emu-win.zip".into(), size: 40, sha1: "e".repeat(40) });
         assert_eq!(lic["android-sdk-license"], "Terms \"here\"");
-        // no emulator built for Linux on ARM: only platform-tools
         let (p, _) = parse(REPO_XML, "https://x/", "linux", "aarch64");
         assert_eq!(p.iter().map(|x| x.path.as_str()).collect::<Vec<_>>(), ["platform-tools"]);
     }

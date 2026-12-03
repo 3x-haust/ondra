@@ -1,7 +1,3 @@
-// Memory is checked, not trusted: what the 교차 검토 lenses found about the
-// memory the job was given. Confirmed → stamped; contradicted with evidence →
-// an agent-made piece is retired, the user's own piece goes to 확인 필요 (never
-// changed for them); a contradiction without a quote is dropped.
 import { fsRead } from "../lib/native";
 import { homeDir, setState, state } from "../state/store";
 import type { MemoryCheck, Task } from "../state/types";
@@ -12,7 +8,6 @@ import { expand } from "./rpc";
 const STATUS: Record<string, MemoryCheck["status"]> = { confirmed: "confirmed", contradicted: "contradicted", unchecked: "unchecked", "not checked": "unchecked", not_checked: "unchecked" };
 const str = (v: unknown, n: number) => (typeof v === "string" && v.trim() ? v.trim().slice(0, n) : undefined);
 
-/** The items of a lens's {"type":"memory-check"} block, cleaned. */
 export function readMemoryCheck(raw: unknown): MemoryCheck[] {
   if (!Array.isArray(raw)) return [];
   const out: MemoryCheck[] = [];
@@ -25,7 +20,6 @@ export function readMemoryCheck(raw: unknown): MemoryCheck[] {
   return out;
 }
 
-/** the pieces a lens was shown with their [id]: the job's recalled ones and the always-on rules */
 function given(job: Task, group: Task[]): Set<string> {
   const ids = new Set<string>();
   for (const k of group) for (const l of k.memorySnapshot ?? []) for (const m of l.matchAll(/\[([^\]\s]+)\]/g)) ids.add(m[1]);
@@ -36,10 +30,6 @@ function given(job: Task, group: Task[]): Set<string> {
 const flat = (s: string) => s.replace(/\s+/g, " ").trim();
 const LOC = /([\w@.~/-]+\.[A-Za-z0-9]+):(\d+)/;
 
-/**
- * A contradiction holds only with a location and a quote from it ("src/a.ts:12
- * `const retries = 5`"); when that file can be read, the quote must be in it.
- */
 export async function grounded(evidence: string | undefined, cwd: string): Promise<boolean> {
   if (!evidence) return false;
   const loc = LOC.exec(evidence);
@@ -52,11 +42,6 @@ export async function grounded(evidence: string | undefined, cwd: string): Promi
   return quotes.some((q) => flat(text).includes(flat(q)));
 }
 
-/**
- * Apply both lenses' memory checks at once. A piece the lenses judged
- * differently is left alone and listed as a disagreement. Returns the lines for
- * the combined message.
- */
 export async function settleMemory(job: Task, group: Task[]): Promise<{ lines: string[]; split: string[] }> {
   const shown = given(job, group);
   const many = new Set(group.map((k) => k.model ?? "")).size > 1;
@@ -91,7 +76,6 @@ export async function settleMemory(job: Task, group: Task[]): Promise<{ lines: s
         retireMemory(id, undefined, `교차 검토에서 코드와 달라서 내렸어요 · ${c.evidence}`.slice(0, 300));
         n.retired++;
       } else if (c.now) {
-        // the user's own piece is never changed and nothing is asked: it stays as they wrote it
         n.kept++;
       } else dropped++;
       continue;

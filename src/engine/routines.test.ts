@@ -12,16 +12,13 @@ import { agentOf, archiveTask, lineDown, markLimited } from "./tasks";
 import { refreshLimits } from "../state/limits";
 import { markDead } from "./rpc";
 
-// local wall times: the tests run in whatever zone the machine has
 const at = (y: number, mo: number, d: number, h = 0, mi = 0) => new Date(y, mo - 1, d, h, mi).getTime();
 
 describe("when a routine runs", () => {
   it("finds the next daily time, on chosen weekdays only", () => {
-    // Thu 2026-11-12 10:00
     const thu = at(2026, 11, 12, 10);
     expect(nextRun({ kind: "daily", time: "09:00" }, thu)).toBe(at(2026, 11, 13, 9));
     expect(nextRun({ kind: "daily", time: "18:30" }, thu)).toBe(at(2026, 11, 12, 18, 30));
-    // weekdays: Friday, then Monday after the weekend
     expect(nextRun({ kind: "daily", time: "09:00", days: [1, 2, 3, 4, 5] }, at(2026, 11, 13, 9))).toBe(at(2026, 11, 16, 9));
     expect(nextRun({ kind: "daily", time: "bad" }, thu)).toBeUndefined();
   });
@@ -117,7 +114,6 @@ describe("routine runs", () => {
     const first = runRoutine(r.id, { manual: true })!;
     setState("tasks", (x) => x.id === first, { status: "done" });
     const second = runRoutine(r.id)!;
-    // a finished job carries on in a job on its line (relay)
     expect(taskById(second)!.follows).toBe(first);
     expect(taskById(second)!.routine).toBe(r.id);
   });
@@ -153,7 +149,6 @@ describe("routine runs", () => {
     saveRoutine(r.id, { nextAt: 0 });
     await tickRoutines(Date.now());
     expect(routineById(r.id)!.runs).toBe(1);
-    // turned back on, it runs again
     saveRoutine(r.id, { enabled: true });
     saveRoutine(r.id, { nextAt: 0 });
     await tickRoutines(Date.now());
@@ -190,7 +185,6 @@ describe("routine runs", () => {
   it("a run that said NOTHING in its last message, with a plain done summary, is put away too", () => {
     const r = make();
     const id = runRoutine(r.id, { manual: true })!;
-    // what a run writes: the marker in its last message, the done block's summary in its own words
     setState("tasks", (x) => x.id === id, {
       status: "done",
       summary: "꺼진 루틴이라 아무것도 안 했어요",
@@ -235,7 +229,6 @@ describe("routine runs", () => {
     const at = Date.now() + 10 * 60_000;
     await tickRoutines(at);
     await tickRoutines(at + 30_000);
-    // the next minute's tick, even one that fires a little early
     await tickRoutines(at + 58_000);
     expect(spy).toHaveBeenCalledTimes(2);
   });
@@ -284,7 +277,6 @@ describe("routine runs", () => {
     saveRoutine(timed.id, { nextAt: Date.now() - 60_000 });
     const watch = vi.spyOn(native, "ghWatch").mockResolvedValue("[]");
     vi.spyOn(native, "spaceEnv").mockResolvedValue([]);
-    // the provider refused it, and says its 5-hour window is used up until 2 hours from now
     const resets = Date.now() + 2 * 3_600_000;
     const windows = vi.spyOn(native, "accountLimits").mockResolvedValue([{ provider: "anthropic", window: 300, used: 100, resetsAt: resets }]);
     await refreshLimits("lim", true);
@@ -294,10 +286,8 @@ describe("routine runs", () => {
     expect(routineById(timed.id)!.runs).toBe(0);
     expect(watch).not.toHaveBeenCalled();
     expect(routineLine(routineById(timed.id)!)).toBe(`사용 한도 · ${dayTime(resets)}에 다시 돌아요`);
-    // started by hand, it still runs
     expect(runRoutine(event.id, { manual: true })).toBeDefined();
 
-    // the window started over
     windows.mockResolvedValue([{ provider: "anthropic", window: 300, used: 2, resetsAt: Date.now() + 5 * 3_600_000 }]);
     await refreshLimits("lim", true);
     markLimited("lim", 0);
@@ -349,7 +339,6 @@ describe("alarms", () => {
     expect(state.tasks).toHaveLength(0);
     const daily = await applyRoutes("home", [{ kind: "alarm", text: "퇴근하세요", when: { kind: "daily", time: "18:00" } }], "매일 6시에 퇴근하라고 알려줘");
     expect(routineById((daily[0] as { routineId: string }).routineId)!.when).toEqual({ kind: "daily", time: "18:00" });
-    // no time it can use (or a GitHub event): main asks instead
     const bad = await applyRoutes("home", [{ kind: "alarm", text: "x", when: { kind: "event", event: "issue" } }], "이슈 오면 알려줘");
     expect(bad[0].kind).toBe("answer");
     expect(CAPTAIN_SYSTEM).toContain('"alarm"');
@@ -403,7 +392,6 @@ describe("alarms", () => {
     expect(rang()[0].r.late).toBe(true);
     expect(notified.mock.calls[0][1]).toContain("늦게 울렸어요");
     expect(routineById(r.id)!.nextAt!).toBeGreaterThan(Date.now());
-    // a minute or two behind (the minute tick) is not late
     const soon = alarm();
     await tickRoutines(soon.nextAt! + ALARM_LATE - 1_000);
     expect(rang()[1].r.late).toBeUndefined();
@@ -431,13 +419,11 @@ describe("alarms", () => {
     expect(rang()).toHaveLength(2);
     expect(rang()[1].r.due).toBe(t0 + SNOOZE_MIN * 60_000);
     expect(routineById(r.id)).toMatchObject({ nextAt: next, snoozeAt: undefined });
-    // a once alarm that rang can be snoozed too
     const once = alarm();
     await tickRoutines(once.nextAt!);
     snoozeAlarm(once.id, once.nextAt!);
     await tickRoutines(once.nextAt! + SNOOZE_MIN * 60_000);
     expect(rang().filter((x) => x.r.routineId === once.id)).toHaveLength(2);
-    // off: no snooze either
     snoozeAlarm(r.id, t0);
     saveRoutine(r.id, { enabled: false });
     await tickRoutines(t0 + SNOOZE_MIN * 60_000);
@@ -473,10 +459,8 @@ describe("the Discord agent's routines", () => {
     const out = await applyRoutes("home~@agent", [{ kind: "routine", title: "아침 정리", task: "어제 머지된 PR 요약", when: { kind: "daily", time: "09:00", days: [1, 2, 3, 4, 5] }, project: "app" }], "평일 9시마다 PR 정리해서 알려줘");
     const r = routineById((out[0] as { routineId: string }).routineId)!;
     expect(r).toMatchObject({ draft: false, enabled: true, agent: { channel: "c9" } });
-    // its run is the agent's work, and reports to that channel
     const id = runRoutine(r.id, { manual: true })!;
     expect(taskById(id)!.agent).toEqual({ channel: "c9" });
-    // one main offers is a card in its chat; on Discord, even an offer is on (there's no card there)
     const mine = await applyRoutes("home", [{ kind: "routine", draft: true, title: "아침 정리", task: "요약", when: { kind: "daily", time: "09:00" } }], "매일 9시에 요약해줘");
     expect(routineById((mine[0] as { routineId: string }).routineId)).toMatchObject({ draft: true });
     expect(routineById((mine[0] as { routineId: string }).routineId)!.agent).toBeUndefined();
@@ -490,7 +474,6 @@ describe("the Discord agent's routines", () => {
     expect(endChat(taskById(id)!)).toEqual({ project: "@agent" });
     setState("tasks", (t) => t.id === id, { summary: NOTHING } as never);
     expect(endChat(taskById(id)!)).toBeUndefined();
-    // the user's own routine run still reports to no chat (its notice is the app's)
     const own = routineById(addRoutine({ space: "home", title: "내 것", prompt: "x", when: { kind: "every", minutes: 60 }, mode: "fresh", quiet: false }))!;
     const ownId = runRoutine(own.id, { manual: true })!;
     setState("tasks", (t) => t.id === ownId, { status: "done", summary: "했어요" } as never);

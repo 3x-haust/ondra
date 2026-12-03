@@ -1,6 +1,5 @@
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
-// that device's files, and the copies made here
 const there = new Map<string, { text: string; modified: number }>();
 const here = new Map<string, string>();
 let winCache = false;
@@ -101,7 +100,6 @@ describe("a page of another device", () => {
         "Users/other/proj/shared/pic.png",
       ].sort(),
     );
-    // asked there in that device's terms
     expect(vi.mocked(askHost).mock.calls.every((c) => String((c[2] as unknown[])[0]).startsWith("/Users/other") || typeof (c[2] as unknown[])[0] !== "string")).toBe(true);
   });
 

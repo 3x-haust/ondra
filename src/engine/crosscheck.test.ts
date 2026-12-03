@@ -26,10 +26,6 @@ const REVIEW = block({ type: "subagent", review: true, title: "교차 검토", t
 const SNAPSHOT = ["- [m_ok] 토큰은 src/auth.ts에서 갱신해요 (사실 · 11/1)", "- [m_agent] 재시도는 3번이에요 (사실 · 11/1)", "- [m_user] 로그인은 세션 쿠키를 써요 (사실 · 사용자 · 11/1)", "- [m_loose] 만료는 1시간이에요 (사실 · 11/1)", "- [m_split] 갱신은 한 번에 하나만 돌아요 (사실 · 11/1)"];
 const AUTH = "export async function refresh() {\n  const retries = 5;\n  setHeader('Authorization', token);\n}\n";
 
-/**
- * Only the native process boundary is faked: each agent answers its prompts with
- * the text `say` gives (the job asks for a review; each lens reports).
- */
 async function harness(say: (agent: string, n: number) => string | { error: string } | undefined) {
   const events = new Map<string, (payload: unknown) => void>();
   vi.spyOn(native, "onEvent").mockImplementation(async (name, fn) => {
@@ -62,7 +58,6 @@ const sent = (agent: string, type = "prompt") =>
   vi.mocked(native.agentSend).mock.calls.filter(([id, c]) => id === agent && c.type === type).map(([, c]) => String((c as { message?: string }).message));
 const kids = () => state.tasks.filter((t) => t.parentId === "job");
 const kidAgent = (title: string) => `t:${kids().find((k) => k.title === title)?.id}`;
-/** the scheduler runs only in the app: start the two lenses the job asked for here */
 async function runLenses() {
   await vi.waitFor(() => expect(kids()).toHaveLength(2));
   await Promise.all(kids().map((k) => startTask(k.id)));
@@ -95,7 +90,6 @@ describe("교차 검토: one review block, two lenses", () => {
       expect(prompt).toContain("# Memory the job was given");
       expect(prompt).toContain("[m_agent] 재시도는 3번이에요");
     }
-    // one spawn row for the pair
     const spawn = state.tasks.find((t) => t.id === "job")!.entries.filter((e) => e.kind === "spawn");
     expect(spawn).toHaveLength(1);
     expect(spawn[0].kind === "spawn" && spawn[0].childIds).toEqual([design.id, code.id]);
@@ -236,14 +230,11 @@ describe("memory is checked, not trusted", () => {
     expect(mem("m_ok").verifiedAt).toBeGreaterThan(0);
     expect(mem("m_agent").invalidAt).toBeGreaterThan(0);
     expect(mem("m_agent").why).toContain("교차 검토에서 코드와 달라서 내렸어요 · src/auth.ts:2");
-    // the user's own piece is never changed, and nothing is asked
     expect(mem("m_user").invalidAt).toBeUndefined();
     expect(mem("m_user").text).toBe("로그인은 세션 쿠키를 써요");
     expect((state.memoryConflicts ?? []).filter((c) => !c.done)).toHaveLength(0);
-    // no quote, or not given to the job: nothing happens
     expect(mem("m_loose").invalidAt).toBeUndefined();
     expect(mem("m_other").invalidAt).toBeUndefined();
-    // the lenses disagree: left alone, named for the job
     expect(mem("m_split").invalidAt).toBeUndefined();
     expect(mem("m_split").verifiedAt).toBeUndefined();
     const m = sent("t:job").find((x) => x.includes("교차 검토 결과가 왔어요"))!;
@@ -335,7 +326,6 @@ describe("계획 검토: two fresh readers of the plan before building", () => {
     expect(m).toContain("decision 하나로 묻고");
     expect(m).not.toContain("교차 검토");
     expect(m).not.toContain("P1·P2만 고쳐 줘");
-    // a second plan review is refused, and no new readers start
     await new Promise((r) => setTimeout(r, 30));
     expect(kids()).toHaveLength(2);
   });

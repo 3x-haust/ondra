@@ -67,7 +67,6 @@ describe("HostObservation", () => {
     obs.accept(tree("a"), false);
     expect(obs.accept(tree("b"), { show: false }).changed).toBe(true);
     expect(obs.accept(tree("c"), { query: "go" })).toMatchObject({ kind: "query", matches: 1, text: '[1] window\n  [3] button "Go"' });
-    // compared with what was last shown ("a"), not with the hidden or filtered states
     expect(obs.accept(tree("c"), false).text).toBe('~ [2] textfield = "c"');
   });
   it("hides empty containers and labels that repeat their parent", () => {
@@ -102,7 +101,6 @@ describe("HostObservation", () => {
 });
 
 describe("ComputerHostHelper transport", () => {
-  // A tiny fake helper: echoes one response per request line, matching ids.
   function fakeHelper(): string {
     const dir = mkdtempSync(join(tmpdir(), "cuhost-fake-"));
     const path = join(dir, "fake.mjs");
@@ -150,7 +148,6 @@ describe("a cancelled request", () => {
   it("tells the helper, which stops waiting and answers it at once, so the next request is not held up", async () => {
     const dir = mkdtempSync(join(tmpdir(), "cuhost-cancel-"));
     const path = join(dir, "h.mjs");
-    // answers a slow request only when it is cancelled (or after 5 s)
     writeFileSync(path, `
 let buf = "", slow;
 const answer = (id, result) => process.stdout.write(JSON.stringify({ version: 1, id, ok: true, result }) + "\\n");
@@ -178,8 +175,6 @@ process.stdin.on("data", c => { buf += c; let nl;
 });
 
 describe("ComputerHostSession actions", () => {
-  // A fake helper that records each act request and answers with a tree whose
-  // report text changes only when the request asks it to (changes: true).
   function recordingHelper(): { path: string; log: string } {
     const dir = mkdtempSync(join(tmpdir(), "cuhost-rec-"));
     const path = join(dir, "rec.mjs"), log = join(dir, "acts.jsonl");
@@ -334,7 +329,6 @@ process.stdin.on("data", c => {
     expect(r.action).toMatchObject({ via: "menu", raisedOverUser: true, orderRestored: true });
     await expect(session.act({ kind: "menu", path: [] })).rejects.toThrow("menu needs path");
     await expect(session.act({ kind: "menu", path: ["a", "b", "c", "d", "e", "f", "g"] })).rejects.toThrow("menu needs path");
-    // a ⌘ chord, which the helper may run as its menu item, names the window too
     await session.act({ kind: "press", key: "s", modifiers: ["cmd"] });
     expect(acts(log)).toEqual([{ kind: "menu", path: ["Sheet", "Navigate", "To Next Sheet"], window: "w" }, { kind: "press", key: "s", modifiers: ["cmd"], window: "w" }]);
     await session.stop();
@@ -446,8 +440,6 @@ describe("HostObservation.screen", () => {
 });
 
 describe("ComputerHostSession steps a person would chain", () => {
-  // A chat app: clicking the room opens it a moment later (two reads later), with a
-  // field and a Send button; sending shows the message a moment after that.
   function chatHelper(): { path: string; log: string } {
     const dir = mkdtempSync(join(tmpdir(), "cuhost-chat-"));
     const path = join(dir, "chat.mjs"), log = join(dir, "acts.jsonl");
@@ -505,10 +497,8 @@ process.stdin.on("data", c => { buf += c; let nl;
       { kind: "wait", for: "지금 감" },
     ], undefined, confirm) as Record<string, any>;
     expect(r.failed).toBeUndefined();
-    // the send waited for the user's yes, on a card naming the button and the words that go
     expect(confirm).toHaveBeenCalledTimes(1);
     expect(confirm.mock.calls[0]).toEqual(["Chat · Chat: 「전송」 누르기\n보낼 글: “지금 감” (then: wait)", undefined, "보내거나 결제할까요?"]);
-    // the row itself is clicked (not the text in it), the field and the button found once they appeared
     expect(readFileSync(log, "utf8").trim().split("\n").map((l) => JSON.parse(l)).map((a) => [a.kind, a.ref])).toEqual([["press-action", "r1"], ["set-value", "in"], ["press-action", "send"]]);
     expect(r.steps.filter((s: any) => s.kind === "wait").map((s: any) => s.wait.for)).toEqual(["전송", "지금 감"]);
     expect(r.observation.text).toContain('text "지금 감"');
@@ -549,13 +539,10 @@ describe("a ref names the element the model saw", () => {
     obs.accept(list("엄마"), true);
     expect(obs.expect(2)).toEqual({ role: "AXRow", name: "엄마" });
     expect(obs.expect(4)).toEqual({ role: "AXButton", name: "Delete" });
-    // a re-read the model has not seen: the reused row now shows another chat
     obs.accept(list("회사 단톡"), { show: false });
     expect(() => obs.expect(2)).toThrow(/^REF_CHANGED: \[2\] was row “엄마” when you saw it and is row “회사 단톡” now/);
     expect(obs.expect(4)).toEqual({ role: "AXButton", name: "Delete" });
-    // found by name just now: what is there now is what was meant
     expect(obs.expect(2, true)).toEqual({ role: "AXRow", name: "회사 단톡" });
-    // once shown, the new look is what the model saw
     obs.accept(list("회사 단톡"), false);
     expect(obs.expect(2)).toEqual({ role: "AXRow", name: "회사 단톡" });
   });
@@ -595,7 +582,6 @@ process.stdin.on("data", c => { buf += c; let nl;
     expect(r.failed.error).toMatch(/^REF_CHANGED: \[2\] was row “엄마” when you saw it and is row “새 대화” now/);
     const sent = readFileSync(log, "utf8").trim().split("\n").map((l) => JSON.parse(l));
     expect(sent).toEqual([{ kind: "press-action", ref: "new", expect: { role: "AXButton", name: "New chat" }, action: "AXPress", fallbackClick: true, count: 1, button: "left" }]);
-    // by name it finds the one it means, wherever it moved
     const again = await session.steps([{ kind: "click", find: "엄마" }]) as Record<string, any>;
     expect(again.failed).toBeUndefined();
     expect(JSON.parse(readFileSync(log, "utf8").trim().split("\n").at(-1)!)).toMatchObject({ ref: "r1", expect: { role: "AXRow", name: "엄마" } });
@@ -649,7 +635,6 @@ process.stdin.on("data", c => { buf += c; let nl;
     expect(r.halted.why).toBe("a sheet “Save changes?” came up, and the steps after it named elements of the screen before it");
     expect(r.observation.text).toContain('button "Don\'t Save"');
     expect(readFileSync(log, "utf8").trim().split("\n").map((l) => JSON.parse(l).ref)).toEqual(["close"]);
-    // steps that find by name read the screen as it is: they go on
     await session.steps([{ kind: "click", find: "Don't Save" }]);
     const on = await session.steps([{ kind: "click", ref: 2 }, { kind: "click", find: "Don't Save" }]) as Record<string, any>;
     expect(on.halted).toBeUndefined();

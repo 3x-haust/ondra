@@ -1,7 +1,4 @@
-// English for the shell: sidebar, ⌘K palette, shortcut sheet, onboarding, login,
-// toasts, sheets, account picker and usage line.
 export default {
-  // app-level toasts and notifications
   "{keys} 눌러 종료": "{keys} to quit",
   "메인에 보냈어요": "Sent to Main",
   "작업에 보냈어요": "Sent to the task",
@@ -13,7 +10,6 @@ export default {
   "복사했어요": "Copied",
   "앱이 닫혀 응답이 끊겼어요": "Stopped when the app closed",
 
-  // states
   "실패": "Failed",
   "응답 필요": "Needs reply",
   "대기": "Queued",
@@ -21,7 +17,6 @@ export default {
   "프로젝트 없음": "No project",
   "진행 중 {n}개": "{n} running",
 
-  // sidebar
   "워크스페이스 전환": "Switch workspace",
   "워크스페이스 관리": "Manage workspaces",
   "워크스페이스: {name}": "Workspace: {name}",
@@ -57,7 +52,6 @@ export default {
   "개인": "Personal",
   "회사": "Work",
 
-  // the Mac bar
   "Mac 꾸미기": "Customize Mac",
   "아이콘 바꾸기": "Change icon",
   "색 바꾸기": "Change color",
@@ -97,7 +91,6 @@ export default {
   "색": "Color",
   "색 {n}": "Color {n}",
 
-  // row and project menus
   "열기": "Open",
   "이름 바꾸기": "Rename",
   "고정": "Pin",
@@ -121,7 +114,6 @@ export default {
   "보낼 내용 보기": "See what is sent",
   "인용 빼기": "Remove quote",
 
-  // the one task menu (sidebar, header ⋯, board and canvas cards)
   "일시정지|action": "Pause",
   "다시 시작": "Resume",
   "지금 시작": "Start now",
@@ -137,7 +129,6 @@ export default {
   "서브에이전트 {n}개 포함": "Includes {n} subagent|Includes {n} subagents",
   "브랜치는 남아요": "The branch stays",
 
-  // ⌘K palette
   "이동": "Go to",
   "가져오기": "Import",
   "업데이트 확인": "Check for updates",
@@ -151,7 +142,6 @@ export default {
   "결과 없음": "No results",
   "여기서는 사용할 수 없어요": "Not available here",
 
-  // commands
   "명령 보기": "Show commands",
   "사이드바 열기·닫기": "Toggle sidebar",
   "화면 크게": "Zoom in",
@@ -179,7 +169,6 @@ export default {
   "다음 패널 탭": "Next panel tab",
   "메시지 입력": "Focus message",
 
-  // shortcut sheet (the same names as Settings › 단축키)
   "단축키": "Shortcuts",
   "일반": "General",
   "단축키 힌트": "Shortcut hints",
@@ -189,7 +178,6 @@ export default {
   "단축키 설정": "Customize shortcuts",
   "종료": "Quit",
 
-  // onboarding
   "{name} 시작하기": "Set up {name}",
   "{n}/{total} 단계": "Step {n} of {total}",
   "시작하기": "Get started",
@@ -219,7 +207,6 @@ export default {
   "준비됐어요": "You're all set",
   "계정은 설정에서 언제든 연결할 수 있어요.": "You can connect an account in Settings any time.",
 
-  // login
   "Pro · Max 구독": "Pro · Max plan",
   "Plus · Pro 구독": "Plus · Pro plan",
   "Copilot 구독": "Copilot plan",
@@ -251,7 +238,6 @@ export default {
   "주소 또는 코드": "URL or code",
   "로그인했어요": "Signed in",
 
-  // release notes, lightbox
   "릴리스 노트": "Release notes",
   "불러오지 못했어요": "Couldn't load",
   "다시 시도": "Try again",
@@ -260,7 +246,6 @@ export default {
   "이전": "Previous",
   "Finder에서 보기": "Show in Finder",
 
-  // accounts, plan windows, usage line
   "자동": "Auto",
   "자동 선택": "Picked automatically",
   "계정 관리": "Manage accounts",
@@ -297,7 +282,6 @@ export default {
   "브랜치": "Branch",
   "기타": "Other",
   "macOS 앱에서만 쓸 수 있어요": "Available in the macOS app only",
-  // split panes
   "창": "Panes",
   "창|one": "Pane",
   "창을 나눌 공간이 부족해요": "Not enough room to split",
@@ -329,7 +313,6 @@ export default {
   "{app}에서 보기": "Show in {app}",
   "탐색기": "File Explorer",
   "파일 관리자": "File Manager",
-  // links
   "{name}에서 열기": "Open in {name}",
   "이 페이지를 기본 브라우저에서 열기": "Open this page in default browser",
   "연결하는 중": "Connecting",

@@ -1,13 +1,4 @@
 #!/usr/bin/env node
-// Read saved runs, no app and no model calls.
-//
-//   node evals/compare.mjs <run>             one run: pass rate per case, flaky cases, errors
-//   node evals/compare.mjs <before> <after>  two runs of the same runner: the verdict
-//
-// <run> is a folder under evals/results (e.g. main-2026-11-06T08-06-31) or a path to one.
-// The verdict is better, worse, no measurable difference or inconclusive. It counts only
-// cases that ran on both sides and didn't change in between, and leaves out harness
-// errors. Fisher's exact test on the pooled passes; see evals/README.md for its limits.
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, isAbsolute, join } from "node:path";
 import { fileURLToPath } from "node:url";

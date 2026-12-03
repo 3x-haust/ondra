@@ -1,6 +1,3 @@
-// What a claim stands on, as a small chip in the prose: (확인함) ran or saw it here,
-// (추론) read the code, (추측) neither. The words stay as written; the chip makes a guess
-// look like a guess next to a cause that was checked.
 import type { TokenizerAndRendererExtension, Tokens } from "marked";
 
 const KINDS: Record<string, "seen" | "read" | "guess"> = {

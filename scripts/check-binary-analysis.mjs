@@ -1,4 +1,3 @@
-// Developer-only integration check. Never executes a sample or installs tooling.
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { execFileSync, spawnSync } from "node:child_process";
@@ -23,8 +22,6 @@ mkdirSync(home);
 const parent = dirname(analyzer);
 const candidate = [join(parent, "../Resources/binary-analysis"), join(parent, "../resources/binary-analysis"), join(parent, "../../resources/binary-analysis")].map(resolvePath => resolve(resolvePath)).find(p => existsSync(join(p, "bin/radare2")));
 assert(candidate, "Missing bundled engine");
-// The launcher canonicalizes this path before exec; match it so the isolation
-// profile's literal allowance works even when resources is reached via a symlink.
 const root = realpathSync(candidate);
 const records = [];
 function build(command, args) {
@@ -39,7 +36,6 @@ const profile = `(version 1)
 (deny file-read* (subpath "/opt/homebrew") (subpath "/usr/local") (subpath "/Library/Java") (subpath "/Applications/Xcode.app"))
 `;
 writeFileSync(join(out, "isolation.sb"), profile);
-// A startup file must never be read, even if HOME/R2 variables are inherited.
 writeFileSync(join(home, ".radare2rc"), "?e ONDRA_UNWANTED_STARTUP\n");
 const env = { HOME: home, PATH: "", LC_ALL: "C", R2_PREFIX: home, R2_LIBR_PLUGINS: home, SLEIGHHOME: home };
 function invoke(label, args, status = 0, error, timeout = 300_000) {
@@ -145,7 +141,6 @@ try {
     sample.sha256 = hash;
     console.log(`PASS ${sample.name}: metadata, functions, instructions, Ghidra pseudocode`);
   }
-  // Default output must stay context-sized: many functions and one huge function.
   const bigSource = join(out, "large.c");
   const helpers = Array.from({ length: 400 }, (_, i) => `__attribute__((noinline)) unsigned f${i}(unsigned x) { return x * ${i + 3}u ^ ${i}u; }`);
   const steps = Array.from({ length: 1500 }, (_, i) => `  v = (v * ${i % 97 + 3}u) ^ (v >> ${i % 13 + 1}); if (v & ${2 ** (i % 31)}u) v += f${i % 400}(v);`);
@@ -179,7 +174,6 @@ try {
   writeFileSync(invalid, "not a binary\n");
   invoke("unsupported", ["inspect", invalid], 1, /Unsupported target/);
   invoke("directory", ["inspect", home], 1, /regular file/);
-  // Relocated filenames with spaces/metacharacters must not become engine commands.
   const tricky = join(out, "sample ; ! $ weird");
   copyFileSync(join(out, "macho-arm64"), tricky);
   invoke("quoted-path", ["inspect", tricky]);

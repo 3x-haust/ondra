@@ -6,7 +6,6 @@ import { join } from "node:path";
 
 afterEach(() => vi.unstubAllEnvs());
 
-// Exercise the engine hook without dispatching shell commands or GUI input.
 describe("host computer-use boundary", () => {
   it.each([
     `sh -c 'osascript -e "return 1"'`,

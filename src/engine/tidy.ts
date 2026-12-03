@@ -1,22 +1,3 @@
-// The quiet memory pass: background extraction and curation while idle. While nothing is running, at most every few
-// hours, one small model call per space:
-//   1. learns from jobs that finished without saving anything (0–2 pieces each)
-//   2. finds patterns: a lesson or procedure seen in 3+ different finished jobs of
-//      the space, read from what the harness saw in each job
-//      (repeated failures, stalls, retries, failed commands, how long it took)
-//   3. merges pieces that say the same thing; of two that contradict, retires the older
-//   4. gives each piece related words (synonyms, Korean/English, the general idea)
-//      so recall finds it by meaning, and what it's about (tools, services) for hubs
-//   5. retires pieces that faded away (long unused; the user's rules never fade)
-//   6. a procedure used again and again grows into a skill
-// Finished jobs are read from 일 기록 up to a cursor, so a pass that
-// stops halfway picks up where it was; patterns look back over the last few jobs
-// but need a new one among their evidence. Every change is checked here: unknown
-// ids are ignored, a piece learned from jobs carries a quote that must really be
-// in what those jobs said or it is dropped, the user's own
-// pieces are never merged away, reworded or retired by the model (pinned)
-// — what contradicts one waits for the user (확인 필요) —
-// and a space only ever sees its own pieces.
 import { createSignal } from "solid-js";
 import { expand } from "./rpc";
 import { checksDir } from "./localChecks";
@@ -31,18 +12,13 @@ import { toast } from "../state/ui";
 import { memorySentence, t as tr } from "../i18n";
 
 const EVERY_MS = 6 * 60 * 60_000;
-/** finished jobs of a space a pass looks across for patterns */
 export const WINDOW = 30;
-/** different jobs a pattern needs */
 export const MIN_EVIDENCE = 3;
-/** different jobs where the user answered a question the same way before it stops being asked */
 export const MIN_ANSWERS = 2;
-/** characters of job material one call gets (new jobs first) */
 const JOBS_BUDGET = 16_000;
 const KIND_IDS = new Set<MemoryKind>(KINDS.map((k) => k.id));
 const [running, setRunning] = createSignal(false);
 export const tidying = running;
-/** a model call that never answers (no engine, a stuck agent) gives up instead of holding 정리 forever */
 const WAIT_MS = inTauri ? 4 * 60_000 : 4_000;
 const within = <T,>(p: Promise<T>, ms = WAIT_MS) =>
   Promise.race([p, new Promise<never>((_, no) => setTimeout(() => no(new Error("timeout")), ms))]);
@@ -50,9 +26,6 @@ const within = <T,>(p: Promise<T>, ms = WAIT_MS) =>
 const learnable = (t: Task, seen: Set<string>, cursor: number) =>
   t.status === "done" && !t.parentId && !t.answer && (t.finishedAt ?? 0) > cursor && !seen.has(t.id) && !state.memory.some((m) => m.taskId === t.id) && (t.summary ?? "").trim().length > 40;
 
-// ───────────── what a finished job is, for the pass
-
-/** the harness notes worth learning from: what went wrong or slow */
 const SIGNAL = /^(같은 실패 반복|같은 검사 반복|검색 멈춤|기다림 멈춤|재시도 |연결이 끊겼어요|컨텍스트 압축 중|확인 필요 · |모델 변경 →)/;
 const took = (ms: number) => (ms < 60_000 ? "<1m" : ms < 3_600_000 ? `${Math.round(ms / 60_000)}m` : `${Math.floor(ms / 3_600_000)}h ${Math.round((ms % 3_600_000) / 60_000)}m`);
 const counted = (xs: string[], max: number) => {
@@ -60,17 +33,14 @@ const counted = (xs: string[], max: number) => {
   for (const x of xs) c.set(x, (c.get(x) ?? 0) + 1);
   return [...c].slice(0, max).map(([x, n]) => (n > 1 ? `${x} ×${n}` : x));
 };
-/** the line of a command's output that says what went wrong */
 const errorLine = (tail?: string) => {
   const lines = (tail ?? "").split("\n").map((l) => l.trim()).filter(Boolean).reverse();
   return (lines.find((l) => /error|fail|cannot|can't|not found|denied|refused|EADDRINUSE|ENOENT|exit code|실패|오류/i.test(l)) ?? lines[0] ?? "").slice(0, 160);
 };
 const home = (p: string) => p.replace(/^\/Users\/[^/]+/, "~");
 
-/** One finished job as the pass reads it: a head line, then labelled lines (only these are quotable). */
 type JobLines = { id: string; head: string; lines: [string, string][] };
 
-/** What a job asked and got, and what the harness saw: notes, failed commands, errors, how long. `full` = a new job (more of its result). */
 export function jobMaterial(t: Task, full: boolean): JobLines {
   const notes: string[] = [];
   const errors: string[] = [];
@@ -80,7 +50,6 @@ export function jobMaterial(t: Task, full: boolean): JobLines {
     else if (e.kind === "error") errors.push(e.text);
     else if (e.kind === "tool" && e.tool.ok === false && !e.tool.stopped && (e.tool.kind === "bash" || e.tool.kind === "test")) failed.push({ cmd: e.tool.target.replace(/\s+/g, " ").trim().slice(0, 100), shell: e.tool.shellId });
   }
-  // the user's answers to the job's questions (decide() writes them as `"question" → answer`)
   const answered = (t.entries ?? [])
     .filter((e): e is Extract<typeof e, { kind: "user" }> => e.kind === "user" && /^".{4,300}" → .{1,120}$/s.test(e.text))
     .map((e) => e.text.replace(/\s+/g, " ").trim().slice(0, 240))
@@ -110,7 +79,6 @@ export function jobMaterial(t: Task, full: boolean): JobLines {
 }
 
 const flat = (s: string) => s.replace(/[`"'“”‘’]/g, "").replace(/\s+/g, " ").trim().toLowerCase();
-/** Is the quote really in what these jobs said (whitespace and quote marks aside)? */
 export function grounded(quote: unknown, mats: JobLines[]): boolean {
   if (typeof quote !== "string") return false;
   const q = flat(quote.replace(/^\s*(asked|result|answered|notes|failed|output|error|subtask failed)\s*:\s*/i, ""));
@@ -118,10 +86,6 @@ export function grounded(quote: unknown, mats: JobLines[]): boolean {
   return mats.some((m) => m.lines.some(([, v]) => flat(v).includes(q)));
 }
 
-/**
- * The jobs one call is given, newest first, within a budget: new ones first (the
- * ones it may learn from in full), then older ones of the window, short, as evidence.
- */
 export function jobsShown(recent: Task[], fresh: Set<string>, learn: Set<string>) {
   const mats = new Map<string, JobLines>();
   const text = new Map<string, string>();
@@ -203,7 +167,6 @@ export type Plan = {
   answers?: Filed[];
 };
 
-/** What one call was given about the space's finished jobs. */
 export type Seen = { space: SpaceId; shown: Task[]; mats: Map<string, JobLines>; fresh: Set<string>; learn: Set<string> };
 
 const words = (v: unknown, max: number, len: number) =>
@@ -213,16 +176,11 @@ const words = (v: unknown, max: number, len: number) =>
     .filter((x) => x && x.length <= len)
     .slice(0, max);
 
-/** keep pending ones, and the last answers so the same thing isn't asked again */
 const keepConflicts = (l: MemoryConflict[]) => [...l.filter((c) => !c.done), ...l.filter((c) => c.done).slice(-40)];
-/** a learned piece said otherwise than the user's own: the user's own stays, nothing is asked. Kept on
- *  record so the same thing isn't learned again. */
 const recordConflict = (space: SpaceId, c: Omit<MemoryConflict, "id" | "at" | "space">, at = Date.now()) =>
   setState("memoryConflicts", (l) => keepConflicts([...(l ?? []), { id: uid("c"), at, space, ...c, done: "mine" }]));
-/** the same new text was already asked about for this piece (and not taken) */
 const askedBefore = (mine: string, text: string) => (state.memoryConflicts ?? []).some((c) => c.mine === mine && !!c.text && flat(c.text) === flat(text) && c.done !== "new");
 
-/** Check the model's plan and apply what holds up. */
 export function applyPlan(plan: Plan, list: Memory[], seen: Seen) {
   const mine = new Map(list.map((m) => [m.id, m]));
   const live = (id?: string) => (id && typeof id === "string" ? mine.get(id) : undefined);
@@ -233,7 +191,6 @@ export function applyPlan(plan: Plan, list: Memory[], seen: Seen) {
     recordConflict(seen.space, c, now);
     n.held++;
   };
-  /** a piece already kept says otherwise than the user's own: it goes, the user's own stays */
   const hold = (user: Memory, other: Memory) => {
     if (!userOwned(user) || userOwned(other) || other.invalidAt || user.invalidAt) return;
     if (conflicts().some((c) => c.mine === user.id && c.theirs === other.id)) return;
@@ -246,10 +203,6 @@ export function applyPlan(plan: Plan, list: Memory[], seen: Seen) {
     for (const id of g.drop ?? []) {
       const d = live(id);
       if (!d || d.id === keep.id || d.invalidAt) continue;
-      // the user said it again in other words: their words both stay (never merged away), but it
-      // counts as said again on the one kept, once, so a rule repeated in new words still grows.
-      // A piece read from a note file (`from`) is not saying it again: the same file read twice,
-      // or a rule written down in two notes, was never a correction the user had to repeat.
       if (userOwned(d)) {
         if (d.echoOf === keep.id) continue;
         setState("memory", (m) => m.id === d.id, { echoOf: keep.id });
@@ -257,7 +210,6 @@ export function applyPlan(plan: Plan, list: Memory[], seen: Seen) {
         continue;
       }
       retireMemory(d.id, keep.id, "같은 기억과 합쳤어요");
-      // merged away = it came up again; where both came from stays with the one kept
       setState("memory", (m) => m.id === keep.id, (m) => {
         const sources = unionSources(m, d);
         return { seen: (m.seen ?? 1) + (d.seen ?? 1), updatedAt: Math.max(now, m.updatedAt ?? 0), ...(sources.length ? { sources } : {}) };
@@ -270,7 +222,6 @@ export function applyPlan(plan: Plan, list: Memory[], seen: Seen) {
   for (const r of plan.retire ?? []) {
     const old = live(r.id), by = live(r.by);
     if (!old || !by || old.invalidAt || old.id === by.id) continue;
-    // a learned piece against the user's own: the user decides, nothing is retired for them
     if (userOwned(old)) {
       hold(old, by);
       continue;
@@ -293,7 +244,6 @@ export function applyPlan(plan: Plan, list: Memory[], seen: Seen) {
   }
   for (const [id, k] of Object.entries(plan.kind ?? {})) if (live(id) && KIND_IDS.has(k as MemoryKind)) setState("memory", (m) => m.id === id, { kind: k as MemoryKind });
 
-  /** a piece from these jobs (newest first): grounded, then saved, or asked about when it goes against the user's own */
   const file = (p: Filed, jobs: Task[]) => {
     const text = typeof p.text === "string" ? p.text.trim() : "";
     if (!text || text.length > 300) return;
@@ -326,7 +276,6 @@ export function applyPlan(plan: Plan, list: Memory[], seen: Seen) {
     });
     if (state.memory.length > before) n.learned++;
     if (against && id && state.memory.find((m) => m.id === against.id)?.invalidAt) n.retired++;
-    // the 일 기록 entries know what was learned from them
     if (id) for (const j of jobs) setState("journal", (e) => e.taskId === j.id, (e) => ({ learned: [...new Set([...(e.learned ?? []), id])] }));
   };
   const byId = new Map(seen.shown.map((t) => [t.id, t]));
@@ -336,15 +285,12 @@ export function applyPlan(plan: Plan, list: Memory[], seen: Seen) {
   }
   for (const p of plan.patterns ?? []) {
     const ids = [...new Set([...(Array.isArray(p.jobs) ? p.jobs : []), ...(p.job ? [p.job] : [])])].filter((id): id is string => typeof id === "string" && byId.has(id));
-    // seen in 3+ different jobs, one of them new (old evidence alone was read before)
     if (ids.length < MIN_EVIDENCE || !ids.some((id) => seen.fresh.has(id))) {
       n.dropped++;
       continue;
     }
     file(p, ids.map((id) => byId.get(id)!).sort((a, b) => (b.finishedAt ?? 0) - (a.finishedAt ?? 0)));
   }
-  // the same answer in 2+ jobs (one of them new): a decision, so the question isn't asked again;
-  // the quote has to come from an Answered line, the user's own answer, not the job's words
   for (const p of plan.answers ?? []) {
     const ids = [...new Set(Array.isArray(p.jobs) ? p.jobs : [])].filter((id): id is string => typeof id === "string" && byId.has(id));
     const answeredIn = (id: string) => (seen.mats.get(id)?.lines ?? []).filter(([k]) => k === "Answered");
@@ -357,7 +303,6 @@ export function applyPlan(plan: Plan, list: Memory[], seen: Seen) {
   return n;
 }
 
-/** questions left from before (memory used to ask): the user's own stays in each */
 function settleOpen() {
   const open = (state.memoryConflicts ?? []).filter((c) => !c.done);
   if (!open.length) return;
@@ -365,11 +310,6 @@ function settleOpen() {
   setState("memoryConflicts", (l) => keepConflicts((l ?? []).map((c) => (c.done ? c : { ...c, done: "mine" as const }))));
 }
 
-/**
- * One pass over every space, each on its own (a space's model only sees that
- * space's pieces). `force` = the user asked (ignores the timer); `only` = just
- * that space (the 정리 button tidies the space on screen).
- */
 export async function tidyMemory(force = false, only?: SpaceId) {
   if (running() || !state.settings.learn) return;
   const last = state.memoryTidy;
@@ -382,16 +322,13 @@ export async function tidyMemory(force = false, only?: SpaceId) {
   const touched: string[] = [];
   let failed = 0;
   try {
-    // 0. notes other tools keep in the folders become pieces too (one structure)
     const notes = only ? (await findNotes()).filter((n) => n.space === only) : undefined;
     if (!notes || notes.length) await absorbNotes(notes).catch(() => 0);
     const mine = (m: Memory) => !only || placeOf(m) === only;
-    // 4. the forgetting curve, no model needed
     for (const m of state.memory.filter((x) => isLive(x) && mine(x) && forgotten(x))) {
       retireMemory(m.id, undefined, "오래 안 써서 흐려졌어요");
       total.retired++;
     }
-    // code facts whose files are all gone are stale (Copilot checks citations)
     const cited = state.memory.filter((x) => isLive(x) && mine(x) && x.cites?.length);
     if (cited.length) {
       const all = [...new Set(cited.flatMap((x) => x.cites!))];
@@ -404,9 +341,7 @@ export async function tidyMemory(force = false, only?: SpaceId) {
         }
     }
     for (const sp of ownSpaces().filter((s) => !only || s.id === only)) {
-      // this space's own pieces; global ones (the user's, for every space) and pieces no space owns are left alone
       const list = state.memory.filter((m) => isLive(m) && m.scope !== "global" && placeOf(m) === sp.id).slice(-160);
-      // the last finished jobs here: new ones (past the cursor) are read, older ones are evidence for patterns
       const recent = state.tasks
         .filter((t) => t.space === sp.id && !t.parentId && !t.answer && t.finishedAt && (t.status === "done" || t.status === "failed"))
         .sort((a, b) => (b.finishedAt ?? 0) - (a.finishedAt ?? 0))
@@ -414,7 +349,6 @@ export async function tidyMemory(force = false, only?: SpaceId) {
       const fresh = recent.filter((t) => (t.finishedAt ?? 0) > cursor && !seen.has(t.id));
       const learn = new Set(fresh.filter((t) => learnable(t, seen, cursor)).slice(0, 6).map((t) => t.id));
       const patterns = fresh.length > 0 && recent.length >= MIN_EVIDENCE;
-      // a new job with an answer, and another job answered before it: maybe the same question
       const answered = (t: Task) => (t.entries ?? []).some((e) => e.kind === "user" && /^".{4,300}" → /s.test(e.text));
       const answers = fresh.some(answered) && recent.filter(answered).length >= MIN_ANSWERS;
       const needs = learn.size || patterns || answers || list.some((m) => !m.keys?.length) || (force && list.length > 1);
@@ -429,14 +363,11 @@ export async function tidyMemory(force = false, only?: SpaceId) {
         touched.push(...fresh.map((t) => t.id));
         for (const t of fresh) reached = Math.max(reached, t.finishedAt ?? 0);
       } catch {
-        // this space waits for the next pass
         failed++;
       }
     }
     total.skills = await growSkills(only);
     await growChecks(only);
-    // one space tidied: the others keep their turn (the timer and the cursor of jobs not yet learned from)
-    // a pass that did nothing (it failed, or one space had nothing to tidy) leaves no record behind
     const did = touched.length > 0 || Object.values(total).some(Boolean);
     if (!only || did) setState("memoryTidy", { at: only ? (last?.at ?? 0) : Date.now(), ...total, tasks: [...seen, ...touched].slice(-300), cursor: only ? cursor : reached });
     if (force && failed) toast(tr("정리하지 못했어요"), "bad", { label: tr("다시 시도"), run: () => void tidyMemory(true, only) });
@@ -449,13 +380,6 @@ export async function tidyMemory(force = false, only?: SpaceId) {
   }
 }
 
-/**
- * A procedure that keeps being used (3+ times, counting repeats) and is a real
- * how-to (several steps, or several procedures linked to it) becomes a skill
- * every job can load: SKILL.md made from it and its linked procedures. A
- * one-line rule or fact stays a memory: as a skill it only repeats the memory
- * and fills the + menu.
- */
 function canGrow(m: Memory, linked: Memory[]): boolean {
   const name = (m.key ?? "").replace(/[^a-z0-9-]/g, "");
   return name.length >= 3 && (m.text.length >= 300 || linked.length >= 2);
@@ -468,7 +392,6 @@ async function growSkills(only?: SpaceId): Promise<number> {
     const name = (m.key ?? "").replace(/[^a-z0-9-]/g, "").slice(0, 48);
     if (taken.has(name)) continue;
     const space = placeOf(m);
-    // a skill is grown from one space's procedures and only that space's jobs get it
     const linked = (m.links ?? []).map((id) => state.memory.find((x) => x.id === id)).filter((x): x is Memory => !!x && isLive(x) && kindOf(x) === "procedure" && placeOf(x) === space);
     if (!canGrow(m, linked)) continue;
     const desc = m.text.split(/(?<=[.!?。]|요\.?)\s/)[0].replace(/\s+/g, " ").slice(0, 160);
@@ -492,26 +415,17 @@ async function growSkills(only?: SpaceId): Promise<number> {
       taken.add(name);
       made++;
     } catch {
-      /* next pass */
     }
   }
   return made;
 }
 
-/** a rule said this many times becomes a check */
 export const CHECK_SEEN = 2;
-/** only a rule said again lately: one said twice long ago (before this existed) is left alone */
 const CHECK_RECENT_MS = 7 * 24 * 60 * 60_000;
 
-/**
- * Why a piece is worth making hold by itself: a project rule the user had to say again (in any
- * words), or a lesson the quiet pass found as the same trouble in 3+ jobs. Neither, or not lately: none.
- */
 export function checkReason(m: Memory, now = Date.now()): "rule" | "lesson" | undefined {
   if (!isLive(m) || m.scope !== "project" || !m.project || m.checkTask || now - (m.updatedAt ?? m.createdAt) >= CHECK_RECENT_MS) return undefined;
   const k = kindOf(m);
-  // a rule read from a note file (another tool's memory) was written down, not a correction the
-  // user had to repeat; such notes also hold how the user wants the agent to talk, not this code
   if (k === "rule" && !m.from && (m.seen ?? 1) >= CHECK_SEEN) return "rule";
   if (k === "lesson" && sourcesOf(m).length >= MIN_EVIDENCE) return "lesson";
   return undefined;
@@ -533,12 +447,6 @@ export const checkAsk = (rule: string, why: "rule" | "lesson" = "rule", jobs = 0
     "- Ondra started this by itself and the user doesn't know about it, so nobody is asked: no ask block. Decide yourself; when it isn't clear, change nothing and say why with done. What you couldn't check goes in unverified.",
   ].join("\n");
 
-/**
- * A rule the user had to say again (seen twice, lately) in a project: a job of its own makes
- * it an automatic check (lint, test, CI), so it holds without anyone saying it again
- * (the inverted pyramid: what a correction teaches goes into the code base first, prose last).
- * One job per pass, one at a time per project, and a rule is handed over once.
- */
 export async function growChecks(only?: SpaceId, now = Date.now()): Promise<number> {
   if (state.settings.ruleChecks === false) return 0;
   const busy = new Set(
@@ -571,7 +479,6 @@ export async function growChecks(only?: SpaceId, now = Date.now()): Promise<numb
   return 0;
 }
 
-/** Every 10 minutes: run the pass when nothing is working (and it's due). */
 export function startTidy() {
   settleOpen();
   const tick = () => {
@@ -582,7 +489,6 @@ export function startTidy() {
   setInterval(tick, 10 * 60_000);
 }
 
-/** what a pass did, in short parts: "새 메모리 3 · 병합 1 · 내림 1 · 확인 필요 1" */
 export const tidyParts = (x: { learned?: number; merged?: number; retired?: number; keyed?: number; held?: number }): string[] =>
   [
     x.learned && tr("새 메모리 {n}", { n: x.learned }),

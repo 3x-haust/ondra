@@ -1,6 +1,3 @@
-//! In-app terminals. A PTY per id, output streamed to the UI as UTF-8 text
-//! (`pty:data`), exit as `pty:exit`.
-
 use crate::engine::{home, user_path, user_var, with_sidecars};
 use portable_pty::{Child, CommandBuilder, MasterPty, PtySize, native_pty_system};
 use serde_json::json;
@@ -36,8 +33,6 @@ fn size(cols: u16, rows: u16) -> PtySize {
     PtySize { rows: rows.max(2), cols: cols.max(10), pixel_width: 0, pixel_height: 0 }
 }
 
-/// Decodes as much valid UTF-8 as possible, keeping an incomplete trailing
-/// sequence in `pending` for the next read. Invalid bytes become U+FFFD.
 fn take_utf8(pending: &mut Vec<u8>) -> String {
     let mut out = String::new();
     loop {
@@ -51,7 +46,6 @@ fn take_utf8(pending: &mut Vec<u8>) -> String {
                 let valid = e.valid_up_to();
                 out.push_str(std::str::from_utf8(&pending[..valid]).unwrap_or_default());
                 match e.error_len() {
-                    // Incomplete sequence at the end: wait for more bytes.
                     None => {
                         pending.drain(..valid);
                         return out;

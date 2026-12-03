@@ -1,6 +1,3 @@
-// Text sizing and input clean-up shared by the relation family (pure, no DOM).
-
-/** a width estimate for UI sans text: Hangul/CJK ≈ 0.92em, Latin ≈ 0.56em, digits 0.6em */
 export function estW(s: string, size = 13.5): number {
   let w = 0;
   for (const ch of s) {
@@ -18,7 +15,6 @@ export function estW(s: string, size = 13.5): number {
 
 export type Measure = (s: string) => number;
 
-/** cut `s` with an ellipsis so it is at most `max` px wide ("" when not even one char fits) */
 export function ellipsize(s: string, max: number, measure: Measure = (t) => estW(t)): string {
   if (measure(s) <= max) return s;
   const chars = [...s];
@@ -35,10 +31,6 @@ export function ellipsize(s: string, max: number, measure: Measure = (t) => estW
 export interface Rect { x: number; y: number; w: number; h: number }
 export const overlaps = (a: Rect, b: Rect, pad = 0) => a.x < b.x + b.w + pad && b.x < a.x + a.w + pad && a.y < b.y + b.h + pad && b.y < a.y + a.h + pad;
 
-/**
- * Keep labels that don't collide, most important first (higher `rank` wins).
- * Returns the indices kept.
- */
 export function declutter(boxes: (Rect & { rank?: number })[], pad = 1): Set<number> {
   const order = boxes.map((_, i) => i).sort((a, b) => (boxes[b].rank ?? 0) - (boxes[a].rank ?? 0));
   const kept: number[] = [];
@@ -46,7 +38,6 @@ export function declutter(boxes: (Rect & { rank?: number })[], pad = 1): Set<num
   return new Set(kept);
 }
 
-/** a finite number, or undefined (accepts numeric strings like "1,234") */
 export function toNum(v: unknown): number | undefined {
   if (typeof v === "number") return Number.isFinite(v) ? v : undefined;
   if (typeof v === "string" && v.trim()) {
@@ -59,7 +50,6 @@ export const toStr = (v: unknown): string | undefined => (typeof v === "string" 
 export const arr = <T = any>(v: unknown): T[] => (Array.isArray(v) ? (v.filter((x) => x != null) as T[]) : []);
 export const isObj = (v: unknown): v is Record<string, any> => !!v && typeof v === "object" && !Array.isArray(v);
 
-/** a small deterministic PRNG (mulberry32), so layouts and dot maps don't change between renders */
 export function rng(seed = 1): () => number {
   let a = seed >>> 0;
   return () => {
@@ -76,7 +66,6 @@ export function hash(s: string): number {
   return h >>> 0;
 }
 
-/** "#rgb" / "#rrggbb" / "rgb(r, g, b)" → [r, g, b] in 0..255 */
 function parseColor(c: string): [number, number, number] | undefined {
   const s = c.trim();
   let m = s.match(/^#([0-9a-f]{3})$/i);
@@ -96,10 +85,6 @@ const lum = ([r, g, b]: [number, number, number]) => {
 };
 export const INK_DARK = "#0b0b0b";
 export const INK_LIGHT = "#ffffff";
-/**
- * The label ink for text set inside a fill: near-black or white, whichever contrasts
- * more with the fill as seen (the fill at `opacity` over the `bg` surface).
- */
 export function inkFor(fill: string, opacity = 1, bg = "#ffffff"): string {
   const f = parseColor(fill);
   const b = parseColor(bg) ?? [255, 255, 255];

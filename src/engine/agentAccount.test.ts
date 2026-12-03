@@ -55,11 +55,8 @@ describe("per Discord channel", () => {
         { channel: "c-side", account: "a1" },
       ],
     });
-    // its own workspace, its own account there
     expect(agentAccount("work", "c-work")).toBe("w1");
-    // the agent's usual workspace, another account than the usual one
     expect(agentAccount("home", "c-side")).toBe("a1");
-    // a channel not listed: the usual
     expect(agentAccount("home", "c-else")).toBe("a2");
     const job = createTask({ space: "work", title: "회사 일", topic: "x", ask: "x", agent: { channel: "c-work" } });
     expect(state.tasks.find((t) => t.id === job)?.accountId).toBe("w1");

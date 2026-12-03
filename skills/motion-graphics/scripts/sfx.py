@@ -1,20 +1,3 @@
-"""Sound for a film, synthesized with numpy and placed on the film's own timeline.
-
-Use it as a library from a cue file next to the film:
-
-    import sys; sys.path.insert(0, '<this skill>/scripts'); from sfx import *
-    mix = Mix(dur=30.0, bpm=120)
-    for b in range(mix.bars(0, 16)): mix.drums.put(mix.bar(b), kick())          # kick on every bar line
-    for t in key_times: mix.fx.put(t, key(), pan=-.2)                           # same times as the page's typing
-    mix.fx.put(5.0, whoosh(.6), pan_to=(-.6, .6))                               # pans with the movement
-    mix.music.put(0, pad(30, chord('Am')), gain=.4)
-    mix.sidechain(mix.music, kicks=[mix.bar(b) for b in range(16)])
-    mix.write('film.wav')
-
-Buses: music, drums, fx, plus a reverb send (convolution with a synthetic stereo room).
-Check section loudness afterwards with loudness.sh; you cannot hear the result, so report measured levels.
-Requires numpy and scipy.
-"""
 import wave
 import numpy as np
 from scipy.signal import butter, sosfilt, fftconvolve
@@ -35,18 +18,15 @@ def bp(x, lo, hi): return sosfilt(butter(2, [lo, min(hi, SR / 2 * .99)], btype='
 def norm(x, peak=1.0): return x / (np.abs(x).max() + 1e-9) * peak
 
 
-# ───────── notes
 NOTE = {n: i for i, n in enumerate(['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'])}
 def hz(name, octave=3): return 440 * 2 ** ((NOTE[name] + 12 * (octave + 1) - 69) / 12)
 def chord(name, octave=3):
-    """'Am', 'F', 'C', 'G', 'Dm7' … → frequencies."""
     root = name[:2] if len(name) > 1 and name[1] == '#' else name[0]
     q = name[len(root):]
     steps = {'': [0, 4, 7, 12], 'm': [0, 3, 7, 12], '7': [0, 4, 7, 10], 'm7': [0, 3, 7, 10], 'maj7': [0, 4, 7, 11], 'sus2': [0, 2, 7, 12]}[q]
     f0 = hz(root, octave); return [f0 * 2 ** (s / 12) for s in steps]
 
 
-# ───────── instruments (each returns a mono numpy array)
 def kick(d=.45, f0=150, f1=45):
     t = T(d); f = f1 + (f0 - f1) * np.exp(-t * 28); return np.sin(2 * np.pi * np.cumsum(f) / SR) * env(len(t), .002, d, 6)
 def sub_boom(d=1.6, f0=120, f1=38):
@@ -57,10 +37,8 @@ def clap(d=.25):
 def hat(d=.06, open_=False):
     d = .3 if open_ else d; return hp(noise(d), 7000) * env(int(SR * d), .001, d, 6 if open_ else 18) * .4
 def click(d=.035, bright=1.0):
-    """A mouse click: call twice (press, then release ~80 ms later, release quieter)."""
     t = T(d); return hp(noise(d), 2500 * bright) * env(len(t), .0005, d, 9) * .7 + np.sin(2 * np.pi * 180 * t) * env(len(t), .001, d, 14) * .5
 def key(heavy=False):
-    """A keyboard key; heavy for space and enter."""
     d = .07 if heavy else .045; t = T(d)
     body = np.sin(2 * np.pi * (95 if heavy else 140) * t) * env(len(t), .001, d, 16) * (1 if heavy else .45)
     return body + hp(noise(d), 1800 + _rng.uniform(-300, 600)) * env(len(t), .0005, d, 20) * (.8 if heavy else .55)
@@ -71,7 +49,6 @@ def whoosh(d=.6, lo=300, hi=4000, rise=True):
         out[s:s + seg] = bp(x[s:s + seg], max(40, f * .7), f * 1.4)
     return out * np.sin(np.pi * np.linspace(0, 1, n)) ** 1.6
 def swell(d=1.2, lo=200, hi=8000):
-    """Reverse-cymbal rise that ends exactly at d (place it so it ends on the hit)."""
     x = whoosh(d, lo, hi, True); return norm(x) * np.linspace(0, 1, len(x)) ** 3
 def pop(d=.18):
     t = T(d); f = 380 + 900 * (1 - np.exp(-t * 40)); return np.sin(2 * np.pi * np.cumsum(f) / SR) * env(len(t), .002, d, 9)
@@ -90,11 +67,9 @@ def bass(f, d):
     t = T(d); x = np.sin(2 * np.pi * f * t) + .3 * np.sin(2 * np.pi * 2 * f * t); return lp(x, 400) * env(len(t), .01, d, 1.5) * .6
 
 
-# ───────── mixing
 class Bus:
     def __init__(self, n): self.L = np.zeros(n); self.R = np.zeros(n)
     def put(self, t0, x, gain=1.0, pan=0.0, pan_to=None):
-        """Place x at t0 s. pan in -1..1; pan_to=(a, b) moves across the sound (whooshes follow the motion)."""
         i = int(t0 * SR); n = min(len(x), len(self.L) - i)
         if n <= 0 or i < 0: return
         p = np.linspace(pan_to[0], pan_to[1], n) if pan_to else np.full(n, pan)
@@ -109,10 +84,8 @@ class Mix:
     def bar(self, i, beat=0): return (i * 4 + beat) * self.beat
     def bars(self, t0, t1): return range(int(t0 / (self.beat * 4)), int(t1 / (self.beat * 4)))
     def send(self, bus, amount=.25):
-        """Copy a bus into the reverb send."""
         self.verb.L += bus.L * amount; self.verb.R += bus.R * amount
     def sidechain(self, bus, kicks, depth=.55, release=.22):
-        """Duck a bus under each kick (music breathing with the drums)."""
         g = np.ones(self.n); r = int(SR * release)
         for k in kicks:
             i = int(k * SR); m = min(r, self.n - i)
@@ -133,7 +106,7 @@ class Mix:
         print('wrote', path, f'{self.n / SR:.2f}s')
 
 
-if __name__ == '__main__':   # a 4-bar smoke test: python3 sfx.py out.wav
+if __name__ == '__main__':
     import sys
     m = Mix(8.0, 120)
     ks = [m.bar(b, k) for b in range(4) for k in range(4)]

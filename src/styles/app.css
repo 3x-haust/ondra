@@ -1,4 +1,3 @@
-/* ───────────── right panel ───────────── */
 .panel {
   width: var(--panel-w);
   border-left: 1px solid var(--line);
@@ -180,7 +179,6 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* changes / diff */
 .diff-head {
   display: flex;
   align-items: center;
@@ -258,7 +256,6 @@
   background: var(--hover);
 }
 
-/* terminal pane */
 .term-pane {
   display: flex;
   flex-direction: column;
@@ -350,14 +347,12 @@
 .xterm-host .xterm-viewport {
   background: transparent !important;
 }
-/* another device's shell in a job's terminal tab: it takes the room, the job's commands stay below */
 .term-pane .xterm-host + .shells {
   flex: 0 0 auto;
   max-height: 32%;
   border-top: 1px solid var(--line);
 }
 
-/* browser pane */
 .screen {
   border: 1px solid var(--line);
   border-radius: var(--r-lg);
@@ -408,7 +403,6 @@
   cursor: crosshair;
 }
 
-/* ───────────── blocks ───────────── */
 .blocks {
   display: grid;
   gap: var(--s-8);
@@ -469,8 +463,6 @@
 .bar.bad i {
   background: var(--bad);
 }
-/* before / after: the labels take what they need (전, Before) and never break;
-   the rows share columns so the bars start at the same x */
 .cmp {
   display: grid;
   grid-template-columns: auto 1fr minmax(48px, auto);
@@ -656,7 +648,6 @@
   white-space: nowrap;
 }
 
-/* ───────────── captain ───────────── */
 .route-list {
   display: grid;
   border: 1px solid var(--line);
@@ -724,7 +715,6 @@ button.route:hover {
   line-height: 1.6;
 }
 
-/* ───────────── settings ───────────── */
 .settings {
   display: flex;
   flex-direction: column;
@@ -1067,7 +1057,6 @@ button.route:hover {
   accent-color: var(--ink);
 }
 
-/* ───────────── overlays ───────────── */
 .backdrop {
   position: fixed;
   inset: 0;
@@ -1226,7 +1215,6 @@ button.route:hover {
   }
 }
 
-/* ───────────── capture window ───────────── */
 html.capture-window,
 html.capture-window body {
   background: transparent;
@@ -1278,12 +1266,10 @@ html.capture-window body {
   gap: var(--s-12);
 }
 
-/* ───────────── review: changes + files (right panel) ───────────── */
 .panel {
   position: relative;
 }
 .panel-resize {
-  /* the panel's own cell, over the gutter at its left */
   grid-row: 1;
   grid-column: 3;
   justify-self: start;
@@ -1490,7 +1476,6 @@ body.resizing iframe {
   user-select: none;
   -webkit-user-select: none;
 }
-/* long lines wrap: no hidden sideways scroll */
 .dv-code {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -1527,7 +1512,6 @@ body.resizing iframe {
   color: var(--ink-3);
   text-align: left;
 }
-/* files */
 .files {
   display: flex;
   flex-direction: column;
@@ -1701,7 +1685,6 @@ body.resizing iframe {
 button.st-sh { padding: 0; font: inherit; cursor: pointer; }
 button.st-sh:hover { text-decoration: underline; }
 
-/* PR view: a job's pull request in the right panel */
 .prv {
   gap: var(--s-16);
 }
@@ -1964,7 +1947,6 @@ button.st-sh:hover { text-decoration: underline; }
   margin: 0;
 }
 
-/* ───────── settings › 연결 */
 .cn-host .set-label,
 .cn-proj .set-label {
   display: flex;
@@ -2105,7 +2087,6 @@ button.st-sh:hover { text-decoration: underline; }
 .cn-proj .set-label .cn-folder-path {
   flex: 1;
 }
-/* a Mac's name: click to give it one of your own */
 .cn-name {
   all: unset;
   cursor: text;
@@ -2124,7 +2105,6 @@ button.st-sh:hover { text-decoration: underline; }
   width: 180px;
   height: var(--h-sm);
 }
-/* the two Macs run different Ondra versions */
 .cn-ver {
   font-size: var(--fs-xs);
   color: var(--warn);
@@ -2135,7 +2115,6 @@ button.st-sh:hover { text-decoration: underline; }
   flex: none;
 }
 
-/* Settings › 코드 리뷰: an account, then its model, on one line */
 .set-inline {
   display: flex;
   align-items: center;

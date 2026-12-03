@@ -118,7 +118,6 @@ describe("secrets", () => {
       expect(out.content[1]).toEqual({ type: "image", data: "x" });
       expect(handlers.tool_result({ toolName: "bash", content: [{ type: "text", text: "clean" }] }, { cwd: dir })).toBeUndefined();
       handlers.tool_call({ toolName: "bash", input: { command: "echo $STRIPE_KEY" } }, {});
-      // memory takes the name, never the value
       expect(handlers.tool_call({ toolName: "memory_save", input: { text: `STRIPE_KEY는 ${KEY}` } }, { cwd: dir })).toMatchObject({ block: true });
       expect(handlers.tool_call({ toolName: "memory_save", input: { text: "WEB_TOKEN deep-token-777" } }, { cwd: dir })).toMatchObject({ block: true });
       expect(handlers.tool_call({ toolName: "memory_save", input: { text: "`STRIPE_KEY`: 테스트 결제 키" } }, { cwd: dir })).toBeUndefined();
@@ -150,7 +149,6 @@ describe("secrets", () => {
       expect(handlers.before_agent_start({ systemPrompt: "base" }, {}).systemPrompt).toContain("`MAC_PASSWORD`");
       const out = handlers.tool_result({ toolName: "bash", content: [{ type: "text", text: "pw late-pass-123" }] }, { cwd: dir });
       expect(out.content[0].text).toBe("pw [secret:MAC_PASSWORD]");
-      // not JSON: nothing changes
       await (handlers["/ondra-secrets"] as any)("MAC_PASSWORD=other");
       expect(process.env.MAC_PASSWORD).toBe("late-pass-123");
     } finally {
@@ -162,7 +160,6 @@ describe("secrets", () => {
     const home = mkdtempSync(join(tmpdir(), "codex-"));
     const user = mkdtempSync(join(tmpdir(), "home-"));
     mkdirSync(join(user, ".codex"));
-    // an older login left in ~/.codex while CODEX_HOME points elsewhere
     writeFileSync(join(user, ".codex", "auth.json"), JSON.stringify({ tokens: { access_token: "eyJ.old-home-token" } }));
     const auth = {
       auth_mode: "chatgpt",
@@ -181,7 +178,6 @@ describe("secrets", () => {
     process.env = { HOME: user, CODEX_HOME: home };
     try {
       secrets(pi as any);
-      // `cat ~/.codex/auth.json`: the keys show, no token does
       const out = handlers.tool_result({ toolName: "bash", content: [{ type: "text", text: file }] }, { cwd: home });
       const text: string = out.content[0].text;
       for (const v of [auth.OPENAI_API_KEY, ...Object.values(auth.tokens)]) expect(text).not.toContain(v);
@@ -189,7 +185,6 @@ describe("secrets", () => {
       expect(text).toContain('"auth_mode": "chatgpt"');
       const old = handlers.tool_result({ toolName: "read", content: [{ type: "text", text: "eyJ.old-home-token" }] }, { cwd: home });
       expect(old.content[0].text).toBe("[secret:codex/auth.json:access_token]");
-      // nor in memory, which outlives the job
       expect(handlers.tool_call({ toolName: "memory_save", input: { text: auth.tokens.refresh_token } }, { cwd: home })).toMatchObject({ block: true });
     } finally {
       process.env = saved;

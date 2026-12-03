@@ -1,7 +1,3 @@
-// A session's daemon: one CDP connection, the session's tab(s), refs, logs, routes and the
-// live stream. The CLI talks to it over a loopback TCP port named in the session's state file
-// (with a token only this user can read); commands run one at a time.
-
 use crate::cdp::Cdp;
 use crate::stream::{Recorder, StreamServer};
 use crate::tab::Tab;
@@ -48,14 +44,12 @@ pub struct Route {
     pub types: Vec<String>,
 }
 
-/// What the client sent.
 pub struct Request {
     pub args: Vec<String>,
     pub cwd: String,
     pub stdin: Option<String>,
 }
 
-/// One command's outcome: `data` for --json, `text` for people.
 pub struct Outcome {
     pub data: Value,
     pub text: String,
@@ -75,9 +69,9 @@ impl Outcome {
 
 #[derive(Default)]
 pub struct DState {
-    pub tabs: HashMap<String, Arc<Tab>>, // by CDP session id
+    pub tabs: HashMap<String, Arc<Tab>>,
     pub active: Option<Arc<Tab>>,
-    pub tab_ids: HashMap<String, i64>, // targetId → tN
+    pub tab_ids: HashMap<String, i64>,
     pub next_tab_id: i64,
     pub routes: Vec<Route>,
     pub media: Vec<Value>,
@@ -85,23 +79,15 @@ pub struct DState {
     pub extra_headers: Json,
     pub offline: bool,
     pub viewport: Option<Json>,
-    /// the size the panel shows this session's tab at, while someone watches there and the
-    /// job set no viewport of its own: the page fills the panel as in a real browser
     pub fitted: Option<Json>,
     pub geo: Option<Json>,
     pub user_agent: Option<String>,
     pub downloads: HashMap<String, Json>,
-    /// a popup our tab opened (sign-in with Google, payment, OAuth) → the tab that opened it
     pub openers: HashMap<String, String>,
-    /// said once, with the next command's own result (or the batch step's): the tab commands act
-    /// on changed by itself, a dialog was answered
     pub notes: Vec<String>,
-    /// a popup our tab opened, not followed yet: (its target, the opener)
     pub pending_popup: Option<(String, String)>,
-    /// the answer for the next confirm or prompt (`dialog accept|dismiss`), once
     pub dialog_answer: Option<(bool, Option<String>)>,
     pub last_use: f64,
-    /// when the tabs were last tidied (see `tidy`)
     pub tidied_at: f64,
 }
 
@@ -110,19 +96,14 @@ pub struct Daemon {
     pub cdp: Arc<Cdp>,
     chrome: Mutex<Option<Child>>,
     profile_dir: Option<PathBuf>,
-    /// commands run one at a time
     pub q: Mutex<()>,
     st: Mutex<DState>,
     pub stream: Mutex<Option<Arc<StreamServer>>>,
     pub recorder: Mutex<Option<Recorder>>,
-    /// the port this daemon listens on (the state file names it while it is this daemon's)
     pub own_port: Mutex<u16>,
     pub me: Weak<Daemon>,
 }
 
-/// A session sits idle most of the time while its job thinks. A headless browser never
-/// feels memory pressure on its own, so after a quiet spell each of our tabs collects its
-/// garbage and drops what it can rebuild (decoded images, caches).
 const TIDY_AFTER_MS: f64 = 30_000.0;
 
 impl Daemon {
@@ -187,7 +168,6 @@ impl Daemon {
         self.st().last_use = now_ms();
     }
 
-    /// Run `f` on the command queue, after whatever runs now (the Swift tool's `q.async`).
     pub fn later(&self, f: impl FnOnce(&Daemon) + Send + 'static) {
         let d = self.arc();
         std::thread::spawn(move || {
@@ -195,8 +175,6 @@ impl Daemon {
             f(&d);
         });
     }
-
-    // ───────────── lifetime ─────────────
 
     pub fn shutdown(&self, code: i32) -> ! {
         if let Some(r) = self.recorder.lock().unwrap_or_else(|e| e.into_inner()).take() {
@@ -221,8 +199,6 @@ impl Daemon {
         std::process::exit(code)
     }
 
-    /// Stop taking new connections: the state file stops naming this daemon's port (only
-    /// while it still does: a newer daemon may already have written its own).
     pub fn release_port(&self) -> bool {
         let mut own = self.own_port.lock().unwrap_or_else(|e| e.into_inner());
         if *own == 0 {
@@ -263,7 +239,7 @@ impl Daemon {
 
     fn tidy(&self) {
         if now_ms() - self.st().last_use < TIDY_AFTER_MS {
-            return; // a command came in meanwhile
+            return;
         }
         let mine: Vec<Arc<Tab>> = self.st().tabs.values().filter(|t| !t.gone()).cloned().collect();
         for t in mine {
@@ -271,8 +247,6 @@ impl Daemon {
             let _ = self.cdp.call("Memory.simulatePressureNotification", obj!({ "level": "critical" }), Some(&t.session_id), 5.0);
         }
     }
-
-    // ───────────── events ─────────────
 
     fn event(&self, method: &str, p: &Json, sid: Option<&str>) {
         if method == "Target.targetDestroyed" || method == "Target.detachedFromTarget" {
@@ -290,7 +264,6 @@ impl Daemon {
             };
             let _ = dead;
             if let (Some(a), Some(op)) = (&active, opener) {
-                // the popup finished (signed in, paid) and closed itself: back to the tab that opened it
                 let a = a.clone();
                 self.later(move |d| d.popup_closed(&a, &op));
                 return;
@@ -312,9 +285,6 @@ impl Daemon {
                 let active_tid = self.active().map(|a| a.target_id.clone());
                 if let (Some("page"), Some(tid), Some(op)) = (info.str("type"), info.str("targetId"), info.str("openerId")) {
                     if Some(op) == active_tid.as_deref() {
-                        // window.open / target=_blank from the tab this session works in: Google's sign-in
-                        // button and other OAuth flows finish in that popup, so commands and the panel follow it
-                        // (at once inside a batch, so its later steps act on it too; else after this command)
                         self.st().pending_popup = Some((tid.to_string(), op.to_string()));
                         self.later(|d| d.follow_pending());
                     }
@@ -398,8 +368,6 @@ impl Daemon {
         }
     }
 
-    // ───────────── tabs ─────────────
-
     pub fn call(&self, method: &str, params: Json, tab: &Tab) -> Res<Json> {
         self.cdp.call(method, params, Some(&tab.session_id), 30.0)
     }
@@ -426,7 +394,6 @@ impl Daemon {
         self.st().tabs.values().find(|t| t.target_id == target_id).cloned()
     }
 
-    /// Attach to a page and set it up (domains, init scripts, routes, emulation).
     pub fn attach(&self, target_id: &str) -> Res<Arc<Tab>> {
         if let Some(t) = self.attached(target_id) {
             return Ok(t);
@@ -497,8 +464,6 @@ impl Daemon {
         Ok(())
     }
 
-    /// The panel shows the tab in a w×h area: lay the page out at that size (not when the
-    /// job set its own viewport or device).
     pub fn fit(&self, w: i64, h: i64) {
         let size = obj!({ "width": w.clamp(320, 3840), "height": h.clamp(200, 3840), "deviceScaleFactor": 1, "mobile": false });
         let (own, same, all) = {
@@ -515,7 +480,6 @@ impl Daemon {
         }
     }
 
-    /// Nobody watches any more: back to the browser's own size.
     pub fn unfit(&self) {
         let (was, own, all) = {
             let mut s = self.st();
@@ -559,9 +523,6 @@ impl Daemon {
         (!notes.is_empty()).then(|| notes.join("; "))
     }
 
-    /// A JS dialog blocks its page and every later command: answer it at once (Cancel to a
-    /// confirm or prompt unless `dialog accept` asked otherwise, OK to an alert or a "leave this
-    /// page?") and say what it showed.
     fn answer_dialog(&self, tab: &Tab, p: &Json) {
         let kind = p.str("type").unwrap_or("alert");
         let asks = kind == "confirm" || kind == "prompt";
@@ -580,7 +541,6 @@ impl Daemon {
         self.note(n);
     }
 
-    /// Follow a popup our tab opened, if one is waiting.
     pub fn follow_pending(&self) {
         let pending = self.st().pending_popup.take();
         if let Some((tid, op)) = pending {
@@ -635,8 +595,6 @@ impl Daemon {
         Ok(tab)
     }
 
-    /// The tab commands act on. A pinned session keeps its own tab across daemons;
-    /// one whose tab was closed while it ran says so (tab_gone).
     pub fn tab(&self) -> Res<Arc<Tab>> {
         if let Some(a) = self.active() {
             if a.gone() {
@@ -663,8 +621,6 @@ impl Daemon {
         self.new_tab("about:blank")
     }
 
-    // ───────────── page helpers ─────────────
-
     pub fn navigate(&self, tab: &Tab, url: &str, wait_until: &str, timeout_ms: f64) -> Res<Json> {
         let mut target = url.to_string();
         if !target.contains("://") && !target.starts_with("about:") && !target.starts_with("data:") && !target.starts_with("javascript:") {
@@ -686,15 +642,9 @@ impl Daemon {
         Ok(info)
     }
 
-    /// A bot check's page ("Just a moment…") that passes by itself and loads the site a few
-    /// seconds later: wait it out, about 15 s at most. It is over once its marker (a global its
-    /// script defines, the same in every language) is gone on two probes in a row. One that
-    /// passed but never moves on is loaded again once, unless someone is ticking its box (focus
-    /// in its frame) or it went somewhere. A note when it never cleared.
     pub fn wait_out_check(&self, tab: &Tab) -> Option<String> {
         let start = now_ms();
         let until = start + 15000.0;
-        // every probe races the time left: a stalled frame can hold an evaluate
         let probe = |js: &str| -> Option<bool> {
             let left = (until - now_ms()) / 1000.0;
             if left <= 0.0 {
@@ -728,10 +678,6 @@ impl Daemon {
         Some("the site's own bot check has not passed by itself (15 s): the page is still its check page".into())
     }
 
-    /// Wait for a lifecycle event of the page's load. A redirect or a script that navigates
-    /// again starts a new loader: then the newest one counts. `navigated_from` (the count of
-    /// navigations before ours) lets the document's readyState answer too, once a new
-    /// document is in.
     pub fn wait_lifecycle(&self, tab: &Tab, loader: Option<&str>, until: &str, timeout_ms: f64, navigated_from: Option<i64>) -> Res<()> {
         let name = match until.to_lowercase().as_str() {
             "domcontentloaded" | "dom" => "DOMContentLoaded",
@@ -751,7 +697,6 @@ impl Daemon {
                     set.contains(name) || (name == "networkIdle" && set.contains("networkAlmostIdle") && s.inflight.is_empty())
                 };
                 let navigated = navigated_from.is_none_or(|n| s.navigations > n);
-                // the newest loader counts only once a new document came in after ours
                 let followed = loader.is_some() && navigated && s.loader_id.as_deref() != loader && has(s.loader_id.as_deref());
                 (has(loader.or(s.loader_id.as_deref())) || followed, navigated)
             };
@@ -770,15 +715,11 @@ impl Daemon {
         })
     }
 
-    /// What is open and loaded now, to tell what an act started (see `settle`).
     pub fn mark(&self, tab: &Tab) -> (HashSet<String>, i64) {
         let s = tab.s();
         (s.inflight.clone(), s.navigations)
     }
 
-    /// Wait until the page has answered an act: no DOM change for 150 ms and no request the act
-    /// started still open, for about a second at most; a page load it started, until the new
-    /// page's DOM is in.
     pub fn settle(&self, tab: &Tab, since: &(HashSet<String>, i64)) {
         let t0 = now_ms();
         let started = || {
@@ -828,7 +769,6 @@ impl Daemon {
         self.eval_value_t(tab, expr, 30.0)
     }
 
-    /// Run JS in the page; the value (by value), or an error with the page's message.
     pub fn eval_value_t(&self, tab: &Tab, expr: &str, timeout: f64) -> Res<Value> {
         let r = self.cdp.call(
             "Runtime.evaluate",
@@ -842,7 +782,6 @@ impl Daemon {
         Ok(value_of(r.obj("result").unwrap_or(&Json::new())))
     }
 
-    /// Call `f` (a JS function source taking the element) on a remote object.
     pub fn call_on(&self, tab: &Tab, object_id: &str, f: &str, args: Vec<Value>, by_value: bool) -> Res<Json> {
         let args: Vec<Value> = args.into_iter().map(|v| json!({ "value": v })).collect();
         let r = self.call(
@@ -851,7 +790,6 @@ impl Daemon {
             tab,
         )?;
         if let Some(ex) = r.obj("exceptionDetails") {
-            // our own scripts' errors are messages for the reader: no "Error: ", no stack
             let d = exception_text(ex);
             let first = d.split("\n    at ").next().unwrap_or(&d);
             return Err(first.strip_prefix("Error: ").unwrap_or(first).to_string());
@@ -859,16 +797,12 @@ impl Daemon {
         Ok(r.obj("result").cloned().unwrap_or_default())
     }
 
-    /// A function's value on an element (`call_on` by value).
     pub fn on(&self, tab: &Tab, el: &str, f: &str) -> Res<Value> {
         Ok(self.call_on(tab, el, f, vec![], true)?.get("value").cloned().unwrap_or(Value::Null))
     }
 
-    // ───────────── requests ─────────────
-
     pub fn handle(&self, req: Request) -> Value {
         let key = req.args.iter().take(2).cloned().collect::<Vec<_>>().join(" ");
-        // commands that only report never wait behind a running one
         if key == "stream status" || key == "session info" {
             return self.respond(&req);
         }
@@ -892,7 +826,6 @@ impl Daemon {
         }
     }
 
-    /// A reply with the notes gathered while it ran (a popup followed, a dialog answered).
     fn with_notes(&self, mut data: Value, text: String) -> (Value, String) {
         let Some(n) = self.take_notes() else { return (data, text) };
         let all = match data.get("note").and_then(|v| v.as_str()) {
@@ -938,7 +871,6 @@ impl Daemon {
         }
         let (mut rows, mut texts, mut all_ok) = (Vec::new(), Vec::new(), true);
         let mut paused = None;
-        // a fill left a list open and the next steps answer it: (its target, what it read, arrows used)
         let mut picking: Option<(String, String, bool)> = None;
         for (i, c) in cmds.iter().enumerate() {
             let before = self.active().filter(|t| !t.gone()).map(|t| {
@@ -948,7 +880,6 @@ impl Daemon {
             match self.run(c, req) {
                 Ok(o) => {
                     let more = i + 1 < cmds.len();
-                    // the next step acts on the page this one produced (fill and select wait themselves)
                     if let (true, Some((t, m))) = (more, &before) {
                         if !t.gone() && ACTING.contains(&c.first().map(String::as_str).unwrap_or_default()) {
                             self.settle(t, m);
@@ -958,7 +889,6 @@ impl Daemon {
                     let (mut data, mut text) = self.with_notes(o.data, o.text);
                     let mut stop = data.get("pause").is_some();
                     if data.get("pick").and_then(|v| v.as_bool()) == Some(true) && c.len() > 1 && answers_list(&cmds, i + 1) {
-                        // not a stop: the next keys pick
                         stop = false;
                         let v = data.get("value").and_then(|v| v.as_str()).unwrap_or_default().to_string();
                         if let Some(m) = data.as_object_mut() {
@@ -971,7 +901,6 @@ impl Daemon {
                             picking = Some((target, value, true));
                         } else {
                             picking = None;
-                            // the Enter that answered the list: read the field before anything is saved
                             if is_key(c, &["Enter"]) {
                                 if let Some(now) = self.field_value(&target).filter(|now| arrows || *now != value) {
                                     let pause = format!("Enter picked from the list: {target} now reads \"{}\"; check it before going on", clip(&now, 200));
@@ -1008,7 +937,6 @@ impl Daemon {
         reply
     }
 
-    /// What a field holds now; None when it is gone (the page moved on).
     fn field_value(&self, target: &str) -> Option<String> {
         let t = self.active().filter(|t| !t.gone())?;
         let el = self.element(&t, target).ok()?;
@@ -1019,14 +947,12 @@ impl Daemon {
     }
 }
 
-/// Commands that change the page: in a batch, the next step waits for the page to answer.
 const ACTING: &[&str] = &["click", "dblclick", "hover", "type", "press", "key", "keyboard", "check", "uncheck", "upload", "drag", "scroll", "mouse", "focus", "back", "forward", "find"];
 
 fn is_key(c: &[String], keys: &[&str]) -> bool {
     matches!(c.first().map(String::as_str), Some("press" | "key")) && c.len() > 1 && keys.contains(&c[1].as_str())
 }
 
-/// The steps from `i` answer an open list: arrow keys (or none), then Enter.
 fn answers_list(cmds: &[Vec<String>], i: usize) -> bool {
     let mut j = i;
     while j < cmds.len() && is_key(&cmds[j], &["ArrowDown", "ArrowUp"]) {
@@ -1052,7 +978,6 @@ pub fn value_of(o: &Json) -> Value {
     o.str("description").map(|d| Value::String(d.into())).unwrap_or(Value::Null)
 }
 
-/// Stop a process we started: politely first, then for good.
 pub fn terminate(c: &mut Child) {
     #[cfg(unix)]
     {
@@ -1068,8 +993,6 @@ pub fn terminate(c: &mut Child) {
     let _ = c.kill();
     let _ = c.wait();
 }
-
-// ───────────── a browser of its own (no shared one given) ─────────────
 
 fn chrome_path(config: &Config) -> Option<PathBuf> {
     let mut options: Vec<PathBuf> = config.executable.iter().map(PathBuf::from).collect();
@@ -1095,7 +1018,6 @@ fn chrome_path(config: &Config) -> Option<PathBuf> {
     options.into_iter().find(|p| p.is_file())
 }
 
-/// Chrome for Testing's headless shell: headless already, and it takes no `--headless`.
 pub fn is_headless_shell(exe: &std::path::Path) -> bool {
     exe.file_stem().is_some_and(|s| s == "chrome-headless-shell")
 }

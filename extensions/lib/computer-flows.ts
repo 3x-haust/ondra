@@ -1,9 +1,3 @@
-// Saved flows: a stretch of work in one app that went right once, kept as steps that name their
-// elements (find) instead of a session's refs, with {placeholders} for what changes each time (the
-// room, the message). Done again, it runs in one call without a model turn between the steps,
-// the way a person's hands remember an app they use every day. A run that meets something
-// unexpected stops there and hands the screen back to the model, which carries on by hand and
-// may save the flow again.
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
@@ -11,20 +5,16 @@ export type FlowStep = { kind: string } & Record<string, unknown>;
 export type Flow = { about: string; steps: FlowStep[]; params: string[]; savedAt: number; runs?: number; stopped?: number };
 type Store = Record<string, Record<string, Flow>>;
 
-/** step kinds a flow keeps: each finds its element by name when it runs */
 const KINDS = new Set(["click", "action", "set-value", "type", "press", "scroll", "menu", "wait", "fill-secret"]);
-/** fields whose words may hold a {placeholder} */
 const WORDS = ["find", "text", "value", "for"] as const;
 const HOLE = /\{([A-Za-z0-9_가-힣]{1,30})\}/g;
 export const MAX_FLOWS = 100;
 
-/** where flows live: the workspace's own folder for them (one file for all apps), as the app says */
 export const flowsPath = (env: Readonly<Record<string, string | undefined>> = process.env): string | undefined => {
   const dir = (env.ONDRA_FLOWS_DIR ?? "").replace(/\/$/, "");
   return dir ? join(dir, "flows.json") : undefined;
 };
 
-/** an app's key: the same app by its name, any case */
 export const appKey = (app: string) => app.trim().replace(/\/+$/, "").toLowerCase();
 
 export function readFlows(path = flowsPath()): Store {
@@ -45,7 +35,6 @@ function writeFlows(store: Store, path = flowsPath()): void {
   renameSync(tmp, path);
 }
 
-/** Check a flow's steps and name its placeholders; throws on what can't be replayed. */
 export function checkFlow(steps: unknown): { steps: FlowStep[]; params: string[] } {
   if (!Array.isArray(steps) || !steps.length || steps.length > 20) throw new Error("a flow is 1–20 steps");
   const params = new Set<string>();
@@ -72,7 +61,6 @@ export function checkFlow(steps: unknown): { steps: FlowStep[]; params: string[]
   return { steps: out, params: [...params] };
 }
 
-/** Save (or replace) a flow for an app. */
 export function saveFlow(app: string, name: string, about: string, steps: unknown, now = Date.now(), path = flowsPath()): Flow {
   const flowName = name.trim();
   if (!flowName || flowName.length > 40 || /[\x00-\x1f{}]/.test(flowName)) throw new Error("flow: a short name (1–40 characters)");
@@ -95,7 +83,6 @@ export function flowOf(app: string, name: string, path = flowsPath()): Flow | un
   return readFlows(path)[appKey(app)]?.[name.trim()];
 }
 
-/** The steps with each {placeholder} filled; throws when a value is missing. */
 export function fillFlow(flow: Flow, values: Record<string, unknown> = {}): FlowStep[] {
   const missing = flow.params.filter((p) => typeof values[p] !== "string");
   if (missing.length) throw new Error(`values needed: ${missing.join(", ")}`);
@@ -108,20 +95,17 @@ export function fillFlow(flow: Flow, values: Record<string, unknown> = {}): Flow
   });
 }
 
-/** Count a run: done, or stopped at a step. */
 export function countRun(app: string, name: string, stopped: boolean, path = flowsPath()): void {
   const store = readFlows(path);
   const f = store[appKey(app)]?.[name.trim()];
   if (!f) return;
   f.runs = (f.runs ?? 0) + 1;
   if (stopped) f.stopped = (f.stopped ?? 0) + 1;
-  try { writeFlows(store, path); } catch { /* counting is best effort */ }
+  try { writeFlows(store, path); } catch {  }
 }
 
-/** One line a flow: `send-message(room, text): 카톡방에 메시지 보내기`. */
 export const flowLine = (name: string, f: Flow) => `${name}(${f.params.join(", ")}): ${f.about}`;
 
-/** What is saved, for the prompt: per app, one line a flow. Empty when nothing. */
 export function flowsNote(store = readFlows()): string {
   const apps = Object.entries(store).filter(([, fs]) => Object.keys(fs).length);
   if (!apps.length) return "";

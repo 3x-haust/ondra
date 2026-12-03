@@ -1,11 +1,3 @@
-// Ondra hooks: shell commands the user set in Settings › 훅, run on engine events.
-//   before_tool — before a tool runs. A non-zero exit blocks the call; stderr is the reason.
-//   after_tool  — after a tool ran. A non-zero exit adds stderr to the result the model sees.
-//   prompt      — when a request arrives. stdout is added to the request.
-//   start       — when the job's engine starts.
-//   stop        — when the agent has finished answering.
-// The command gets the event as JSON on stdin and ONDRA_HOOK_EVENT / ONDRA_TOOL_NAME
-// in its environment. Hooks are read from ONDRA_HOOKS_FILE (re-read when it changes).
 import { spawn } from "node:child_process";
 import { readFileSync, statSync } from "node:fs";
 
@@ -13,11 +5,9 @@ type HookEvent = "before_tool" | "after_tool" | "prompt" | "start" | "stop";
 interface Hook {
   id: string;
   event: HookEvent;
-  /** tool names, as a regular expression ("edit|write"); empty or "*" = every tool */
   matcher?: string;
   command: string;
   enabled?: boolean;
-  /** only for jobs of this space; unset = every space */
   space?: string;
 }
 
@@ -121,7 +111,6 @@ export default function (pi: any) {
     return { action: "transform", text: `${event.text ?? ""}\n\n${added.join("\n\n")}`, images: event.images };
   });
 
-  // start and stop only report; they never hold the agent up
   pi.on("session_start", async (_event: any, ctx: any) => {
     for (const h of hooks().filter((x) => x.event === "start")) {
       const b = base("start", ctx.cwd);

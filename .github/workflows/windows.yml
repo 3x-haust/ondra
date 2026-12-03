@@ -2,11 +2,9 @@ name: Windows installer
 
 on:
   pull_request:
-  # Builds on main leave the Rust cache that pull requests start from.
   push:
     branches: [main]
   workflow_dispatch:
-  # A published release: .github/workflows/release.yml builds this for it and adds it to the release.
   workflow_call:
     inputs:
       tag:
@@ -19,14 +17,9 @@ permissions:
 
 concurrency:
   group: windows-installer-${{ github.event.pull_request.number || github.ref }}
-  # Only main saves the caches every build starts from, so a main build runs to the end (a newer push
-  # waits for it) instead of being cancelled before it saves anything.
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
-  # A pull request only checks that the app and its helpers compile for Windows (a few minutes);
-  # main, a release and a manual run (Actions → Run workflow, on any branch) build the installer,
-  # install it and use it (the build job below).
   check:
     name: Compile check (x64 MSVC)
     if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
@@ -42,15 +35,14 @@ jobs:
       - name: Turn off real-time scanning
         run: Set-MpPreference -DisableRealtimeMonitoring $true -ErrorAction Continue
 
-      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
         with:
           persist-credentials: false
 
       - name: Install Rust MSVC
         run: rustup toolchain install $env:RUSTUP_TOOLCHAIN --profile minimal
 
-      # `cargo check` keeps other files than a release build, so it has its own cache (main saves it).
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
         with:
           key: check
           save-if: ${{ github.ref == 'refs/heads/main' }}
@@ -81,23 +73,21 @@ jobs:
       run:
         shell: pwsh
     steps:
-      # Defender scans every file the build writes (crates, object files, the installer); the runner
-      # is thrown away after the job, so it doesn't need it.
       - name: Turn off real-time scanning
         run: Set-MpPreference -DisableRealtimeMonitoring $true -ErrorAction Continue
 
-      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
         with:
           ref: ${{ inputs.tag }}
           persist-credentials: false
 
-      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
         with:
           node-version: '24.14.0'
           package-manager-cache: false
 
       - id: bun
-        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
         with:
           bun-download-url: https://github.com/oven-sh/bun/releases/download/bun-v1.3.14/bun-windows-x64-baseline.zip
           no-cache: true
@@ -110,13 +100,7 @@ jobs:
           $tools >> $env:GITHUB_PATH
           rustup toolchain install $env:RUSTUP_TOOLCHAIN --profile minimal
 
-      # Restores the compiled dependencies of every crate the build compiles (the app, the remote
-      # helper, and the dictation and browser helpers the app's build script makes, each with its own
-      # target dir) and the cargo registry; only those crates themselves are compiled again. The key
-      # follows the toolchain and the Cargo.locks.
-      # Only main saves it (pull requests read main's caches): one copy per pull request filled the
-      # repository's 10 GB, and GitHub then deleted the caches builds were about to use.
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
           workspaces: |
@@ -125,22 +109,14 @@ jobs:
             dictate -> target
             browser -> target
 
-      # The app crate is compiled again on every run (the checkout makes its sources new), so the
-      # incremental state of the last build here or on main is kept: rustc then redoes only the code
-      # that changed. main saves it under each commit (after the tests, whose build keeps its state
-      # there too); the newest one comes back.
-      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
           path: src-tauri/target/${{ env.TARGET }}/release/incremental
           key: ondra-incremental-${{ runner.os }}-${{ env.RUSTUP_TOOLCHAIN }}-${{ github.sha }}
           restore-keys: ondra-incremental-${{ runner.os }}-${{ env.RUSTUP_TOOLCHAIN }}-
 
-      # The remote helper (fat LTO) takes one to two minutes and rarely changes. Its build is kept
-      # under the hash of its sources (here also src-tauri/src/winvault.rs, which it compiles in) and
-      # this file; on an exact match those sources are dated back, so cargo finds the kept build up to
-      # date and uses it instead of compiling it again.
       - id: remote
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
           path: |
             remote/host/target/${{ env.TARGET }}/release/ondra?remote*
@@ -152,9 +128,8 @@ jobs:
         if: steps.remote.outputs.cache-hit == 'true'
         run: git ls-files remote/host src-tauri/src/winvault.rs | ForEach-Object { (Get-Item $_).LastWriteTime = [datetime]'2000-01-01' }
 
-      # The dictation helper, the same way (its own crate only; about 45 s).
       - id: dictate
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
           path: |
             dictate/target/${{ env.TARGET }}/release/ondra?dictate*
@@ -186,10 +161,6 @@ jobs:
       - name: Build unsigned installer
         env:
           ONDRA_ENGINE_BUN_EXE: ${{ steps.bun.outputs.bun-path }}
-        # rust-cache turns incremental builds off; the release profile's own setting (on for the app,
-        # off for the remote helper) applies here, as in a release build.
-        # Outside a release the installer is only installed and checked here, so it is not compressed:
-        # LZMA took a minute and a half.
         run: |
           Remove-Item Env:CARGO_INCREMENTAL -ErrorAction Ignore
           $fast = @()
@@ -238,8 +209,6 @@ jobs:
               Start-Sleep -Milliseconds 250
             } until ((Get-Date) -ge $deadline)
             if ($first.MainWindowHandle -eq 0) { throw 'Ondra did not open a window' }
-            # the browser component: fetched from components.json, checked and unpacked by the app
-            # (it unpacks into a hidden ".<version>.<pid>.tmp" folder first, so only a version folder counts)
             $installedChrome = {
               Get-ChildItem "$env:APPDATA/dev.3xhaust.ondra/components/chrome" -Directory -ErrorAction Ignore |
                 Where-Object { !$_.Name.StartsWith('.') -and (Test-Path (Join-Path $_.FullName 'chrome-headless-shell-win64/chrome-headless-shell.exe')) }
@@ -259,11 +228,9 @@ jobs:
         timeout-minutes: 10
         shell: bash
         run: |
-          # a password saved the way a user saves one (Credential Manager), read by the installed app
           cmd //c "cmdkey /generic:127.0.0.1 /user:ci@example.com /pass:s3cret!!!"
           trap 'cmd //c "cmdkey /delete:127.0.0.1"' EXIT
           installed=$(cygpath -u "$RUNNER_TEMP")/installed
-          # the Chrome the app installed at first launch
           chrome=$(ls "$(cygpath -u "$APPDATA")"/dev.3xhaust.ondra/components/chrome/*/chrome-headless-shell-win64/chrome-headless-shell.exe | head -1)
           .github/browser/smoke.sh "$installed" "$chrome" "$installed/browse.exe"
 
@@ -272,11 +239,9 @@ jobs:
           $PSNativeCommandUseErrorActionPreference = $true
           Remove-Item Env:CARGO_INCREMENTAL -ErrorAction Ignore
           pnpm test src/engine/farPaths.test.ts src/lib/nativeAssets.test.ts
-          # computer use on Windows: approval gate, driver download and unpacking, adapter over a fake driver
           pnpm test tests/extensions/windows-consent.test.ts tests/extensions/cua-driver-install.test.ts tests/extensions/computer-windows-driver.test.ts tests/extensions/computer-windows.test.ts
           cargo test --manifest-path remote/host/Cargo.toml --release --target $env:TARGET --locked identity
           cargo test --manifest-path dictate/Cargo.toml --release --target $env:TARGET --locked
-          # One run for all filters: a run per filter compiled the test build again after the first.
           cargo test --manifest-path src-tauri/Cargo.toml --release --target $env:TARGET --locked --lib '--' --test-threads=1 `
             remote::power::tests winvault::tests providers::tests::keychain_wrapper_stores_reads_and_deletes `
             farfs::tests components::tests::bundled_engine_needs_the_platform_executable_and_its_assets `
@@ -285,12 +250,11 @@ jobs:
 
       - name: Save the incremental build state
         if: github.ref == 'refs/heads/main'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
           path: src-tauri/target/${{ env.TARGET }}/release/incremental
           key: ondra-incremental-${{ runner.os }}-${{ env.RUSTUP_TOOLCHAIN }}-${{ github.sha }}
 
-      # a release: the installer is also the update package, signed with the updater key (never printed)
       - name: Sign the installer for the updater
         if: inputs.tag != ''
         env:
@@ -303,7 +267,7 @@ jobs:
           pnpm -s tauri signer sign $setup[0].FullName | Out-Null
           if (!(Test-Path "$($setup[0].FullName).sig")) { throw 'Signing the installer failed' }
 
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: Ondra-windows-x64-nsis
           path: |

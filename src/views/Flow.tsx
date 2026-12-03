@@ -1,6 +1,3 @@
-// The flow: main is the trunk and every job is a short branch off it, newest on
-// top, coloured by what it needs. Subagents hang off their job on a dotted twig.
-// Lives in the right panel's Flow tab.
 import { createMemo, createSignal, For, onCleanup, Show } from "solid-js";
 import { messagesIn } from "../state/shared";
 import { kidsOf as childrenOf, state, taskById, tasksShown } from "../state/store";
@@ -27,17 +24,13 @@ const openRoot = () => {
 const ended = (t: Task) => (t.status === "done" && t.worktree?.state !== "open") || discarded(t);
 const DAY = 86_400_000;
 
-// ───────────── the graph
 const ROW = 46;
 const SHORT = 32;
 const KID = 28;
 const TRUNK = 11;
-/** where every job's node sits, one step off the trunk */
 const NODE = 27;
 const GUTTER = NODE + 15;
-/** a subagent's glyph, at the end of its twig */
 const KID_X = NODE + 11;
-/** room above and below a row whose text wraps (6px each side) */
 const WRAP_PAD = 12;
 
 
@@ -45,9 +38,7 @@ interface Row {
   t: Task;
   kid: boolean;
   y: number;
-  /** its height as drawn: at least `base`, taller when its text wraps */
   h: number;
-  /** ROW, SHORT or KID */
   base: number;
 }
 
@@ -59,7 +50,6 @@ export function Flow() {
       .filter((t) => !t.parentId && !t.answer && !t.agent)
       .sort((a, b) => b.createdAt - a.createdAt),
   );
-  /** finished, merged and not from today: tucked away under "earlier" */
   const old = (t: Task) => ended(t) && endTime(t) < now() - DAY && t.id !== openRoot();
   const shown = () => roots().filter((t) => older() || !old(t));
   const hiddenCount = () => roots().filter(old).length;
@@ -73,11 +63,7 @@ export function Flow() {
     return forced ?? auto ? k : [];
   };
 
-  /** one line is enough: it is already in the to-do list above, or has not started */
   const brief = (t: Task) => bucket(t) === "you" || bucket(t) === "review" || t.status === "queued" || t.status === "paused" || ended(t);
-  // rows show all of their text. Each row's text block is measured (on first render, and again
-  // whenever it changes size: a new title, a narrower panel); a row whose text runs past its
-  // usual height gets room above and below it, and the rows under it move down by that much.
   const [text, setText] = createSignal<Record<string, number>>({});
   const sizes = new ResizeObserver((es) => {
     const next = { ...text() };
@@ -86,16 +72,13 @@ export function Flow() {
       const el = e.target as HTMLElement;
       if (!el.isConnected) continue;
       const h = Math.ceil(el.getBoundingClientRect().height);
-      // a hidden panel measures 0: keep the last size
       if (h && next[el.dataset.k!] !== h) (next[el.dataset.k!] = h), (changed = true);
     }
     if (changed) setText(next);
   });
   onCleanup(() => sizes.disconnect());
-  /** the row's height for text this tall: its usual height, or the text plus room around it */
   const fit = (base: number, h: number | undefined) => (h !== undefined && h > base + 4 ? h + WRAP_PAD : base);
   const keyOf = (t: Task, kid: boolean) => `${kid ? "k" : "r"}:${t.id}`;
-  /** the rows top to bottom; drawn once each, then only moved */
   const order = createMemo(() => {
     const out: { t: Task; kid: boolean; base: number; k: string }[] = [];
     for (const t of shown()) {
@@ -120,10 +103,8 @@ export function Flow() {
     const r = rows();
     return r.length ? r[r.length - 1].y + r[r.length - 1].h : 0;
   };
-  /** the node sits beside the row's first line */
   const cy = (r: Row) => r.y + (r.base === ROW ? 15 : r.base / 2);
 
-  /** the trunk reaches the last job */
   const trunkEnd = () => {
     const last = rows().filter((r) => !r.kid).pop();
     return last ? cy(last) : 0;
@@ -136,9 +117,7 @@ export function Flow() {
       const y = cy(r);
       const tone = discarded(t) ? "past" : t.status === "failed" ? "bad" : t.status === "queued" ? "wait" : ended(t) ? "past" : t.status === "paused" ? "rest" : bucket(t) === "you" ? "warn" : bucket(t) === "review" ? "ready" : "live";
       const cls = `${tone} ${t.id === openRoot() ? "on" : ""} ${hoverTask() === t.id ? "hot" : ""}`;
-      // off the trunk, up to the glyph's edge
       out.push({ d: `M${TRUNK} ${y} L${NODE - 7} ${y}`, cls });
-      // subagents hang below on a thin twig
       const ks = rows().filter((k) => k.kid && k.t.parentId === t.id);
       if (ks.length) {
         const last = cy(ks[ks.length - 1]);
@@ -147,7 +126,6 @@ export function Flow() {
           const ky = cy(k);
           out.push({ d: `M${NODE} ${ky - 5} Q${NODE} ${ky}, ${NODE + 5} ${ky}`, cls: `${cls} twig` });
         }
-        // a subagent that failed: the last bit of its twig in red
         for (const k of ks.filter((k) => k.t.status === "failed")) {
           const ky = cy(k);
           out.push({ d: `M${NODE} ${ky - 5} Q${NODE} ${ky}, ${NODE + 5} ${ky}`, cls: `bad twig ${hoverTask() === t.id ? "hot" : ""}` });
@@ -157,7 +135,6 @@ export function Flow() {
     return out;
   });
 
-  /** the same words as the sidebar row */
   const meta = (t: Task) => {
     if (discarded(t)) return tr("버림");
     if (t.status === "failed") return tr("실패");
@@ -193,7 +170,6 @@ export function Flow() {
           <line class="g-trunk" x1={TRUNK} y1={0} x2={TRUNK} y2={trunkEnd()} />
           <For each={paths()}>{(p) => <path class={p.cls} d={p.d} />}</For>
         </svg>
-        {/* the same status glyphs as the sidebar */}
         <For each={order()}>
           {(r) => (
             <span class="g-at" style={{ left: `${r.kid ? KID_X : NODE}px`, top: `${cyOf(r.k)}px` }}>
@@ -274,4 +250,3 @@ export function Flow() {
     </div>
   );
 }
-

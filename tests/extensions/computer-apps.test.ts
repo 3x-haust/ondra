@@ -38,7 +38,6 @@ describe("computer tool start: refused apps and app notes", () => {
     dir = realpathSync(mkdtempSync(join(tmpdir(), "cu-apps-")));
     log = join(dir, "ops.log");
     const bin = join(dir, "helper.mjs");
-    // a launch of "Term" opens Terminal under its bundle's own name
     writeFileSync(bin, `#!${process.execPath}
 import { appendFileSync } from "node:fs";
 import { createInterface } from "node:readline";
@@ -78,7 +77,6 @@ for await (const line of createInterface({ input: process.stdin })) {
     expect(ops()).toEqual([]);
     await expect(call({ action: "start", app: "Term" })).rejects.toThrow("APP_REFUSED: /System/Applications/Utilities/Terminal.app is a terminal");
     expect(ops()).toEqual(["launch Term", "observe ", "release"]);
-    // nothing is left open: another app starts clean
     expect((await call({ action: "start", app: "TextEdit" })).content[0].text).toContain("Opened TextEdit");
     await call({ action: "stop" });
   });

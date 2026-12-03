@@ -1,9 +1,7 @@
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-// the engine provides typebox at run time; the schemas don't matter here
 vi.mock("typebox", () => ({ Type: new Proxy({}, { get: () => () => ({}) }) }));
 
-/** The device tool on a computer without an Android SDK, talking to a pretend app. */
 async function setup(status: Record<string, unknown>, after: Record<string, unknown> = {}) {
   vi.resetModules();
   vi.stubEnv("ANDROID_HOME", "/nowhere/sdk");

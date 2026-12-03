@@ -1,4 +1,3 @@
-// ⌘K: jump to any task or place, or send what you typed to Main.
 import { checkUpdate } from "../engine/update";
 import { resultsIn, resultText } from "../engine/results";
 import { switchSpace } from "../state/workspace";
@@ -18,11 +17,8 @@ import { t as tr } from "../i18n";
 interface Item {
   id: string;
   label: string;
-  /** keys, shown as a key chip */
   keys?: string;
-  /** plain text on the right (a task's state or age, a result's date) */
   hint?: string;
-  /** the hint's tone, as on the sidebar row (검토 in the accent, 응답 필요 in amber) */
   tone?: string;
   icon?: string;
   status?: string;
@@ -31,7 +27,6 @@ interface Item {
   enabled?: () => boolean;
 }
 
-// a discarded task sits with the finished ones, whatever it was doing when it was thrown away
 const rank = (t: Task) => (discarded(t) ? 3 : ({ waiting: 0, failed: 0, running: 1, queued: 2, paused: 2, done: 3 } as Record<string, number>)[t.status] ?? 2);
 
 export function Palette(props: { commands: ShortcutCommand[] }) {
@@ -45,7 +40,6 @@ export function Palette(props: { commands: ShortcutCommand[] }) {
   };
   const commandsOnly = () => paletteMode() === "commands" || q().startsWith(">");
 
-  // commands come with their labels already in the current language (appCommands)
   const places: Item[] = [
     ...props.commands.filter((c) => c.id !== "search").map((c) => ({ ...c, keys: c.shortcut ? shortcutLabel(c.shortcut) : undefined })),
     { id: "s-accounts", label: tr("계정"), icon: "key", section: tr("설정"), run: () => setView({ name: "settings", tab: "accounts" }) },
@@ -54,23 +48,19 @@ export function Palette(props: { commands: ShortcutCommand[] }) {
     { id: "s-import", label: tr("가져오기"), icon: "download", section: tr("설정"), run: () => setView({ name: "settings", tab: "import" }) },
     { id: "update", label: tr("업데이트 확인"), icon: "update", section: tr("설정"), run: () => void checkUpdate(true) },
     { id: "theme", label: tr("테마 전환"), icon: "theme", section: tr("설정"), run: () => setState("settings", "theme", ({ system: "light", light: "dark", dark: "system" } as const)[state.settings.theme] ?? "system") },
-    // the other language, named in itself
     { id: "language", label: tr("언어 전환"), hint: lang() === "ko" ? "English" : "한국어", icon: "language", section: tr("설정"), run: () => setState("settings", "language", lang() === "ko" ? "en" : "ko") },
   ];
-  /** with nothing typed: a few tasks, then the places you go to most */
   const START = ["main", "new", "board", "memory", "results", "devices", "settings"];
 
   const items = createMemo<Item[]>(() => {
     const text = q().replace(/^>/, "").trim();
     const needle = text.toLowerCase();
-    // each space is its own workspace: only this one's jobs
     const tasks: Item[] = [...tasksShown(state.space)]
       .sort((a, b) => rank(a) - rank(b) || (b.startedAt ?? b.createdAt) - (a.startedAt ?? a.createdAt))
       .filter((t) => !t.answer && !t.agent && (!t.parentId || needle))
       .map((t) => ({
         id: t.id,
         label: t.title,
-        // the same word as the task's sidebar row (검토 for one in review, not its age)
         hint: [t.space === state.space ? "" : tr(spaceById(t.space).label), stateMeta(t, !!t.parentId).text].filter(Boolean).join(" · "),
         tone: stateMeta(t, !!t.parentId).tone,
         status: t.status,
@@ -80,19 +70,15 @@ export function Palette(props: { commands: ShortcutCommand[] }) {
           openTask(t.id);
         },
       }));
-    // finished jobs' reports: found by what they said, not only their title
     const results: Item[] = needle && !commandsOnly()
       ? resultsIn(state.space)
           .filter((r) => !(taskById(r.taskId) && discarded(taskById(r.taskId)!)) && resultText(r).toLowerCase().includes(needle))
           .slice(0, 5)
           .map((r) => ({ id: `r-${r.id}`, label: r.title, hint: ago(r.at), icon: "inbox", section: tr("결과물"), run: () => setView({ name: "results", id: r.id }) }))
       : [];
-    // the command list doesn't list itself
     const cmds = commandsOnly() ? places.filter((i) => i.id !== "commands") : places;
     const all = commandsOnly() ? cmds : needle ? [...tasks, ...cmds] : [...tasks.slice(0, 6), ...START.map((id) => cmds.find((i) => i.id === id)!).filter(Boolean)];
     const found = needle ? all.filter((i) => `${i.label} ${i.hint ?? ""} ${i.keys ?? ""}`.toLowerCase().includes(needle)) : all;
-    // each section once: its items together, sections in the order they first appear
-    // (settings last, as in the sidebar and the shortcut sheet)
     const order = [...new Set(found.map((i) => i.section))].sort((a, b) => Number(a === tr("설정")) - Number(b === tr("설정")));
     const hits = order.flatMap((sec) => found.filter((i) => i.section === sec));
     const send: Item[] = text && !commandsOnly()
@@ -101,8 +87,6 @@ export function Palette(props: { commands: ShortcutCommand[] }) {
     return [...(commandsOnly() || !needle ? hits : hits.slice(0, 13)), ...results, ...send];
   });
 
-  // the picked row stays in view when it moves or the query changes (not when a clock tick
-  // re-renders the list, which would pull a scrolled list back)
   createEffect(on([sel, q, paletteMode], () => {
     queueMicrotask(() => document.querySelector<HTMLElement>(".palette-list .palette-item.on")?.scrollIntoView({ block: "nearest" }));
   }));

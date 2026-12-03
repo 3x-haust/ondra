@@ -1,6 +1,3 @@
-// The board: every task of the workspace at a glance, as columns by state or
-// by project. Cards act in place: pause, start now, merge, and "메시지" sends a
-// change to a task without opening it, so several can be steered one after another.
 import { awaitsMerge } from "../state/needs";
 import { nowText } from "../engine/describe";
 import { createMemo, createSignal, For, type JSX, onCleanup, Show } from "solid-js";
@@ -16,21 +13,12 @@ import { openTaskMenu, taskMenuItems } from "../ui/taskMenu";
 import { discarded } from "../state/progress";
 import { inSpace, kept, scrollKept } from "../state/viewState";
 
-/** about how wide the task menu is: enough to put it beside a card instead of on it */
 const MENU_W = 232;
-/**
- * A card's right-click menu (board and canvas) through the shared placement: under or
- * over the card at the pointer, else beside it (right, or left when the right has no
- * room). The card itself is never covered.
- */
 export const cardMenu = (id: string) => (e: MouseEvent) => {
   e.preventDefault();
   e.stopPropagation();
   const r = (e.currentTarget as Element).getBoundingClientRect();
-  // the anchor's left is where the menu starts under or over the card, its right where a menu
-  // beside it starts: at the pointer and right of the card, or left of the card when the right is full
   const roomRight = r.right + 4 + MENU_W <= innerWidth - 8;
-  // about how tall the menu is (rows and separators), to know if it fits under or over the card
   const items = taskMenuItems(id);
   const h = items.filter((x) => x !== "sep").length * 28 + (items.length ? 10 : 0) + items.filter((x) => x === "sep").length * 9;
   const vertical = r.bottom + 2 + h <= innerHeight - 8 || r.top - 2 - h >= 8;
@@ -40,14 +28,11 @@ export const cardMenu = (id: string) => (e: MouseEvent) => {
 
 type Col = { id: string; label: string; tone: string; tasks: Task[] };
 
-// each workspace's board stays grouped and unfolded as it was left, across restarts too
 const [groupBy, setGroupBy] = kept<"state" | "project">(() => inSpace(state.space, "board.group"), "state");
 const [showOld, setShowOld] = kept(() => inSpace(state.space, "board.old"), false);
 
 const DAY = 86_400_000;
 
-/** Failed and paused are columns of their own (never counted as needing a reply or as queued).
- *  A discarded task sits under 완료 but reads 버림. */
 function stateOf(task: Task): string {
   if (discarded(task)) return "done";
   if (task.status === "failed") return "failed";
@@ -70,14 +55,10 @@ const STATES: { id: string; label: string; tone: string }[] = [
   { id: "done", label: "완료", tone: "done" },
 ];
 const ORDER = ["you", "failed", "review", "running", "paused", "queued", "done"];
-/** a card's state in words (the column's word when grouped by state) */
 const STATE_WORD: Record<string, string> = Object.fromEntries(STATES.map((s) => [s.id, s.label]));
-/** the project a task is filed under, by the same name the sidebar shows (none: 프로젝트 없음) */
 const projectOf = (task: Task) => projectsShown(task.space).find((p) => p.id === task.project);
-/** a column's mark: the glyph the sidebar draws for a task in that state */
 const GLYPH: Record<string, ReturnType<typeof glyphOf>> = { you: "waiting", failed: "failed", running: "running", paused: "paused", queued: "queued", review: "inreview", done: "done" };
 
-/** a task in each state, for drawing that state's glyph where there is no one task */
 const SAMPLE: Record<string, Partial<Task>> = {
   waiting: { status: "waiting" },
   failed: { status: "failed" },
@@ -89,14 +70,10 @@ const SAMPLE: Record<string, Partial<Task>> = {
   discarded: { status: "done", worktree: { state: "discarded" } as Task["worktree"] },
 };
 
-/** The sidebar's status glyph for a state, where there is no one task (a column head, the canvas legend,
- *  memory's finished tasks): drawn by the sidebar's own Glyph, so every place keeps one look. */
 export function StateGlyph(props: { g: ReturnType<typeof glyphOf> | "discarded" }) {
   return <Glyph t={{ id: `~${props.g}`, entries: [], plan: [], shells: [], ...SAMPLE[props.g] } as unknown as Task} />;
 }
 
-/** Subagents of a task, one format on the board and the canvas, in words: 서브에이전트 1/2 while some run,
- *  서브에이전트 2개 when none do (or `short`, where room is tight: ⑂ and the count, the words in the tooltip). */
 export function Kids(props: { t: Task; class?: string; short?: boolean }) {
   const kids = () => kidsOf(props.t.id);
   const live = () => kids().filter((k) => k.status === "running").length;
@@ -115,9 +92,7 @@ export function Kids(props: { t: Task; class?: string; short?: boolean }) {
   );
 }
 
-/** "줄" / " lines" after a number, in the language shown (the number itself is drawn apart, in its colour) */
 const lineUnit = (n: number) => t("{n}줄", { n }).slice(String(n).length);
-/** The lines a task changed, with the unit once, after the last number: +42줄, +9 −10줄 (tooltip: added / removed). */
 export function LinesChanged(props: { add: number; del: number; class?: string }) {
   return (
     <span class={`lines-n ${props.class ?? ""}`} title={t("{a}줄 추가 · {d}줄 삭제", { a: props.add, d: props.del })}>
@@ -128,7 +103,6 @@ export function LinesChanged(props: { add: number; del: number; class?: string }
   );
 }
 
-/** 상태별 · 프로젝트별: how the board groups its columns (sits in the header) */
 export function BoardGroup() {
   return (
     <div class="seg sm" role="tablist">
@@ -138,9 +112,7 @@ export function BoardGroup() {
   );
 }
 
-/** 새 작업: the same new-task screen as the sidebar and ⌘N, preset to `project` when one is in focus. */
 export function NewTask(props: { project?: () => string | undefined }) {
-  /** the project it is preset to, named in the tooltip */
   const name = () => {
     const id = props.project?.();
     return id ? projectsShown(state.space).find((p) => p.id === id)?.name : undefined;
@@ -166,12 +138,10 @@ export function Board(props: { embedded?: boolean } = {}) {
   const cols = createMemo<Col[]>(() => {
     if (groupBy() === "state")
     {
-      // 대기 and 완료 always stand (an empty 대기 gives way to 일시정지); the others only when something is in them
       const all = STATES.map((s) => ({ ...s, tasks: shown().filter((x) => stateOf(x) === s.id) }));
       const paused = all.some((c) => c.id === "paused" && c.tasks.length);
       return all.filter((c) => c.tasks.length || c.id === "done" || (c.id === "queued" && !paused));
     }
-    // by the task's project, in the sidebar's order; tasks without one go last under 프로젝트 없음
     const by = new Map<string, Task[]>();
     for (const x of shown()) {
       const id = projectOf(x)?.id ?? "";
@@ -188,13 +158,11 @@ export function Board(props: { embedded?: boolean } = {}) {
       }));
   });
 
-  /** a column counts every card it lists: 완료 2 · 버림 1 when discarded ones sit under 완료 */
   const doneCount = (c: Col) => {
     const gone = groupBy() === "state" && c.id === "done" ? c.tasks.filter(discarded).length : 0;
     return gone ? t("{n} · 버림 {m}", { n: c.tasks.length - gone, m: gone }) : String(c.tasks.length);
   };
 
-  // columns that run past an edge get a soft fade there, so the board reads as scrollable
   const [edge, setEdge] = createSignal({ l: false, r: false });
   const watch = (el: HTMLDivElement) => {
     const check = () => setEdge({ l: el.scrollLeft > 1, r: el.scrollLeft + el.clientWidth < el.scrollWidth - 1 });
@@ -241,14 +209,12 @@ export function Board(props: { embedded?: boolean } = {}) {
                 <Show when={c.id === "done" && hiddenOld()}>
                   <button class="bcol-more" onClick={() => setShowOld(!showOld())}>{showOld() ? t("최근만") : t("이전 {n}개", { n: hiddenOld() })}</button>
                 </Show>
-                {/* a project's column starts a task in that project (the same new-task screen) */}
                 <Show when={groupBy() === "project" && c.id}>
                   <button class="icon-btn sm bcol-add" title={t("새 작업")} aria-label={t("{name}에 새 작업", { name: c.label })} onClick={() => void import("./MainView").then((m) => m.startNewTask(c.id))}>
                     <Icon name="plus" size={14} />
                   </button>
                 </Show>
               </div>
-              {/* the columns are made again as cards move: each one keeps how far it was scrolled */}
               <div class="bcol-list" ref={scrollKept(() => inSpace(state.space, `board/${groupBy()}/${c.id}`))}>
                 <For each={c.tasks} fallback={<div class="bcol-empty">{t("없음")}</div>}>{(x) => <Card t={x} byProject={groupBy() === "project"} />}</For>
               </div>
@@ -265,14 +231,10 @@ function Card(props: { t: Task; byProject: boolean }) {
   const job = () => props.t;
   const st = () => stateOf(job());
   const gone = () => discarded(job());
-  /** merged by Ondra: its changes are in, nothing of it is left to count or check */
   const merged = () => !gone() && job().worktree?.state === "merged";
-  /** the state in the column's words (under 완료, a discarded one says 버림 and a merged one 병합됨) */
   const word = () => (gone() ? "버림" : merged() ? "병합됨" : STATE_WORD[st()]);
-  /** finished with checks it couldn't do: the canvas card's badge */
   const unchecked = () => job().status === "done" && !gone() && !merged() && !!job().unverified?.length;
   const kids = () => kidsOf(job().id);
-  /** thrown away or merged: nothing of it is left to count */
   const diff = () => (gone() || merged() ? { add: 0, del: 0 } : changes(job()));
   const [talk, setTalk] = createSignal(false);
   const [msg, setMsg] = createSignal("");
@@ -284,19 +246,14 @@ function Card(props: { t: Task; byProject: boolean }) {
     if (d) return d.question;
     if (job().status === "failed" && !gone()) return job().error ?? "";
     if (st() === "running") return job().now ? nowText(job().now) : t("시작하는 중");
-    // the column (or the state word) already says it's queued or paused
     if (st() === "queued" || st() === "paused") return "";
     const body = job().digest?.line || job().summary || (job().now ? nowText(job().now) : "");
-    // a line that only says the state again says nothing
     return body.trim() === t(word()) ? "" : body;
   };
   const when = () => {
-    // the sidebar's clock, so the two never say different minutes
     if (st() === "running" && job().startedAt) return compact(soon() - job().startedAt!);
     if (st() === "queued") return ago(job().createdAt);
-    // paused: the task's own header says since when; a bare time here would read as something else
     if (st() === "paused") return "";
-    // merged: when it was merged; discarded: when it was thrown away (older tasks: when they finished)
     const merged = job().worktree?.state === "merged" && !gone() ? job().mergedAt : undefined;
     const thrown = gone() ? job().discardedAt : undefined;
     return ago(thrown ?? merged ?? job().finishedAt ?? job().startedAt ?? job().createdAt);
@@ -310,7 +267,6 @@ function Card(props: { t: Task; byProject: boolean }) {
     input?.focus();
   };
 
-  // icons in the top row, where the time is: the state word and the title stay in view
   const act = (label: string, icon: string, run: () => void, primary = false): JSX.Element => (
     <button
       class="bc-act"
@@ -325,7 +281,6 @@ function Card(props: { t: Task; byProject: boolean }) {
       <Icon name={icon} size={14} />
     </button>
   );
-  /** under 완료 a discarded (or merged) card says so where its changes would be */
   const goneWord = () => (gone() || merged()) && !props.byProject;
   const foot = () => !!(kids().length || diff().add || diff().del || sent() || goneWord() || unchecked());
 
@@ -335,10 +290,8 @@ function Card(props: { t: Task; byProject: boolean }) {
         <span class="bc-glyph" title={props.byProject ? undefined : t(word())}>
           <Glyph t={job()} />
         </span>
-        {/* grouped by project, no column says the state: the card does */}
         <Show when={props.byProject}><span class={`bc-state tone-${gone() ? "discarded" : merged() ? "merged" : st()}`}>{t(word())}</span></Show>
         <IssueTag t={job()} />
-        {/* its project's name; a task with none shows nothing there */}
         <Show when={!props.byProject && projectOf(job())}>{(p) => <span class="bc-proj">{p().name}</span>}</Show>
         <span class="spacer" />
         <Show when={when()}><span class="bc-when">{when()}</span></Show>
@@ -347,8 +300,6 @@ function Card(props: { t: Task; byProject: boolean }) {
       <Show when={line()}><p class="bc-line">{line()}</p></Show>
       <Show when={foot()}>
         <div class="bc-meta">
-          {/* what it couldn't check, first in the line under the title (the top row has no room): a mark and
-              its count, so a narrow column never cuts it; the words and the list are in its tooltip */}
           <Show when={unchecked()}>
             <span
               class="unverified-badge bc-unchecked"

@@ -70,7 +70,6 @@ fn parse(args: &[String]) -> Result<Args, String> {
 struct Scratch(PathBuf);
 impl Scratch {
     fn new() -> Result<Self, String> {
-        // Do not use inherited TMPDIR: tools must not discover user configuration.
         let stamp = SystemTime::now().duration_since(UNIX_EPOCH).map_err(|e| e.to_string())?.as_nanos();
         let dir = PathBuf::from(format!("/tmp/ondra-binary-{}-{stamp}", std::process::id()));
         fs::create_dir(&dir).map_err(|e| e.to_string())?;
@@ -82,9 +81,6 @@ impl Drop for Scratch {
     fn drop(&mut self) { let _ = fs::remove_dir_all(&self.0); }
 }
 
-/// Ondra keeps the engine as a component outside the app and names its folder in
-/// ONDRA_BINARY_ANALYSIS. On a first run it may still be downloading; Ondra touches
-/// `.fetching` next to it while it is, so wait for it as long as that stays fresh.
 fn component() -> Option<PathBuf> {
     let dir = PathBuf::from(env::var_os("ONDRA_BINARY_ANALYSIS").filter(|d| !d.is_empty())?);
     let fetching = dir.parent()?.join(".fetching");
@@ -104,7 +100,6 @@ fn component() -> Option<PathBuf> {
 fn resources() -> Result<PathBuf, String> {
     let exe = env::current_exe().map_err(|e| e.to_string())?;
     let parent = exe.parent().ok_or("Executable has no parent")?;
-    // Ondra's component, then the installed .app, then Tauri's local binaries/ or target/{debug,release}/.
     for path in component().into_iter().chain([parent.join("../Resources/binary-analysis"), parent.join("../resources/binary-analysis"), parent.join("../../resources/binary-analysis")]) {
         if path.join("bin/radare2").is_file() {
             return fs::canonicalize(path).map_err(|e| e.to_string());
@@ -113,10 +108,6 @@ fn resources() -> Result<PathBuf, String> {
     Err("Bundled analysis engine is missing; rebuild or reinstall Ondra. No external engine will be used.".into())
 }
 
-// The raw radare2 JSON is only an intermediate: `bound` always reduces it to a
-// context-sized result before we print. So this cap only guards against runaway
-// engine output, not the model's context, and can be far larger than the emitted
-// caps in `bound`. A fully analyzed 21 MiB Mach-O already yields ~52 MiB of aflj.
 const ENGINE_OUTPUT_LIMIT: u64 = 512 * 1024 * 1024;
 
 fn engine(root: &Path, scratch: &Path, arch: &Option<String>, commands: &str) -> Result<Value, String> {
@@ -163,27 +154,18 @@ fn open_input(input: &Path) -> Result<fs::File, String> {
         } else { Ok(()) }
     };
     validate(fs::metadata(input).map_err(|e| e.to_string())?)?;
-    // A path can be replaced after metadata; never wait for a FIFO writer.
     let source = fs::OpenOptions::new().read(true).custom_flags(libc::O_NONBLOCK)
         .open(input).map_err(|e| e.to_string())?;
     validate(source.metadata().map_err(|e| e.to_string())?)?;
     Ok(source)
 }
 
-// Keep default output small enough for a model's context. A full listing is
-// still available through --name or by narrowing to one function.
 const FUNCTION_LIMIT: usize = 300;
 const FUNCTION_PREVIEW: usize = 200;
 const OP_LIMIT: usize = 300;
 const CODE_LINE_LIMIT: usize = 400;
 const SECTION_LIMIT: usize = 200;
 
-// ───────────── the trace Ondra draws from
-// Run by an Ondra job, every operation also appends what it started and what it
-// found to `$APP_ARTIFACTS_DIR/.reverse/trace.jsonl`, for the job's 리버싱 view.
-// It is never printed, so the model's output stays as bounded as before. The
-// view keeps more than the printed summary (every function, longer listings)
-// but still within these caps.
 const TRACE_FUNCTIONS: usize = 200_000;
 const TRACE_OPS: usize = 4_000;
 const TRACE_LINES: usize = 3_000;
@@ -202,7 +184,6 @@ fn trace_file() -> Option<PathBuf> {
     Some(dir.join("trace.jsonl"))
 }
 
-/// One line per event; a failed write never fails the analysis.
 fn trace(event: Value) {
     let Some(path) = trace_file() else { return };
     let Ok(mut f) = fs::OpenOptions::new().create(true).append(true).mode(0o600).open(path) else { return };
@@ -219,7 +200,6 @@ fn target_view(bin: &Value) -> Value {
     Value::Object(out)
 }
 
-/// What the 리버싱 view needs from a result, kept compact.
 fn view(operation: &str, data: &Value) -> Value {
     match operation {
         "inspect" => json!({"sections": data["sections"]}),
@@ -240,7 +220,6 @@ fn view(operation: &str, data: &Value) -> Value {
         }
         "decompile" => {
             let code = data["code"].as_str().unwrap_or("");
-            // the line each character starts on, to place the decompiler's address annotations
             let mut starts = vec![0usize];
             starts.extend(code.char_indices().filter(|(_, c)| *c == '\n').map(|(i, _)| i + 1));
             let total = starts.len();
@@ -290,7 +269,6 @@ fn bound(operation: &str, named: bool, mut data: Value) -> Value {
             let total = code.lines().count();
             if total > CODE_LINE_LIMIT {
                 let kept: String = code.split_inclusive('\n').take(CODE_LINE_LIMIT).collect();
-                // Annotations and raw p-code dwarf the code; disassemble gives addresses.
                 if let Some(obj) = data.as_object_mut() { obj.remove("annotations"); obj.remove("pcode_ops"); }
                 data["code"] = json!(kept);
                 data["truncated"] = json!(true);
@@ -345,7 +323,6 @@ fn analyze(args: Args, seq: &str) -> Result<Value, String> {
     };
     let mut data = match command { Some(ref c) => engine(&root, &scratch.0, &args.arch, c)?, None => info.clone() };
     if args.operation == "inspect" {
-        // the sections place code in the file: names, addresses, sizes, permissions
         if let Ok(Value::Array(list)) = engine(&root, &scratch.0, &args.arch, "iSj") {
             data["sections"] = list.iter().take(SECTION_LIMIT)
                 .map(|x| json!({"name": x["name"], "vaddr": x["vaddr"], "vsize": x["vsize"], "perm": x["perm"]})).collect();
@@ -425,11 +402,7 @@ mod tests {
     }
     #[test]
     fn bounds_a_large_function_list_to_a_context_sized_preview() {
-        // A big binary yields ~100k functions and tens of MiB of raw engine JSON
-        // (allowed up to ENGINE_OUTPUT_LIMIT); the printed result stays tiny.
         assert!(ENGINE_OUTPUT_LIMIT >= 512 * 1024 * 1024);
-        // Each real aflj entry carries dozens of fields; approximate that bulk so
-        // the raw array genuinely exceeds the old 32 MiB cap, as a real big binary does.
         let bulk: Vec<i64> = (0..40).collect();
         let list: Vec<Value> = (0..101_917)
             .map(|i| json!({"name": format!("sym.imp.some_longish_demangled_function_name_{i:08x}"),
@@ -445,7 +418,6 @@ mod tests {
         assert_eq!(bounded["shown"], json!(FUNCTION_PREVIEW));
         assert_eq!(bounded["truncated"], json!(true));
         assert_eq!(bounded["functions"].as_array().unwrap().len(), FUNCTION_PREVIEW);
-        // The preview drops per-function detail (e.g. ops) to the three fields.
         assert_eq!(bounded["functions"][0].as_object().unwrap().len(), 3);
     }
 }

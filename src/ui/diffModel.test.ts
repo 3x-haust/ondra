@@ -63,7 +63,6 @@ describe("the changed files", () => {
       ["R", "src/auth/guard.ts", "src/guard.ts", false],
       ["M", "public/logo.png", undefined, true],
       ["U", "notes/new.md", undefined, false],
-      // in the patch but not the list (a list that was cut short)
       ["D", "old.txt", undefined, false],
       ["M", "README.md", undefined, false],
     ]);
@@ -120,7 +119,6 @@ describe("the source control tree", () => {
     expect(stepFile(order, "src/b.ts", 1)?.path).toBe("package.json");
     expect(stepFile(order, "docs/x/setup.md", -1)).toBeUndefined();
     expect(stepFile(order, "README.md", 1)).toBeUndefined();
-    // the shown file is gone from the list: from the first (or the last going back)
     expect(stepFile(order, "gone.ts", 1)?.path).toBe("docs/x/setup.md");
     expect(stepFile(order, "gone.ts", -1)?.path).toBe("README.md");
   });
@@ -221,7 +219,6 @@ describe("next and previous change across the files", () => {
 });
 
 describe("the hidden unchanged lines", () => {
-  // 100 lines; line 30 changed, 2 lines added after old line 60
   const chunks = [
     { fromA: 30, toA: 31, fromB: 30, toB: 31 },
     { fromA: 61, toA: 61, fromB: 61, toB: 63 },
@@ -236,7 +233,6 @@ describe("the hidden unchanged lines", () => {
     expect(r.map(hiddenPart)).toEqual([{ from: 0, count: 26 }, { from: 3, count: 24 }, { from: 3, count: 37 }]);
   });
   it("shows a short stretch whole", () => {
-    // lines 1-4 (1 left to hide), 6-13 (2 left), 15-23 (3 left: hidden), 25 alone
     const r = unchangedRegions([5, 14, 24].map((l) => ({ fromA: l, toA: l + 1, fromB: l, toB: l + 1 })), 25, 25);
     expect(r.map((x) => [x.a, x.len])).toEqual([[1, 4], [6, 8], [15, 9], [25, 1]]);
     expect(r.map(hiddenPart)).toEqual([null, null, { from: 3, count: 3 }, null]);
@@ -257,10 +253,10 @@ describe("the applied file's gutter", () => {
   it("marks added, changed and removed lines", () => {
     const m = resultMarks(
       [
-        { fromA: 2, toA: 2, fromB: 2, toB: 4 }, // two lines added before old line 2
-        { fromA: 5, toA: 6, fromB: 7, toB: 8 }, // one line changed
-        { fromA: 9, toA: 11, fromB: 11, toB: 11 }, // two lines removed before new line 11
-        { fromA: 20, toA: 21, fromB: 30, toB: 30 }, // the last line removed: marks the end
+        { fromA: 2, toA: 2, fromB: 2, toB: 4 },
+        { fromA: 5, toA: 6, fromB: 7, toB: 8 },
+        { fromA: 9, toA: 11, fromB: 11, toB: 11 },
+        { fromA: 20, toA: 21, fromB: 30, toB: 30 },
       ],
       29,
     );

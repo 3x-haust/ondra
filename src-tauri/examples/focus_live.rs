@@ -1,5 +1,3 @@
-//! Live check of the focus guard: start an app the way a job would and see
-//! whether the front comes back. `cargo run --example focus_live -- <App>`
 #[cfg(target_os = "macos")]
 fn main() {
     use objc2_foundation::{NSDate, NSRunLoop};
@@ -13,7 +11,6 @@ fn main() {
     };
     ondra_lib::focus::install(|| vec![std::process::id() as i32]);
     let before = front();
-    // a job's tool call: `open -a <App>` without -g brings it forward
     ondra_lib::focus::tool("live", "call-1", true);
     let started = Instant::now();
     let mut child = Command::new("open").arg("-a").arg(&app).spawn().unwrap();

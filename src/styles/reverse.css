@@ -1,4 +1,3 @@
-/* ───────────── 리버싱: what the analysis has read (right panel) ───────────── */
 .rv {
   display: flex;
   flex-direction: column;
@@ -64,7 +63,6 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* the map: the code by address, one cell per slice, filled by how far it was read */
 .rv-map {
   display: grid;
   gap: var(--s-6);
@@ -178,7 +176,6 @@
   text-overflow: ellipsis;
 }
 
-/* the trail: each operation in order, from the first */
 .rv-trail {
   display: flex;
   align-items: center;
@@ -243,7 +240,6 @@
   color: var(--ink-3);
 }
 
-/* the function in focus */
 .rv-none {
   font-size: var(--fs-sm);
   color: var(--ink-3);

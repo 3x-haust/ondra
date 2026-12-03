@@ -1,9 +1,3 @@
-// An account's plan windows the way T3 Code draws usage limits: a rounded bar tinted in
-// the service's colour for what is left, faint hatching for what is used, a thin line where
-// even spending would be now, the share left inside on the left and when it starts over
-// ("⟳ 2일 1시간") on the right.
-//   LimitBars  — one bar per window under the account's name (the account picker)
-//   LimitCards — a card per window, "96% 남음 ↘" beside a taller bar (Settings › 계정)
 import { For, Show } from "solid-js";
 import type { Limit } from "../lib/native";
 import { elapsedOf, paceOf, windowLabel, type Pace } from "../state/limits";
@@ -11,22 +5,17 @@ import { Icon } from "./Icon";
 import { t } from "../i18n";
 import "./limitBars.css";
 
-/** the bar's colour per service (the brand's own; ChatGPT and Copilot are ink) */
 const COLOR: Record<string, string> = { Claude: "#d97757", Gemini: "#8e75b2" };
 
-/** at or under this share left, the bar turns the warning colour (%) */
 const LOW = 20;
 
-/** the pace's icon and what it means, in time gone and share used: "5시간 중 2시간 지났는데 85% 썼어요" */
 const PACE: Record<Pace, { icon: string; label: string }> = {
   ahead: { icon: "trendUp", label: "빨리 쓰고 있어요. {w} 중 {p} 지났는데 {u}% 썼어요" },
   on: { icon: "gauge", label: "알맞게 쓰고 있어요. {w} 중 {p} 지났고 {u}% 썼어요" },
   under: { icon: "trendDown", label: "여유 있게 쓰고 있어요. {w} 중 {p} 지났는데 {u}%만 썼어요" },
 };
-/** the window's length as said out loud: "5시간", "일주일" */
 const spanOf = (min: number) => (min >= 10_000 && min <= 10_100 ? t("일주일") : windowLabel(min));
 
-/** "2일 1시간" / "1시간 40분" / "12분": two units, as T3 Code's "2d 1h" */
 export function resetsIn(ms: number): string {
   const m = Math.max(0, Math.round(ms / 60_000));
   const d = Math.floor(m / 1440);
@@ -36,11 +25,9 @@ export function resetsIn(ms: number): string {
   return t("{m}분", { m });
 }
 
-/** one window as both views read it */
 function view(l: Limit, now: number) {
   const left = Math.round(100 - Math.max(0, Math.min(100, l.used)));
   const e = elapsedOf(l, now);
-  // where even spending would be: the share of the window still to run
   const even = e === undefined ? undefined : Math.round((1 - e) * 100);
   const reset = l.resetsAt ? resetsIn(l.resetsAt - now) : "";
   const title = [
@@ -115,10 +102,8 @@ export function LimitCards(props: { limits: Limit[]; service?: string; now?: num
               <div class="lim-card" classList={{ low: v().low }}>
                 <div class="lim-head">
                   <span class="lim-card-name">{windowLabel(l.window)}</span>
-                  {/* the whole "36% 남음 ↗" carries what the pace means, so it shows wherever the pointer rests */}
                   <span class="lim-big" title={v().paceText}>
                     <b>{v().left}%</b>
-                    {/* the word sits on the number's baseline; the pace icon is centred on the word */}
                     <span class="lim-unit">
                       <span>{t("남음")}</span>
                       <Show when={v().pace}>

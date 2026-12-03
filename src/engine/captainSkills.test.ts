@@ -25,7 +25,6 @@ describe("main skill discovery", () => {
 
     const loaded = args.flatMap((arg, i) => arg === "--extension" ? [args[i + 1]] : []);
     expect(loaded).toContain("/extensions/skills.ts");
-    // main reads files too: Codex's tokens and other secrets stay hidden there as in jobs
     expect(loaded).toContain("/extensions/secrets.ts");
     expect(args).not.toContain("/extensions/unrelated.ts");
   });

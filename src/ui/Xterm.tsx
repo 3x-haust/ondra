@@ -1,4 +1,3 @@
-// A real terminal (xterm.js) on a PTY from the Rust side, or on one of another device (`io`, engine/far.ts).
 import { FitAddon } from "@xterm/addon-fit";
 import { Terminal } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
@@ -11,16 +10,12 @@ const css = (v: string) => getComputedStyle(document.documentElement).getPropert
 
 export function Xterm(props: {
   id: string;
-  /** Start the PTY with the measured size. */
   open: (cols: number, rows: number) => Promise<void>;
   onExit?: (code: number | null) => void;
-  /** Keep the PTY running when this view goes away. */
   keep?: boolean;
-  /** the PTY is elsewhere (another device's): its output, keys and size go through this */
   io?: TermIO;
 }) {
   let host!: HTMLDivElement;
-  // Registered up front: a cleanup added after an await would never run.
   let teardown: (() => void) | undefined;
   let disposed = false;
   onCleanup(() => {

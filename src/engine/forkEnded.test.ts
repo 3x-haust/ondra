@@ -2,8 +2,6 @@ import { describe, expect, it } from "vitest";
 import { AGENT_ENDED, FORK_ENDED, FORK_REPORT, PROJECT_ENDED } from "./captain";
 import { CAPTAIN_SYSTEM } from "./prompts";
 
-// The chat shows each job main started or relayed to as a row that keeps up with it,
-// so main reacting to a job's end adds only what needs the user.
 describe("main when a job ends", () => {
   it("adds nothing for a job that finished as asked, instead of retelling it", () => {
     expect(FORK_ENDED).toContain('add nothing: {"reply":"","routes":[]}');

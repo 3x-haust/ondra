@@ -1,5 +1,3 @@
-// Long text never wraps one letter per line (docs/DESIGN.md §9.16). These hold the base rules
-// that make that true everywhere, and catch the one pattern that undoes them.
 import { readdirSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
@@ -9,7 +7,6 @@ const sheets = [
   ...readdirSync(dir("../src/ui/")).filter((f) => f.endsWith(".css")).map((f) => ({ name: `ui/${f}`, css: readFileSync(dir(`../src/ui/${f}`), "utf8") })),
 ];
 
-/** every innermost `selector { declarations }` of a sheet (inside @media and @container too) */
 const rules = (css: string) =>
   [...css.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((m) => ({
     selectors: m[1].trim().split(",").map((s) => s.trim()),
@@ -34,7 +31,6 @@ describe("long text", () => {
   });
 
   it("a row of things never breaks anywhere (its labels would go one letter a line)", () => {
-    // rows that hold one value only: a dot and a name, a memory field's value
     const one = new Set([".sl-road-name", ".mp dd"]);
     const bad = all.filter(
       (r) =>

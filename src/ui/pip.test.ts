@@ -17,7 +17,6 @@ describe("the floating browser", () => {
   it("shows only the browsing job open on screen", () => {
     const list = [job("a", { browsedAt: 10 }), job("b", { browsedAt: 30 })];
     expect(pipJob(list, new Set(), "a")?.id).toBe("a");
-    // a project, the main page, or another job: nothing floats
     expect(pipJob(list, new Set())).toBeUndefined();
     expect(pipJob(list, new Set(), "elsewhere")).toBeUndefined();
   });
@@ -41,11 +40,9 @@ describe("the floating browser", () => {
   it("sits clear of the title bar, the composer and the sides", () => {
     expect(cornerSpot("tl", 1200, 800, 320, 200)).toEqual({ x: 16, y: 60 });
     expect(cornerSpot("br", 1200, 800, 320, 200)).toEqual({ x: 864, y: 496 });
-    // a window too small for it keeps it on screen at the top left
     expect(cornerSpot("br", 300, 200, 320, 200)).toEqual({ x: 16, y: 60 });
   });
   it("is thrown on by how fast it was let go", () => {
-    // a slow let-go in the top left stays there; a flick to the right crosses the window
     const slow = projectRelease({ x: 300, y: 200 }, { x: 0.2, y: 0 });
     expect(nearestCorner(slow.x, slow.y, 1200, 800)).toBe("tl");
     const flick = projectRelease({ x: 300, y: 200 }, { x: 2.5, y: 1.5 });

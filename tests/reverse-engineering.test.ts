@@ -50,7 +50,6 @@ function incomplete(result: ReturnType<typeof python>) {
   return summary;
 }
 
-// These exercise CLI orchestration and OS error boundaries, not binary analysis.
 describe("reverse-engineering verification CLI", () => {
   it("shows help without creating evidence or running analysis", () => {
     const result = python([script, "--help"]);

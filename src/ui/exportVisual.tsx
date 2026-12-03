@@ -1,5 +1,3 @@
-// A diagram as a picture: the SVG with its computed look written into it, drawn
-// at 2x onto a canvas. Used to see it full size, save it to Downloads, or copy it.
 import { createSignal, onCleanup, onMount, Show } from "solid-js";
 import { copyImage, inTauri, revealPath, saveDownload, revealLabel } from "../lib/native";
 import { ignoredKey, noModifiers } from "../lib/shortcuts";
@@ -13,11 +11,6 @@ const PROPS = [
   "text-anchor", "dominant-baseline", "paint-order", "visibility", "filter",
 ];
 
-/**
- * The colour the picture really sits on: every background from the page down to
- * the diagram, see-through ones included, laid over each other into one solid
- * colour (a transparent picture pasted elsewhere loses its dark backdrop).
- */
 function backdrop(el: Element): string {
   const dark = matchMedia("(prefers-color-scheme: dark)").matches && document.documentElement.dataset.theme !== "light" || document.documentElement.dataset.theme === "dark";
   const chain: string[] = [];
@@ -75,7 +68,6 @@ const fileName = (label?: string) => `${(label || "diagram").replace(/[\\/:*?"<>
 
 const [viewing, setViewing] = createSignal<{ svg: SVGSVGElement; label?: string } | null>(null);
 
-/** The diagram itself, as big as the window allows, on the page's colour. */
 export function viewVisual(svg: SVGSVGElement, label?: string) {
   setViewing({ svg, label });
 }
@@ -120,7 +112,6 @@ export async function saveVisual(svg: SVGSVGElement, label?: string) {
 
 export async function copyVisual(svg: SVGSVGElement) {
   try {
-    // natively: WKWebView's clipboard refuses the picture once drawing it has outlasted the click
     if (inTauri) await copyImage(await bytes(await svgPng(svg)));
     else await navigator.clipboard.write([new ClipboardItem({ "image/png": svgPng(svg) })]);
     toast(t("이미지를 복사했어요"));

@@ -75,7 +75,6 @@ describe("the Discord agent's hands", () => {
     expect(api).toHaveBeenCalledWith("POST", "/channels/1576072833891836045/messages/bulk-delete", { messages });
     expect(await discordHands("captain:home~@agent", { action: "delete", channel: "c1", message: "m1" })).toEqual({ deleted: ["m1"] });
     expect(del).toHaveBeenCalledWith("c1", "m1");
-    // a channel goes only when that is what was asked for, by name
     expect(await discordHands("captain:home~@agent", { action: "delete", channel: "c1" })).toHaveProperty("error");
     expect(await discordHands("captain:home~@agent", { action: "delete_channel", channel: "c1", messages: ["m1"] })).toHaveProperty("error");
     expect(gone).not.toHaveBeenCalled();
@@ -97,7 +96,6 @@ describe("the Discord agent's hands", () => {
     const rows = [{ type: 1, components: [{ type: 2, style: 1, label: "배포", custom_id: "deploy" }] }];
     expect(await discordHands("captain:home~@agent", { action: "send", channel: "c1", text: "할까?", components: rows, files: ["/tmp/a.png"] })).toEqual({ sent: ["m9"], attached: ["a.png"] });
     expect(api).toHaveBeenLastCalledWith("POST", "/channels/c1/messages", { content: "할까?", components: rows, allowed_mentions: { parse: [] } }, ["/tmp/a.png"]);
-    // a picture on this Mac written into the words goes up with them, its words out
     vi.spyOn(native, "fsRead").mockResolvedValue({ text: "", size: 2048 } as any);
     await discordHands("captain:home~@agent", { action: "send", channel: "c1", text: "판 올렸어\n![](/tmp/metachess/board.png)", components: rows });
     expect(api).toHaveBeenLastCalledWith("POST", "/channels/c1/messages", { content: "판 올렸어", components: rows, allowed_mentions: { parse: [] } }, ["/tmp/metachess/board.png"]);

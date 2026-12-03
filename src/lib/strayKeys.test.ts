@@ -5,7 +5,6 @@ describe("the characters macOS gives arrow keys", () => {
   it("are taken out of text, with the cursor kept in place", () => {
     expect(withoutStrays("그렇거든", 7)).toEqual({ text: "그렇거든", at: 4 });
     expect(withoutStrays("가나다", 3)).toEqual({ text: "가나다", at: 2 });
-    // text without them, and the Apple logo (U+F8FF, typed with ⌥⇧K), stay as they are
     expect(withoutStrays("안녕 ", 4)).toEqual({ text: "안녕 ", at: 4 });
   });
 

@@ -1,9 +1,3 @@
-//! The keys the native side answers to, as Settings › 단축키 binds them: the quick
-//! input's global hotkey (⌥Space), Quit held down (⌘Q) and the app menu's Close (⌘W).
-//! The app sends each as chord text (src/lib/shortcuts.ts `chordText`: "alt+Space",
-//! physical key last; null for unbound). They are kept in keys.json too, so the next
-//! launch registers them in `setup`, before the page loads.
-
 use serde::{Deserialize, Serialize};
 use std::sync::{
     atomic::{AtomicU16, Ordering},
@@ -15,17 +9,13 @@ use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut};
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Keys {
-    /// the quick input, from any app
     pub capture: Option<String>,
-    /// held to quit
     pub quit: Option<String>,
-    /// the menu's Close: the focused pane, else the panel
     pub close_pane: Option<String>,
 }
 
 impl Default for Keys {
     fn default() -> Self {
-        // as the page's table has them (src/lib/shortcuts.ts); Alt+Space is every Windows window's menu
         #[cfg(windows)]
         return Self { capture: Some("ctrl+alt+Space".into()), quit: Some("ctrl+KeyQ".into()), close_pane: Some("ctrl+KeyW".into()) };
         #[cfg(not(windows))]
@@ -33,14 +23,10 @@ impl Default for Keys {
     }
 }
 
-/// What a menu item stands for.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Role {
-    /// the app menu's and the tray's Quit
     Quit,
-    /// the app menu's Close
     Close,
-    /// the tray's quick input, whose title shows the hotkey
     Capture,
 }
 
@@ -51,16 +37,11 @@ pub struct Native {
 }
 
 const NO_KEY: u16 = u16::MAX;
-/// the macOS key code Quit waits on while it is held (kVK_ANSI_Q)
 static QUIT_KEY: AtomicU16 = AtomicU16::new(12);
-/// the key Quit is held on, if it has one hold_to_quit can watch
 pub fn quit_key() -> Option<u16> {
     Some(QUIT_KEY.load(Ordering::Relaxed)).filter(|k| *k != NO_KEY)
 }
 
-/// The chord as muda (menu accelerators) and global-hotkey read it: the same text, both
-/// take "cmd" for ⌘ and the e.code name for the key. None: no key (modifiers held on
-/// their own, "none").
 pub fn accelerator(text: &str) -> Option<String> {
     let mut parts: Vec<&str> = text.split('+').collect();
     let code = parts.pop().filter(|c| c.chars().next().is_some_and(|c| c.is_ascii_uppercase()))?;
@@ -69,7 +50,6 @@ pub fn accelerator(text: &str) -> Option<String> {
 }
 
 fn key_code(code: &str) -> Option<u16> {
-    // kVK_* from HIToolbox/Events.h: the ANSI positions, so any layout's Q is 12
     Some(match code {
         "KeyA" => 0, "KeyS" => 1, "KeyD" => 2, "KeyF" => 3, "KeyH" => 4, "KeyG" => 5, "KeyZ" => 6, "KeyX" => 7,
         "KeyC" => 8, "KeyV" => 9, "IntlBackslash" => 10, "KeyB" => 11, "KeyQ" => 12, "KeyW" => 13, "KeyE" => 14,
@@ -86,12 +66,10 @@ fn key_code(code: &str) -> Option<u16> {
         _ => return None,
     })
 }
-/// the macOS key code of a chord's key ("cmd+KeyQ" → 12)
 pub fn keycode(text: &str) -> Option<u16> {
     key_code(text.rsplit('+').next()?)
 }
 
-/// "⌥Space", as the tray's menu shows it beside 빠른 입력
 pub fn label(text: &str) -> String {
     let mut parts: Vec<&str> = text.split('+').collect();
     let code = parts.pop().unwrap_or_default();
@@ -124,18 +102,14 @@ pub fn capture_title(keys: &Keys) -> String {
 fn file(app: &AppHandle) -> std::path::PathBuf {
     crate::engine::data_dir(app).join("keys.json")
 }
-/// What was set last time, else the defaults.
 pub fn load(app: &AppHandle) -> Keys {
     std::fs::read_to_string(file(app)).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default()
 }
 
-/// A menu item that follows a key (made in `setup`, with `load`'s accelerator).
 pub fn track(app: &AppHandle, role: Role, item: MenuItem<Wry>) {
     app.state::<Native>().items.lock().unwrap_or_else(|e| e.into_inner()).push((role, item));
 }
 
-/// Puts the keys in place: menu accelerators, the hold-to-quit key and the global
-/// hotkey. Returns what couldn't be taken ("capture": another app holds that hotkey).
 pub fn apply(app: &AppHandle, keys: &Keys) -> Vec<String> {
     let native = app.state::<Native>();
     for (role, item) in native.items.lock().unwrap_or_else(|e| e.into_inner()).iter() {
@@ -167,13 +141,10 @@ pub fn apply(app: &AppHandle, keys: &Keys) -> Vec<String> {
     failed
 }
 
-/// the hotkey quick input answers to now
 pub fn is_capture(app: &AppHandle, shortcut: &Shortcut) -> bool {
     app.state::<Native>().capture.lock().unwrap_or_else(|e| e.into_inner()).as_ref() == Some(shortcut)
 }
 
-/// Settings › 단축키 changed one of them: in place now, and with `save` from the next launch
-/// on (not while a key is being recorded, when they are all let go for the page to see).
 #[tauri::command]
 pub fn keys_apply(app: AppHandle, keys: Keys, save: bool) -> Vec<String> {
     if let Some(json) = save.then(|| serde_json::to_string(&keys).ok()).flatten() {
@@ -189,7 +160,6 @@ mod tests {
     #[test]
     fn reads_what_the_app_writes() {
         let keys: Keys = serde_json::from_str(r#"{"capture":"ctrl+alt+Space","quit":null}"#).unwrap();
-        // a field not there keeps its default; null is unbound
         assert_eq!(keys, Keys { capture: Some("ctrl+alt+Space".into()), quit: None, close_pane: Some("cmd+KeyW".into()) });
         assert_eq!(serde_json::from_str::<Keys>("{}").unwrap(), Keys::default());
         let round: Keys = serde_json::from_str(&serde_json::to_string(&keys).unwrap()).unwrap();
@@ -204,7 +174,6 @@ mod tests {
         for bad in ["", "cmd", "cmd+", "hyper+KeyQ", "none", "cmd+Key-Q"] {
             assert_eq!(accelerator(bad), None, "{bad}");
         }
-        // the global hotkey reads it as the same chord
         let s: Shortcut = accelerator("alt+Space").unwrap().parse().unwrap();
         assert_eq!(s, Shortcut::new(Some(tauri_plugin_global_shortcut::Modifiers::ALT), tauri_plugin_global_shortcut::Code::Space));
         let s: Shortcut = accelerator("shift+cmd+KeyK").unwrap().parse().unwrap();

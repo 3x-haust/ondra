@@ -1,4 +1,3 @@
-// A question a task is waiting on, with its answers as buttons.
 import { createSignal, For, onCleanup, Show } from "solid-js";
 import { createStore } from "solid-js/store";
 import { lineHead, projectById, state, taskById } from "../state/store";
@@ -18,7 +17,6 @@ import { t as tr } from "../i18n";
 
 export { answerOf } from "../state/answered";
 
-/** A question already answered, kept in the thread where the card was: the question, then the answer. */
 export function AnsweredCard(props: { q: string; a: string }) {
   return (
     <div class="decision-done">
@@ -30,22 +28,14 @@ export function AnsweredCard(props: { q: string; a: string }) {
   );
 }
 
-/** what was typed in each question's own-answer line, kept while the card is away (another view, Main ↔ task) */
 const ownDrafts = new Map<string, string>();
 
-/** the task's project chat is the view: its crumb would only repeat the header */
 const inOwnProject = (x: { project?: string }, v: View) => {
   return v.name === "main" && !!x.project && v.project === x.project;
 };
 
-/** `crumb: false`: the task's row is already in sight right above (a project's task strip), so no crumb.
- *  `dock`: Main's form, attached above the input: the question on one line, its answers as buttons under it,
- *  opened in place when there is more to read. `keys: false`: another card on screen takes the number keys.
- *  `ownBelow`: the input right below is where your own answer goes (a job's thread), so the card has no line for it. */
 export function DecisionCard(props: { d: Decision; showTask?: boolean; crumb?: boolean; dock?: boolean; keys?: boolean; ownBelow?: boolean }) {
   const t = () => taskById(props.d.taskId);
-  // what to choose from: the pictures sent with the question, else what the job
-  // said and showed since the user last spoke (the reasoning behind the question)
   const context = (): Block[] => {
     if (props.d.context.length) return props.d.context;
     const list = t()?.entries ?? [];
@@ -57,7 +47,6 @@ export function DecisionCard(props: { d: Decision; showTask?: boolean; crumb?: b
     }
     return dropAsked(out.slice(-4));
   };
-  /** a job asking the user to sign in: the page it was on, to open in the browser view */
   const loginUrl = () => {
     if (!/로그인|login|sign.?in|인증/i.test(`${props.d.question} ${props.d.options.map((o) => o.label).join(" ")}`)) return undefined;
     const x = t();
@@ -80,20 +69,15 @@ export function DecisionCard(props: { d: Decision; showTask?: boolean; crumb?: b
     if (v) ownDrafts.set(props.d.id, v);
     else ownDrafts.delete(props.d.id);
   };
-  // one action answers: a click on a choice, or its number. Your own words are the one answer that
-  // needs a second step (writing them); the arrows only move the highlight, Enter answers it
-  // a question asking for a password has no line for words: the password field is the only way it goes in
   const own_ = () => !props.d.ui && !props.ownBelow && !takesSecret(props.d);
   const n = () => props.d.options.length;
   const count = () => n() + (own_() ? 1 : 0);
   const [hi, setHi] = createSignal(-1);
-  /** the dock's own-answer line is open (in the list it always is); a kept draft comes back open */
   const [writing, setWriting] = createSignal(!!typed());
   const [open, setOpen] = createSignal(false);
   let own: HTMLInputElement | undefined;
   let list: HTMLDivElement | undefined;
   let sent = false;
-  // things to fill in: their values, sent with the choice pressed (a required one empty holds it)
   const form = () => props.d.form ?? [];
   const [values, setValues] = createStore<FormValues>(Object.fromEntries(form().map((f) => [f.id, initial(f)])));
   const [lacking, setLacking] = createSignal<string>();
@@ -104,7 +88,6 @@ export function DecisionCard(props: { d: Decision; showTask?: boolean; crumb?: b
     setLacking(gap);
     if (gap) return void card?.querySelector<HTMLElement>(".dform-field.missing input, .dform-field.missing textarea, .dform-field.missing button")?.focus();
     sent = true;
-    // a sign-in card: what was signed in to in the app's browser reaches the jobs' browser first
     if (loginUrl() !== undefined) await inBrowserShare(t()?.space ?? state.space, loginUrl() || undefined).catch(() => {});
     void decide(props.d.id, answer, chosen ? { ...values } : undefined);
     ownDrafts.delete(props.d.id);
@@ -119,16 +102,13 @@ export function DecisionCard(props: { d: Decision; showTask?: boolean; crumb?: b
     const v = typed().trim();
     if (v) void send(v);
   };
-  /** something is being written in an input on screen: a number is part of it, never an answer */
   const composing = () => [...(paneEl() ?? document).querySelectorAll<HTMLTextAreaElement>(".composer textarea")].some((x) => x.value.trim());
-  // a number pressed anywhere (not while typing, nothing half-written in the input) answers with that choice
   const here = useView();
   const focused = usePaneFocused();
   const anywhere = (e: KeyboardEvent) => {
-    // a card in a pane beside the focused one doesn't answer its keys
     if (props.keys === false || form().length || !focused() || !viewKey(e) || !noModifiers(e) || !/^[1-9]$/.test(e.key) || Number(e.key) > count()) return;
     const el = document.activeElement;
-    if (el && list?.contains(el)) return; // handled by `keys`
+    if (el && list?.contains(el)) return;
     if (composing()) return;
     e.preventDefault();
     choose(Number(e.key) - 1);
@@ -160,7 +140,6 @@ export function DecisionCard(props: { d: Decision; showTask?: boolean; crumb?: b
       return;
     }
     if (ignoredKey(e) || !noModifiers(e) || shortcutOverlay()) return;
-    // the dock: Esc puts the choices back (what was written stays for next time)
     if (e.key === "Escape" && props.dock) {
       e.preventDefault();
       e.stopPropagation();
@@ -173,7 +152,6 @@ export function DecisionCard(props: { d: Decision; showTask?: boolean; crumb?: b
       list.focus();
     }
   };
-  /** there is more to read than the dock's one line: what the job said, notes on the choices, a long question */
   const more = () =>
     !!props.dock && (context().length > 0 || props.d.options.some((o) => o.note) || props.d.question.length > 48 || props.d.question.includes("\n"));
   let card!: HTMLDivElement;
@@ -182,7 +160,6 @@ export function DecisionCard(props: { d: Decision; showTask?: boolean; crumb?: b
       <FormFields form={form()} values={values} set={setValues} missing={lacking()} idBase={props.d.id} />
     </Show>
   );
-  /** opened in a dock that scrolls: once it has folded open, its answers are in sight */
   const toggle = () => {
     setOpen(!open());
     if (open()) setTimeout(() => card?.scrollIntoView({ block: "nearest", behavior: "smooth" }), 180);
@@ -190,8 +167,6 @@ export function DecisionCard(props: { d: Decision; showTask?: boolean; crumb?: b
   const crumb = () => (props.showTask !== false && props.crumb !== false ? t() : undefined);
   const Crumb = (p: { x: Task }) => (
     <button class="decision-src" onClick={() => openTask(p.x.id)} title={lineHead(p.x).title}>
-      {/* where it runs: its project (badge and name), 기타 when it has none;
-          in that project's own chat the header already says it, so only the task */}
       <Show when={!inOwnProject(p.x, here())}>
         <Show when={p.x.project ? projectById(p.x.project!) : undefined} fallback={<span>{tr("프로젝트 없음")}</span>}>
           {(pr) => (
@@ -216,7 +191,6 @@ export function DecisionCard(props: { d: Decision; showTask?: boolean; crumb?: b
     </Show>
   );
   const Rec = () => <span class="decision-rec">{tr("추천")}</span>;
-  /** a round's place (2/4) and how unclear the request still is (the sharpen skill's score) */
   const Meta = () => (
     <>
       <Show when={props.d.round && props.d.round.total > 1}>
@@ -235,7 +209,6 @@ export function DecisionCard(props: { d: Decision; showTask?: boolean; crumb?: b
       </Show>
     </>
   );
-  /** your own words: one line, answered with Enter or its button */
   const OwnInput = () => (
     <>
       <input
@@ -271,7 +244,6 @@ export function DecisionCard(props: { d: Decision; showTask?: boolean; crumb?: b
           </>
         }
       >
-        {/* the dock: the question and where it comes from on one line; a click opens what there is to read */}
         <div class="decision-head" classList={{ more: more() }} onClick={(e) => more() && !(e.target as Element).closest(".decision-src") && toggle()}>
           <Icon name={props.d.kind === "stalled" ? "pause" : "message"} size={14} />
           <span class="decision-q-text">{props.d.question}</span>
@@ -284,7 +256,6 @@ export function DecisionCard(props: { d: Decision; showTask?: boolean; crumb?: b
           </Show>
         </div>
       </Show>
-      {/* the dock: what there is to read folds open between the question and its answers, which stay put */}
       <Show when={props.dock && more()}>
         <div class="decision-fold" inert={!open()}>
           <div class="decision-fold-in">
@@ -347,19 +318,16 @@ export function DecisionCard(props: { d: Decision; showTask?: boolean; crumb?: b
           </div>
         }
       >
-        {/* inside the job's own thread its words are right above: only pictures sent with the question */}
         <Show when={(props.showTask !== false || props.d.context.length) && context().length}>
           <div class="decision-ctx"><For each={context()}>{(b) => <BlockView block={b} />}</For></div>
         </Show>
         <Form />
-        {/* the choices as a list, and a line to answer in your own words */}
         <div class="decision-list" role="group" aria-label={props.d.question} tabIndex={0} onKeyDown={keys} onMouseLeave={() => hi() < n() && setHi(-1)} ref={list}>
           <For each={props.d.options}>
             {(o, i) => (
               <button class="decision-opt" classList={{ on: hi() === i(), primary: !!o.primary }} onClick={() => choose(i())}>
                 <Show when={!form().length}><span class="decision-n">{i() + 1}</span></Show>
                 <span class="decision-text">
-                  {/* marked beside its label, never preselected */}
                   <span class="decision-label">
                     {bareLabel(o.label)}
                     <Show when={o.primary && !form().length}><Rec /></Show>

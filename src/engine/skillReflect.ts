@@ -1,17 +1,3 @@
-// Skill refinement (GEPA, arXiv 2507.19457, the light version): a finished job that
-// used a skill and went badly is read back — its condensed trace (what was asked, what
-// the user said after, failed commands, errors, the result) with the skill's SKILL.md —
-// and one model call says, in plain words, what in the skill led there and a small edit
-// that would have helped. Nothing changes until the user applies it (Settings › 스킬).
-//   - no trouble, no call: failed, corrected or redone by the user, or the same failure
-//     over and over (the harness notes)
-//   - the lessons of one skill pile up into one proposal, not a stack: a new trace is
-//     reflected together with the open proposal's lessons and edit, and the model writes
-//     one edit that covers them all (GEPA's "combine complementary lessons")
-//   - an edit is exact replacements in the file; one that no longer fits (the skill was
-//     changed since) is not applied
-//   - Ondra's own skills are changed as the user's copy (원래대로 brings them back); skills
-//     brought in from other tools are left alone (they are those tools' files)
 import { skillList, fsRead, skillSave, skillRemove } from "../lib/native";
 import { engine } from "./rpc";
 import { oneShot } from "./aside";
@@ -22,29 +8,22 @@ import type { SkillProposal, SkillEdit, SkillLesson, SpaceId, Task } from "../st
 import { setView, toast } from "../state/ui";
 import { t as tr } from "../i18n";
 
-/** at most one pass an hour, and a few calls in it */
 const EVERY_MS = 60 * 60_000;
 const CALLS_PER_PASS = 3;
-/** only jobs finished lately are worth a lesson */
 const RECENT_MS = 3 * 24 * 60 * 60_000;
-/** lessons one proposal carries (the newest) */
 const MAX_LESSONS = 5;
 const TRACE_BUDGET = 5_000;
 const WAIT_MS = 4 * 60_000;
 
-// ───────────── which skills a job used
-
 type SkillKind = "bundled" | "changed" | "mine";
 export interface KnownSkill {
   name: string;
-  /** its SKILL.md */
   path: string;
   kind: SkillKind;
 }
 
 const mdOf = (p: string) => (/\.md$/i.test(p) ? p : `${p.replace(/\/$/, "")}/SKILL.md`);
 
-/** The skills a job read (their SKILL.md) or was asked to use (`name` 스킬로 / /skill:name), among those that can be changed. */
 export function skillsUsed(t: Pick<Task, "ask" | "entries">, known: KnownSkill[]): KnownSkill[] {
   const names = new Set<string>();
   for (const e of t.entries ?? []) {
@@ -56,9 +35,6 @@ export function skillsUsed(t: Pick<Task, "ask" | "entries">, known: KnownSkill[]
   return known.filter((k) => names.has(k.name));
 }
 
-// ───────────── did it go badly
-
-/** what the user said after the ask (the first message is the ask, whoever sent it; other agents' messages aren't the user's) */
 const saidAfter = (t: Pick<Task, "entries">): string[] =>
   (t.entries ?? [])
     .filter((e): e is Extract<Task["entries"][number], { kind: "user" }> => e.kind === "user")
@@ -66,12 +42,9 @@ const saidAfter = (t: Pick<Task, "entries">): string[] =>
     .filter((e) => !e.by)
     .map((e) => e.text);
 
-/** what the user says when the work was not right (after the first ask) */
 const CORRECTION = /(아니[야요,. ]|이게 아니|그게 아니|틀렸|틀려|잘못|다시 ?해|다시 ?하|왜 안|안 ?되잖|안 ?돼|엉뚱|그거 말고|\bwrong\b|not what|\bredo\b|try again|doesn'?t work|didn'?t work|still broken|\bbroken\b)/i;
-/** harness notes of a job stuck on the same thing */
 const STUCK = /^(같은 실패 반복|같은 검사 반복|검색 멈춤|기다림 멈춤|재시도 )/;
 
-/** Why a finished job counts as trouble (empty = it went fine). */
 export function troubleOf(t: Pick<Task, "status" | "error" | "entries">): string[] {
   const why: string[] = [];
   if (t.status === "failed" || t.error) why.push("failed");
@@ -84,9 +57,6 @@ export function troubleOf(t: Pick<Task, "status" | "error" | "entries">): string
 
 const TROUBLE_LABEL: Record<string, string> = { failed: "실패했어요", corrected: "사용자가 바로잡았어요", retried: "같은 실패를 되풀이했어요" };
 
-// ───────────── the trace the model reads
-
-/** One job, short: the harness's lines (asked, result, failures, errors) and everything the user said after the ask. */
 export function condenseTrace(t: Task, budget = TRACE_BUDGET): string {
   const m = jobMaterial(t, true);
   const said = saidAfter(t)
@@ -102,21 +72,12 @@ export function condenseTrace(t: Task, budget = TRACE_BUDGET): string {
   return out.trim();
 }
 
-// ───────────── lessons pile up into one proposal
-
-/** The lessons of one proposal: the open ones and the new ones, one per job, the newest kept. */
 export function mergeLessons(open: SkillLesson[], fresh: SkillLesson[], max = MAX_LESSONS): SkillLesson[] {
   const by = new Map<string, SkillLesson>();
   for (const l of [...open, ...fresh]) by.set(l.taskId, l);
   return [...by.values()].sort((a, b) => a.at - b.at).slice(-max);
 }
 
-// ───────────── the edit
-
-/**
- * The edits made to a text: each `find` must be in it exactly once (an empty one adds
- * `replace` at the end). Null when one does not fit: the text changed under it.
- */
 export function applyEdits(text: string, edits: SkillEdit[]): string | null {
   let out = text;
   for (const e of edits) {
@@ -133,11 +94,9 @@ export function applyEdits(text: string, edits: SkillEdit[]): string | null {
 
 type DiffLine = { kind: "same" | "add" | "del" | "gap"; text: string };
 
-/** Lines removed and added between two texts (longest common subsequence), only the changed parts with `context` lines around. */
 export function lineDiff(a: string, b: string, context = 2): DiffLine[] {
   const x = a.split("\n");
   const y = b.split("\n");
-  // the same start and end are not compared line by line
   let s = 0;
   while (s < x.length && s < y.length && x[s] === y[s]) s++;
   let e = 0;
@@ -153,12 +112,10 @@ export function lineDiff(a: string, b: string, context = 2): DiffLine[] {
   let j = 0;
   while (i < n || j < m) {
     if (i < n && j < m && xm[i] === ym[j]) (mid.push({ kind: "same", text: xm[i] }), i++, j++);
-    // what goes out before what comes in
     else if (i < n && (j >= m || L[i + 1][j] >= L[i][j + 1])) mid.push({ kind: "del", text: xm[i++] });
     else mid.push({ kind: "add", text: ym[j++] });
   }
   const all: DiffLine[] = [...x.slice(0, s).map((text) => ({ kind: "same" as const, text })), ...mid, ...x.slice(x.length - e).map((text) => ({ kind: "same" as const, text }))];
-  // keep changed lines and a little around them; the rest folds into a gap
   const keep = all.map(() => false);
   all.forEach((d, k) => {
     if (d.kind === "same") return;
@@ -181,7 +138,6 @@ export interface Reflection {
   edits: SkillEdit[];
 }
 
-/** The model's answer, checked: a few small edits that fit the skill and keep its name. Null = nothing usable. */
 export function readReflection(raw: string, skillText: string): Reflection | null {
   const r = readFences(raw, "skill-edit").items[0] as Record<string, unknown> | undefined;
   if (!r || typeof r !== "object") return null;
@@ -196,12 +152,9 @@ export function readReflection(raw: string, skillText: string): Reflection | nul
   if (!diagnosis || !edits.length) return null;
   const after = applyEdits(skillText, edits);
   if (after == null || after === skillText) return null;
-  // a skill keeps its name (jobs find it by that)
   if (nameOf(after) !== nameOf(skillText)) return null;
   return { diagnosis, why, edits };
 }
-
-// ───────────── the prompt
 
 export function reflectPrompt(skill: KnownSkill, skillText: string, traces: { trouble: string[]; text: string }[], earlier?: Pick<SkillProposal, "lessons" | "diagnosis" | "edits">): string {
   return [
@@ -239,9 +192,6 @@ export function reflectPrompt(skill: KnownSkill, skillText: string, traces: { tr
     .join("\n");
 }
 
-// ───────────── the pass
-
-/** The skills a job may have used that can be changed: Ondra's own (as the user's copy) and those made here. */
 async function knownSkills(): Promise<KnownSkill[]> {
   const files = await skillList().catch(() => []);
   const data = engine.info.dataDir;
@@ -256,7 +206,6 @@ const within = <T,>(p: Promise<T>, ms = WAIT_MS) => Promise.race([p, new Promise
 const skillReflectOn = () => !!state.settings.skillReflect;
 export const openProposals = () => (state.skillProposals ?? []).filter((p) => !p.status);
 
-/** Read the jobs that finished badly since last time and propose skill changes (at most a few calls). */
 async function reflectSkills(force = false) {
   if (running || !skillReflectOn() || !engine.ready) return 0;
   const last = state.skillReflect;
@@ -269,7 +218,6 @@ async function reflectSkills(force = false) {
     const jobs = state.tasks.filter((t) => !t.parentId && !t.answer && t.finishedAt && now - t.finishedAt < RECENT_MS && (t.status === "done" || t.status === "failed") && !seen.has(t.id));
     const read: string[] = jobs.map((t) => t.id);
     const known = jobs.length ? await knownSkills() : [];
-    // skill → the troubled jobs that used it
     const by = new Map<string, { skill: KnownSkill; jobs: { t: Task; trouble: string[] }[] }>();
     for (const t of jobs) {
       const trouble = troubleOf(t);
@@ -283,7 +231,6 @@ async function reflectSkills(force = false) {
     let calls = 0;
     for (const { skill, jobs: troubled } of by.values()) {
       if (calls >= CALLS_PER_PASS) {
-        // the rest wait for the next pass
         for (const j of troubled) read.splice(read.indexOf(j.t.id), 1);
         continue;
       }
@@ -313,7 +260,6 @@ async function reflectSkills(force = false) {
         setState("skillProposals", (l) => [...(l ?? []).filter((x) => x.id !== p.id), p].slice(-30));
         made++;
       } catch {
-        // this skill's jobs are read again next time
         for (const j of troubled) read.splice(read.indexOf(j.t.id), 1);
       }
     }
@@ -325,9 +271,6 @@ async function reflectSkills(force = false) {
   return made;
 }
 
-// ───────────── the user's answer
-
-/** Apply a proposal to the skill as it is now; false when it no longer fits (the skill changed). */
 export async function applyProposal(id: string): Promise<boolean> {
   const p = (state.skillProposals ?? []).find((x) => x.id === id);
   if (!p || p.status) return false;
@@ -339,7 +282,6 @@ export async function applyProposal(id: string): Promise<boolean> {
   }
   await skillSave(p.skill, after, p.kind !== "mine");
   const undo = async () => {
-    // Ondra's own skill with no copy before: removing the copy brings the original back
     if (p.kind === "bundled") await skillRemove(p.skill, true);
     else await skillSave(p.skill, now, p.kind !== "mine");
     setState("skillProposals", (l) => (l ?? []).map((x) => (x.id === id ? { ...x, status: undefined, decidedAt: undefined, base: now } : x)));
@@ -353,7 +295,6 @@ export function dismissProposal(id: string) {
   setState("skillProposals", (l) => (l ?? []).map((x) => (x.id === id ? { ...x, status: "dismissed" as const, base: "", decidedAt: Date.now() } : x)));
 }
 
-/** Every 10 minutes while nothing is working: a pass when it's due. */
 export function startSkillReflect() {
   const tick = () => {
     const busy = state.tasks.some((t) => t.status === "running") || state.captain.some((m) => m.pending);

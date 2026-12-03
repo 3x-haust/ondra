@@ -30,7 +30,6 @@ describe("mergeTask", () => {
     const t = state.tasks[0];
     expect(t.worktree?.state).toBe("merged");
     expect(t.mergedAt).toBeGreaterThanOrEqual(before);
-    // a task that already finished keeps its finish time
     expect(t.finishedAt).toBe(5);
     expect(t.entries[t.entries.length - 1]).toMatchObject({ kind: "note", text: "main에 병합 · 워크트리 정리" });
   });
@@ -60,7 +59,6 @@ describe("the merge question", () => {
     vi.spyOn(native, "worktreeLanded").mockResolvedValue(null as never);
   });
 
-  // the question is Ondra's only where merging by itself isn't safe (here: the user turned off fixes merging by themselves)
   const ask = async () => {
     setState("settings", "autoMergeFixes", false);
     await landBranch("job", "fix");
@@ -79,7 +77,6 @@ describe("the merge question", () => {
     expect(d?.kind).toBe("merge");
     expect(d?.options.map((o) => o.id)).toEqual(["pr", "merge", "discard"]);
     expect(d?.options.filter((o) => o.primary).map((o) => o.id)).toEqual(["pr"]);
-    // asked once, not again
     await ask();
     expect(state.decisions.filter((x) => x.taskId === "job")).toHaveLength(1);
   });

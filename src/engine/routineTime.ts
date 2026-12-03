@@ -1,9 +1,7 @@
-// 루틴의 시간 계산: when a routine runs next, and how its timing reads. Pure (local time).
 import type { RoutineWhen } from "../state/types";
 import { t } from "../i18n";
 
 export const MIN_EVERY = 15;
-/** a run missed by more than this (the Mac slept, Ondra was closed) runs once when it can, not again and again */
 export const LATE_OK = 12 * 3_600_000;
 
 const hm = (time: string): [number, number] | undefined => {
@@ -15,7 +13,6 @@ const hm = (time: string): [number, number] | undefined => {
 };
 export const validTime = (time: string) => !!hm(time);
 
-/** The next time after `from` (ms) this routine should start; undefined: none (events, a done "once"). */
 export function nextRun(when: RoutineWhen, from: number): number | undefined {
   if (when.kind === "every") return from + Math.max(MIN_EVERY, Math.round(when.minutes)) * 60_000;
   if (when.kind === "once") return when.at > from ? when.at : undefined;
@@ -28,7 +25,6 @@ export function nextRun(when: RoutineWhen, from: number): number | undefined {
   d.setHours(at[0], at[1]);
   for (let i = 0; i < 8; i++) {
     if (d.getTime() > from && (!days || days.has(d.getDay()))) return d.getTime();
-    // the next calendar day at the same wall time (DST keeps the hour)
     d.setDate(d.getDate() + 1);
     d.setHours(at[0], at[1], 0, 0);
   }
@@ -37,7 +33,6 @@ export function nextRun(when: RoutineWhen, from: number): number | undefined {
 
 const pad = (n: number) => String(n).padStart(2, "0");
 const dayKey = (at: number) => new Date(at).toDateString();
-/** "오늘 15:00", "내일 09:00", else "11/20 09:00" */
 export function dayTime(at: number, now = Date.now()): string {
   const d = new Date(at);
   const hm = `${pad(d.getHours())}:${pad(d.getMinutes())}`;
@@ -49,7 +44,6 @@ export function dayTime(at: number, now = Date.now()): string {
 const DAY_NAMES = ["일|day", "월|day", "화|day", "수|day", "목|day", "금|day", "토|day"];
 const WEEKDAYS = [1, 2, 3, 4, 5];
 
-/** "매일 09:00", "평일 09:00", "월·수 18:30", "30분마다", "새 이슈가 오면" … */
 export function describeWhen(when: RoutineWhen, now = Date.now()): string {
   switch (when.kind) {
     case "every": {
@@ -86,7 +80,6 @@ export const EVENT_LABEL: Record<string, string> = {
 
 const EVENTS = ["issue", "pr", "review", "comment", "ci", "release"] as const;
 
-/** A "when" as main wrote it (loose JSON) → a valid one, or undefined. */
 export function parseWhen(v: unknown, now = Date.now()): RoutineWhen | undefined {
   if (!v || typeof v !== "object") return undefined;
   const w = v as Record<string, unknown>;
@@ -102,7 +95,6 @@ export function parseWhen(v: unknown, now = Date.now()): RoutineWhen | undefined
       return Number.isFinite(m) && m > 0 ? { kind: "every", minutes: Math.max(MIN_EVERY, Math.round(m)) } : undefined;
     }
     case "once": {
-      // "in": minutes from now ("10분 뒤"), so main never adds up clock times itself
       const after = Number(w.in);
       if (w.in !== undefined && Number.isFinite(after) && after > 0) return { kind: "once", at: now + Math.round(after * 60_000) };
       const at = typeof w.at === "number" ? w.at : typeof w.at === "string" ? Date.parse(w.at) : NaN;

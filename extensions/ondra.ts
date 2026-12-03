@@ -1,11 +1,3 @@
-// Ondra's own settings as a tool, for doing what the user asks of the app itself ("에이전트 설정해줘",
-// "테마 다크로", "기본 권한 자동으로"): the `ondra` skill says when and how.
-//   ondra_app      → press what the user could press in the app (src/engine/appActions.ts): another
-//                    Mac's connect link, projects, a job's pin/archive/stop, workspaces, updates, a screen
-//   ondra_settings → read every setting the user could switch in Settings (value, where, what it
-//                    takes), or change some of them. Nothing else of the app; no secret values.
-// Through the app's local door (ONDRA_BRIDGE + token), as the job or as main. Without the app it
-// isn't registered.
 import { Type } from "typebox";
 
 const URL_ = process.env.ONDRA_BRIDGE;
@@ -28,7 +20,6 @@ export default function (pi: any) {
   pi.registerTool({
     name: "ondra_settings",
     label: "Ondra settings",
-    // reached through use, in main as in a job: not declared up front
     exposure: "deferred",
     description:
       "Read or change Ondra's own settings for the user, the ones they could switch in Settings themselves: theme, language, default permission, worktrees, auto memory, app checks, auto-merging checked fixes, PR review follow-up, GitHub write, sounds, telemetry, and the Discord agent (agent.on, agent.name, agent.ownerId, agent.space, agent.others, agent.channels, agent.voice, agent.account, agent.token). Read first to see each key's value, where it is in Settings and what it takes. agent.token takes the NAME of a saved secret (Settings › 시크릿); the value moves inside the app and is never shown. Change only what the user asked for.",

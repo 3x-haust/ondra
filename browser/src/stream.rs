@@ -1,14 +1,3 @@
-// The session's tab, live: a WebSocket server on 127.0.0.1 that sends screencast frames
-// and takes mouse/keyboard input, and the recorder that turns the same frames into a video.
-//
-// Server → client:  {"type":"frame","data":<jpeg base64>,"metadata":{deviceWidth,deviceHeight,…}}
-//                   {"type":"url","url":…}
-// Client → server:  {"type":"input_mouse","eventType":"mousePressed",x,y,button,clickCount}
-//                   {"type":"viewport","width":…,"height":…}: lay the page out at the viewer's size
-//                   {"type":"input_keyboard","eventType":"keyDown",key,code,text,modifiers}
-//                   {"type":"input_touch","eventType":"touchStart",touchPoints:[{x,y}]}
-// `ws://127.0.0.1:<port>/?maxFps=10` caps the frames one client gets.
-
 use crate::commands::{err, Args};
 use crate::daemon::{Daemon, Outcome, Request};
 use crate::util::*;
@@ -55,7 +44,6 @@ pub struct StreamServer {
     daemon: Weak<Daemon>,
     pub port: u16,
     clients: Mutex<Vec<Arc<WsClient>>>,
-    /// CDP session id of the tab being screencast
     casting_on: Mutex<Option<String>>,
     stopped: AtomicBool,
 }
@@ -109,12 +97,9 @@ impl StreamServer {
         for c in all {
             c.close();
         }
-        // wake the accept loop so it lets go of the port
         let _ = TcpStream::connect_timeout(&([127, 0, 0, 1], self.port).into(), Duration::from_millis(500));
         self.update_casting(false);
     }
-
-    // ───────────── one client ─────────────
 
     fn serve(self: Arc<Self>, stream: TcpStream) {
         let _ = stream.set_read_timeout(Some(Duration::from_secs(10)));
@@ -166,8 +151,6 @@ impl StreamServer {
         }
     }
 
-    /// A new viewer sees the page at once: its address and a picture (headless Chrome only
-    /// sends a frame when something changes).
     fn welcome(&self, c: &Arc<WsClient>) {
         let Some(d) = self.daemon.upgrade() else { return };
         let Some(tab) = d.active().filter(|t| !t.gone()) else { return };
@@ -226,7 +209,6 @@ impl StreamServer {
                 d.cdp.send("Input.dispatchTouchEvent", obj!({ "type": m.str("eventType").unwrap_or("touchStart"), "touchPoints": m.get("touchPoints").cloned().unwrap_or(json!([])) }), sid);
             }
             Some("viewport") => {
-                // the panel's page area, so the page fills it (Daemon::fit)
                 if let (Some(w), Some(h)) = (m.int("width"), m.int("height")) {
                     std::thread::spawn(move || d.fit(w, h));
                 }
@@ -234,8 +216,6 @@ impl StreamServer {
             _ => {}
         }
     }
-
-    // ───────────── frames ─────────────
 
     pub fn frame(&self, data: &str, meta: &Json) {
         let msg = json_string(&json!({ "type": "frame", "data": data, "metadata": meta }));
@@ -253,8 +233,6 @@ impl StreamServer {
         }
     }
 
-    /// The last frame a client skipped for its cap goes out when its turn comes, so a
-    /// page that stops changing is shown as it ended.
     fn flush(&self) {
         let now = now_ms();
         for c in self.all() {
@@ -283,7 +261,6 @@ impl StreamServer {
         }
     }
 
-    /// Screencast the active tab while anyone watches or records; stop otherwise.
     pub fn update_casting(&self, force: bool) {
         let Some(d) = self.daemon.upgrade() else { return };
         let recording = d.recorder.lock().unwrap_or_else(|e| e.into_inner()).is_some();
@@ -311,8 +288,6 @@ impl StreamServer {
         }
     }
 }
-
-// ───────────── recording ─────────────
 
 const FPS: u64 = 10;
 
@@ -377,7 +352,6 @@ impl Recorder {
             stopped: Arc::new(AtomicBool::new(false)),
         };
         let (input, latest, frames, stopped) = (r.input.clone(), r.latest.clone(), r.frames.clone(), r.stopped.clone());
-        // one frame per tick, the latest again when nothing changed: the video keeps real time
         std::thread::spawn(move || {
             while !stopped.load(Ordering::SeqCst) {
                 let f = latest.lock().unwrap().clone();
@@ -401,7 +375,6 @@ impl Recorder {
         }
     }
 
-    /// Finish the file. Seconds recorded, and whether ffmpeg wrote it.
     pub fn stop(&self) -> (f64, bool) {
         self.stopped.store(true, Ordering::SeqCst);
         self.input.lock().unwrap().take();
@@ -433,7 +406,6 @@ impl Daemon {
                 let t = self.tab()?;
                 let file = absolute_path(f, &req.cwd);
                 let r = Recorder::new(&file)?;
-                // the page as it is now is the first frame
                 if let Ok(shot) = self.call("Page.captureScreenshot", obj!({ "format": "jpeg", "quality": 80 }), &t) {
                     if let Some(d) = shot.str("data") {
                         r.frame(d);

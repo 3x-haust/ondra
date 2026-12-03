@@ -1,6 +1,3 @@
-// Two devices connected both ways, each a whole copy of the app's modules (its own store, its own
-// remote.ts and hosts.ts); only the network helper between them is played here. What the user does on
-// one shows on the other as it would between two real computers.
 import { reconcile } from "solid-js/store";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
@@ -12,13 +9,11 @@ interface Device {
   id: string;
   name: string;
   hear: Hear;
-  /** connections into this device, by conn number: who came in */
   inbound: Map<number, string>;
   m: Awaited<ReturnType<typeof load>>;
 }
 const devices = new Map<string, Device>();
 let conns = 0;
-/** what goes over the network arrives a moment later, as JSON */
 const later = (f: () => void) => setTimeout(f, 5);
 const wire = <T,>(x: T): T => JSON.parse(JSON.stringify(x));
 
@@ -33,7 +28,6 @@ function net(me: string) {
     remoteForget: async () => [],
     remoteHostName: async () => dev().name,
     engineInfo: async () => ({ enginePath: "/e", engineVersion: "1", dataDir: "/d", home: "/h", browser: false, computer: false }),
-    // main never gets an engine here: its answer is played by the test on that device
     agentSpawn: () => new Promise(() => {}),
     remoteCmd: async (cmd: Record<string, unknown>) => {
       const them = devices.get(String(cmd.peer ?? ""));
@@ -79,8 +73,6 @@ async function device(id: string, name: string, other: string, otherName: string
   vi.resetModules();
   vi.doMock("../lib/native", async (orig) => ({ ...(await orig<object>()), ...net(id) }));
   vi.doMock("../ui/AccountPicker", () => ({ accountName: (a: { id: string }) => a.id, service: (p: string) => p }));
-  // a settings tab as this device writes it (the real one reads the settings pages' UI helpers):
-  // its own routines, in the language asked for
   vi.doMock("../views/farPages", async () => {
     const { state } = await import("../state/store");
     const { inLang, t } = await import("../i18n");
@@ -98,7 +90,6 @@ async function device(id: string, name: string, other: string, otherName: string
 const wait = (f: () => void) => vi.waitFor(f, { timeout: 1500, interval: 20 });
 let a: Device;
 let b: Device;
-/** B's 개인 workspace, as A shows it */
 const theirs = `h:${B}:home`;
 
 beforeAll(async () => {
@@ -120,8 +111,6 @@ describe("the main chat is one chat on both devices", () => {
   it("what was typed on B's main shows in B's workspace on A, live", async () => {
     b.m.captain.throwThought("내일 배포 준비해 줘", "home");
     await wait(() => expect(a.m.shared.chatIn(theirs).map((m) => m.text)).toContain("내일 배포 준비해 줘"));
-    // B's main answers there: the words come over as it writes them, then the answer
-    // (no engine here: the reply is played)
     const reply = b.m.store.state.captain[b.m.store.state.captain.length - 1];
     expect(reply.from).toBe("captain");
     b.m.store.setState("captain", (m) => m.id === reply.id, { pending: false, error: undefined, reply: "준비할게요" });
@@ -130,18 +119,14 @@ describe("the main chat is one chat on both devices", () => {
 
   it("what A types in B's workspace goes to B's main and shows on both at once", async () => {
     const replyId = a.m.captain.throwThought("테스트도 돌려 줘", theirs);
-    // shown on A before B even hears it
     expect(a.m.shared.chatIn(theirs).some((m) => m.text === "테스트도 돌려 줘")).toBe(true);
     await wait(() => {
       const mine = b.m.store.state.captain.filter((m) => m.space === "home" && !m.project);
       expect(mine.some((m) => m.from === "me" && m.text === "테스트도 돌려 줘")).toBe(true);
-      // B's main answers under the line A shows
       expect(mine[mine.length - 1].id).toBe(replyId);
     });
-    // nothing of it in A's own main, and A's own workspace chat is still its own
     expect(a.m.store.state.captain.some((m) => m.text === "테스트도 돌려 줘")).toBe(false);
     expect(a.m.shared.chatIn("home").some((m) => m.text === "테스트도 돌려 줘")).toBe(false);
-    // once seen, the line isn't doubled
     await wait(() => expect(a.m.shared.chatIn(theirs).filter((m) => m.text === "테스트도 돌려 줘")).toHaveLength(1));
   });
 
@@ -155,7 +140,6 @@ describe("the main chat is one chat on both devices", () => {
     const key = "home";
     b.m.store.setState("decisions", (l) => [...l, { id: "q1", taskId: `main:${key}`, at: 1, question: "어느 브랜치?", options: [{ id: "x", label: "main" }, { id: "y", label: "dev" }], context: [], kind: "ask" }]);
     await wait(() => expect(a.m.store.allDecisions().find((d) => d.id === "q1")?.taskId).toBe(`main:${theirs}`));
-    // never A's own main's
     expect(a.m.store.allDecisions().some((d) => d.taskId === "main:home")).toBe(false);
     await a.m.tasks.decide("q1", "y");
     await wait(() => expect(b.m.store.state.decisions.some((d) => d.id === "q1")).toBe(false));
@@ -235,7 +219,6 @@ describe("another device's app settings", () => {
   it("A sees B's agent settings as B has them, and follows when B changes them", async () => {
     b.m.store.setState("settings", "agent", { on: false, name: "도리", ownerId: "42", channels: ["c1"], places: [{ channel: "c1", label: "#orbit · 서버", space: "home" }] });
     await wait(() => expect(a.m.mirror.mirror.hosts[B].agent?.settings).toMatchObject({ token: false, ownerId: "42", others: true, channels: ["c1"], places: [{ channel: "c1", label: "#orbit · 서버", space: "home" }], spaces: { home: { label: "개인" } } }));
-    // every channel: none until set
     expect(a.m.mirror.mirror.hosts[B].agent?.settings?.space).toBeUndefined();
     expect(a.m.mirror.mirror.hosts[B].agent?.name).toBe("도리");
     b.m.store.setState("settings", "agent", "others", false);
@@ -280,11 +263,9 @@ describe("the Discord agent on A, in a channel placed in B's workspace: B talks 
       expect(chat.find((m) => m.from === "me" && m.text === "배포 준비해 줘")?.discord).toEqual(discord);
       expect(chat[chat.length - 1].id).toBe(replyId);
     });
-    // nothing of it in A's own chats
     expect(a.m.store.state.captain.some((m) => m.text === "배포 준비해 줘")).toBe(false);
     b.m.store.setState("captain", (m) => m.id === replyId, { pending: false, error: undefined, reply: "준비할게" });
     await wait(() => expect(told).toEqual([replyId]));
-    // the same reply changed again isn't told again
     b.m.store.setState("captain", (m) => m.id === replyId, { reply: "준비할게!" });
     await wait(() => expect(a.m.shared.chatIn(theirs, "@agent").find((m) => m.id === replyId)?.reply).toBe("준비할게!"));
     expect(told).toEqual([replyId]);
@@ -299,7 +280,6 @@ describe("the Discord agent on A, in a channel placed in B's workspace: B talks 
   });
 
   it("its small questions are asked on B", async () => {
-    // B has no engine here: its own refusal comes back, not this device's lack of an account
     await expect(a.m.aside.oneShot(theirs, "~", "한 줄로")).rejects.toThrow("에이전트를 실행할 수 없어요");
   });
 

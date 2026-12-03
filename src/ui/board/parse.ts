@@ -1,45 +1,20 @@
-// A board in its first form: one line per stroke, data only. Boards are written as
-// drawing programs now (program.ts); this form is still read for boards already in
-// chats and for a model that writes it.
-//
-//   title 커피가 내려지는 원리
-//   step 뜨거운 물이 위에서 부어져요
-//   box 300 40 200 60 "뜨거운 물" accent fill
-//   arrow 400 100 400 180 "통과"
-//   step 원두 가루를 지나며 맛이 녹아 나와요
-//   circle 400 240 50 "원두 가루" warn
-//   text 480 250 "약 4분" quiet size=18
-//
-// A board with `part` lines is a 3D model instead: each part a shape, placed in
-// metres-ish units, built step by step, turned by dragging, clickable by name.
-//
-//   part "받침" box 2 0.2 2 at 0 0 0 wood
-//   part "기둥" cylinder 0.08 3 at 0 1.6 0 steel
-
 export type Tone = "ink" | "quiet" | "accent" | "ok" | "warn" | "bad" | "live" | "violet";
 export const TONES: Tone[] = ["ink", "quiet", "accent", "ok", "warn", "bad", "live", "violet"];
 export type Material = "steel" | "wood" | "glass" | "gold" | "copper" | "rubber" | "plastic" | "stone" | "paper";
 export const MATERIALS: Material[] = ["steel", "wood", "glass", "gold", "copper", "rubber", "plastic", "stone", "paper"];
 
-/** `color`: a checked #hex, used in place of the tone */
 type Common = { step: number; tone: Tone; color?: string; dash?: boolean };
 export type Mark =
-  /** size: the label's; bare: an outline only; labelY: where its label sits when not in its middle (see headings) */
   | (Common & { kind: "box"; x: number; y: number; w: number; h: number; label?: string; fill?: boolean; bare?: boolean; size?: number; labelY?: number })
   | (Common & { kind: "circle"; x: number; y: number; r: number; label?: string; fill?: boolean; size?: number })
   | (Common & { kind: "line" | "arrow" | "curve"; pts: [number, number][]; label?: string; head?: boolean; width?: number })
   | (Common & { kind: "text"; x: number; y: number; text: string; size: number; bold?: boolean; align?: "middle" | "end" })
   | (Common & { kind: "mark"; x: number; y: number; w: number; h: number })
   | (Common & { kind: "dot"; x: number; y: number; r: number })
-  /** any shape the program drew: SVG path data, its rough length */
   | (Common & { kind: "path"; d: string; len: number; fill?: boolean; width?: number; head?: [[number, number], [number, number]] })
-  /** a picture of a thing (a lucide icon by name: server, laptop, lock…), top-left at x, y, its name under it */
   | (Common & { kind: "icon"; name: string; x: number; y: number; size: number; label?: string })
-  /** something moving along a way while its step is on: a request, a packet, a coin; `label` rides on it */
   | (Common & { kind: "travel"; pts: [number, number][]; curve?: boolean; label?: string; r: number })
-  /** a number that counts from one value to another when its step comes on */
   | (Common & { kind: "count"; x: number; y: number; from: number; to: number; size: number; unit?: string; bold?: boolean; align?: "middle" | "end" })
-  /** a soft ring that breathes around what this step is about */
   | (Common & { kind: "pulse"; x: number; y: number; w: number; h: number });
 
 export type Shape = "box" | "cylinder" | "cone" | "sphere" | "torus" | "capsule";
@@ -47,12 +22,9 @@ export type Part = {
   step: number;
   label: string;
   shape: Shape;
-  /** box: w h d · cylinder: r h [r2] · cone: r h · sphere: r · torus: R r · capsule: r h */
   dims: number[];
   at: [number, number, number];
-  /** degrees about x, y, z */
   rot: [number, number, number];
-  /** a material, a tone, or a checked #hex */
   look: Material | Tone | string;
 };
 
@@ -63,7 +35,6 @@ export const DIMS: Record<Shape, [number, number]> = { box: [3, 3], cylinder: [2
 const MAX_MARKS = 300;
 const MAX_PARTS = 120;
 
-/** words of a line; "quoted text" is one word (\" inside it is a quote) */
 export function words(line: string): string[] | undefined {
   const out: string[] = [];
   let i = 0;
@@ -73,7 +44,7 @@ export function words(line: string): string[] | undefined {
       let s = "";
       i++;
       while (i < line.length && line[i] !== '"') { if (line[i] === "\\" && i + 1 < line.length) i++; s += line[i++]; }
-      if (i >= line.length) return undefined; // unclosed: the line is still being written
+      if (i >= line.length) return undefined;
       out.push(`"${s}`);
       i++;
     } else {
@@ -88,15 +59,9 @@ export function words(line: string): string[] | undefined {
 const isNum = (w: string) => /^-?(\d+\.?\d*|\.\d+)$/.test(w);
 const quoted = (w: string) => w.startsWith('"');
 
-/** the size a box's label is drawn at */
 export const labelSize = (m: { h: number; size?: number }) => m.size ?? Math.max(13, Math.min(20, m.h * 0.34));
 
-/**
- * A labelled box with other shapes inside it is a frame around them: its label names
- * them from above, in the room over the first of them, not from its middle where they sit.
- */
 export function headings(marks: Mark[]): Mark[] {
-  // where each shape that could sit in a frame is: its middle, and its top edge
   const spots = marks.map((m): [number, number, number] | undefined => {
     switch (m.kind) {
       case "box": return [m.x + m.w / 2, m.y + m.h / 2, m.y];
@@ -130,7 +95,6 @@ export function parseBoard(src: string): Board {
     const rest = sp < 0 ? "" : line.slice(sp + 1).trim();
     const bad = (why: string) => void (b.problems.length < 20 && b.problems.push(`${n + 1}: ${why}`));
     if (head === "title") return void (b.title = rest.replace(/^"|"$/g, "").slice(0, 120));
-    // the list numbers its steps itself: a "1." the model wrote is dropped
     if (head === "step") return void b.steps.push({ text: rest.replace(/^"|"$/g, "").replace(/^\s*(?:\d{1,2}[.)]|[①-⑳]|\(\d{1,2}\))\s*/, "").slice(0, 300) });
     const ws = words(rest);
     if (!ws) return bad("unclosed quote");
@@ -149,7 +113,6 @@ export function parseBoard(src: string): Board {
       if (b.parts.length >= MAX_PARTS) return bad("too many parts");
       const shape = ws.find((w) => w.toLowerCase() in DIMS)?.toLowerCase() as Shape | undefined;
       if (!shape || !label) return bad("part \"name\" shape dims… at x y z");
-      // numbers before `at` are the shape's sizes; three after `at` its place; three after `rot` its turn
       const lower = ws.map((w) => w.toLowerCase());
       const after = (k: string) => { const i = lower.indexOf(k); return i < 0 ? [] : lower.slice(i + 1).filter(isNum).slice(0, 3).map(Number); };
       const firstKey = Math.min(...["at", "rot"].map((k) => (lower.indexOf(k) < 0 ? ws.length : lower.indexOf(k))));
@@ -187,7 +150,6 @@ export function parseBoard(src: string): Board {
       case "line":
       case "arrow":
       case "curve": {
-        // `size=` style words never carry points; plain numbers pair up as x y
         const pts: [number, number][] = [];
         for (let i = 0; i + 1 < nums.length; i += 2) pts.push([nums[i], nums[i + 1]]);
         if (pts.length < 2) return bad(`${head} needs two points`);

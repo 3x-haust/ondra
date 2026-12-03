@@ -1,7 +1,3 @@
-// A ```mermaid block in agent prose, drawn as a diagram in the app's own colours.
-// Mermaid is big, so it loads the first time a reply has one. Diagrams draw one at a time
-// (Mermaid keeps one global config) and are kept by source and theme, so a reply that
-// re-renders while it streams shows the drawn picture straight away.
 type Mermaid = typeof import("mermaid").default;
 let loading: Promise<Mermaid> | undefined;
 const load = () =>
@@ -21,7 +17,6 @@ const dark = () => {
 };
 const key = (src: string) => `${dark() ? "D" : "L"}${src}`;
 
-/** the app's colours, read from its tokens, so a diagram looks like the rest of the chat */
 function palette() {
   const css = getComputedStyle(document.documentElement);
   const v = (name: string, or: string) => css.getPropertyValue(name).trim() || or;
@@ -62,12 +57,9 @@ function palette() {
   };
 }
 
-/** the diagram's SVG when it was drawn before (this theme), else undefined */
 const mermaidSvg = (src: string) => drawn.get(key(src));
-/** it was tried and isn't a diagram Mermaid can read: shown as code */
 const mermaidFailed = (src: string) => failed.has(key(src));
 
-/** draw one diagram; undefined when Mermaid can't read it */
 function drawMermaid(src: string): Promise<string | undefined> {
   const k = key(src);
   const ready = drawn.get(k);
@@ -79,7 +71,6 @@ function drawMermaid(src: string): Promise<string | undefined> {
     const mermaid = await load();
     mermaid.initialize({ startOnLoad: false, securityLevel: "strict", suppressErrorRendering: true, theme: "base", themeVariables: palette() });
     try {
-      // pictures inside labels stay text
       const { svg } = await mermaid.render(`md-mermaid-${n++}`, src.replace(/<((?:img|image)\s)/gi, "&lt;$1"));
       if (drawn.size > 100) drawn.clear();
       drawn.set(k, svg);
@@ -95,7 +86,6 @@ function drawMermaid(src: string): Promise<string | undefined> {
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
-/** the HTML for a ```mermaid block; `closed`: its closing fence has come (the reply may still be streaming) */
 export function mermaidBlock(src: string, closed: boolean, waiting: string): string {
   const svg = mermaidSvg(src);
   if (svg !== undefined) return `<figure class="md-svg md-mermaid">${svg}</figure>`;
@@ -103,7 +93,6 @@ export function mermaidBlock(src: string, closed: boolean, waiting: string): str
   return `<div class="md-mermaid-wait"${closed ? ' data-ready=""' : ""}><pre hidden>${esc(src)}</pre><p class="md-svg-wait">${esc(waiting)}</p></div>`;
 }
 
-/** draw the diagrams whose block has closed and put each in place */
 export function drawMermaidIn(root: HTMLElement) {
   for (const spot of root.querySelectorAll<HTMLElement>(".md-mermaid-wait[data-ready]")) {
     const src = spot.querySelector("pre")?.textContent ?? "";

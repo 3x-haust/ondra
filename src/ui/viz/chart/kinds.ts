@@ -1,4 +1,3 @@
-// Kinds of the chart family (pure, for types and tests).
 export const KINDS = [
   "line", "stepLine", "area", "stackedArea", "percentArea", "stream", "fan", "surplus", "cumulative", "burnup", "burndown", "smallMultiples",
   "groupedBars", "stackedBars", "percentBars", "diverging", "barLine", "popPyramid", "waterfall", "pareto",

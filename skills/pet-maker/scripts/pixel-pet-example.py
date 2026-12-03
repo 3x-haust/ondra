@@ -1,15 +1,3 @@
-"""Ondra's built-in pet, drawn as pixel art pose by pose: one GIF per act. The example to follow when
-a pet is drawn (copy it, change the body, colours and features to the character's; keep the way
-every act is posed: limbs as outlined capsules from shoulders and hips, the paws on top, lying down
-on its side to sleep, legs stepping and arms swinging to walk).
-
-usage: python3 pixel-pet-example.py [out dir]   (needs Pillow; the app's own copy: scripts/make-pet.py)
-
-A round cream creature with little ears ("온디") with real arms and legs: every act is drawn pose by
-pose (legs stepping and arms swinging to walk, lying down on its side to sleep, waving, typing,
-flailing in the air), 40x40 cells, each cell 3x3 pixels, transparent background, feet on the bottom
-row and facing right. Acts: the names src/pet/brain.ts uses.
-"""
 import math
 import sys
 from pathlib import Path
@@ -44,7 +32,6 @@ def dot(d, x, y, r, c):
 
 
 def limb(d, a, b, r, fill=BODY):
-    """an outlined capsule from a to b (an arm or a leg); r: its half thickness in cells"""
     n = max(2, int(math.dist(a, b) * 2))
     pts = [(a[0] + (b[0] - a[0]) * i / n, a[1] + (b[1] - a[1]) * i / n) for i in range(n + 1)]
     for x, y in pts:
@@ -54,7 +41,6 @@ def limb(d, a, b, r, fill=BODY):
 
 
 def face(d, cx, cy, eyes="open", mouth="smile", cheek=True, look=1):
-    """eyes and mouth around (cx, cy), shifted a cell the way it looks"""
     lx, rx = cx - 4 + look, cx + 3 + look
     ey = cy
     if eyes == "open":
@@ -101,7 +87,6 @@ def face(d, cx, cy, eyes="open", mouth="smile", cheek=True, look=1):
 
 
 def body_blob(d, cx, cy, rx, ry, ear_tilt=0):
-    """the round body with its ears on top (ear_tilt: the ears lean one way, -1/0/1)"""
     top = cy - ry
     for ex in (cx - 6, cx + 3):
         t = ear_tilt
@@ -112,8 +97,6 @@ def body_blob(d, cx, cy, rx, ry, ear_tilt=0):
 
 def pose(lift=0, squash=0, lean=0, arms=((-11, 4), (11, 4)), legs=((-4, 0), (4, 0)), eyes="open", mouth="smile",
          look=1, cheek=True, ear_tilt=0, under=None, over=None):
-    """a standing pose. lift: up (+) off the ground; squash: shorter and wider; lean: the body shifts sideways.
-    arms: each hand's place from its shoulder; legs: each foot's place from under its hip (y up is -)."""
     im = blank()
     d = ImageDraw.Draw(im)
     rx, ry = 9.5 + squash * 0.6, 9.5 - squash
@@ -122,12 +105,10 @@ def pose(lift=0, squash=0, lean=0, arms=((-11, 4), (11, 4)), legs=((-4, 0), (4, 
     cy = feet_y - 4 - ry
     if under:
         under(d, cx, cy, feet_y)
-    # legs: hips under the body, feet as little ovals
     for (fx, fy), hx in zip(legs, (cx - 4, cx + 4)):
         foot = (hx + fx * 0.6, feet_y + fy)
         limb(d, (hx, cy + ry - 3), foot, 1.6)
         d.ellipse([round(foot[0] - 2), round(foot[1] - 1), round(foot[0] + 2), round(foot[1] + 1)], fill=BODY, outline=INK)
-    # arms: from behind the body's sides, the paw on top (so a paw held in front shows)
     hands = []
     for (hx, hy), sx in zip(arms, (cx - rx + 3, cx + rx - 3)):
         sh = (sx, cy)
@@ -145,18 +126,14 @@ def pose(lift=0, squash=0, lean=0, arms=((-11, 4), (11, 4)), legs=((-4, 0), (4, 
 
 
 def lying(breath=0, eyes="sleep", mouth="flat", z=None):
-    """asleep on its side: the body long on the ground, head to the right, an arm under its cheek, feet out the back"""
     im = blank()
     d = ImageDraw.Draw(im)
     cy = GROUND - 7 - breath * 0.5
-    # feet sticking out behind
     for fy in (GROUND - 2, GROUND - 5):
         d.ellipse([3, fy - 1, 8, fy + 1], fill=BODY, outline=INK)
-    # ears lying back (to the right, along the ground)
     d.polygon([(30, cy - 5), (36, cy - 9 - breath * 0.3), (33, cy - 2)], fill=EAR, outline=INK)
     d.ellipse([6, round(cy - 7 - breath * 0.5), 34, GROUND], fill=BODY, outline=INK)
     d.ellipse([11, GROUND - 4, 26, GROUND - 1], fill=SHADE)
-    # its arm folded under its cheek
     limb(d, (26, cy + 2), (30, GROUND - 2), 1.2)
     face(d, 25, round(cy - 3), eyes, mouth, True, 1)
     if z:
@@ -187,7 +164,6 @@ def bang(d, x, y):
 
 
 def laptop(d, cx, feet_y, glow=0):
-    """a laptop on the ground in front of it (to its right), its lid up, the screen lit toward it"""
     x0 = cx + 5
     d.rectangle([x0, feet_y - 1, x0 + 12, feet_y + 1], fill=GREY, outline=DARK)
     d.polygon([(x0 + 10, feet_y - 1), (x0 + 13, feet_y - 12), (x0 + 15, feet_y - 12), (x0 + 12, feet_y - 1)], fill=DARK)
@@ -196,13 +172,11 @@ def laptop(d, cx, feet_y, glow=0):
 
 FRAMES = {}
 
-# idle: breathing in and out, a blink, the arms moving with the breath
 FRAMES["idle"] = (
     [pose(), pose(squash=0.5, arms=((-11, 5), (11, 5))), pose(), pose(eyes="closed"), pose()],
     [420, 420, 380, 140, 300],
 )
 
-# walk: eight steps a cycle, each leg lifting and swinging, the arms swinging the other way, the body bobbing
 walk = []
 for i in range(8):
     a = i / 8 * 2 * math.pi
@@ -212,13 +186,11 @@ for i in range(8):
     walk.append(pose(lift=abs(math.cos(a)) * 1.2, lean=1, legs=(lf, rf), arms=((-10.5 - s * 1.5, 4 - abs(s)), (10.5 + s * 1.5, 4 - abs(s))), look=2))
 FRAMES["walk"] = (walk, [100] * 8)
 
-# sit: down on its bottom, legs out in front, paws on its knees; now and then it swings its feet
 sit = []
 for i, sw in enumerate((0, 0, 1, 0, -1, 0)):
     sit.append(pose(squash=2.5, lift=-3, legs=((3 + sw, -1), (7 - sw, -1 + abs(sw))), arms=((-6, 6), (8, 6)), eyes="closed" if i == 5 else "open", mouth="smile"))
 FRAMES["sit"] = (sit, [900, 260, 260, 260, 260, 160])
 
-# sleep: lying on its side, breathing slowly, Zz rising
 sleep = []
 for i in range(6):
     b = (0, 1, 2, 2, 1, 0)[i]
@@ -229,21 +201,18 @@ for i in range(6):
     sleep.append(lying(b, z=z))
 FRAMES["sleep"] = (sleep, [450] * 6)
 
-# fall: arms and legs flailing
 fall = []
 for i in range(4):
     s = 1 if i % 2 else -1
     fall.append(pose(lift=2, eyes="wide", mouth="o", arms=((-11, -8 + s * 3), (11, -8 - s * 3)), legs=((-3 + s * 2, -2), (3 - s * 2, -1 + s)), ear_tilt=s))
 FRAMES["fall"] = (fall, [90] * 4)
 
-# drag: held up, legs kicking and dangling, arms up
 drag = []
 for i in range(4):
     s = (-1, 0, 1, 0)[i]
     drag.append(pose(lift=3, eyes="wide", mouth="o", arms=((-9, -10), (9, -10)), legs=((-2 + s * 2, 1 + abs(s)), (2 - s * 2, 1 - abs(s) + 1)), lean=s))
 FRAMES["drag"] = (drag, [140] * 4)
 
-# happy: crouch, jump with both arms up, land; sparkles
 happy = []
 for lift, sq, arms in ((0, 1.5, ((-10, 5), (10, 5))), (4, -0.5, ((-10, -10), (10, -10))), (7, -0.5, ((-11, -11), (11, -11))), (4, 0, ((-10, -9), (10, -9))), (0, 1, ((-11, 2), (11, 2)))):
     def over(d, cx, cy, fy, lift=lift):
@@ -253,7 +222,6 @@ for lift, sq, arms in ((0, 1.5, ((-10, 5), (10, 5))), (4, -0.5, ((-10, -10), (10
     happy.append(pose(lift=lift, squash=sq, eyes="happy", mouth="open", arms=arms, legs=((-2, 0), (2, 0)) if lift else ((-4, 0), (4, 0)), over=over))
 FRAMES["happy"] = (happy, [120, 110, 150, 110, 160])
 
-# alert: waving both arms over its head, "!"
 alert = []
 for i in range(4):
     s = 1 if i % 2 else -1
@@ -263,7 +231,6 @@ for i in range(4):
     alert.append(pose(lift=1 if i % 2 else 0, eyes="wide", mouth="open", arms=((-12 + s * 2, -11), (12 + s * 2, -11)), over=over))
 FRAMES["alert"] = (alert, [200] * 4)
 
-# sad: slumped, head down, arms hanging, a tear falling
 sad = []
 for i in range(4):
     def over(d, cx, cy, fy, i=i):
@@ -271,7 +238,6 @@ for i in range(4):
     sad.append(pose(squash=1.5, eyes="sad", mouth="frown", arms=((-9, 8), (9, 8)), ear_tilt=-1 if i % 2 else 0, look=0, over=over))
 FRAMES["sad"] = (sad, [500] * 4)
 
-# work: sitting at a laptop, paws taking turns on the keys, glancing at the screen
 work = []
 for i in range(6):
     s = i % 2
@@ -279,7 +245,6 @@ for i in range(6):
                      under=None, over=lambda d, cx, cy, fy, s=s: laptop(d, cx, fy + 1, s)))
 FRAMES["work"] = (work, [130] * 6)
 
-# poke: clicked: it jumps a little, squeezes its eyes shut and giggles, a heart pops up, it wiggles
 poke = []
 for i, (lift, lean) in enumerate(((2, 0), (1, -1), (0, 1), (0, -1), (0, 0))):
     def over(d, cx, cy, fy, i=i):
@@ -287,7 +252,6 @@ for i, (lift, lean) in enumerate(((2, 0), (1, -1), (0, 1), (0, -1), (0, 0))):
     poke.append(pose(lift=lift, lean=lean, eyes="squeeze", mouth="open", arms=((-6, -2), (6, -2)), over=over))
 FRAMES["poke"] = (poke, [110, 120, 120, 120, 200])
 
-# play: looks one way, the other, then a big stretch and a yawn
 play = []
 for look, arms, eyes, mouth, lift in (
     (-1, ((-11, 2), (11, 2)), "open", "smile", 0),
@@ -300,14 +264,12 @@ for look, arms, eyes, mouth, lift in (
     play.append(pose(look=look, arms=arms, eyes=eyes, mouth=mouth, lift=lift))
 FRAMES["play"] = (play, [550, 550, 300, 500, 300, 300])
 
-# greet: another pet came by: it waves one paw over its head
 greet = []
 for i in range(6):
     s = (-1, 1)[i % 2]
     greet.append(pose(eyes="happy", mouth="open", arms=((-11, 2), (11 + s * 2, -12)), lift=1 if i == 0 else 0, look=2))
 FRAMES["greet"] = (greet, [160] * 6)
 
-# on a wall (upright, the wall just in front of it): reaching up paw over paw, legs pushing
 climb = []
 for i in range(4):
     s = 1 if i % 2 else -1

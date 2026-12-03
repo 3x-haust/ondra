@@ -1,20 +1,13 @@
-// The agent looks over what the user asked it lately, once a day, for something asked again and
-// again on a pattern (every morning, every Friday, after each release) that no routine does yet,
-// and offers once, in its own voice, to do it on its own: "요즘 아침마다 PR 정리 시키던데 매일
-// 9시에 알아서 해둘까?". A yes in that channel is the agent's chat making the routine (its note
-// carries the offer). Each pattern is offered once; nothing is made without the user's yes.
 import { AGENT_CHAT, setState, state } from "../state/store";
 import type { AgentSettings, SpaceId } from "../state/types";
 import { logError, logInfo } from "../lib/log";
 
 const DAY = 86_400_000;
-/** how far back it looks, and how many requests it needs before looking at all */
 export const SCOUT_DAYS = 14;
 export const SCOUT_MIN = 3;
 
 export interface Asked { text: string; at: number; channel?: string }
 
-/** what the user asked the agent lately (its chat, this space), oldest first */
 export function askedLately(space: SpaceId, now = Date.now()): Asked[] {
   return state.captain
     .filter((m) => m.space === space && m.project === AGENT_CHAT && m.from === "me" && m.at >= now - SCOUT_DAYS * DAY && !!m.text?.trim())
@@ -27,7 +20,6 @@ const stamp = (at: number) => {
   return `${d.getMonth() + 1}/${d.getDate()}(${DAYS[d.getDay()]}) ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
 };
 
-/** The prompt for the look: the requests with their times, the routines there are, what was offered before. */
 export function scoutPrompt(a: AgentSettings, asked: Asked[], routines: string[], voice: string): string {
   return [
     `너는 디스코드에서 주인의 일을 해 주는 "${a.name}"이야. 아래는 주인이 최근 ${SCOUT_DAYS}일 동안 너한테 시킨 말이야(시간 순).`,
@@ -50,7 +42,6 @@ export function scoutPrompt(a: AgentSettings, asked: Asked[], routines: string[]
   ].join("\n");
 }
 
-/** what the look came back with: an offer, or nothing (none, or not one it can make) */
 export function readScout(raw: string): Omit<NonNullable<AgentSettings["offer"]>, "channel" | "at"> & { key: string } | undefined {
   const m = raw.match(/\{[\s\S]*\}/);
   if (!m) return undefined;
@@ -65,10 +56,6 @@ export function readScout(raw: string): Omit<NonNullable<AgentSettings["offer"]>
 }
 
 let looking = false;
-/**
- * Once a day at most: look, and offer what it found in the channel the user last asked from.
- * `say` posts a line to Discord (discord.ts gives it); `ask` is the quick model pass.
- */
 export async function maybeScout(o: {
   a: AgentSettings;
   space: SpaceId;
@@ -80,7 +67,6 @@ export async function maybeScout(o: {
 }): Promise<boolean> {
   const now = o.now ?? Date.now();
   if (looking || !o.a.on || (o.a.scoutAt && now - o.a.scoutAt < DAY)) return false;
-  // an offer still waiting for an answer: one at a time
   if (o.a.offer && now - o.a.offer.at < DAY) return false;
   looking = true;
   try {
@@ -95,7 +81,6 @@ export async function maybeScout(o: {
     const { key, ...offer } = found;
     o.set({ suggested: [...(o.a.suggested ?? []), key].slice(-50), offer: { ...offer, channel, at: now } });
     await o.say(channel, offer.say);
-    // the agent's tab shows it said it
     setState("captain", (l) => [...l, { id: `scout-${now}`, at: now, space: o.space, project: AGENT_CHAT, from: "captain", relay: true, reply: offer.say }]);
     logInfo("agent", `offered a routine: ${key}`);
     return true;
@@ -107,7 +92,6 @@ export async function maybeScout(o: {
   }
 }
 
-/** For main's note on the user's next words there: the offer they may be answering. */
 export function offerNote(a: AgentSettings, channel: string, now = Date.now()): string {
   const o = a.offer;
   if (!o || o.channel !== channel || now - o.at > 3 * DAY) return "";

@@ -7,7 +7,6 @@ publish = false
 rust-version = "1.89"
 description = "Ondra's browser tool for Windows and Linux: drives Chrome over the DevTools protocol (macOS ships the Swift build in src-tauri/helpers/browser)."
 
-# Its own workspace: built apart from the app, like remote/host.
 [workspace]
 
 [[bin]]

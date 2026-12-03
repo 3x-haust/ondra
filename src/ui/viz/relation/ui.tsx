@@ -1,22 +1,16 @@
-// Small parts the relation family shares: measured text, a crash-proof wrapper,
-// hover-tip helpers and the colour-ramp legend under maps and matrices.
 import { createSignal, ErrorBoundary, For, Show, type JSX } from "solid-js";
 import { textW } from "../../Charts";
 import { compact, num, seq, div, withUnit } from "../kit";
 import { ellipsize, inkFor, INK_DARK, INK_LIGHT } from "./layout/text";
 import { t } from "../../../i18n";
 
-/** label sizes inside relation figures (px) */
 export const FS = 12;
 export const FS_SM = 11;
 export const tw = (s: string, size = FS, weight = 400) => textW(s, size, weight);
-/** fit `s` into `max` px (ellipsis), measured with the real font */
 export const fit = (s: string, max: number, size = FS, weight = 400) => ellipsize(s, max, (t) => textW(t, size, weight));
 
-/** a value with its unit, compact for big numbers */
 export const val = (v: number | undefined, unit?: string) => (v === undefined ? "–" : withUnit(Math.abs(v) >= 1e4 ? compact(v) : num(v), unit));
 
-/** never let a bad block take the chat down: draw nothing instead */
 export function Safe(props: { label?: string; children: JSX.Element }) {
   return (
     <ErrorBoundary
@@ -38,7 +32,6 @@ export function Empty(props: { label?: string }) {
   );
 }
 
-// the theme can flip at any time; labels inside fills re-pick their ink when it does
 const [themeTick, setThemeTick] = createSignal(0);
 let watching = false;
 function watchTheme() {
@@ -52,10 +45,6 @@ const resolve = (css: CSSStyleDeclaration, c: string, depth = 0): string => {
   const m = c.trim().match(/^var\((--[\w-]+)\)$/);
   return m && depth < 4 ? resolve(css, css.getPropertyValue(m[1]), depth + 1) : c.trim();
 };
-/**
- * Ink for a label inside a fill (any colour or var(--token), at `opacity` over the
- * card): near-black on light fills, white on dark ones, in whichever theme is on.
- */
 export function inkOn(fill: string, opacity = 1): string {
   watchTheme();
   themeTick();
@@ -65,13 +54,8 @@ export function inkOn(fill: string, opacity = 1): string {
   const bg = resolve(css, "var(--card)") || "#ffffff";
   return f ? inkFor(f, opacity, bg) : INK_LIGHT;
 }
-/** style for text inside a fill: the chosen ink, and a halo of the fill itself for edges it overhangs */
 export const onFillStyle = (fill: string, opacity = 1, halo = false) => ({ fill: inkOn(fill, opacity), ...(halo ? { stroke: fill, "stroke-opacity": String(opacity) } : {}) });
 
-/**
- * The colour legend under maps and matrices: a stepped ramp with its two ends, or,
- * for classed data, one swatch per class with the class breaks between them.
- */
 export function Ramp(props: { min: number; max: number; unit?: string; diverging?: boolean; breaks?: number[]; noData?: boolean }) {
   const steps = () => (props.diverging ? [-1, -2 / 3, -1 / 3, 0, 1 / 3, 2 / 3, 1].map((t) => div(t)) : [0, 1 / 6, 2 / 6, 3 / 6, 4 / 6, 5 / 6, 1].map((t) => seq(t)));
   const classed = () => (props.breaks && props.breaks.length > 2 ? props.breaks : undefined);
@@ -96,7 +80,6 @@ export function Ramp(props: { min: number; max: number; unit?: string; diverging
     >
       {(br) => {
         const k = br().length - 1;
-        // break labels at 2 significant digits, more only where that would make two equal
         const digits = [2, 3, 4].find((d) => new Set(br().map((v) => Number(v.toPrecision(d)))).size === br().length) ?? 6;
         const label = (v: number) => val(Number(v.toPrecision(digits)), props.unit);
         return (
@@ -121,5 +104,4 @@ export function Ramp(props: { min: number; max: number; unit?: string; diverging
   );
 }
 
-/** the legend entries for categorical slots (the kit's legend shows only for 2+) */
 export const legendOf = (names: string[], color: (i: number) => string) => names.map((label, i) => ({ label, color: color(i) }));

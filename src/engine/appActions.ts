@@ -1,10 +1,3 @@
-// What the user can press in Ondra, main and a job can do too (the `ondra_app` tool,
-// extensions/ondra.ts → bridge "app"): each button-only feature is an action here, by name, with
-// where it is in the app. Settings the user switches are ondra_settings (appSettings.ts); connected
-// services are `services`. A new button-only feature gets its action here (docs/DESIGN.md §9.17).
-//
-// Kept for the user alone: letting another device in (its pairing ask) and secret values. A job or
-// main acts in its own workspace: its jobs and projects, never another workspace's.
 import { pathsExist } from "../lib/native";
 import { addProject, inOrder, moveProject, projectsIn, projectsShown, removeProject, renameProject, setState, state, taskById, uid, ownSpaces } from "../state/store";
 import type { SpaceId, Task } from "../state/types";
@@ -16,11 +9,8 @@ import { expand } from "./rpc";
 
 type Args = Record<string, unknown>;
 interface Action {
-  /** where it is in the app, as the user sees it */
   where: string;
-  /** what it does, for the model */
   about: string;
-  /** what it takes: name → what it is ("?" after the name: optional) */
   takes?: Record<string, string>;
   run: (a: Args, who: Caller) => unknown | Promise<unknown>;
 }
@@ -28,14 +18,12 @@ interface Action {
 const str = (a: Args, k: string) => (typeof a[k] === "string" ? (a[k] as string).trim() : "");
 const fail = (error: string) => ({ error });
 
-/** one of the caller's jobs, by id */
 function jobOf(who: Caller, a: Args): Task | { error: string } {
   const id = str(a, "id");
   const t = id ? taskById(id) : undefined;
   if (!t || t.parentId || !visibleJobs(who).includes(t) || t.space !== who.space) return fail(`no job ${id} in this workspace (find it with jobs_search)`);
   return t;
 }
-/** one of the caller's workspace's projects, by id or name */
 function projectOf(who: Caller, a: Args) {
   const key = str(a, "id") || str(a, "name");
   const p = projectsIn(who.space).find((x) => x.id === key) ?? projectsIn(who.space).find((x) => x.name === key);
@@ -47,7 +35,6 @@ const remoteMod = () => import("./remote");
 const hostsMod = () => import("./hosts");
 
 export const ACTIONS: Record<string, Action> = {
-  // ───────── 다른 기기 (설정 › 연결)
   "remote.status": {
     where: "설정 › 연결",
     about: "The devices connected to this Mac, both ways: each with whether this Mac is on it now (this one sends it work) and whether it is on this Mac now (it sends work here), and who is asking to connect",
@@ -100,7 +87,6 @@ export const ACTIONS: Record<string, Action> = {
     },
   },
 
-  // ───────── 프로젝트 (사이드바)
   "project.list": {
     where: "사이드바 › 프로젝트",
     about: "This workspace's projects, in the sidebar's order: id, name, folder",
@@ -156,7 +142,6 @@ export const ACTIONS: Record<string, Action> = {
     },
   },
 
-  // ───────── 작업 (사이드바의 행, 작업 화면)
   "job.pin": {
     where: "사이드바 › 작업 행 › 고정",
     about: "Pin or unpin a job at the top of its list",
@@ -215,7 +200,6 @@ export const ACTIONS: Record<string, Action> = {
     },
   },
 
-  // ───────── 워크스페이스 (설정 › 계정과 워크스페이스)
   "space.list": {
     where: "사이드바 위 워크스페이스 탭",
     about: "The workspaces: id, name, folder, terminal command; which one is on screen",
@@ -237,7 +221,6 @@ export const ACTIONS: Record<string, Action> = {
     },
   },
 
-  // ───────── 업데이트 (왼쪽 위 업데이트 버튼)
   "update.check": {
     where: "설정 › 일반 › 업데이트 확인",
     about: "See whether a newer Ondra is out (it downloads in the background)",
@@ -262,7 +245,6 @@ export const ACTIONS: Record<string, Action> = {
     },
   },
 
-  // ───────── 화면 (보여 주기)
   open: {
     where: "어디든",
     about: "Show the user a place in the app: main, a project's chat, a job, the canvas, devices, memory, results, the agent, or a settings tab",
@@ -288,7 +270,6 @@ export const ACTIONS: Record<string, Action> = {
   },
 };
 
-/** The `ondra_app` tool: no action lists them; else the action's result, or why not. */
 export async function appHands(worker: string | undefined, a: Args): Promise<unknown> {
   const who = callerOf(worker);
   if (!who) return fail("only main or a job can use the app");

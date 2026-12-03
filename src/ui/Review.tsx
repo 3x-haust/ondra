@@ -1,7 +1,3 @@
-// Review: what a fork changed (Changes) and everything in its folder (Files).
-// Diffs are parsed into files → hunks → lines with old/new line numbers, shown
-// as collapsible cards with sticky headers. Files is a searchable tree; a file
-// opens in a numbered viewer and can flip to its diff.
 import { createEffect, createMemo, createResource, createSignal, For, type JSX, lazy, Match, on, Show, Suspense, Switch } from "solid-js";
 import type { Task } from "../state/types";
 import { openChanges, panelFile, previewFile, previewPath, previewPlace, setPanelFile, setPanelTab, setPreviewPath, toast } from "../state/ui";
@@ -20,7 +16,6 @@ import { t as tr } from "../i18n";
 import { chordLabel, primaryChord, withHint } from "../lib/shortcuts";
 import { discarded, rememberDiff } from "../state/progress";
 
-// ───────────── diff model (diffModel.ts) ─────────────
 import { parsePatch, type DiffFile, type Hunk, type Line } from "./diffModel";
 export { parsePatch, type DiffFile, type Line };
 
@@ -30,9 +25,7 @@ const split = (p: string) => {
 };
 const STATUS: Record<DiffFile["status"], string> = { A: "새 파일", M: "수정", D: "삭제", R: "이름 바뀜" };
 
-/** Changes of a task, refreshed when its tools finish (only while `enabled` says so). */
 export function useChanges(t: () => Task, enabled: () => boolean = () => true) {
-  // a job of another device: its diff comes from there (one that can't be read reads as no repo: its own edits show)
   const [data, { refetch }] = createResource(
     () => enabled() && ([expand(t().cwd), t().worktree?.state === "open" ? t().worktree!.base : undefined, t().host] as const),
     ([cwd, base, host]): Promise<GitChanges & Cut> =>
@@ -42,7 +35,6 @@ export function useChanges(t: () => Task, enabled: () => boolean = () => true) {
       }),
   );
   createEffect(on(() => t().entries.filter((e) => e.kind === "tool" && e.tool.endedAt).length, () => refetch(), { defer: true }));
-  // what's shown here is what the sidebar, canvas and review bar count
   createEffect(() => {
     const d = data();
     if (d?.isRepo) rememberDiff(t(), d.files);
@@ -50,7 +42,6 @@ export function useChanges(t: () => Task, enabled: () => boolean = () => true) {
   return [data, refetch] as const;
 }
 
-/** Split tokens at a changed span so it can be marked (word-level diff). */
 function withMark(toks: Tok[], mark?: [number, number]): (Tok & { em?: boolean })[] {
   if (!mark) return toks;
   const out: (Tok & { em?: boolean })[] = [];
@@ -65,15 +56,12 @@ function withMark(toks: Tok[], mark?: [number, number]): (Tok & { em?: boolean }
   return out;
 }
 
-/** one line of code, coloured when tokens are ready, with the changed part marked */
-/** how far a line's code is indented, in characters (a tab is two, as the diff draws it) */
 const indent = (text: string) => {
   const lead = /^[ \t]*/.exec(text)?.[0] ?? "";
   return Math.min(40, [...lead].reduce((n, c) => n + (c === "\t" ? 2 : 1), 0));
 };
 
 function CodeText(props: { text: string; toks?: Tok[]; mark?: [number, number] }) {
-  // runs: consecutive parts with the same em flag, so a marked change is one block
   const runs = () => {
     const out: { em: boolean; parts: Tok[] }[] = [];
     for (const t of withMark(props.toks ?? [{ text: props.text }], props.mark)) {
@@ -92,7 +80,6 @@ function CodeText(props: { text: string; toks?: Tok[]; mark?: [number, number] }
   );
 }
 
-/** For a run of removed lines followed by as many added ones: what changed inside each pair. */
 function marks(lines: Hunk["lines"]): ([number, number] | undefined)[] {
   const out: ([number, number] | undefined)[] = lines.map(() => undefined);
   let i = 0;
@@ -113,7 +100,6 @@ function marks(lines: Hunk["lines"]): ([number, number] | undefined)[] {
       while (p < x.length && p < y.length && x[p] === y[p]) p++;
       let q = 0;
       while (q < x.length - p && q < y.length - p && x[x.length - 1 - q] === y[y.length - 1 - q]) q++;
-      // only when most of the line stayed: otherwise the whole line is the change
       if (p + q >= Math.min(x.length, y.length) * 0.4) {
         const trim = (t: string, a: number, b: number): [number, number] | undefined => {
           while (a < b && /\s/.test(t[a])) a++;
@@ -154,13 +140,10 @@ function HunkView(props: { h: Hunk; toks?: (Tok[] | undefined)[]; annot?: (l: Li
   );
 }
 
-/** `annot`: something to show under a line (a PR's line comments); `remote`: the file isn't in a local folder */
-/** `big`: opens the file in the full-size changes editor */
 export function DiffCard(props: { f: DiffFile; root: string; open: boolean; toggle: () => void; ref?: (el: HTMLElement) => void; annot?: (l: Line) => JSX.Element | undefined; remote?: boolean; badge?: JSX.Element; big?: () => void }) {
   const [dir, name] = split(props.f.path);
   const big = () => props.f.add + props.f.del > 600;
   const [force, setForce] = createSignal(false);
-  // colour the whole file's visible lines in one go, then hand each hunk its slice
   const [toks] = createResource(
     () => (props.open && !props.f.binary ? props.f : false),
     async (f) => {
@@ -243,7 +226,6 @@ export function DiffCard(props: { f: DiffFile; root: string; open: boolean; togg
   );
 }
 
-// ───────────── Changes pane ─────────────
 export function ChangesPane(props: { t: Task; top?: any }) {
   const [data, refetch] = useChanges(() => props.t);
   const files = createMemo(() => parsePatch(data()?.patch ?? ""));
@@ -257,7 +239,6 @@ export function ChangesPane(props: { t: Task; top?: any }) {
     });
   const allOpen = () => files().every((f) => isOpen(f.path));
   const refs = new Map<string, HTMLElement>();
-  // jump to a file asked for from elsewhere (a file chip in the thread)
   createEffect(
     on([panelFile, files], ([pf]) => {
       if (!pf || pf.mode !== "diff") return;
@@ -275,7 +256,6 @@ export function ChangesPane(props: { t: Task; top?: any }) {
   return (
     <div class="review">
       {props.top}
-      {/* thrown away: its folder is the person's own checkout now, whose changes aren't the task's */}
       <Show when={!discarded(props.t)}>
       <Show when={data()} fallback={<div class="pane-empty" />}>
         {(d) => (
@@ -316,12 +296,10 @@ export function ChangesPane(props: { t: Task; top?: any }) {
   );
 }
 
-/** Not a git folder: list what the job wrote, from its own tool calls. */
 function WrittenFiles(props: { t: Task }) {
   const files = createMemo(() => {
     const m = new Map<string, { path: string; add: number; del: number; note?: boolean }>();
     for (const e of props.t.entries) {
-      // notes (now.md, memory) aren't changes: counted the same as everywhere else
       if (e.kind !== "tool" || (e.tool.kind !== "edit" && e.tool.kind !== "write") || e.tool.ok === false || e.tool.note) continue;
       const path = (e.tool.detail ?? "").split("\n")[0];
       const cur = m.get(path) ?? { path, add: 0, del: 0, note: e.tool.note };
@@ -352,8 +330,6 @@ function WrittenFiles(props: { t: Task }) {
   );
 }
 
-/** Any file inside the app: pages and PDFs run, pictures show, markdown renders, code is highlighted. */
-/** the Mac a previewed file is on: that of the job (or project chat) it was opened from */
 function previewHost(): Where {
   if (!previewPath()) return undefined;
   const at = previewPlace() ?? "";
@@ -369,7 +345,6 @@ export function PreviewPane() {
     return /\.(html?|pdf)$/.test(p) ? "page" : IMG.test(p) ? "image" : /\.(mp4|mov|webm)$/.test(p) ? "video" : /\.(md|markdown)$/.test(p) ? "md" : "code";
   };
   const [md] = createResource(() => (kind() === "md" ? ([full(), host()] as const) : false), ([p, h]) => readText(h, p).then((r) => r.text ?? "").catch(() => ""));
-  // a PDF of another device: the copy fetched here; a page: copied with the files it uses
   const here = () => (host() ? localCopy(full(), host()) : full());
   const pdf = () => /\.pdf$/i.test(full());
   const dir = () => full().split("/").slice(0, -1).join("/");
@@ -413,7 +388,6 @@ export function PreviewPane() {
   );
 }
 
-// ───────────── Files pane ─────────────
 type Node = { name: string; path: string; dir: boolean; kids: Node[] };
 function tree(paths: string[]): Node {
   const root: Node = { name: "", path: "", dir: true, kids: [] };
@@ -462,7 +436,6 @@ function Viewer(props: { root: string; path: string; host?: Where; changed?: Dif
     ([code, path]) => tokenize(code, langOf(path)),
   );
   const [dir, name] = split(props.path);
-  /** what the file looked like on disk when opened: a save over someone else's change asks first */
   let seen = 0;
   createEffect(() => {
     const m = (text() as { modified?: number } | undefined)?.modified;
@@ -556,7 +529,6 @@ function Viewer(props: { root: string; path: string; host?: Where; changed?: Dif
   );
 }
 
-/** the found text with each match marked */
 function mark(text: string, needle: string): JSX.Element {
   const low = text.toLowerCase();
   const n = needle.toLowerCase();
@@ -583,7 +555,6 @@ export function FilesPane(props: { t: Task }) {
   const [q, setQ] = createSignal("");
   const [open, setOpen] = createSignal<Set<string>>(new Set());
   const [sel, setSel] = createSignal<{ path: string; diff: boolean; line?: number } | null>(null);
-  /** search file names, or what's inside the files (find in files) */
   const [inside, setInside] = createSignal(false);
   const [needle, setNeedle] = createSignal("");
   let wait: ReturnType<typeof setTimeout> | undefined;
@@ -610,7 +581,6 @@ export function FilesPane(props: { t: Task }) {
     if (!s) return [];
     return (list() ?? []).filter((p) => p.toLowerCase().includes(s)).slice(0, 300);
   });
-  // a changed file's folders count as changed too
   const touched = createMemo(() => {
     const set = new Set<string>();
     for (const p of changed().keys()) {
@@ -746,9 +716,6 @@ export function FilesPane(props: { t: Task }) {
 
 export type { GitChanges };
 
-// ───────────── throwing a task's changes away ─────────────
-
-/** A discarded task's mark: the shared glyph's muted trash (Sidebar.tsx). */
 export function DiscardGlyph(props: { class?: string }) {
   return <GlyphMark g="discarded" class={props.class} />;
 }

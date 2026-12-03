@@ -1,20 +1,12 @@
-// Counting runs: pass rates per case, flaky cases, harness errors, and a verdict
-// when two runs are compared. Pure functions, except runMeta (reads git).
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 
-/**
- * One result from either runner, in one shape. An error is a run where the harness
- * failed (app not answering, a route that threw): it says nothing about the model,
- * so it is counted apart from failures.
- */
 export function normalize(r) {
   const problems = (r.problems ?? []).flat();
   const error = !!r.error || (r.failedChecks ?? []).includes("runner") || r.name === "?" || problems.some((p) => String(p).startsWith("error:"));
   return { name: r.name, pass: !error && !!(r.pass ?? r.ok), error };
 }
 
-/** Per case: runs, passes and harness errors. A case that both passed and failed is flaky. */
 export function tally(results) {
   const by = new Map();
   for (const r of results.map(normalize)) {
@@ -30,7 +22,6 @@ export function tally(results) {
   return { cases, runs: sum("runs"), passed: sum("passed"), errors: sum("errors"), flaky: cases.filter((c) => c.flaky).map((c) => c.name) };
 }
 
-/** One line for a report's head: the number with what it rests on. */
 export function headline(t) {
   const counted = t.runs - t.errors;
   const reps = new Set(t.cases.map((c) => c.runs));
@@ -50,7 +41,6 @@ const logFact = (() => {
   };
 })();
 
-/** Fisher's exact test, two-sided: a of n passed before, b of m after. */
 export function fisher(a, n, b, m) {
   const k = a + b;
   const N = n + m;
@@ -64,11 +54,6 @@ export function fisher(a, n, b, m) {
   return Math.min(1, total);
 }
 
-/**
- * Before vs after. Only cases that ran on both sides, unchanged (same hash when both
- * runs recorded one), count. Verdict: better, worse, no measurable difference, or
- * inconclusive (nothing comparable, or the two sides ran on different models).
- */
 export function compare(before, after, { beforeMeta = {}, afterMeta = {}, alpha = 0.05 } = {}) {
   const A = tally(before);
   const B = tally(after);
@@ -113,10 +98,8 @@ export function compare(before, after, { beforeMeta = {}, afterMeta = {}, alpha 
   };
 }
 
-/** A short hash of a case as the runner reads it (text, world and expectations). */
 export const caseHash = (c) => createHash("sha1").update(JSON.stringify(c)).digest("hex").slice(0, 10);
 
-/** What a run rests on: the commit (and whether the tree had edits), the note, the cases' hashes. */
 export function runMeta({ cwd, note, repeat, model, cases }) {
   const git = (...a) => {
     try {
@@ -127,7 +110,6 @@ export function runMeta({ cwd, note, repeat, model, cases }) {
   };
   return {
     commit: git("rev-parse", "--short", "HEAD") || null,
-    // paths from the repo's root (":/"), whatever folder the runner runs in
     dirty: git("status", "--porcelain", "--", ":/src", ":/skills", ":/evals", ":/src-tauri/src") !== "",
     note: note || null,
     repeat,

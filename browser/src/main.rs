@@ -1,19 +1,3 @@
-// ondra-browser: Ondra's browser tool for agents. Drives Chrome over the DevTools protocol.
-//
-//   ondra-browser [--session <name>] [--json] <command> [args]
-//
-// The same tool as the Swift build macOS ships (src-tauri/helpers/browser): the same commands,
-// output and environment, for Windows and Linux. Each session has a small daemon (started on
-// first use, gone after a while idle) that keeps the connection, the session's tab, its refs and
-// logs between commands. With ONDRA_BROWSER_CDP it attaches to a running browser (the app's
-// shared one) instead of starting its own; with ONDRA_BROWSER_PIN_TAB=1 the session works in a
-// tab of its own.
-//
-// Environment: ONDRA_BROWSER_SESSION, ONDRA_BROWSER_CDP, ONDRA_BROWSER_PIN_TAB,
-// ONDRA_BROWSER_IDLE_TIMEOUT_MS, ONDRA_BROWSER_EXECUTABLE_PATH, ONDRA_BROWSER_INIT_SCRIPTS
-// (comma-separated JS files run in every page before its own scripts),
-// ONDRA_BROWSER_KEYCHAIN (the credential helper for `auth login`), ONDRA_BROWSER_STREAM_PORT.
-
 #[macro_use]
 mod util;
 mod audit;
@@ -167,7 +151,6 @@ fn err_out(s: &str) {
     }
 }
 
-/// One JSON line each way.
 fn write_line(s: &mut TcpStream, v: &Value) -> bool {
     let mut line = json_string(v);
     line.push('\n');
@@ -182,8 +165,6 @@ fn read_line(s: &TcpStream) -> Option<Json> {
         _ => None,
     }
 }
-
-// ───────────── the daemon side ─────────────
 
 static TERM: AtomicBool = AtomicBool::new(false);
 
@@ -239,7 +220,6 @@ fn run_daemon(session: &str, cdp: Option<String>, pin: bool) -> ! {
             d.shutdown(0);
         }
         d.idle_check();
-        // the state file no longer names this daemon's port (removed or taken over): it is no longer reachable
         let own = *d.own_port.lock().unwrap() as i64;
         if own == 0 || read_state(&name).int("port") != Some(own) {
             *d.own_port.lock().unwrap() = 0;
@@ -262,7 +242,6 @@ fn run_daemon(session: &str, cdp: Option<String>, pin: bool) -> ! {
             }
             let req_cdp = msg.str("cdp").map(String::from);
             if req_cdp != cdp || msg.bool("pin").unwrap_or(pin) != pin {
-                // the caller wants another browser (the app restarted it elsewhere): make way
                 d.release_port();
                 write_line(&mut c, &json!({ "restart": true }));
                 let _g = d.q.lock().unwrap_or_else(|e| e.into_inner());
@@ -277,8 +256,6 @@ fn run_daemon(session: &str, cdp: Option<String>, pin: bool) -> ! {
     }
     std::process::exit(0)
 }
-
-// ───────────── the CLI side ─────────────
 
 struct Client {
     session: String,
@@ -308,7 +285,6 @@ fn pid_alive(pid: i64) -> bool {
     }
 }
 
-/// The session's daemon: its port and key, while it runs.
 fn endpoint(session: &str) -> Option<(u16, String)> {
     let st = read_state(session);
     let (port, key, pid) = (st.int("port")?, st.str("token")?.to_string(), st.int("pid")?);
@@ -321,8 +297,6 @@ fn connect(session: &str) -> Option<(TcpStream, String)> {
     Some((s, key))
 }
 
-/// Start the daemon with nothing of ours: on Windows, a child inherits every inheritable handle
-/// (rust-lang/rust#38227), and a daemon holding the CLI's stdout keeps the caller's pipe open.
 #[cfg(windows)]
 fn keep_std_handles_to_ourselves() {
     use windows_sys::Win32::Foundation::{SetHandleInformation, HANDLE_FLAG_INHERIT};
@@ -342,7 +316,6 @@ impl Client {
         connect(&self.session).is_some()
     }
 
-    /// Start the session's daemon if it is not running (one at a time per session).
     fn ensure(&self) -> Res<()> {
         if self.running() {
             return Ok(());
@@ -357,7 +330,6 @@ impl Client {
         update_state(&self.session, |st| {
             st.remove("startError");
         });
-        // the log keeps the last daemon's end (why it stopped) unless it grew large
         let logp = log_path(&self.session);
         let big = std::fs::metadata(&logp).map(|m| m.len() > 1 << 20).unwrap_or(false);
         let logf = std::fs::OpenOptions::new().create(true).append(!big).write(true).truncate(big).open(&logp).map_err(|e| e.to_string())?;
@@ -381,13 +353,12 @@ impl Client {
         {
             use std::os::windows::process::CommandExt;
             keep_std_handles_to_ourselves();
-            cmd.creation_flags(0x0800_0000 | 0x0000_0200); // CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP
+            cmd.creation_flags(0x0800_0000 | 0x0000_0200);
         }
         let mut child = cmd.spawn().map_err(|e| format!("could not start the session: {e}"))?;
         let until = now_ms() + 45000.0;
         while now_ms() < until {
             if self.running() {
-                // the daemon goes on by itself; nobody waits for it
                 std::thread::spawn(move || child.wait());
                 return Ok(());
             }
@@ -418,7 +389,6 @@ impl Client {
                 return Err("no response came back from the browser session (it may have stopped); try again".into());
             };
             if reply.bool("restart") == Some(true) && attempt == 0 {
-                // the old daemon is going away; wait for it to go
                 let until = now_ms() + 5000.0;
                 while self.running() && now_ms() < until {
                     sleep_ms(50.0);
@@ -529,7 +499,6 @@ fn run() -> i32 {
     let cmd = argv[0].as_str();
     let sub = argv.get(1).map(String::as_str).unwrap_or("");
 
-    // answered without starting anything
     if cmd == "session" && (sub == "list" || sub == "ls") {
         let names = live_sessions();
         return finish(true, json!({ "sessions": names }), &names.join("\n"), None);

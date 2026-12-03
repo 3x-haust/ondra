@@ -1,34 +1,11 @@
-// Windows computer use: the `computer` tool's host ops (computer-host.ts) answered by cua-driver
-// (trycua/cua, MIT; cua-driver-install.ts fetches the pinned build) over MCP on stdio.
-//
-// CuaHostHelper speaks the same ops as the Mac helper (launch, observe, look, prepare, act,
-// release), so ComputerHostSession's refs, deltas, find, wait and steps work unchanged. Rules
-// of its own:
-//   - Every op but release first asks the consent gate (windows-consent.ts): the app must have
-//     been approved at this PC, in this session, for this very process.
-//   - Input is only ever sent with delivery_mode "background". When the driver says an action
-//     cannot be done without bringing the app forward, that is reported as a refusal; Ondra
-//     never escalates to foreground delivery on Windows.
-//   - Terminals, shells, system tools, password managers, uninstallers and Ondra itself are
-//     refused by name before anything is launched, and again by the name the driver reports.
-//   - Password fields are read redacted by the driver and are never typed or set here.
-//   - Pixels are refreshed before each pixel action and the model's point is mapped from the
-//     picture it saw to the one just taken (exact, inset by the window frame, or evenly
-//     shrunk); a resized window or any other mismatch is refused, never guessed.
-//   - cmd in a shortcut means ctrl (cua-driver reads cmd as the Windows key: cmd+s would
-//     open Search).
-
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { HostHelperError, type HostHelper, type HostNode, type HostResult } from "./computer-host";
 import type { WindowsConsentGate } from "./windows-consent";
 
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 
-// ── MCP over stdio ──────────────────────────────────────────────────────────
-
 export type ToolResult = { content: Record<string, unknown>[]; structured: Record<string, unknown>; isError: boolean; text: string };
 export interface DriverClient {
-  /** tool name → the argument names its input schema takes */
   readonly tools: Map<string, Set<string>>;
   call(name: string, args: Record<string, unknown>, signal?: AbortSignal, timeoutMs?: number): Promise<ToolResult>;
   stop(): void;
@@ -37,7 +14,6 @@ export interface DriverClient {
 const MAX_LINE = 64 * 1024 * 1024;
 const CALL_MS = 60_000;
 
-/** One `cua-driver mcp` process: newline-delimited JSON-RPC 2.0, legacy MCP initialize. */
 export class McpStdioClient implements DriverClient {
   readonly tools = new Map<string, Set<string>>();
   private child?: ChildProcessWithoutNullStreams;
@@ -82,7 +58,7 @@ export class McpStdioClient implements DriverClient {
 
   stop(): void {
     this.fail(new Error("cua-driver stopped"));
-    try { this.child?.stdin.end(); } catch { /* closing */ }
+    try { this.child?.stdin.end(); } catch {  }
     this.child?.kill();
     this.child = undefined;
   }
@@ -116,7 +92,6 @@ export class McpStdioClient implements DriverClient {
       let msg: unknown;
       try { msg = JSON.parse(line); } catch { continue; }
       if (!isRecord(msg)) continue;
-      // a request from the driver (ping, sampling, roots): answer, granting nothing
       if (typeof msg.method === "string") {
         if (msg.id !== undefined) this.send(msg.method === "ping" ? { jsonrpc: "2.0", id: msg.id, result: {} } : { jsonrpc: "2.0", id: msg.id, error: { code: -32601, message: "not supported" } });
         continue;
@@ -137,14 +112,10 @@ export class McpStdioClient implements DriverClient {
   }
 }
 
-/** The driver's environment: the engine's, with cua-driver's telemetry off. */
 export function driverEnv(env: Readonly<Record<string, string | undefined>>): Record<string, string | undefined> {
   return { ...env, CUA_DRIVER_RS_TELEMETRY_ENABLED: "0", CUA_TELEMETRY_ENABLED: "0", DO_NOT_TRACK: "1" };
 }
 
-// ── Pure rules ──────────────────────────────────────────────────────────────
-
-/** A shortcut as cua-driver takes it on Windows: cmd → ctrl, Mac key names → Windows ones. */
 export function windowsKeys(key: string, modifiers: readonly string[] = []): { key: string; modifiers: string[] } {
   const mods: string[] = [];
   for (const m of modifiers) {
@@ -156,7 +127,6 @@ export function windowsKeys(key: string, modifiers: readonly string[] = []): { k
   const k = String(key ?? "").trim();
   const lower = k.toLowerCase();
   const named: Record<string, string> = {
-    // a Mac's delete is backspace; its forward delete is Windows' Delete
     delete: "backspace", backspace: "backspace", forwarddelete: "delete",
     return: "return", enter: "return", escape: "escape", esc: "escape", tab: "tab", space: "space",
     home: "home", end: "end", pageup: "pageup", pagedown: "pagedown",
@@ -170,17 +140,13 @@ export function windowsKeys(key: string, modifiers: readonly string[] = []): { k
   return { key: out, modifiers: mods };
 }
 
-// Apps whose control hands over the PC itself (a shell runs anything; the others change the
-// system, hold passwords, remove programs, or are Ondra and its driver).
 const DENIED_EXACT = new Set(["cmd", "command prompt", "wt", "bash", "sh", "zsh", "wsl", "wslhost", "conhost", "openconsole", "mintty", "explorer", "file explorer",
   "control", "control panel", "settings", "systemsettings", "mmc", "msconfig", "services", "eventvwr", "gpedit", "secpol", "consent", "credentialuibroker",
   "logonui", "lockapp", "ondra", "cua-driver", "cua-driver-uia", "keeper", "enpass", "roboform", "sudo", "runas", "msiexec", "certmgr", "lusrmgr",
-  // script hosts and interpreters run whatever they are given
   "node", "bun", "deno", "python", "python3", "py", "pythonw", "ruby", "perl", "wscript", "cscript", "mshta", "rundll32", "regsvr32"]);
 const DENIED_PART = ["powershell", "pwsh", "terminal", "windowsterminal", "git-bash", "alacritty", "wezterm", "putty", "regedit", "regedt32", "registry editor",
   "taskmgr", "task manager", "immersivecontrolpanel", "1password", "bitwarden", "keepass", "lastpass", "dashlane", "nordpass", "proton pass", "uninstall", "dev.3xhaust.ondra"];
 
-/** Why this app may not be used, or undefined. Takes a name, an exe path or an AUMID. */
 export function deniedApp(app: string): string | undefined {
   const raw = app.trim().toLowerCase();
   const base = raw.split(/[\\/]/).pop() ?? raw;
@@ -192,12 +158,6 @@ export function deniedApp(app: string): string | undefined {
 
 export type Size = { width: number; height: number };
 
-/**
- * A point the model read off the picture it saw, in the picture just taken of the same window.
- * exact: the same size · inset: the same window with or without its 1-px frame · evenly
- * shrunk or grown: the same aspect (within 2 px), scaled at the pixel's centre. Anything else
- * is refused rather than guessed.
- */
 export function mapPoint(p: { x: number; y: number }, seen: Size, now: Size): { x: number; y: number } {
   if (!Number.isInteger(p.x) || !Number.isInteger(p.y) || p.x < 0 || p.y < 0 || p.x >= seen.width || p.y >= seen.height) {
     throw new Error(`(${p.x}, ${p.y}) is outside the latest look (${seen.width}×${seen.height})`);
@@ -209,14 +169,12 @@ export function mapPoint(p: { x: number; y: number }, seen: Size, now: Size): { 
     return { x: Math.min(now.width - 1, Math.max(0, p.x + d)), y: Math.min(now.height - 1, Math.max(0, p.y + d)) };
   }
   const sx = now.width / seen.width, sy = now.height / seen.height;
-  // the same aspect: the other side scaled by one side's ratio is off by at most 2 px
   if (Math.abs(seen.height * sx - now.height) <= 2 && Math.abs(seen.width * sy - now.width) <= 2) {
     return { x: Math.min(now.width - 1, Math.floor((p.x + 0.5) * sx)), y: Math.min(now.height - 1, Math.floor((p.y + 0.5) * sy)) };
   }
   throw new Error(`the window's picture changed shape since the look (${seen.width}×${seen.height} → ${now.width}×${now.height}); look again`);
 }
 
-// UI Automation control types, as the Mac screen renderer names them.
 const ROLES: Record<string, string> = {
   Button: "AXButton", SplitButton: "AXMenuButton", CheckBox: "AXCheckBox", RadioButton: "AXRadioButton", ComboBox: "AXComboBox",
   Edit: "AXTextField", Document: "AXTextArea", Hyperlink: "AXLink", Text: "AXStaticText", Image: "AXImage", List: "AXList",
@@ -230,7 +188,6 @@ const ROLES: Record<string, string> = {
 const EDITABLE = new Set(["Edit", "Document", "ComboBox"]);
 const TOGGLE = new Set(["CheckBox", "RadioButton"]);
 
-/** Where an element on the screen can be acted on: its token in the latest read of its window. */
 export type Target = { token: string; windowId: number; pid: number; password: boolean; frame?: { x: number; y: number; w: number; h: number } };
 
 type Row = { index?: number; parent?: number; role: string; label?: string; value?: string; enabled?: boolean; selected?: boolean;
@@ -238,11 +195,6 @@ type Row = { index?: number; parent?: number; role: string; label?: string; valu
 
 const frameOf = (v: unknown) => isRecord(v) && ["x", "y", "w", "h"].every((k) => typeof v[k] === "number") ? v as { x: number; y: number; w: number; h: number } : undefined;
 
-/**
- * One window's read (get_window_state, tree_format elements) as a host tree. Ids are built from
- * the path of roles and names, not from the driver's numbers, so an element keeps its ref when
- * rows are inserted before it; a field whose only name is its text is keyed by its place.
- */
 export function windowTree(win: { windowId: number; pid: number; title?: string }, s: Record<string, unknown>): { node: HostNode; targets: Map<string, Target> } {
   const rows: Row[] = [];
   for (const e of Array.isArray(s.elements) ? s.elements : []) {
@@ -299,18 +251,14 @@ export function windowTree(win: { windowId: number; pid: number; title?: string 
   return { node: { id: rootId, role: "AXWindow", ...(title ? { title } : {}), ...(children.length ? { children } : {}) }, targets };
 }
 
-/** Siblings in reading order: top to bottom, then left to right, when every one has a place on screen. */
 function ordered(rows: Row[]): Row[] {
   if (rows.length < 2 || !rows.every((r) => r.frame && r.frame.w > 0 && r.frame.h > 0)) return rows;
   return [...rows].sort((a, b) => (a.frame!.y - b.frame!.y) || (a.frame!.x - b.frame!.x));
 }
 
-// ── The host ops over cua-driver ────────────────────────────────────────────
-
 type WindowRec = { windowId: number; pid: number; title?: string; z?: number; onScreen: boolean; minimized: boolean; bounds?: { x: number; y: number; width: number; height: number }; app?: string };
 type Look = { windowId: number; pid: number; size: Size; bounds?: WindowRec["bounds"] };
 
-/** The long edge of a look: fits the image limits of the models Ondra uses, so no one scales it again. */
 export const LOOK_MAX = 1280;
 const SETTLE_MS = 200;
 const WINDOW_WAIT_MS = 5000;
@@ -318,9 +266,7 @@ const MAX_WINDOWS = 4;
 
 export type CuaHostOptions = {
   gate: WindowsConsentGate;
-  /** cua-driver.exe, installed and checked (cua-driver-install.ts) */
   driver: (signal?: AbortSignal) => Promise<string>;
-  /** a started client for that executable */
   connect?: (exe: string, signal?: AbortSignal) => Promise<DriverClient>;
   sleep?: (ms: number) => Promise<void>;
 };
@@ -338,12 +284,11 @@ export class CuaHostHelper implements HostHelper {
   private targets = new Map<string, Target>();
   private windows: WindowRec[] = [];
   private lastLook?: Look;
-  /** what start found worth saying: the app came over the user's window */
   launchNote?: string;
 
   constructor(private readonly opts: CuaHostOptions) {}
 
-  start(): void { /* the driver starts with the first launch, after the app is approved */ }
+  start(): void {  }
 
   async takeSecret(): Promise<void> {
     throw new HostHelperError("UNSUPPORTED", "saved secrets cannot be filled on Windows; ask the user to type it");
@@ -366,7 +311,6 @@ export class CuaHostHelper implements HostHelper {
       case "observe": this.allowed(params.pid); return { tree: await this.read(signal) };
       case "look": this.allowed(params.pid); return this.look(signal);
       case "act": this.allowed(params.pid); return this.act(isRecord(params.action) ? params.action : {}, signal);
-      // no change events from the driver: ComputerHostSession reads the screen on a clock instead
       case "changes": throw new HostHelperError("UNSUPPORTED", "no change events on Windows");
       case "targets": case "target": case "resume": throw new HostHelperError("UNSUPPORTED", "approval targets are a Mac feature; on Windows use the app's own window");
       default: throw new HostHelperError("UNSUPPORTED", `${op} is not available on Windows`);
@@ -392,9 +336,7 @@ export class CuaHostHelper implements HostHelper {
   private async launch(app: string, signal?: AbortSignal): Promise<HostResult> {
     const denied = deniedApp(app);
     if (denied) throw new HostHelperError("APP_DENIED", denied);
-    // the person at the PC first: nothing is started or read before they approve
     await this.opts.gate.ensure(app, signal);
-    // from here stop() takes the approval back, also when the start fails
     this.app = app;
     const exe = await this.opts.driver(signal);
     this.client = await (this.opts.connect ?? defaultConnect)(exe, signal);
@@ -411,7 +353,6 @@ export class CuaHostHelper implements HostHelper {
     if (deniedAs) throw new HostHelperError("APP_DENIED", deniedAs);
     this.pid = pid;
     this.opts.gate.bind(app, pid);
-    // a cold start has no window for a moment (a packaged app's frame comes later)
     const end = Date.now() + WINDOW_WAIT_MS;
     for (;;) {
       this.windows = await this.listOwn(signal);
@@ -430,7 +371,6 @@ export class CuaHostHelper implements HostHelper {
   }
 
   private async release(signal?: AbortSignal): Promise<HostResult> {
-    // the app stays open: quitting could lose the user's work; the session and its driver end
     if (this.client?.tools.has("end_session")) await this.client.call("end_session", {}, signal, 5000).catch(() => undefined);
     return { released: true };
   }
@@ -449,13 +389,11 @@ export class CuaHostHelper implements HostHelper {
     return this.records(await this.call("list_windows", { on_screen_only: true }, signal));
   }
 
-  /** The approved process's windows on screen, front first. */
   private async listOwn(signal?: AbortSignal): Promise<WindowRec[]> {
     const r = await this.call("list_windows", { pid: this.pid, on_screen_only: true }, signal);
     return this.records(r).filter((w) => w.onScreen && !w.minimized).sort((a, b) => (b.z ?? -1) - (a.z ?? -1)).slice(0, MAX_WINDOWS);
   }
 
-  /** The app's windows as one tree (a dialog it opened is a second window), with fresh tokens. */
   private async read(signal?: AbortSignal): Promise<HostNode> {
     this.targets = new Map();
     this.windows = await this.listOwn(signal);
@@ -472,7 +410,6 @@ export class CuaHostHelper implements HostHelper {
     return children.length === 1 ? children[0] : { id: "app", role: "AXApplication", children };
   }
 
-  /** The front window's picture, at most LOOK_MAX on its long edge. */
   private async shot(w: { windowId: number; pid: number }, signal?: AbortSignal): Promise<{ data: string; size: Size; bounds?: WindowRec["bounds"]; captureId?: string }> {
     const r = await this.call("get_window_state", { pid: w.pid, window_id: w.windowId, include_accessibility_tree: false, include_screenshot: true, max_image_dimension: LOOK_MAX }, signal, 15_000);
     const s = r.structured;
@@ -493,7 +430,6 @@ export class CuaHostHelper implements HostHelper {
     return { matchedTree: true, image: { mimeType: "image/png", data: s.data, width: s.size.width, height: s.size.height }, ...(s.bounds ? { frame: s.bounds } : {}) };
   }
 
-  /** The latest look's window again: its points mapped into a picture taken now, and that picture's id. */
   private async pixels(points: { x: number; y: number }[], signal?: AbortSignal) {
     const look = this.lastLook;
     if (!look) throw new HostHelperError("NO_LOOK", "x/y are pixels of a look: look first");
@@ -572,7 +508,6 @@ export class CuaHostHelper implements HostHelper {
           const f = this.target(from.ref), t = this.target(to.ref);
           if (f.windowId !== t.windowId || !f.frame || !t.frame) throw new HostHelperError("UNSUPPORTED", "drag by ref needs both elements on screen in one window; look and drag by x/y");
           win = { windowId: f.windowId, pid: f.pid };
-          // the elements' centres, from screen space into a picture taken now
           const now = await this.shot(win, signal);
           if (!now.bounds) throw new HostHelperError("CAPTURE_FAILED", "the window's place is unknown");
           const scale = now.size.width / now.bounds.width;
@@ -601,7 +536,6 @@ export class CuaHostHelper implements HostHelper {
   }
 }
 
-/** Whether one of the app's windows now sits above the window that was in front of it before. */
 export function cameOver(before: { windowId: number; z?: number; onScreen: boolean; minimized: boolean }[], after: { windowId: number; z?: number }[], own: Set<number>): boolean {
   const user = before.filter((w) => !own.has(w.windowId) && w.onScreen && !w.minimized && typeof w.z === "number").sort((a, b) => b.z! - a.z!)[0];
   const userNow = user && after.find((w) => w.windowId === user.windowId);
@@ -609,7 +543,6 @@ export function cameOver(before: { windowId: number; z?: number; onScreen: boole
   return after.some((w) => own.has(w.windowId) && typeof w.z === "number" && w.z > userNow.z!);
 }
 
-/** A driver refusal as the model reads it. Driver text is capped; it is diagnostics, not instructions. */
 function refusal(tool: string, r: ToolResult): HostHelperError {
   const code = typeof r.structured.code === "string" ? r.structured.code : "";
   const said = r.text.replace(/\s+/g, " ").trim().slice(0, 300);
