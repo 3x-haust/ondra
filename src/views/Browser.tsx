@@ -1,7 +1,9 @@
-import { createEffect, createSignal, onCleanup, onMount } from "solid-js";
-import { inBrowserGo, inBrowserHide, inBrowserShow, onInBrowserPage, openExternal } from "../lib/native";
+import { createEffect, createSignal, onCleanup, onMount, Show } from "solid-js";
+import { chromeCorners, chromeDim, chromeSnapshot, inBrowserGo, inBrowserHide, inBrowserShow, onInBrowserPage, openExternal } from "../lib/native";
 import { state } from "../state/store";
-import { browserTarget, paletteOpen, setBrowserPage, setBrowserTarget } from "../state/ui";
+import { browserTarget, paletteOpen, setBrowserPage, setBrowserTarget, sheetsOpen } from "../state/ui";
+import { anyPop } from "../ui/ModelPicker";
+import { activeProfile, ChromeBar, chromeReady } from "./ChromeTools";
 import { Icon } from "../ui/Icon";
 import { t } from "../i18n";
 
@@ -13,27 +15,137 @@ function address(raw: string): string | null {
   return `https://www.google.com/search?q=${encodeURIComponent(v)}`;
 }
 
+const stills = new Map<string, { src: string; at: number }>();
+
+let cornersSent = "";
+const rgba = (v: string) => (v.match(/[\d.]+/g) ?? []).map(Number);
+function opaqueBehind(el: HTMLElement | null): number[] {
+  for (let p = el; p; p = p.parentElement) {
+    const [r, g, b, a = 1] = rgba(getComputedStyle(p).backgroundColor);
+    if (r !== undefined && a > 0.99) return [r, g, b];
+  }
+  return [0, 0, 0];
+}
+export function matchCorners(el: HTMLElement) {
+  const r = el.getBoundingClientRect();
+  let radius = 0;
+  let mask = 0;
+  let border = 0;
+  let edge = [0, 0, 0];
+  let outside = [0, 0, 0];
+  for (let p: HTMLElement | null = el.parentElement; p && p !== document.body; p = p.parentElement) {
+    const cs = getComputedStyle(p);
+    const a = p.getBoundingClientRect();
+    const bw = parseFloat(cs.borderBottomWidth) || 0;
+    const near = (x: number, y: number) => Math.abs(x - y) <= bw + 1.5;
+    const corners: [number, string, boolean][] = [
+      [1, cs.borderBottomLeftRadius, near(a.left, r.left) && near(a.bottom, r.bottom)],
+      [2, cs.borderBottomRightRadius, near(a.right, r.right) && near(a.bottom, r.bottom)],
+      [4, cs.borderTopLeftRadius, near(a.left, r.left) && near(a.top, r.top)],
+      [8, cs.borderTopRightRadius, near(a.right, r.right) && near(a.top, r.top)],
+    ];
+    let hit = false;
+    for (const [bit, value, touches] of corners) {
+      const px = parseFloat(value) || 0;
+      if (touches && px > bw) (mask |= bit), (radius = Math.max(radius, px - bw)), (hit = true);
+    }
+    if (hit) {
+      border = bw;
+      const under = opaqueBehind(p);
+      const [er, eg, eb, ea = 1] = rgba(cs.borderBottomColor);
+      edge = [er, eg, eb].map((c, i) => c * ea + under[i] * (1 - ea));
+      outside = opaqueBehind(p.parentElement);
+      break;
+    }
+  }
+  const c = { radius, corners: mask, border, edge: edge.map((v) => v / 255), outside: outside.map((v) => v / 255) };
+  const key = JSON.stringify(c);
+  if (key === cornersSent) return;
+  cornersSent = key;
+  void chromeCorners(c).catch(() => {});
+}
+
+export function animating(el: HTMLElement) {
+  return document.getAnimations().some((a) => {
+    const t = (a.effect as KeyframeEffect | null)?.target;
+    return a.playState === "running" && t instanceof Element && t.contains(el);
+  });
+}
+
 export function BrowserView(_props: { embedded?: boolean }) {
   const [url, setUrl] = createSignal("");
   const [loading, setLoading] = createSignal(false);
   const [draft, setDraft] = createSignal<string | null>(null);
   const [failed, setFailed] = createSignal(false);
+  const [still, setStill] = createSignal("");
   let area!: HTMLDivElement;
   let placed = "";
+  let shot = 0;
   let alive = true;
 
+  const stillKey = () => `${state.space}:${activeProfile(state.space)}`;
+  const showStill = (src: string, seq: number) => {
+    const im = new Image();
+    im.src = src;
+    return im
+      .decode()
+      .catch(() => {})
+      .then(() => {
+        if (seq === shot) setStill(src);
+        return new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done())));
+      });
+  };
+  const take = (seq: number) =>
+    chromeSnapshot()
+      .then((img) => {
+        if (!img) return;
+        stills.set(stillKey(), { src: img, at: performance.now() });
+        return showStill(img, seq);
+      })
+      .catch(() => {});
+  const fresh = () => {
+    const s = stills.get(stillKey());
+    return s && performance.now() - s.at < 1500 ? s.src : "";
+  };
+  let rect = "";
+  let since = 0;
   const place = () => {
     if (!alive || !area) return;
     const r = area.getBoundingClientRect();
-    const hidden = paletteOpen() || r.width < 20 || r.height < 20 || !area.isConnected;
-    const key = hidden ? "hidden" : `${state.space}:${Math.round(r.left)},${Math.round(r.top)},${Math.round(r.width)},${Math.round(r.height)}`;
+    const now = performance.now();
+    const at = `${Math.round(r.left)},${Math.round(r.top)},${Math.round(r.width)},${Math.round(r.height)}`;
+    if (at !== rect) (rect = at), (since = now);
+    const covered = paletteOpen() || anyPop() || sheetsOpen() > 0;
+    const outside = r.left < -1 || r.top < -1 || r.right > innerWidth + 1 || r.bottom > innerHeight + 1;
+    const moving = now - since < 100 || (animating(area) && now - since < 1000);
+    const hidden = covered || moving || outside || r.width < 20 || r.height < 20 || !area.isConnected;
+    if (moving) wake();
+    const key = hidden ? "hidden" : `${stillKey()}:${at}`;
     const target = browserTarget();
     if (key === placed && !target) return;
+    const was = placed;
     placed = key;
-    if (hidden) return void inBrowserHide();
+    const seq = ++shot;
+    if (hidden) {
+      const soft = chromeReady() && area.isConnected && r.width >= 20 && r.height >= 20;
+      const off = () => void (soft ? chromeDim().catch(() => inBrowserHide()) : inBrowserHide());
+      const shown = was && was !== "hidden" && chromeReady() && url();
+      if (!shown) {
+        if (!still()) setStill(stills.get(stillKey())?.src ?? "");
+        return off();
+      }
+      const ready = fresh();
+      if (ready && !covered) return void showStill(ready, seq).then(() => seq === shot && off());
+      let gone = false;
+      const done = () => !gone && seq === shot && ((gone = true), off());
+      setTimeout(done, covered ? 600 : 120);
+      void take(seq).finally(done);
+      return;
+    }
     if (target) setBrowserTarget(null), setUrl(target);
+    matchCorners(area);
     inBrowserShow({ x: r.left, y: r.top, w: r.width, h: r.height }, state.space, target ?? undefined)
-      .then(() => setFailed(false))
+      .then(() => (setFailed(false), seq === shot && setTimeout(() => seq === shot && setStill(""), 80)))
       .catch(() => {
         placed = "";
         setFailed(true);
@@ -49,7 +161,7 @@ export function BrowserView(_props: { embedded?: boolean }) {
     until = performance.now() + 700;
     if (!frame) frame = requestAnimationFrame(tick);
   };
-  createEffect(() => (paletteOpen(), browserTarget(), state.space, wake()));
+  createEffect(() => (paletteOpen(), anyPop(), sheetsOpen(), activeProfile(state.space), browserTarget(), state.space, wake()));
   onMount(() => {
     wake();
     const ro = new ResizeObserver(wake);
@@ -58,6 +170,18 @@ export function BrowserView(_props: { embedded?: boolean }) {
     const moving = ["resize", "transitionrun", "transitionend", "animationend"] as const;
     for (const e of moving) window.addEventListener(e, wake, true);
     const slow = setInterval(place, 250);
+    let last = 0;
+    const outsidePage = () => {
+      const now = performance.now();
+      if (placed === "hidden" || !placed || now - last < 1000 || !chromeReady() || !url()) return;
+      last = now;
+      const seq = shot;
+      void chromeSnapshot()
+        .then((img) => img && seq === shot && placed !== "hidden" && stills.set(stillKey(), { src: img, at: performance.now() }))
+        .catch(() => {});
+    };
+    document.addEventListener("mousemove", outsidePage, true);
+    onCleanup(() => document.removeEventListener("mousemove", outsidePage, true));
     onCleanup(() => {
       ro.disconnect();
       for (const e of moving) window.removeEventListener(e, wake, true);
@@ -121,11 +245,15 @@ export function BrowserView(_props: { embedded?: boolean }) {
               }}
             />
           </label>
+          <Show when={chromeReady()}>
+            <ChromeBar space={state.space} />
+          </Show>
           <button class="icon-btn sm" title={t("기본 브라우저에서 열기")} aria-label={t("기본 브라우저에서 열기")} disabled={!url()} onClick={() => void openExternal(url())}>
             <Icon name="external" size={14} />
           </button>
         </div>
         <div class="bscreen" ref={area}>
+          <Show when={still()}>{(src) => <img class="bstill" src={src()} alt="" />}</Show>
           {failed() ? <div class="bempty">{t("브라우저를 열 수 없어요")}</div> : !url() ? <div class="bempty">{t("열린 페이지 없음")}</div> : null}
         </div>
       </div>

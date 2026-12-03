@@ -338,6 +338,28 @@ export const browserCheck = (space?: string) => call<number>("browser_check", { 
 
 export const inBrowserShow = (r: { x: number; y: number; w: number; h: number }, space: string, url?: string) => call<void>("inbrowser_show", { ...r, url: url ?? null, space });
 export const inBrowserHide = () => call<void>("inbrowser_hide");
+export type ChromeProfiles = { active: string; list: { key: string; name: string }[] };
+export type ChromeSource = { id: string; browser: string; name: string; cookies: number; passwords: number; extensions: number };
+export type ChromeImported = { cookies: number; passwords: number; extensions: number; skipped: string[] };
+export type ChromeExtension = { id: string; name: string; version: string; on: boolean };
+export const chromeDim = (job = false) => call<void>("chrome_dim", { job }, undefined);
+export const chromeCorners = (c: { radius: number; corners: number; border: number; edge: number[]; outside: number[] }) => call<void>("chrome_corners", c, undefined);
+export const chromeSnapshot = (job = false) => call<string>("chrome_snapshot", { job }, "");
+export const chromeState = () => call<{ ready: boolean }>("chrome_state", {}, { ready: false }).catch(() => ({ ready: false }));
+export const chromeProfiles = (space: string) => call<ChromeProfiles>("chrome_profiles", { space });
+export const chromeProfileAdd = (space: string, name: string) => call<ChromeProfiles>("chrome_profile_add", { space, name });
+export const chromeProfileUse = (space: string, key: string) => call<ChromeProfiles>("chrome_profile_use", { space, key });
+export const chromeProfileRename = (space: string, key: string, name: string) => call<ChromeProfiles>("chrome_profile_rename", { space, key, name });
+export const chromeProfileRemove = (space: string, key: string) => call<ChromeProfiles>("chrome_profile_remove", { space, key });
+export const chromeSources = () => call<ChromeSource[]>("chrome_sources", {}, []);
+export const chromeImport = (space: string, source: string, what: { cookies: boolean; passwords: boolean; extensions: boolean }) => call<ChromeImported>("chrome_import", { space, source, ...what });
+export const chromeExtensions = () => call<ChromeExtension[]>("chrome_extensions", {}, []);
+export const chromeExtensionAdd = (input: string) => call<string>("chrome_extension_add", { input });
+export const chromeExtensionSet = (id: string, on: boolean) => call<void>("chrome_extension_set", { id, on });
+export const chromeExtensionRemove = (id: string) => call<void>("chrome_extension_remove", { id });
+export const browserTabShow = (workerId: string, space: string | undefined, r: { x: number; y: number; w: number; h: number }) =>
+  call<boolean>("browser_tab_show", { workerId, space: space ?? null, ...r }, false);
+export const browserTabHide = () => call<void>("browser_tab_hide", {}, undefined);
 export const inBrowserShare = (space: string, url?: string) => call<void>("inbrowser_share", { url: url ?? null, space });
 export const inBrowserGo = (action: "open" | "back" | "forward" | "reload", space: string, url?: string) => call<void>("inbrowser_go", { action, url: url ?? null, space });
 export const onInBrowserPage = (f: (p: { url: string; loading: boolean; space: string }) => void): Promise<UnlistenFn> =>

@@ -53,8 +53,10 @@ export function pack({ name, version, fill, sign = [], log = () => {} }) {
   mkdirSync(work, { recursive: true });
   fill(work);
   if (identity) {
-    for (const rel of sign) {
-      execFileSync("/usr/bin/codesign", ["--force", "--sign", identity, ...(identity === "-" ? [] : ["--options", "runtime", "--timestamp"]), join(work, rel)], { stdio: "inherit" });
+    for (const item of sign) {
+      const rel = typeof item === "string" ? item : item.path;
+      const extra = typeof item === "string" || !item.entitlements ? [] : ["--entitlements", item.entitlements];
+      execFileSync("/usr/bin/codesign", ["--force", "--sign", identity, ...(identity === "-" ? [] : ["--options", "runtime", "--timestamp"]), ...extra, join(work, rel)], { stdio: "inherit" });
       execFileSync("/usr/bin/codesign", ["--verify", "--strict", join(work, rel)], { stdio: "inherit" });
     }
   }

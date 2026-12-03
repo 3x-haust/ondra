@@ -69,6 +69,14 @@ fn stable_port(app: &AppHandle, space: &str) -> u16 {
     p
 }
 
+pub fn chrome_port(app: &AppHandle) -> u16 {
+    stable_port(app, "chrome")
+}
+
+pub fn relay_port(app: &AppHandle, space: &str) -> u16 {
+    stable_port(app, space)
+}
+
 fn read_port(app: &AppHandle, space: &str) -> Option<u16> {
     std::fs::read_to_string(port_file(app, space)).ok()?.lines().next()?.trim().parse().ok()
 }
@@ -142,6 +150,10 @@ fn user_agent(chrome: &std::path::Path) -> Option<String> {
 }
 
 pub fn port(app: &AppHandle, space: &str) -> Option<u16> {
+    #[cfg(target_os = "macos")]
+    if crate::chrome::available(app) {
+        return crate::chrome::port().and_then(|_| crate::chrome_relay::ensure(app, space).ok());
+    }
     let shared = app.state::<Shared>();
     let mut all = shared.0.lock().ok()?;
     let inner = all.entry(space_key(space)).or_default();
@@ -226,6 +238,17 @@ pub async fn browser_check(app: AppHandle, space: Option<String>) -> Result<u16,
 }
 
 fn ensure_checked(app: &AppHandle, space: &str, force: bool) -> Result<u16, String> {
+    #[cfg(target_os = "macos")]
+    if crate::chrome::available(app) {
+        let until = Instant::now() + Duration::from_secs(20);
+        while Instant::now() < until {
+            if crate::chrome::port().is_some_and(answers) {
+                return crate::chrome_relay::ensure(app, space);
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        return Err("브라우저가 응답하지 않아요".into());
+    }
     crate::components::wait_usable(app, "chrome", Duration::from_secs(15 * 60));
     let shared = app.state::<Shared>();
     let mut all = shared.0.lock().map_err(|_| "browser lock".to_string())?;

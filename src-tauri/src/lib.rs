@@ -7,6 +7,14 @@ mod linkcard;
 mod browser;
 mod inbrowser;
 #[cfg(target_os = "macos")]
+mod chrome;
+#[cfg(target_os = "macos")]
+mod chrome_relay;
+#[cfg(target_os = "macos")]
+mod chrome_profiles;
+#[cfg(target_os = "macos")]
+mod chrome_data;
+#[cfg(target_os = "macos")]
 mod passkeys;
 mod devices;
 mod engine;
@@ -255,6 +263,15 @@ pub fn run() {
         .manage(keys::Native::default())
         .setup(move |app| {
             applog::install_panic_hook(app.handle());
+            #[cfg(all(target_os = "macos", debug_assertions))]
+            if std::env::var_os("ONDRA_DEV_OFFSCREEN").is_some() {
+                app.set_activation_policy(tauri::ActivationPolicy::Accessory);
+                if let Some(w) = app.get_window("main") {
+                    let _ = w.set_position(tauri::LogicalPosition::new(-6000.0, -6000.0));
+                }
+            }
+            #[cfg(target_os = "macos")]
+            chrome::launch(app.handle());
             let bound = keys::load(app.handle());
             #[cfg(debug_assertions)]
             devbridge::start(app.handle().clone());
@@ -544,8 +561,44 @@ pub fn run() {
             git::gh_run_list,
             git::gh_pr_checks,
             tools::browser_stream_port,
+            tools::browser_tab_show,
+            tools::browser_tab_hide,
             browser::browser_check,
             inbrowser::inbrowser_show,
+            #[cfg(all(target_os = "macos", debug_assertions))]
+            chrome::chrome_windows,
+            #[cfg(target_os = "macos")]
+            chrome::chrome_state,
+            #[cfg(target_os = "macos")]
+            chrome_relay::chrome_snapshot,
+            #[cfg(target_os = "macos")]
+            chrome::chrome_corners,
+            #[cfg(target_os = "macos")]
+            chrome::chrome_dim,
+            #[cfg(target_os = "macos")]
+            chrome_profiles::chrome_profiles,
+            #[cfg(target_os = "macos")]
+            chrome_profiles::chrome_profile_add,
+            #[cfg(target_os = "macos")]
+            chrome_profiles::chrome_profile_use,
+            #[cfg(target_os = "macos")]
+            chrome_profiles::chrome_profile_rename,
+            #[cfg(target_os = "macos")]
+            chrome_profiles::chrome_profile_remove,
+            #[cfg(target_os = "macos")]
+            chrome_data::chrome_sources,
+            #[cfg(target_os = "macos")]
+            chrome_data::chrome_import,
+            #[cfg(all(target_os = "macos", debug_assertions))]
+            chrome_data::chrome_import_dir,
+            #[cfg(target_os = "macos")]
+            chrome_data::chrome_extensions,
+            #[cfg(target_os = "macos")]
+            chrome_data::chrome_extension_add,
+            #[cfg(target_os = "macos")]
+            chrome_data::chrome_extension_set,
+            #[cfg(target_os = "macos")]
+            chrome_data::chrome_extension_remove,
             inbrowser::inbrowser_hide,
             inbrowser::inbrowser_go,
             inbrowser::inbrowser_share,
@@ -589,7 +642,11 @@ pub fn run() {
                 api.prevent_exit();
             }
         }
-        RunEvent::Exit => kill_children(app),
+        RunEvent::Exit => {
+            #[cfg(target_os = "macos")]
+            chrome::stop();
+            kill_children(app)
+        }
         _ => {}
     });
 }

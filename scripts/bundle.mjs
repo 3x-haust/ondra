@@ -6,6 +6,7 @@ import { bundleBinaryAnalysis } from "./bundle-binary-analysis.mjs";
 import { analyzerSigned } from "./signed.mjs";
 import { pack, plan, previousManifest, treeHash } from "./components.mjs";
 import { CHROME_VARIANT, CHROME_VERSION, chromeZip } from "./chrome.mjs";
+import { assemble, buildHelper, CEF_VERSION, ensureCef, helperBundles, signOrder } from "./cef.mjs";
 import { engineNotices, writeAppNotices } from "./notices.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -105,6 +106,12 @@ if (existsSync(stamp) && readFileSync(stamp, "utf8") === want) {
   log(`chrome → resources/chrome (${want})`);
 }
 
+const releasing = process.argv.includes("--release");
+const cefRes = join(resDir, "cef");
+await ensureCef(nodeArch, log);
+assemble({ out: cefRes, helper: buildHelper(releasing, nodeArch), arch: nodeArch, link: !releasing });
+log(`cef → resources/cef (${CEF_VERSION})`);
+
 writeAppNotices();
 log("third-party notices");
 
@@ -117,6 +124,13 @@ if (process.argv.includes("--release")) {
   const built = [
     pack({ name: "engine", version: `${enginePkg.version}-${treeHash(engineRes)}`, fill: ditto(engineRes), sign: ["ondra-engine"], log }),
     pack({ name: "chrome", version: variant === "chrome-headless-shell" ? CHROME_VERSION : `${CHROME_VERSION}-${variant}`, fill: ditto(chromeDest), log }),
+    pack({
+      name: "cef",
+      version: `${CEF_VERSION.split("+")[0]}-${treeHash(cefRes)}`,
+      fill: ditto(cefRes),
+      sign: signOrder(cefRes).map((path) => (helperBundles().includes(path) ? { path, entitlements: join(tauri, "CefHelper.entitlements") } : path)),
+      log,
+    }),
     pack({ name: "binary-analysis", version: `${analyzer.version}-${analyzer.recipe.slice(0, 12)}`, fill: ditto(join(resDir, "binary-analysis")), log }),
   ];
   const { manifest, upload } = plan(built, await previousManifest(), `v${conf.version}`);

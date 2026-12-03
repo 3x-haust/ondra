@@ -10,11 +10,12 @@ import {
   GitMerge, Paperclip, FolderOpen, Copy, Pencil, Lock, LockOpen, Pin, Archive, ArrowUpFromLine, GitCommitHorizontal, Minimize2, Bell, CopyPlus, Slash, AtSign, Columns3, Workflow, Repeat, Grip, SmilePlus, Palette, Minus, Maximize, LayoutGrid, Binary, CircleDot,
   Flag, Undo2, Hand, CircleArrowUp, FolderPlus, Keyboard, Languages, SunMoon, Columns2, Rows2, Maximize2, Equal, ChevronUp, WrapText,
   ArrowDown, ChevronsDownUp, FileInput, FoldVertical, Image as ImageIcon, List, ListTree, TextQuote, Eye, EyeOff, Unplug, Mic, RotateCw,
-  TrendingUp, TrendingDown, Gauge,
+  TrendingUp, TrendingDown, Gauge, UserRound,
 } from "lucide-solid";
 
 const map: Record<string, Component<any>> = {
   quote: TextQuote,
+  user: UserRound,
   alert: AlertTriangle, arrow: ArrowRight, send: ArrowUp, read: BookOpen, brain: Brain, check: Check,
   down: ChevronDown, chevron: ChevronRight, dot: Circle, clock: Clock, handoff: CornerDownRight,
   download: Download, external: ExternalLink, diff: FileDiff, edit: FilePen, write: FilePlus, file: FileText,

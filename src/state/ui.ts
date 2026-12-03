@@ -270,6 +270,7 @@ export function previewFile(path: string) {
   openPanel("preview");
 }
 export const [paletteOpen, setPaletteOpen] = createSignal(false);
+export const [sheetsOpen, setSheetsOpen] = createSignal(0);
 export const [paletteMode, setPaletteMode] = createSignal<"all" | "commands">("all");
 export const [editing, setEditing] = createSignal<string | null>(null);
 export const [sidebarHidden, setSidebarHidden] = createSignal(false);

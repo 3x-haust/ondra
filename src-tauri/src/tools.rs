@@ -296,6 +296,10 @@ pub async fn worker_env(app: AppHandle, worker_id: String, space: Option<String>
     if let Some(helper) = crate::browser::keychain_helper() {
         env.push(("ONDRA_BROWSER_KEYCHAIN".into(), helper));
     }
+    #[cfg(target_os = "macos")]
+    if shared.is_some() && crate::chrome::ready() {
+        env.push(("ONDRA_CHROME_PROFILE".into(), crate::chrome::profile_dir(&app, &crate::chrome_profiles::active(&app, &space)).display().to_string()));
+    }
     if let Some(sdk) = crate::devices::job_sdk(&crate::engine::data_dir(&app)) {
         let sdk = sdk.display().to_string();
         env.push(("ANDROID_HOME".into(), sdk.clone()));
@@ -354,6 +358,70 @@ pub async fn browser_stream_port(app: AppHandle, worker_id: String, space: Optio
         return None;
     }
     data.get("port").and_then(|p| p.as_u64()).map(|p| p as u16)
+}
+
+#[cfg(target_os = "macos")]
+fn job_tab(app: &AppHandle, worker_id: &str, space: &str) -> Option<String> {
+    type Seen = std::sync::Mutex<std::collections::HashMap<String, (String, std::time::Instant)>>;
+    static SEEN: std::sync::OnceLock<Seen> = std::sync::OnceLock::new();
+    let seen = SEEN.get_or_init(Default::default);
+    if let Some((key, at)) = seen.lock().ok()?.get(worker_id).cloned() {
+        if at.elapsed() < std::time::Duration::from_secs(2) {
+            return Some(key);
+        }
+    }
+    let port = crate::browser::port(app, space)?;
+    let session = crate::browser::session_for(worker_id, Some(port));
+    let mut cmd = browser_command(app)?;
+    cmd.envs(crate::browser::attach_env(port, &session));
+    cmd.args(["--session", &session, "--json", "session", "info"]).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
+    let target = output_within(cmd, std::time::Duration::from_secs(3))
+        .and_then(|out| serde_json::from_slice::<serde_json::Value>(&out).ok())
+        .and_then(|v| v.pointer("/data/tab/targetId").and_then(|t| t.as_str()).map(str::to_string));
+    let mut seen = seen.lock().ok()?;
+    match target.and_then(|t| crate::chrome_relay::tab_of_target(&t)) {
+        Some(key) => {
+            seen.insert(worker_id.to_string(), (key.clone(), std::time::Instant::now()));
+            Some(key)
+        }
+        None => seen.get(worker_id).map(|(k, _)| k.clone()),
+    }
+}
+
+#[tauri::command(async)]
+pub async fn browser_tab_show(app: AppHandle, worker_id: String, space: Option<String>, x: f64, y: f64, w: f64, h: f64) -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        if !crate::chrome::ready() {
+            return false;
+        }
+        let space = space.unwrap_or_default();
+        let Some(key) = tauri::async_runtime::spawn_blocking({
+            let app = app.clone();
+            move || job_tab(&app, &worker_id, &space)
+        })
+        .await
+        .ok()
+        .flatten() else {
+            return false;
+        };
+        crate::chrome::show_tab(&app, key, x, y, w, h).unwrap_or(false)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (app, worker_id, space, x, y, w, h);
+        false
+    }
+}
+
+#[tauri::command(async)]
+pub fn browser_tab_hide(app: AppHandle) {
+    #[cfg(target_os = "macos")]
+    if crate::chrome::ready() {
+        crate::chrome::hide_tab(&app);
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = app;
 }
 
 #[tauri::command(async)]

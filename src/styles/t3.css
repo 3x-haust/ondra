@@ -1769,6 +1769,7 @@ button.sb-need:hover {
   white-space: nowrap;
 }
 .bview {
+  position: relative;
   flex: 1;
   min-height: 0;
   overflow: auto;
@@ -7750,6 +7751,7 @@ textarea { resize: none !important; field-sizing: content; }
   user-select: none;
   -webkit-user-select: none;
 }
+.bscreen .bstill, .bview .bstill { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: fill; z-index: 1; }
 .bkeys {
   position: absolute;
   left: 0;
@@ -9279,3 +9281,42 @@ select.select.dev-space {
   height: 100%;
   pointer-events: none;
 }
+
+.cb-acc {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-6);
+  max-width: 200px;
+  height: var(--h-sm);
+  padding: 0 var(--s-8);
+  border-radius: var(--r-sm);
+  font-size: var(--fs-sm);
+  color: var(--ink-2);
+}
+.cb-acc:hover,
+.cb-acc.on { background: var(--hover); color: var(--ink); }
+.cb-acc .st-acc-chev { color: var(--ink-3); }
+.cb-pop { left: auto; right: 0; top: calc(100% + var(--s-6)); bottom: auto; min-width: 220px; }
+.cb-menu { left: auto; right: 0; }
+.cb-note { margin: 0; color: var(--ink-3); font-size: var(--fs-sm); line-height: 1.5; }
+.cb-done { margin: 0; color: var(--ink); font-size: var(--fs-md); }
+.cb-form { display: grid; gap: var(--s-12); }
+.sp-sheet .cb-form .sp-field { grid-template-columns: 112px minmax(0, 1fr); }
+.cb-list { display: grid; gap: var(--s-4); max-height: 260px; overflow-y: auto; }
+.cb-src {
+  display: grid;
+  gap: var(--s-2);
+  padding: var(--s-8) var(--s-12);
+  border-radius: var(--r-md);
+  text-align: left;
+  color: var(--ink);
+}
+.cb-src:hover { background: var(--hover); }
+.cb-src.on { background: var(--hover); }
+.cb-src-name { font-size: var(--fs-md); }
+.cb-src-sub { color: var(--ink-3); font-size: var(--fs-xs); }
+.cb-row { display: flex; align-items: center; gap: var(--s-10); min-height: var(--h-lg); }
+.cb-row-main { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: var(--s-8); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cb-count { color: var(--ink-3); font-size: var(--fs-xs); }
+.cb-add { display: flex; gap: var(--s-8); }
+.cb-add .input { flex: 1; min-width: 0; }
