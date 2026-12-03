@@ -181,3 +181,70 @@ async function (o) {
   }
 }
 """#
+
+/// Pick options of a native <select> (the element, an <option> of it, or something holding
+/// one). Sets them through the prototype's setters, not the element's own `value`: a framework
+/// that tracks the value on the element (React) would otherwise see no change and keep its
+/// old choice. Then tells the page (input, change). No values: the <option> itself. No match:
+/// the error lists the options there are.
+let pickJS = #"""
+function (vals) {
+  const s = this.tagName === 'SELECT' ? this : this.tagName === 'OPTION' ? this.closest('select') : this.querySelector('select');
+  if (!s) throw new Error('not a <select>');
+  const opts = [...s.options];
+  const words = (v) => String(v).replace(/\s+/g, ' ').trim();
+  const said = (o) => words(o.label || o.textContent || '');
+  let picked = [];
+  if (this.tagName === 'OPTION' && !vals.length) picked = [this];
+  else {
+    for (const v of vals) {
+      const o = opts.find((o) => o.value === v || said(o) === words(v)) || opts.find((o) => said(o).toLowerCase() === words(v).toLowerCase());
+      if (o && !picked.includes(o)) picked.push(o);
+    }
+    if (!picked.length) {
+      const all = opts.map(said).filter(Boolean);
+      throw new Error('no option matches ' + vals.map((v) => JSON.stringify(v)).join(', ') + '; the options are: ' + all.slice(0, 40).map((t) => JSON.stringify(t)).join(', ') + (all.length > 40 ? ' (+' + (all.length - 40) + ' more)' : ''));
+    }
+    if (!s.multiple) picked = picked.slice(0, 1);
+  }
+  if (s.disabled) throw new Error('the list is disabled');
+  const off = picked.find((o) => o.disabled || (o.parentElement && o.parentElement.tagName === 'OPTGROUP' && o.parentElement.disabled));
+  if (off) throw new Error('option "' + said(off) + '" is disabled: pick another');
+  const P = HTMLSelectElement.prototype;
+  if (s.multiple) {
+    const sel = Object.getOwnPropertyDescriptor(HTMLOptionElement.prototype, 'selected').set;
+    for (const o of opts) sel.call(o, picked.includes(o));
+  } else {
+    Object.getOwnPropertyDescriptor(P, 'value').set.call(s, picked[0].value);
+    if (s.selectedIndex !== picked[0].index) Object.getOwnPropertyDescriptor(P, 'selectedIndex').set.call(s, picked[0].index);
+  }
+  s.dispatchEvent(new Event('input', { bubbles: true }));
+  s.dispatchEvent(new Event('change', { bubbles: true }));
+  return picked.map((o) => ({ value: o.value, text: said(o) }));
+}
+"""#
+
+/// What a <select> holds now (read back after a pick), or `gone` when the page replaced it.
+let pickedJS = #"""
+function () {
+  const s = this.tagName === 'SELECT' ? this : this.tagName === 'OPTION' ? this.closest('select') : this.querySelector('select');
+  if (!this.isConnected || !s || !s.isConnected) return { gone: true };
+  return { now: [...s.selectedOptions].map((o) => ({ value: o.value, text: String(o.label || o.textContent || '').replace(/\s+/g, ' ').trim() })) };
+}
+"""#
+
+/// Wait until the DOM has been quiet for `quiet` ms (at most `cap` ms): the page has
+/// answered what was just done.
+let settleJS = #"""
+(quiet, cap) => new Promise((done) => {
+  const t0 = performance.now();
+  let last = t0;
+  const mo = new MutationObserver(() => { last = performance.now(); });
+  mo.observe(document.documentElement || document, { subtree: true, childList: true, characterData: true });
+  const tick = () => {
+    const now = performance.now();
+    if (now - last >= quiet || now - t0 >= cap) { mo.disconnect(); done(Math.round(now - t0)); } else setTimeout(tick, 25);
+  };
+  setTimeout(tick, 25);
+})
+"""#

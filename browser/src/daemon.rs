@@ -7,7 +7,8 @@ use crate::stream::{Recorder, StreamServer};
 use crate::tab::Tab;
 use crate::util::*;
 use serde_json::{json, Value};
-use std::collections::HashMap;
+use crate::page_js::SETTLE_JS;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::process::{Child, Stdio};
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
@@ -673,6 +674,45 @@ impl Daemon {
         })
     }
 
+    /// What is open and loaded now, to tell what an act started (see `settle`).
+    pub fn mark(&self, tab: &Tab) -> (HashSet<String>, i64) {
+        let s = tab.s();
+        (s.inflight.clone(), s.navigations)
+    }
+
+    /// Wait until the page has answered an act: no DOM change for 150 ms and no request the act
+    /// started still open, for about a second at most; a page load it started, until the new
+    /// page's DOM is in.
+    pub fn settle(&self, tab: &Tab, since: &(HashSet<String>, i64)) {
+        let t0 = now_ms();
+        let started = || {
+            let s = tab.s();
+            let open: Vec<&String> = s.inflight.iter().filter(|id| !since.0.contains(*id)).collect();
+            (!open.is_empty(), open.iter().any(|id| s.requests.get(*id).is_some_and(|r| r.resource_type == "Document")))
+        };
+        let navigated = || tab.s().navigations > since.1;
+        loop {
+            let left = (1000.0 - (now_ms() - t0)).max(150.0);
+            let _ = self.eval_value_t(tab, &format!("({SETTLE_JS})(150, {})", left as i64), 5.0);
+            if navigated() {
+                break;
+            }
+            let (open, page) = started();
+            if page {
+                let _ = poll(10000.0, 50.0, "the page the act opened", || Ok((navigated() || !started().1).then_some(())));
+                sleep_ms(100.0);
+                break;
+            }
+            if !open || now_ms() - t0 >= 1000.0 {
+                break;
+            }
+            sleep_ms(50.0);
+        }
+        if navigated() {
+            let _ = self.wait_lifecycle(tab, None, "domcontentloaded", 10000.0, None);
+        }
+    }
+
     pub fn page_info(&self, tab: &Tab) -> Res<Json> {
         let v = self.eval_value(tab, "({url: location.href, title: document.title})")?;
         let v = v.as_object().cloned().unwrap_or_default();
@@ -715,7 +755,10 @@ impl Daemon {
             tab,
         )?;
         if let Some(ex) = r.obj("exceptionDetails") {
-            return Err(exception_text(ex));
+            // our own scripts' errors are messages for the reader: no "Error: ", no stack
+            let d = exception_text(ex);
+            let first = d.split("\n    at ").next().unwrap_or(&d);
+            return Err(first.strip_prefix("Error: ").unwrap_or(first).to_string());
         }
         Ok(r.obj("result").cloned().unwrap_or_default())
     }

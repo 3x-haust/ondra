@@ -510,6 +510,37 @@ final class Daemon {
         }
     }
 
+    /// What is open and loaded now, to tell what an act started (see `settle`).
+    func mark(_ tab: Tab) -> (open: Set<String>, navigations: Int) {
+        tab.with { (tab.inflight, tab.navigations) }
+    }
+
+    /// Wait until the page has answered an act: no DOM change for 150 ms and no request the act
+    /// started still open, for about a second at most; a page load it started, until the new
+    /// page's DOM is in.
+    func settle(_ tab: Tab, since: (open: Set<String>, navigations: Int)) {
+        let t0 = nowMs()
+        let started = { tab.with { () -> (Bool, Bool) in
+            let open = tab.inflight.subtracting(since.open)
+            return (!open.isEmpty, open.contains { tab.requests[$0]?.resourceType == "Document" })
+        } }
+        let navigated = { tab.with { tab.navigations } > since.navigations }
+        while true {
+            let left = max(150, 1000 - (nowMs() - t0))
+            _ = try? evalValue(tab, "(\(settleJS))(150, \(Int(left)))", timeout: 5)
+            if navigated() { break }
+            let (open, page) = started()
+            if page {
+                _ = try? poll(timeoutMs: 10000, everyMs: 50, what: "the page the act opened") { navigated() || !started().1 ? true : nil }
+                sleepMs(100)
+                break
+            }
+            if !open || nowMs() - t0 >= 1000 { break }
+            sleepMs(50)
+        }
+        if navigated() { try? waitLifecycle(tab, loader: nil, until: "domcontentloaded", timeoutMs: 10000) }
+    }
+
     func pageInfo(_ tab: Tab) throws -> JSON {
         let v = try evalValue(tab, "({url: location.href, title: document.title})") as? JSON ?? [:]
         let url = v.str("url") ?? tab.with { tab.url }
@@ -542,7 +573,10 @@ final class Daemon {
                                                        "arguments": args.map { ["value": $0] }, "returnByValue": byValue,
                                                        "awaitPromise": true, "userGesture": true], session: tab.sessionId)
         if let ex = r.obj("exceptionDetails") {
-            throw BrowserError(ex.obj("exception")?.str("description") ?? ex.str("text") ?? "the script failed")
+            // our own scripts' errors are messages for the reader: no "Error: ", no stack
+            let d = ex.obj("exception")?.str("description") ?? ex.str("text") ?? "the script failed"
+            let first = d.components(separatedBy: "\n    at ").first ?? d
+            throw BrowserError(first.hasPrefix("Error: ") ? String(first.dropFirst(7)) : first)
         }
         return r.obj("result") ?? [:]
     }

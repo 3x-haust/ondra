@@ -1,7 +1,7 @@
 // Every command a session runs.
 
 use crate::daemon::{Daemon, Outcome, Request, Route};
-use crate::page_js::LOCATE_JS;
+use crate::page_js::{LOCATE_JS, PICKED_JS, PICK_JS};
 use crate::snapshot::SnapOptions;
 use crate::tab::Tab;
 use crate::util::*;
@@ -265,10 +265,10 @@ impl Daemon {
                 }
                 let t = self.tab()?;
                 let el = self.element(&t, &a.pos[0])?;
-                let r = self.call_on(&t, &el, SELECT_JS, vec![json!(a.pos[1..])], true);
+                let r = self.pick(&t, &el, &a.pos[1..], &a.pos[0]);
                 self.release(&t, &el);
-                let r = r?;
-                Ok(Outcome::data(json!({ "selected": r.get("value").cloned().unwrap_or(json!([])) })))
+                let (names, values, pause) = r?;
+                Ok(said(Outcome::new(json!({ "selected": values }), format!("✓ selected {names}")), (None, pause)))
             }
             "upload" => {
                 if a.pos.len() < 2 {
@@ -567,6 +567,28 @@ impl Daemon {
         Ok(Spot { x: r.dbl("x").unwrap_or(0.0), y: r.dbl("y").unwrap_or(0.0), checked: r.bool("checked"), ..Default::default() })
     }
 
+    /// Pick options of a native <select> (see `PICK_JS`), let the page answer, and read the
+    /// list back: the page may put another choice there (an error), or rebuild the list or
+    /// load again (a pause: neither done nor failed). No values: the <option> itself.
+    pub fn pick(&self, tab: &Tab, el: &str, vals: &[String], target: &str) -> Res<(String, Vec<Value>, Option<String>)> {
+        let since = self.mark(tab);
+        let want = self.call_on(tab, el, PICK_JS, vec![json!(vals)], true)?.get("value").and_then(|v| v.as_array()).cloned().unwrap_or_default();
+        let text = |v: &Value| v.get("text").and_then(|t| t.as_str()).unwrap_or_default().to_string();
+        let value = |v: &Value| v.get("value").cloned().unwrap_or(json!(""));
+        let names = want.iter().map(|v| format!("\"{}\"", text(v))).collect::<Vec<_>>().join(", ");
+        let values: Vec<Value> = want.iter().map(value).collect();
+        self.settle(tab, &since);
+        let back = self.call_on(tab, el, PICKED_JS, vec![], true).ok().and_then(|r| r.obj("value").cloned());
+        let Some(now) = back.filter(|b| b.bool("gone") != Some(true)).and_then(|b| b.arr("now").cloned()) else {
+            return Ok((names.clone(), values, Some(format!("picked {names} in {target}; then the page rebuilt the list or loaded again: take a fresh snapshot"))));
+        };
+        if now.iter().map(value).collect::<Vec<_>>() != values {
+            let holds = now.iter().map(|v| format!("\"{}\"", text(v))).collect::<Vec<_>>().join(", ");
+            return err(format!("picked {names} in {target}, but it now holds {}: the page put another choice there", if holds.is_empty() { "nothing" } else { &holds }));
+        }
+        Ok((names, values, None))
+    }
+
     pub fn click(&self, tab: &Tab, el: &str, count: i64) -> Res<Said> {
         self.click_as(tab, el, count, "the element", true)
     }
@@ -590,7 +612,9 @@ impl Daemon {
             }
         }
         if spot.option {
-            return err("Element is not visible (it has no size on screen)");
+            // an <option> of a closed list has no box: a click on it is a pick
+            let (names, _, pause) = self.pick(tab, el, &[], target)?;
+            return Ok((pause.is_none().then(|| format!("picked {names} in its list")), pause));
         }
         self.mouse(tab, "mouseMoved", spot.x, spot.y, None, 0, 0)?;
         if count == 0 {
@@ -1399,21 +1423,6 @@ impl Daemon {
         Ok(Outcome::new(json!({ "path": path }), format!("✓ Downloaded to {path}")))
     }
 }
-
-const SELECT_JS: &str = r#"function(vals) {
-  const s = this.tagName === 'SELECT' ? this : this.querySelector('select');
-  if (!s) throw new Error('not a <select>');
-  const picked = [];
-  for (const o of s.options) {
-    const hit = vals.some(v => o.value === v || o.label.trim() === v || o.textContent.trim() === v);
-    if (hit && (s.multiple || !picked.length)) { o.selected = true; picked.push(o.value); } else if (s.multiple) o.selected = false;
-  }
-  if (!picked.length) throw new Error('no option matches ' + vals.join(', '));
-  if (!s.multiple) s.value = picked[0];
-  s.dispatchEvent(new Event('input', { bubbles: true }));
-  s.dispatchEvent(new Event('change', { bubbles: true }));
-  return picked;
-}"#;
 
 const CLEAR_JS: &str = r#"function() {
   if (this.isContentEditable) { const r = document.createRange(); r.selectNodeContents(this); const s = getSelection(); s.removeAllRanges(); s.addRange(r); return; }

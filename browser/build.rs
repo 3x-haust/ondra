@@ -4,7 +4,7 @@ use std::{env, fs, path::Path};
 
 fn main() {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../src-tauri/helpers/browser");
-    let wanted = [("clickableJS", "CLICKABLE_JS"), ("deepQueryJS", "DEEP_QUERY_JS"), ("findFieldsJS", "FIND_FIELDS_JS"), ("submitJS", "SUBMIT_JS"), ("a11yJS", "A11Y_JS"), ("vitalsJS", "VITALS_JS"), ("locateJS", "LOCATE_JS")];
+    let wanted = [("clickableJS", "CLICKABLE_JS"), ("deepQueryJS", "DEEP_QUERY_JS"), ("findFieldsJS", "FIND_FIELDS_JS"), ("submitJS", "SUBMIT_JS"), ("a11yJS", "A11Y_JS"), ("vitalsJS", "VITALS_JS"), ("locateJS", "LOCATE_JS"), ("pickJS", "PICK_JS"), ("pickedJS", "PICKED_JS"), ("settleJS", "SETTLE_JS")];
     let mut out = String::new();
     let mut found = 0;
     let mut files: Vec<_> = fs::read_dir(&dir).expect("src-tauri/helpers/browser").flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "swift")).collect();

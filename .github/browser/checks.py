@@ -263,6 +263,68 @@ def click_inside_a_frame(b):
     expect(ok and b.ev("hits.inner") == 1, out)
 
 
+# ───────────── C: native lists ─────────────
+
+
+@check
+def select_reaches_a_framework_that_tracks_the_value(b):
+    b.open("select.html")
+    ok, out, _ = b.ab("select", "#years", "2 years")
+    shown = b.ev("document.getElementById('shown').textContent + ' ' + years.value")
+    expect(ok and shown == "2 2", f"{out} {shown}")
+
+
+@check
+def select_reads_back_what_the_page_put_there(b):
+    b.open("select.html")
+    ok, out, _ = b.ab("select", "#size", "Medium")
+    expect(not ok and "now holds" in out and "Small" in out, f"{ok} {out}")
+
+
+@check
+def select_rebuilt_by_the_page_pauses(b):
+    b.open("select.html")
+    ok, out, _ = b.ab("select", "#color", "Blue")
+    expect(ok and "rebuilt" in str(out.get("pause")), f"{ok} {out}")
+
+
+@check
+def select_lists_the_options_when_none_matches(b):
+    b.open("select.html")
+    ok, out, _ = b.ab("select", "#ship", "Overnight")
+    expect(not ok and all(w in out for w in ('"Standard"', '"Express"', '"Pickup"')), f"{ok} {out}")
+
+
+@check
+def select_refuses_a_disabled_option(b):
+    b.open("select.html")
+    ok, out, _ = b.ab("select", "#ship", "Express")
+    expect(not ok and "disabled" in out and b.ev("ship.value") == "Standard", f"{ok} {out}")
+
+
+def option_ref(b, name):
+    ok, data, _ = b.ab("snapshot", "-i")
+    for r, e in data["refs"].items():
+        if e["role"] in ("option", "MenuListOption") and e["name"] == name:
+            return "@" + r
+    raise AssertionError(f"no option {name!r}: {data['snapshot']}")
+
+
+@check
+def click_on_an_option_of_a_closed_list_picks_it(b):
+    b.open("select.html")
+    ok, out, _ = b.ab("click", option_ref(b, "Pickup"))
+    state = b.ev("ship.value + ' ' + changes.textContent")
+    expect(ok and state == "Pickup 1", f"{out} {state}")
+
+
+@check
+def click_on_a_disabled_option_says_so(b):
+    b.open("select.html")
+    ok, out, _ = b.ab("click", option_ref(b, "Express"))
+    expect(not ok and "disabled" in out, f"{ok} {out}")
+
+
 def main():
     if len(sys.argv) < 3:
         sys.exit(__doc__)

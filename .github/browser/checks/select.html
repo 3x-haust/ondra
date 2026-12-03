@@ -1,0 +1,26 @@
+<!doctype html><html lang="en"><head><title>Lists</title></head><body>
+<!-- a list a framework controls the way React does: it tracks the value on the element itself and
+     only hears a change the element's own setter did not make; otherwise it puts its state back -->
+<label>Years <select id="years"><option value="1">1 year</option><option value="2">2 years</option><option value="3">3 years</option></select></label>
+<p id="shown">1</p>
+<!-- a list whose page puts the first choice back a moment after a change -->
+<label>Size <select id="size"><option>Small</option><option>Medium</option><option>Large</option></select></label>
+<!-- a list the page replaces with a new one on change -->
+<div id="holder"><label>Color <select id="color"><option>Red</option><option>Blue</option></select></label></div>
+<!-- a disabled option, and options to click -->
+<label>Ship <select id="ship"><option>Standard</option><option disabled>Express</option><option>Pickup</option></select></label>
+<p id="changes">0</p>
+<script>
+  const years = document.getElementById('years');
+  const P = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value');
+  let tracked = years.value, state = years.value;
+  Object.defineProperty(years, 'value', { configurable: true, get() { return P.get.call(this); }, set(v) { tracked = String(v); P.set.call(this, v); } });
+  years.addEventListener('change', () => {
+    const now = P.get.call(years);
+    if (now !== tracked) { tracked = now; state = now; shown.textContent = state; }
+    P.set.call(years, state);
+  });
+  size.addEventListener('change', () => setTimeout(() => { size.selectedIndex = 0; }, 50));
+  color.addEventListener('change', () => { holder.innerHTML = '<label>Color <select id="color"><option>Red</option><option>Blue</option></select></label>'; });
+  ship.addEventListener('change', () => { changes.textContent = +changes.textContent + 1; });
+</script></body></html>

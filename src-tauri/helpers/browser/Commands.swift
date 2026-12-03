@@ -162,23 +162,8 @@ extension Daemon {
             let t = try tab()
             let el = try element(t, a.pos[0])
             defer { release(t, el) }
-            let r = try callOn(t, el, """
-            function(vals) {
-              const s = this.tagName === 'SELECT' ? this : this.querySelector('select');
-              if (!s) throw new Error('not a <select>');
-              const picked = [];
-              for (const o of s.options) {
-                const hit = vals.some(v => o.value === v || o.label.trim() === v || o.textContent.trim() === v);
-                if (hit && (s.multiple || !picked.length)) { o.selected = true; picked.push(o.value); } else if (s.multiple) o.selected = false;
-              }
-              if (!picked.length) throw new Error('no option matches ' + vals.join(', '));
-              if (!s.multiple) s.value = picked[0];
-              s.dispatchEvent(new Event('input', { bubbles: true }));
-              s.dispatchEvent(new Event('change', { bubbles: true }));
-              return picked;
-            }
-            """, [Array(a.pos.dropFirst())])
-            return Outcome(["selected": r["value"] ?? []])
+            let p = try pick(t, el, Array(a.pos.dropFirst()), target: a.pos[0])
+            return said(["selected": p.values], "✓ selected \(p.names)", note: nil, pause: p.pause)
         case "upload":
             guard a.pos.count >= 2 else { throw BrowserError("usage: upload <selector|@ref> <files...>") }
             let t = try tab()
@@ -432,7 +417,11 @@ extension Daemon {
             spot = try locate(tab, el, target)
             if spot.menu != nil { throw BrowserError("\(target) is behind an open menu that did not close: press Escape first") }
         }
-        if spot.option { throw BrowserError("Element is not visible (it has no size on screen)") }
+        if spot.option {
+            // an <option> of a closed list has no box: a click on it is a pick
+            let p = try pick(tab, el, [], target: target)
+            return (p.pause == nil ? "picked \(p.names) in its list" : nil, p.pause)
+        }
         try mouse(tab, "mouseMoved", spot.x, spot.y)
         if count == 0 { return (note, nil) }
         // some pages draw a layer on hover: look again before pressing
@@ -456,6 +445,26 @@ extension Daemon {
             if !(now is Bool) { return (note, "pressed \(target); the page rebuilt it: take a fresh snapshot") }
         } while nowMs() < until
         return (note, "pressed \(target), but the box is still \(was ? "on" : "off") (slow, or its drawing is not wired to it): look before going on")
+    }
+
+    /// Pick options of a native <select> (see `pickJS`), let the page answer, and read the
+    /// list back: the page may put another choice there (an error), or rebuild the list or
+    /// load again (a pause: neither done nor failed). No values: the <option> itself.
+    func pick(_ tab: Tab, _ el: String, _ vals: [String], target: String) throws -> (names: String, values: [Any], pause: String?) {
+        let since = mark(tab)
+        let want = try callOn(tab, el, pickJS, [vals])["value"] as? [JSON] ?? []
+        let names = want.map { "\"\($0.str("text") ?? "")\"" }.joined(separator: ", ")
+        let values: [Any] = want.map { $0.str("value") ?? "" }
+        settle(tab, since: since)
+        let back = (try? callOn(tab, el, pickedJS))?["value"] as? JSON
+        guard let back, back.bool("gone") != true, let now = back.arr("now") as? [JSON] else {
+            return (names, values, "picked \(names) in \(target); then the page rebuilt the list or loaded again: take a fresh snapshot")
+        }
+        if now.map({ $0.str("value") ?? "" }) != want.map({ $0.str("value") ?? "" }) {
+            let holds = now.map { "\"\($0.str("text") ?? "")\"" }.joined(separator: ", ")
+            throw BrowserError("picked \(names) in \(target), but it now holds \(holds.isEmpty ? "nothing" : holds): the page put another choice there")
+        }
+        return (names, values, nil)
     }
 
     /// A command's outcome with a note or a pause (`batch` stops after a pause).
