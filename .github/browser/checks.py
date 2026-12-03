@@ -96,7 +96,10 @@ class Run:
                         ONDRA_BROWSER_SESSION=f"checks-{os.getpid()}", ONDRA_BROWSER_IDLE_TIMEOUT_MS="600000")
 
     def close(self):
-        subprocess.run([self.tool, "close"], env=self.env, capture_output=True, timeout=30)
+        try:
+            subprocess.run([self.tool, "close"], env=self.env, capture_output=True, timeout=30)
+        except subprocess.TimeoutExpired:
+            pass  # a daemon stuck on the page goes when its browser does
         self.chrome.terminate()
         try:
             self.chrome.wait(10)
