@@ -48,6 +48,7 @@
 
 import AppKit
 import ApplicationServices
+import Carbon
 import CoreAudio
 import CoreGraphics
 import Foundation
@@ -105,6 +106,35 @@ func fail(_ id: Any?, _ code: String, _ message: String) -> [String: Any] {
 
 func nowMs() -> Double { Double(DispatchTime.now().uptimeNanoseconds) / 1_000_000.0 }
 
+/// The caller closed its end, or cancelled the request being handled: waits stop early (cleanup,
+/// like closing a menu, still gets its short budget) and the answer goes out at once. A request is
+/// cancelled with {"op":"cancel","target":<its id>}, read while it runs; a closed stdin ends the
+/// helper once the request in hand is answered.
+let callerLock = NSLock()
+var callerClosed = false
+var handlingId = ""
+var cancelledId = ""
+func callerGone() -> Bool {
+    callerLock.lock(); defer { callerLock.unlock() }
+    return callerClosed || (!handlingId.isEmpty && cancelledId == handlingId)
+}
+
+/// Every AX call of a read is bounded by the read's deadline: one element's messaging timeout is
+/// what is left of it (at most the global 1.5 s), so an app that hangs mid-read costs the read at
+/// most its deadline, never 1.5 s for each of a thousand elements.
+var axDeadline: Double?
+/// Elements given a shorter timeout near a read's end: put back on the global one after it (an
+/// action on them later must not fail for a timeout that was only the read's).
+var shortened: [AXUIElement] = []
+func bounded(_ el: AXUIElement) {
+    guard let d = axDeadline else { return }
+    let left = (d - nowMs()) / 1000
+    guard left < 1.5 else { return } // the global 1.5 s ends sooner anyway
+    AXUIElementSetMessagingTimeout(el, Float(max(0.05, left)))
+    shortened.append(el)
+}
+func pastDeadline() -> Bool { axDeadline.map { nowMs() >= $0 } ?? false }
+
 // ───────────────────────── environment snapshot ─────────────────────────
 // The three things that must never change in the background.
 
@@ -153,32 +183,129 @@ func environment() -> [String: Any] {
 }
 
 // ───────────────────────── AX tree ─────────────────────────
-// A compact tree with per-session stable ids. Each element's structural key (parent
-// key + role + AXIdentifier + child index) is stable across observations of the same
-// window; the emitted id is a short hash of that key, so the same control keeps the
-// same few-character id and the caller can diff by id instead of by position, without
-// paying for long path ids in every node.
+// A compact tree with per-session stable ids. An element keeps its id for as long as it lives:
+// the same AXUIElement (CFEqual) seen again gets the id it had, so a row inserted above a list
+// shifts nothing (an id never moves to another element because the element's place changed).
+// A new element gets a short hash of its structural key (its parent's id + role + AXIdentifier +
+// child index); a key whose id another element still holds gets a suffixed id instead. Apps that
+// hand out a new object for the same element on each read are noticed, and for them an id passes
+// to the element in the same place that looks the same (role and name), never to another one.
 //
 // Attributes are read in one AXUIElementCopyMultipleAttributeValues call per element
 // (one IPC round trip instead of ~10), and children scrolled out of their scroll
 // area are left out (counted in "offscreen") so long lists cost only their visible rows.
 
 final class AXMap {
-    private var byId: [String: AXUIElement] = [:]
-    private var keyForId: [String: String] = [:]
-    func clear() { byId.removeAll(); keyForId.removeAll() }
-    /// Short, stable id for a structural key; a (rare) hash collision gets a suffix.
-    func id(for key: String) -> String {
+    /// this read's elements by id: what an action's ref may name
+    private var current: [String: AXUIElement] = [:]
+    /// every id handed out this session: its element and how it looked (role and name)
+    private var owners: [String: (el: AXUIElement, look: String)] = [:]
+    /// the same by element, so a live element keeps its id from read to read
+    private var byElement: [CFHashCode: [(el: AXUIElement, id: String)]] = [:]
+    /// the app answers each read with new objects: ids follow place and look instead
+    private(set) var placeMatched = false
+    /// this read: elements that kept their id, and new ones whose place a live look-alike holds
+    private var kept = 0, lookalikes = 0, made = 0
+    /// A new read: the last read's refs end, ids stay with their elements.
+    func begin() { current.removeAll(); kept = 0; lookalikes = 0; made = 0 }
+    /// A new target: everything is forgotten.
+    func clear() { begin(); owners.removeAll(); byElement.removeAll(); placeMatched = false }
+    /// After a read that matched nothing by identity although most new elements had a live
+    /// look-alike in their place: the app makes new objects each read. True when that was just learnt.
+    func learnPlaceMatching() -> Bool {
+        guard !placeMatched, kept == 0, made >= 8, lookalikes * 2 >= made else { return false }
+        placeMatched = true
+        return true
+    }
+    static func hashId(_ key: String) -> String {
         var h: UInt32 = 2166136261
         for b in key.utf8 { h = (h ^ UInt32(b)) &* 16777619 }
-        let base = "e" + String(h, radix: 36)
+        return "e" + String(h, radix: 36)
+    }
+    /// The id for `el` at structural `key`, looking like `look`.
+    func id(for el: AXUIElement, key: String, look: String) -> String {
+        if owners.count > 40_000 { clear() } // a very long session: start the numbering again
+        let h = CFHash(el)
+        if let hit = byElement[h]?.first(where: { CFEqual($0.el, el) }), current[hit.id] == nil {
+            owners[hit.id] = (el, look)
+            current[hit.id] = el
+            kept += 1
+            return hit.id
+        }
+        made += 1
+        let base = AXMap.hashId(key)
         var id = base, n = 1
-        while let other = keyForId[id], other != key { n += 1; id = "\(base)_\(n)" }
-        keyForId[id] = key
+        while let owner = owners[id] {
+            // an id passes on only from an element that is gone (or, in an app that makes new
+            // objects each read, not in this read), to one in its place that looks the same
+            if current[id] == nil, owner.look == look {
+                if placeMatched || !axAlive(owner.el) { break }
+                if n == 1 { lookalikes += 1 }
+            }
+            n += 1; id = "\(base)_\(n)"
+        }
+        if let old = owners[id] { byElement[CFHash(old.el)]?.removeAll { $0.id == id } }
+        owners[id] = (el, look)
+        byElement[h, default: []].append((el, id))
+        current[id] = el
         return id
     }
-    func store(_ id: String, _ el: AXUIElement) { byId[id] = el }
-    func element(_ id: String) -> AXUIElement? { byId[id] }
+    func element(_ id: String) -> AXUIElement? { current[id] }
+    /// An element seen in any read this session (a window the model saw before another came up).
+    func known(_ id: String) -> AXUIElement? { owners[id]?.el }
+}
+
+/// The element still exists (a destroyed one answers invalidUIElement; a busy one counts as there).
+func axAlive(_ el: AXUIElement) -> Bool {
+    var v: CFTypeRef?
+    return AXUIElementCopyAttributeValue(el, kAXRoleAttribute as CFString, &v) != .invalidUIElement
+}
+
+/// Text as the caller compares it: one space for any run of spaces, composed (NFC).
+func plain(_ s: String) -> String {
+    s.components(separatedBy: .whitespacesAndNewlines).filter { !$0.isEmpty }.joined(separator: " ").precomposedStringWithCanonicalMapping
+}
+
+/// How an element looks for keeping its id: its role and own name.
+func lookOf(_ a: Attrs) -> String {
+    let name = [a.title, a.desc, a.placeholder, a.role == kAXStaticTextRole ? a.value as? String : nil]
+        .compactMap { $0 }.first { !$0.isEmpty } ?? ""
+    return a.role + "|" + plain(String(redacted(name).prefix(200)))
+}
+
+/// The element's own name and the texts inside it (a row's cells), for checking that a ref
+/// still names what the caller saw.
+func liveTexts(_ el: AXUIElement, limit: Int = 24) -> [String] {
+    var out: [String] = []
+    func add(_ e: AXUIElement, depth: Int) {
+        guard out.count < limit else { return }
+        let v = axMany(e, [kAXRoleAttribute, kAXTitleAttribute, kAXDescriptionAttribute, kAXPlaceholderValueAttribute, kAXValueAttribute, kAXChildrenAttribute])
+        let role = v?[0].value as? String ?? axString(e, kAXRoleAttribute) ?? ""
+        for i in [1, 2, 3] { if let t = v?[i].value as? String, !t.isEmpty { out.append(plain(redacted(t))) } }
+        if role == kAXStaticTextRole, let t = v?[4].value as? String, !t.isEmpty { out.append(plain(redacted(t))) }
+        guard depth < 5 else { return }
+        for c in (v?[5].value as? [AXUIElement]) ?? [] { add(c, depth: depth + 1) }
+    }
+    add(el, depth: 0)
+    return out
+}
+
+/// A ref names the element the caller saw: same role, and the name it saw is its own or one of
+/// the texts inside it (a reused table row now showing another row's text fails this).
+func checkExpected(_ spec: [String: Any], map: AXMap) throws {
+    guard let ref = spec["ref"] as? String, let expect = spec["expect"] as? [String: Any], let el = map.element(ref) else { return }
+    let role = axString(el, kAXRoleAttribute) ?? ""
+    let want = plain(expect["name"] as? String ?? "")
+    if let r = expect["role"] as? String, !r.isEmpty, r != role {
+        throw ActError.message("REF_CHANGED", "that element is now a \(role.replacingOccurrences(of: "AX", with: "").lowercased()), not what you saw there; observe and use a ref from the screen now")
+    }
+    guard !want.isEmpty else { return }
+    let w = Array(want.unicodeScalars)
+    let texts = liveTexts(el)
+    guard texts.contains(where: { Array($0.unicodeScalars).starts(with: w) }) else {
+        let now = texts.first.map { "“\(String($0.prefix(60)))”" } ?? "no text"
+        throw ActError.message("REF_CHANGED", "that element now shows \(now), not “\(String(want.prefix(60)))” as when you saw it (the list moved); observe and use a ref from the screen now")
+    }
 }
 
 func axString(_ el: AXUIElement, _ attr: String) -> String? {
@@ -205,6 +332,7 @@ func axElements(_ el: AXUIElement, _ attr: String) -> [AXUIElement]? {
 /// Several attributes in one round trip, each with its own result: the value, or why it failed
 /// (.noValue for an empty one). Nil when the app doesn't answer the batched call at all.
 func axMany(_ el: AXUIElement, _ attrs: [String]) -> [(value: CFTypeRef?, error: AXError)]? {
+    bounded(el)
     var raw: CFArray?
     guard AXUIElementCopyMultipleAttributeValues(el, attrs as CFArray, AXCopyMultipleAttributeOptions(rawValue: 0), &raw) == .success,
           let vals = raw as? [AnyObject], vals.count == attrs.count else { return nil }
@@ -271,7 +399,7 @@ let kBatch: [String] = [
     kAXRoleAttribute, kAXSubroleAttribute, kAXTitleAttribute, kAXDescriptionAttribute,
     kAXPlaceholderValueAttribute, kAXValueAttribute, kAXEnabledAttribute, kAXFocusedAttribute,
     kAXIdentifierAttribute, kAXChildrenAttribute, kAXPositionAttribute, kAXSizeAttribute,
-    kAXSelectedTextAttribute,
+    kAXSelectedTextAttribute, kAXHelpAttribute,
 ]
 let kTextRoles: Set<String> = ["AXTextField", "AXTextArea", "AXComboBox", "AXSlider", "AXIncrementor"]
 let kClipRoles: Set<String> = ["AXScrollArea", "AXTable", "AXOutline", "AXList", "AXBrowser"]
@@ -280,9 +408,12 @@ struct Attrs {
     var role = "AXUnknown", subrole: String?, title: String?, desc: String?, placeholder: String?
     var value: CFTypeRef?, enabled: Bool?, focused: Bool?, ident: String?
     var children: [AXUIElement] = [], frame: CGRect?, selection: String?
+    /// the element's tooltip (AXHelp): what hovering it would show, read without a pointer
+    var help: String?
 }
 
 func readAttrs(_ el: AXUIElement) -> Attrs {
+    bounded(el)
     var out = Attrs()
     // Determine the role before the batch: secure values and selections never leave AX.
     let secure = elementIsSecure(el) || wasSecureField(el)
@@ -298,6 +429,7 @@ func readAttrs(_ el: AXUIElement) -> Attrs {
         if !secure, AXUIElementCopyAttributeValue(el, kAXValueAttribute as CFString, &v) == .success { out.value = v }
         out.enabled = axBool(el, kAXEnabledAttribute); out.focused = axBool(el, kAXFocusedAttribute)
         out.ident = axString(el, kAXIdentifierAttribute); out.children = axChildren(el); out.frame = axFrame(el)
+        out.help = axString(el, kAXHelpAttribute)
         return out
     }
     // A failed attribute comes back as an AXValue of type kAXValueAXErrorType.
@@ -314,6 +446,7 @@ func readAttrs(_ el: AXUIElement) -> Attrs {
     out.ident = get(8) as? String; out.children = (get(9) as? [AXUIElement]) ?? []
     out.frame = frameFrom(get(10), get(11))
     out.selection = secure ? nil : get(12) as? String
+    out.help = get(13) as? String
     return out
 }
 
@@ -322,9 +455,9 @@ func elementNode(_ el: AXUIElement, key parentKey: String, map: AXMap, depth: In
     if count >= limit { return nil }
     count += 1
     let a = pre ?? readAttrs(el)
-    let key = "\(parentKey)/\(a.role)#\(a.ident ?? "")"
-    let id = map.id(for: key)
-    map.store(id, el)
+    // out of time (an app that answers slowly): this element is shown, what is under it is not
+    let late = pastDeadline()
+    let id = map.id(for: el, key: "\(parentKey)/\(a.role)#\(a.ident ?? "")", look: lookOf(a))
     var node: [String: Any] = ["id": id, "role": a.role]
     let secure = isSecure(role: a.role, subrole: a.subrole) || wasSecureField(el)
     if [a.title, a.desc, a.placeholder].compactMap({ $0 }).contains(where: { redacted($0) != $0 }) { capturesRestricted = true }
@@ -347,6 +480,10 @@ func elementNode(_ el: AXUIElement, key parentKey: String, map: AXMap, depth: In
         let sel = redacted(raw)
         node["selection"] = sel.count > 200 ? String(sel.prefix(200)) + "…" : sel
     }
+    // a tooltip that says more than the element's own name (an icon button's only words)
+    if let h = a.help.map({ plain(redacted($0)) }), !h.isEmpty, ![a.title, a.desc].contains(where: { $0.map(plain) == h }) {
+        node["help"] = h.count > 200 ? String(h.prefix(200)) + "…" : h
+    }
     if a.enabled == false { node["enabled"] = false }
     if a.focused == true { node["focused"] = true }
     let actions = axActions(el).filter { $0 != kAXShowMenuAction }
@@ -355,15 +492,16 @@ func elementNode(_ el: AXUIElement, key parentKey: String, map: AXMap, depth: In
     // Children are clipped to the nearest scroll area / list that contains them.
     var childClip = clip
     if kClipRoles.contains(a.role), let f = a.frame, f.width > 0, f.height > 0 { childClip = clip.intersection(f) }
-    if depth < maxDepth && !secure {
+    if depth < maxDepth && !secure && !late {
         var kids: [[String: Any]] = []
         let (pick, hidden) = visibleChildren(el, role: a.role, children: a.children)
         var offscreen = hidden
         for (i, child) in pick {
-            if count >= limit { node["truncated"] = true; break }
+            if count >= limit || pastDeadline() { node["truncated"] = true; break }
             let ca = readAttrs(child)
             if let f = ca.frame, f.width > 0, f.height > 0, !f.intersects(childClip) { offscreen += 1; continue }
-            if let c = elementNode(child, key: "\(key)[\(i)]", map: map, depth: depth + 1, maxDepth: maxDepth,
+            // a child's key starts from its parent's id, so it moves with its parent, not its index
+            if let c = elementNode(child, key: "\(id)[\(i)]", map: map, depth: depth + 1, maxDepth: maxDepth,
                                    clip: childClip, count: &count, limit: limit, pre: ca) {
                 kids.append(c)
             }
@@ -414,11 +552,22 @@ func askForWebAccessibility(_ pid: pid_t) {
     usleep(200_000) // the first build of the tree
 }
 
+/// How long one read of a window may take before what is left is cut off (marked truncated).
+let readBudgetMs = 6000.0
+
 func observeTree(pid: pid_t, map: AXMap) -> [String: Any]? {
+    let outer = axDeadline
+    axDeadline = nowMs() + readBudgetMs
+    defer {
+        axDeadline = outer
+        // 0: the element uses the global timeout again
+        for el in shortened { AXUIElementSetMessagingTimeout(el, 0) }
+        shortened.removeAll()
+    }
     askForWebAccessibility(pid)
     guard let window = keyWindowElement(forPid: pid) else { return nil }
     func build() -> [String: Any]? {
-        map.clear()
+        map.begin()
         var count = 0
         let a = readAttrs(window)
         let clip = a.frame ?? CGRect(x: -1e6, y: -1e6, width: 2e6, height: 2e6)
@@ -428,10 +577,12 @@ func observeTree(pid: pid_t, map: AXMap) -> [String: Any]? {
         return tree
     }
     var tree = build()
+    // the app answered with all-new objects that look like the last ones: read again matching by place
+    if map.learnPlaceMatching() { tree = build() }
     // A web view (WebKit, Electron) fills in its page only after the first request reaches its
     // content process: a large container with nothing in it is asked again, a few times at most.
     // (a pane that stays empty, like a canvas, costs this wait only for the first few reads)
-    while emptyPaneWaits[pid, default: 0] < 8, tree.map({ hasEmptyPane($0, map) }) == true {
+    while emptyPaneWaits[pid, default: 0] < 8, !callerGone(), !pastDeadline(), tree.map({ hasEmptyPane($0, map) }) == true {
         emptyPaneWaits[pid, default: 0] += 1
         // still empty after a wait: WebKit builds a page's tree once an assistive app says it is
         // there, which is what this attribute (set by screen readers) does
@@ -545,6 +696,150 @@ func pressModifiersFlags(_ mods: [String]) -> CGEventFlags {
     return flags
 }
 
+/// A modifier's own name, whatever it was called (⌘, command, option, …).
+func modifierName(_ m: String) -> String? {
+    switch m.lowercased().trimmingCharacters(in: .whitespaces) {
+    case "cmd", "command", "meta", "super", "⌘": return "cmd"
+    case "ctrl", "control", "⌃": return "ctrl"
+    case "alt", "option", "opt", "⌥": return "alt"
+    case "shift", "⇧": return "shift"
+    default: return nil
+    }
+}
+
+/// Other names for keys (web and X11 spellings).
+let keyAliases: [String: String] = [
+    "pgup": "pageup", "pgdn": "pagedown", "page_up": "pageup", "page_down": "pagedown", "prior": "pageup", "next": "pagedown",
+    "del": "forwarddelete", "back_space": "backspace", "kp_enter": "enter", "spacebar": "space", " ": "space",
+    "arrow_left": "left", "arrow_right": "right", "arrow_up": "up", "arrow_down": "down", "return_key": "return",
+]
+
+/// Which key types `ch` on the user's current ASCII-capable layout, and whether it needs Shift or
+/// Option there (a "z" is not on the same key on a German layout, a "+" needs Shift on a US one).
+/// Built once per layout from the layout's own key table.
+var layoutKeys: (id: String, map: [String: (CGKeyCode, shift: Bool, option: Bool)])?
+func layoutKey(_ ch: String) -> (CGKeyCode, shift: Bool, option: Bool)? {
+    // the input source calls belong on the main thread
+    let build = { () -> (String, [String: (CGKeyCode, shift: Bool, option: Bool)])? in
+        guard let src = TISCopyCurrentASCIICapableKeyboardLayoutInputSource()?.takeRetainedValue(),
+              let raw = TISGetInputSourceProperty(src, kTISPropertyUnicodeKeyLayoutData) else { return nil }
+        let id = TISGetInputSourceProperty(src, kTISPropertyInputSourceID).map { Unmanaged<CFString>.fromOpaque($0).takeUnretainedValue() as String } ?? "?"
+        if let cached = layoutKeys, cached.id == id { return (id, cached.map) }
+        let data = Unmanaged<CFData>.fromOpaque(raw).takeUnretainedValue()
+        guard let bytes = CFDataGetBytePtr(data) else { return nil }
+        var map: [String: (CGKeyCode, shift: Bool, option: Bool)] = [:]
+        bytes.withMemoryRebound(to: UCKeyboardLayout.self, capacity: 1) { layout in
+            // plain first, then Shift, Option, both: the first key that types a character wins
+            for (state, shift, option) in [(UInt32(0), false, false), (UInt32(shiftKey >> 8), true, false),
+                                           (UInt32(optionKey >> 8), false, true), (UInt32((shiftKey | optionKey) >> 8), true, true)] {
+                for code in 0..<128 {
+                    var dead: UInt32 = 0, length = 0
+                    var chars = [UniChar](repeating: 0, count: 4)
+                    guard UCKeyTranslate(layout, UInt16(code), UInt16(kUCKeyActionDisplay), state, UInt32(LMGetKbdType()),
+                                         OptionBits(kUCKeyTranslateNoDeadKeysBit), &dead, 4, &length, &chars) == noErr, length > 0 else { continue }
+                    let s = String(utf16CodeUnits: chars, count: length)
+                    if map[s] == nil, s.unicodeScalars.allSatisfy({ $0.value >= 0x20 && $0.value != 0x7f }) {
+                        map[s] = (CGKeyCode(code), shift, option)
+                    }
+                }
+            }
+        }
+        return (id, map)
+    }
+    let got = Thread.isMainThread ? build() : DispatchQueue.main.sync(execute: build)
+    guard let (id, map) = got else { return nil }
+    layoutKeys = (id, map)
+    return map[ch]
+}
+
+/// A key by name or character: its key code and the modifiers the layout needs for it.
+func resolveKey(_ key: String) -> (CGKeyCode, extra: [String])? {
+    var name = key.trimmingCharacters(in: .whitespaces).isEmpty && !key.isEmpty ? " " : key.trimmingCharacters(in: .whitespaces)
+    name = keyAliases[name.lowercased()] ?? name
+    // named keys (return, tab, arrows, F-keys) sit at the same place on every layout
+    if name.count > 1, let code = keyCodes[name.lowercased()] { return (code, []) }
+    guard name.count == 1 else { return nil }
+    let ch = name.first!.isLetter ? name.lowercased() : name
+    if let (code, shift, option) = layoutKey(ch) { return (code, (shift ? ["shift"] : []) + (option ? ["alt"] : [])) }
+    return keyCodes[ch].map { ($0, []) }
+}
+
+/// System shortcuts: they switch apps, open Spotlight, take screenshots, log out. Never sent.
+func systemChord(_ key: String, _ mods: Set<String>) -> Bool {
+    let k = key.lowercased()
+    let cmd = mods.contains("cmd"), ctrl = mods.contains("ctrl"), alt = mods.contains("alt"), shift = mods.contains("shift")
+    if cmd && ["tab", "space", "`"].contains(k) { return true }                    // app switcher, Spotlight, window cycling
+    if ctrl && ["space", "left", "right", "up", "down"].contains(k) { return true } // input source, Spaces, Mission Control
+    if cmd && alt && ["d", "escape", "esc", "space"].contains(k) { return true }   // Dock, Force Quit, Finder search
+    if cmd && ctrl && ["q", "space", "f"].contains(k) { return true }              // lock screen, emoji, full screen of the system
+    if cmd && shift && ["q", "3", "4", "5", "6"].contains(k) { return true }       // log out, screenshots
+    if cmd && alt && k == "h" { return true }                                      // hides every other app: the user's
+    return false
+}
+
+/// Shortcuts the app's menus answer to, so a ⌘ chord runs as its menu item: a background app often
+/// ignores a posted ⌘S but presses its own Save item. Kept a short while per app.
+struct MenuShortcut { let char: String; let virtualKey: Int?; let mods: Int; let item: AXUIElement; let title: String }
+var shortcutIndex: (pid: pid_t, at: Double, items: [MenuShortcut])?
+func menuShortcuts(_ pid: pid_t) -> [MenuShortcut] {
+    if let c = shortcutIndex, c.pid == pid, nowMs() - c.at < 20_000 { return c.items }
+    var bar: CFTypeRef?
+    guard AXUIElementCopyAttributeValue(AXUIElementCreateApplication(pid), kAXMenuBarAttribute as CFString, &bar) == .success,
+          let b = bar, CFGetTypeID(b) == AXUIElementGetTypeID() else { return [] }
+    var out: [MenuShortcut] = []
+    func walk(_ menu: AXUIElement, depth: Int) {
+        for item in axChildren(menu) where out.count < 600 {
+            guard let v = axMany(item, [kAXTitleAttribute, kAXChildrenAttribute, kAXMenuItemCmdCharAttribute, kAXMenuItemCmdModifiersAttribute, kAXMenuItemCmdVirtualKeyAttribute]) else { continue }
+            let title = v[0].value as? String ?? ""
+            if let sub = (v[1].value as? [AXUIElement])?.first(where: { axString($0, kAXRoleAttribute) == kAXMenuRole }), depth < 3 {
+                walk(sub, depth: depth + 1)
+                continue
+            }
+            let char = (v[2].value as? String ?? "").lowercased()
+            let vkey = (v[4].value as? NSNumber)?.intValue
+            guard !char.isEmpty || vkey != nil, !title.isEmpty else { continue }
+            out.append(MenuShortcut(char: char, virtualKey: vkey, mods: (v[3].value as? NSNumber)?.intValue ?? 0, item: item, title: title))
+        }
+    }
+    // the Apple menu's shortcuts are the system's (Force Quit, Lock Screen): left out
+    for top in axChildren(b as! AXUIElement).dropFirst() {
+        if let menu = axChildren(top).first(where: { axString($0, kAXRoleAttribute) == kAXMenuRole }) { walk(menu, depth: 1) }
+    }
+    shortcutIndex = (pid, nowMs(), out)
+    return out
+}
+
+/// The menu item a ⌘ chord stands for. Not for the editing chords (cut, copy, paste, select all,
+/// undo, redo): those act on the focused text, and go as keys.
+func shortcutItem(_ pid: pid_t, key: String, code: CGKeyCode, mods: Set<String>) -> MenuShortcut? {
+    guard mods.contains("cmd") else { return nil }
+    let k = key.count == 1 ? key.lowercased() : ""
+    if ["x", "c", "v", "a", "z"].contains(k) && !mods.contains("alt") && !mods.contains("ctrl") { return nil }
+    // AXMenuItemCmdModifiers: 1 shift, 2 option, 4 control, 8 no command
+    let want = (mods.contains("shift") ? 1 : 0) | (mods.contains("alt") ? 2 : 0) | (mods.contains("ctrl") ? 4 : 0)
+    return menuShortcuts(pid).first { s in
+        s.mods & 8 == 0 && s.mods & 7 == want && (!k.isEmpty ? s.char == k : s.virtualKey == Int(code))
+    }
+}
+
+/// A menu command acts on the app's key window (else its main one). With the window the caller was
+/// looking at (its id), refuse when the command would land on another: ⌘W must close the window
+/// the caller means. No key or main window: the command is the app's own (New, Quit).
+func checkMenuAim(_ pid: pid_t, _ action: [String: Any], map: AXMap) throws {
+    guard let wid = action["window"] as? String, let aimed = map.known(wid), axAlive(aimed) else { return }
+    let app = AXUIElementCreateApplication(pid)
+    var target: AXUIElement?
+    for attr in [kAXFocusedWindowAttribute, kAXMainWindowAttribute] where target == nil {
+        var v: CFTypeRef?
+        if AXUIElementCopyAttributeValue(app, attr as CFString, &v) == .success, let w = v, CFGetTypeID(w) == AXUIElementGetTypeID() { target = (w as! AXUIElement) }
+    }
+    guard let t = target, !CFEqual(t, aimed) else { return }
+    // a sheet on the window the caller looks at is still that window's
+    if axChildren(t).contains(where: { CFEqual($0, aimed) }) || axParent(aimed).map({ CFEqual($0, t) }) == true { return }
+    let now = axString(t, kAXTitleAttribute).map { "“\(redacted($0))”" } ?? "another window"
+    throw ActError.message("MENU_AIM", "a menu command here acts on the app's front window, \(now), not the window you were looking at; observe (it shows that window) and decide there")
+}
+
 let keyCodes: [String: CGKeyCode] = [
     "return": 36, "tab": 48, "space": 49, "delete": 51, "escape": 53,
     "left": 123, "right": 124, "down": 125, "up": 126,
@@ -567,12 +862,28 @@ func postKey(pid: pid_t, keyCode: CGKeyCode, flags: CGEventFlags) {
     if keyCode == 36, flags.isEmpty, let app = bgApp(pid), app.kind == .chromium, cdpEnter(app) { return }
     ensureDrawn(pid)
     let src = CGEventSource(stateID: .privateState)
+    // the modifiers are pressed as keys around the key, as a hand does: apps that track modifier
+    // keys (rather than the flags on the key) see the chord
+    let modifierKeys: [(CGEventFlags, CGKeyCode)] = [(.maskCommand, 55), (.maskControl, 59), (.maskAlternate, 58), (.maskShift, 56)]
+    var held: CGEventFlags = []
+    for (flag, code) in modifierKeys where flags.contains(flag) {
+        held.insert(flag)
+        let e = CGEvent(keyboardEventSource: src, virtualKey: code, keyDown: true)
+        e?.type = .flagsChanged; e?.flags = held
+        e?.postToPid(pid)
+    }
     let down = CGEvent(keyboardEventSource: src, virtualKey: keyCode, keyDown: true)
     down?.flags = flags
     let up = CGEvent(keyboardEventSource: src, virtualKey: keyCode, keyDown: false)
     up?.flags = flags
     down?.postToPid(pid)
     up?.postToPid(pid)
+    for (flag, code) in modifierKeys.reversed() where flags.contains(flag) {
+        held.remove(flag)
+        let e = CGEvent(keyboardEventSource: src, virtualKey: code, keyDown: false)
+        e?.type = .flagsChanged; e?.flags = held
+        e?.postToPid(pid)
+    }
 }
 
 func typeText(pid: pid_t, text: String) {
@@ -991,6 +1302,199 @@ func resolvePoint(_ spec: [String: Any], pid: pid_t, map: AXMap) throws -> (CGPo
             EventWindow(id: look.windowID, frame: look.frame))
 }
 
+// ───────────────────────── text that lands, checked ─────────────────────────
+// Typing is judged by what the field holds afterwards, not by the keys having gone out.
+
+/// LibreOffice crashes on accessibility text writes: it only ever gets keys.
+func takesNoAXText(_ pid: pid_t) -> Bool {
+    (NSRunningApplication(processIdentifier: pid)?.bundleIdentifier ?? "").lowercased().hasPrefix("org.libreoffice")
+}
+
+func axRange(_ el: AXUIElement, _ attr: String = kAXSelectedTextRangeAttribute) -> CFRange? {
+    var v: CFTypeRef?
+    guard AXUIElementCopyAttributeValue(el, attr as CFString, &v) == .success, let r = v, CFGetTypeID(r) == AXValueGetTypeID() else { return nil }
+    var range = CFRange(location: 0, length: 0)
+    return AXValueGetValue(r as! AXValue, .cfRange, &range) ? range : nil
+}
+
+/// A field's text, caret and length, to tell afterwards what typing did.
+struct FieldState: Equatable {
+    var value: String?, caret: CFRange?, count: Int?
+    static func == (a: FieldState, b: FieldState) -> Bool {
+        a.value == b.value && a.caret?.location == b.caret?.location && a.caret?.length == b.caret?.length && a.count == b.count
+    }
+}
+func fieldState(_ el: AXUIElement) -> FieldState {
+    let v = axMany(el, [kAXValueAttribute, kAXNumberOfCharactersAttribute])
+    let value = v?[0].value as? String ?? axString(el, kAXValueAttribute)
+    let count = (v?[1].value as? NSNumber)?.intValue
+    return FieldState(value: value, caret: axRange(el), count: count)
+}
+
+/// `value` with its UTF-16 `range` replaced by `text`: what the field holds once the text replaces the selection.
+func replacing(_ value: String, _ range: CFRange, with text: String) -> String? {
+    let u = Array(value.utf16)
+    guard range.location >= 0, range.length >= 0, range.location + range.length <= u.count else { return nil }
+    return String(decoding: u[..<range.location] + Array(text.utf16) + u[(range.location + range.length)...], as: UTF16.self)
+}
+
+/// What typing `text` did to a field, judged from before and after:
+/// complete — the field holds exactly what the text over the selection makes (or the caret moved on by the
+/// text's length, or the length adds up); changed — it changed, but not into that; unchanged.
+func typedOutcome(_ text: String, before: FieldState, after: FieldState) -> String {
+    let n = text.utf16.count
+    if let v0 = before.value, let r0 = before.caret, let want = replacing(v0, r0, with: text), after.value == want { return "complete" }
+    if after == before { return "unchanged" }
+    if let r0 = before.caret, let r1 = after.caret, r1.length == 0, r1.location == r0.location + n,
+       let v1 = after.value, v1.contains(text) { return "complete" }
+    if let r0 = before.caret, let c0 = before.count, let c1 = after.count, c1 == c0 - r0.length + n,
+       let v1 = after.value, v1.contains(text) { return "complete" }
+    return "changed"
+}
+
+/// Waits (polling, up to `ms`) for the field to show the outcome of typing; web fields report a frame or more late.
+func awaitTyped(_ el: AXUIElement, _ text: String, before: FieldState, ms: Double = 525) -> (String, FieldState) {
+    let t0 = nowMs()
+    var after = fieldState(el), outcome = typedOutcome(text, before: before, after: after)
+    while outcome != "complete", nowMs() - t0 < ms, !callerGone() {
+        usleep(35_000)
+        after = fieldState(el); outcome = typedOutcome(text, before: before, after: after)
+    }
+    return (outcome, after)
+}
+
+/// Insert `text` at the field's caret (over its selection) through AXSelectedText: no keys, so no
+/// focus has to be won and no input method composes it. Nil: this field takes no such insert, or it
+/// did not land (the caller types instead).
+func insertAtCaret(_ el: AXUIElement, _ text: String) -> [String: Any]? {
+    let role = axString(el, kAXRoleAttribute) ?? ""
+    // a line break in a one-line field is a key (Return submits); a tab moves on: both go as keys
+    guard !text.contains("\t"), !text.contains("\n") || role == kAXTextAreaRole, axSettable(el, kAXSelectedTextAttribute) else { return nil }
+    let before = fieldState(el)
+    // nothing to judge it by: keys instead (their arrival can't be judged either, but they go where the caret is)
+    guard before.value != nil, before.caret != nil else { return nil }
+    // that very text is already there, selected: writing it again changes nothing, and that is done
+    if let v0 = before.value, let r0 = before.caret, replacing(v0, r0, with: text) == v0 { return ["via": "ax-insert", "typed": "complete"] }
+    guard AXUIElementSetAttributeValue(el, kAXSelectedTextAttribute as CFString, text as CFTypeRef) == .success else { return nil }
+    var (outcome, _) = awaitTyped(el, text, before: before)
+    // the app said yes but shows nothing yet: give a slow (web) field a little longer before typing it again
+    if outcome == "unchanged" { (outcome, _) = awaitTyped(el, text, before: before, ms: 500) }
+    if outcome == "unchanged" { return nil }
+    return ["via": "ax-insert", "typed": outcome]
+}
+
+/// Type `text` as key events to the app: Unicode text for the words, the real Return and Tab keys for
+/// line breaks and tabs (an app may ignore them as text). With a field, focus is checked before each
+/// piece, and a field that loses it stops the typing, saying how much went in.
+func typeKeys(pid: pid_t, _ text: String, field: AXUIElement?) throws -> [String: Any] {
+    let before = field.map(fieldState)
+    var sent = 0, keys: [String] = []
+    var piece = ""
+    func flush() throws {
+        guard !piece.isEmpty else { return }
+        for chunk in piece.unicodeScalars.chunked(into: 20) {
+            if let f = field, !focusIsOn(f, pid: pid) {
+                throw ActError.message("TYPE_INTERRUPTED", "the field lost the keyboard after \(sent) of \(text.unicodeScalars.count) characters; the rest was not typed. Observe, then type the rest")
+            }
+            typeText(pid: pid, text: String(String.UnicodeScalarView(chunk)))
+            sent += chunk.count
+        }
+        piece = ""
+    }
+    for ch in text.unicodeScalars {
+        if ch == "\n" || ch == "\r" || ch == "\t" {
+            try flush()
+            if let f = field, !focusIsOn(f, pid: pid) {
+                throw ActError.message("TYPE_INTERRUPTED", "the field lost the keyboard after \(sent) of \(text.unicodeScalars.count) characters; the rest was not typed. Observe, then type the rest")
+            }
+            let tab = ch == "\t"
+            postKey(pid: pid, keyCode: tab ? 48 : 36, flags: [])
+            keys.append(tab ? "tab" : "return")
+            sent += 1
+            usleep(30_000)
+        } else {
+            piece.unicodeScalars.append(ch)
+        }
+    }
+    try flush()
+    var out: [String: Any] = ["via": "keys"]
+    if !keys.isEmpty { out["keys"] = keys }
+    // a Return or Tab moves on (or sends): what the field holds then says nothing about the text
+    if let f = field, let b = before, keys.isEmpty, b.value != nil { out["typed"] = awaitTyped(f, text, before: b).0 }
+    return out
+}
+
+// ───────────────────────── paste through the clipboard ─────────────────────────
+// For a field that takes neither the text inserted nor typed (a self-drawn input, an input method
+// in the way), the text can be pasted: the user's clipboard is saved whole first, the text written
+// only if they have not copied anything since, and their clipboard put back afterwards, unless they
+// copied something newer meanwhile (then theirs stays).
+
+/// Every item of the pasteboard with the data of each of its types (promised data is fetched now,
+/// while its owner is there). Nil if the pasteboard changed while it was read.
+func savePasteboard(_ pb: NSPasteboard) -> (items: [[(NSPasteboard.PasteboardType, Data)]], count: Int)? {
+    let count = pb.changeCount
+    let items = (pb.pasteboardItems ?? []).map { item in item.types.compactMap { t in item.data(forType: t).map { (t, $0) } } }
+    return pb.changeCount == count ? (items, count) : nil
+}
+
+/// Put saved items back, only if nothing was copied since `expected` (the count after our write).
+func restorePasteboard(_ pb: NSPasteboard, _ items: [[(NSPasteboard.PasteboardType, Data)]], expected: Int) -> Bool {
+    guard pb.changeCount == expected else { return false }
+    pb.clearContents()
+    let objects = items.map { types -> NSPasteboardItem in
+        let item = NSPasteboardItem()
+        for (t, d) in types { item.setData(d, forType: t) }
+        return item
+    }
+    return objects.isEmpty || pb.writeObjects(objects)
+}
+
+/// Write `text` to the pasteboard, run `paste` (which pastes it and says what the field did), then
+/// put the user's clipboard back. Refused when the clipboard changes under it before the paste.
+func throughClipboard(_ text: String, pasteboard pb: NSPasteboard, paste: () throws -> String) throws -> (typed: String, restored: Bool) {
+    guard let saved = savePasteboard(pb) else { throw ActError.message("CLIPBOARD_BUSY", "the clipboard changed while it was saved; nothing was pasted") }
+    guard pb.changeCount == saved.count else { throw ActError.message("CLIPBOARD_BUSY", "the user copied something just now; nothing was pasted") }
+    pb.clearContents()
+    let claimed = pb.changeCount
+    guard pb.setString(text, forType: .string), pb.changeCount == claimed else {
+        // something else wrote between: theirs stays, nothing is pasted
+        throw ActError.message("CLIPBOARD_BUSY", "the clipboard was taken while the text was written; nothing was pasted")
+    }
+    let written = pb.changeCount
+    var typed = "unchanged"
+    do { typed = try paste() } catch {
+        _ = restorePasteboard(pb, saved.items, expected: written)
+        throw error
+    }
+    return (typed, restorePasteboard(pb, saved.items, expected: written))
+}
+
+/// Paste `text` into `field` (which has the keyboard): through its app's Paste menu item when it has
+/// one (a background app may ignore a posted ⌘V), else ⌘V, then judged by what the field holds.
+func pasteText(pid: pid_t, _ text: String, into field: AXUIElement) throws -> [String: Any] {
+    let before = fieldState(field)
+    let (typed, restored) = try throughClipboard(text, pasteboard: .general) {
+        let pastedByMenu = menuShortcuts(pid).first(where: { $0.char == "v" && $0.mods & 15 == 0 })
+            .map { AXUIElementPerformAction($0.item, kAXPressAction as CFString) == .success } ?? false
+        if !pastedByMenu, let (code, _) = resolveKey("v") { postKey(pid: pid, keyCode: code, flags: .maskCommand) }
+        // the app reads the clipboard when it handles the paste: it is put back only after that shows
+        var (outcome, _) = awaitTyped(field, text, before: before, ms: 800)
+        if outcome == "unchanged", before.value == nil { usleep(300_000); outcome = "unverified" }
+        return outcome
+    }
+    return ["via": "paste", "typed": typed, "clipboardRestored": restored]
+}
+
+/// What a value write did, read back: the field may format it ("1000" → "1,000") or report late.
+func valueMatches(_ now: String?, _ want: String) -> Bool {
+    guard let now = now else { return false }
+    if plain(now) == plain(want) { return true }
+    let digits = { (s: String) in s.filter { "0123456789.-".contains($0) } }
+    let a = digits(now), b = digits(want)
+    return !b.isEmpty && b.count * 2 >= want.count && Double(a) != nil && Double(a) == Double(b)
+}
+
 func performAction(pid: pid_t, action: [String: Any], map: AXMap, approved: Bool = false) throws -> [String: Any] {
     guard let kind = action["kind"] as? String else { throw ActError.message("BAD_ACTION", "missing kind") }
     guard pid != hostAppPID else { throw ActError.message("HOST_APP_REFUSED", "the app that owns the confirmation cannot be controlled") }
@@ -998,6 +1502,9 @@ func performAction(pid: pid_t, action: [String: Any], map: AXMap, approved: Bool
     if window == nil && (selectedTarget != nil || kind != "menu" || !appWindows(pid).isEmpty) {
         throw ActError.message("NO_WINDOW", "target has no accessible window")
     }
+    // the ref still names what the caller saw there (a list that moved under it does not retarget it)
+    try checkExpected(action, map: map)
+    for end in ["from", "to"] { if let spec = action[end] as? [String: Any] { try checkExpected(spec, map: map) } }
     let sensitivity = window.map { windowSensitivity(pid: pid, window: $0) } ?? .ordinary
     guard sensitivity != .unknown else { throw ActError.message("SECURITY_UNVERIFIED", "the complete window could not be inspected; nothing was sent") }
     let secure = selectedTarget != nil || kind == "fill-secret" || securityProcess(pid) || sensitivity == .secure
@@ -1107,20 +1614,37 @@ func performAction(pid: pid_t, action: [String: Any], map: AXMap, approved: Bool
             guard [kAXPopUpButtonRole, kAXMenuButtonRole, kAXComboBoxRole].contains(role) else {
                 throw ActError.message("NOT_SETTABLE", "value is not settable")
             }
+            // chosen without opening the menu where that can be done (it already shows it, its items
+            // were seen before, a web select takes the title typed): no menu takes the keyboard
+            if let (via, picked) = try chooseWithoutMenu(el, value, pid: pid) {
+                if let (p, w) = try? resolvePoint(["ref": action["ref"] ?? ""], pid: pid, map: map) { VirtualCursor.shared.show(at: p, window: w, click: true) }
+                return ["via": via, "picked": picked]
+            }
             try refuseMenuInBackground(pid)
             let picked = try pickFromMenu(el, value)
             if let (p, w) = try? resolvePoint(["ref": action["ref"] ?? ""], pid: pid, map: map) { VirtualCursor.shared.show(at: p, window: w, click: true) }
             return ["via": "menu", "picked": picked]
         }
-        if AXUIElementSetAttributeValue(el, kAXValueAttribute as CFString, value as CFTypeRef) != .success {
-            throw ActError.message("AX_SET_FAILED", "could not set value")
+        let set = AXUIElementSetAttributeValue(el, kAXValueAttribute as CFString, value as CFTypeRef)
+        // judged by the value read back: a web field reports late, and some refuse a write they took
+        let t0 = nowMs()
+        var now = axString(el, kAXValueAttribute)
+        while !valueMatches(now, value), nowMs() - t0 < (set == .success ? 600 : 2000), !callerGone() {
+            usleep(50_000)
+            now = axString(el, kAXValueAttribute)
         }
+        let matched = valueMatches(now, value)
+        if set != .success && !matched { throw ActError.message("AX_SET_FAILED", "could not set value") }
         if let (p, w) = try? resolvePoint(["ref": action["ref"] ?? ""], pid: pid, map: map) { VirtualCursor.shared.show(at: p, window: w, click: false) }
+        var out: [String: Any] = ["via": "ax", "verified": matched]
+        if !matched, let n = now { out["valueNow"] = n.count > 200 ? String(n.prefix(200)) + "…" : n }
+        return out
     case "focus": // make a field key without activating the app
         let el = try elementFor()
         _ = AXUIElementSetAttributeValue(el, kAXFocusedAttribute as CFString, kCFBooleanTrue)
     case "menu":
         guard let path = action["path"] as? [String], !path.isEmpty else { throw ActError.message("BAD_ACTION", "menu needs a path") }
+        try checkMenuAim(pid, action, map: map)
         return try pressMenuPath(pid: pid, path: path)
     case "type":
         guard let text = action["text"] as? String else { throw ActError.message("BAD_ACTION", "missing text") }
@@ -1140,11 +1664,33 @@ func performAction(pid: pid_t, action: [String: Any], map: AXMap, approved: Bool
             guard cdpInsertText(bg, text) else { throw ActError.message("TYPE_FAILED", "could not insert text into the page") }
             return ["via": "cdp"]
         }
+        let axText = !takesNoAXText(pid)
+        // pasted, when asked: into the field that has the keyboard only, never a password field
+        if action["paste"] as? Bool == true {
+            var field = focusedElement(pid: pid)
+            if action["ref"] != nil {
+                let el = try elementFor()
+                if elementIsSecure(el) { throw ActError.message("SECURE_FIELD", "password fields are left to the user") }
+                _ = AXUIElementSetAttributeValue(el, kAXFocusedAttribute as CFString, kCFBooleanTrue)
+                field = focusIsOn(el, pid: pid) || axBool(el, kAXFocusedAttribute) == true ? el : nil
+            }
+            guard let f = field else { throw ActError.message("FOCUS_UNVERIFIED", "paste needs the field to have the keyboard, and it does not; nothing was pasted") }
+            if elementIsSecure(f) || wasSecureField(f, pid: pid) { throw ActError.message("SECURE_FIELD", "nothing is pasted into password fields") }
+            if userActive(in: pid) { throw ActError.message("USER_ACTIVE", "the user is working in this app; nothing was sent") }
+            return try pasteText(pid: pid, text, into: f)
+        }
         if let _ = action["ref"] {
             let el = try elementFor()
             if elementIsSecure(el) { throw ActError.message("SECURE_FIELD", "password fields are left to the user") }
             _ = AXUIElementSetAttributeValue(el, kAXFocusedAttribute as CFString, kCFBooleanTrue)
             let spot = try? resolvePoint(["ref": action["ref"] ?? ""], pid: pid, map: map)
+            // inserted at the caret, with no keys: where the field has the keyboard, or keeps its caret
+            // without it (a text view), or is empty (then there is only one place for the text)
+            if axText, focusIsOn(el, pid: pid) || axString(el, kAXRoleAttribute) == kAXTextAreaRole || (axString(el, kAXValueAttribute) ?? "").isEmpty,
+               let done = insertAtCaret(el, text) {
+                if let (p, w) = spot { VirtualCursor.shared.show(at: p, window: w, click: false) }
+                return done
+            }
             // In the background a pointer click lifts most apps' windows over the user's: a field
             // that takes its value directly gets it that way (below) without any click.
             let background = NSWorkspace.shared.frontmostApplication?.processIdentifier != pid
@@ -1159,31 +1705,54 @@ func performAction(pid: pid_t, action: [String: Any], map: AXMap, approved: Bool
             if let (p, w) = spot { VirtualCursor.shared.show(at: p, window: w, click: false) }
             // Keys go to whatever has focus; only send them if focus really landed on the target.
             if !focusIsOn(el, pid: pid) {
-                if axSettable(el, kAXValueAttribute) {
+                if axText, axSettable(el, kAXValueAttribute) {
+                    // added at the end, unless the field changed under it meanwhile
                     let current = axString(el, kAXValueAttribute) ?? ""
                     if AXUIElementSetAttributeValue(el, kAXValueAttribute as CFString, (current + text) as CFTypeRef) == .success {
-                        return ["via": "value"]
+                        let t0 = nowMs()
+                        var now = axString(el, kAXValueAttribute)
+                        while now != current + text, nowMs() - t0 < 600, !callerGone() { usleep(50_000); now = axString(el, kAXValueAttribute) }
+                        return ["via": "value", "typed": now == current + text ? "complete" : now == current ? "unchanged" : "changed"]
                     }
                 }
                 throw ActError.message("FOCUS_UNVERIFIED", "keyboard focus is not on the target; nothing was typed")
             }
+            if axText, let done = insertAtCaret(el, text) { return done }
+            return try typeKeys(pid: pid, text, field: el)
         } else {
             // Some apps (LibreOffice, GTK apps) report no AX focus although they take keys, as
             // press shows: type into wherever the app's own caret is, as press would
             if let f = focusedElement(pid: pid) {
                 if elementIsSecure(f) { throw ActError.message("SECURE_FIELD", "password fields are left to the user") }
+                if axText, let done = insertAtCaret(f, text) { return done }
+                return try typeKeys(pid: pid, text, field: f)
             } else {
-                typeText(pid: pid, text: text)
-                return ["via": "keys", "focusUnknown": true]
+                var out = try typeKeys(pid: pid, text, field: nil)
+                out["focusUnknown"] = true
+                return out
             }
         }
-        typeText(pid: pid, text: text)
     case "press":
-        guard let key = action["key"] as? String, let code = keyCodes[key.lowercased()] else {
-            throw ActError.message("BAD_KEY", "unknown key")
+        guard let key = action["key"] as? String, let (code, extra) = resolveKey(key) else {
+            throw ActError.message("BAD_KEY", "unknown key: a letter, digit or symbol, or return, tab, space, delete, forwarddelete, escape, home, end, pageup, pagedown, an arrow or f1–f12")
         }
-        let mods = (action["modifiers"] as? [String]) ?? []
-        postKey(pid: pid, keyCode: code, flags: pressModifiersFlags(mods))
+        let given = (action["modifiers"] as? [String]) ?? []
+        let named = given.compactMap(modifierName)
+        guard named.count == given.count else { throw ActError.message("BAD_KEY", "modifiers are cmd, ctrl, alt and shift") }
+        let mods = Set(named + extra)
+        if systemChord(keyAliases[key.lowercased()] ?? key, mods) {
+            throw ActError.message("SYSTEM_SHORTCUT", "that is a system shortcut (switching apps, Spotlight, Spaces, screenshots, log out): it is not sent")
+        }
+        // a ⌘ chord runs as the menu item it stands for, on the window the caller is looking at
+        if let shortcut = shortcutItem(pid, key: keyAliases[key.lowercased()] ?? key, code: code, mods: mods) {
+            try checkMenuAim(pid, action, map: map)
+            if AXUIElementPerformAction(shortcut.item, kAXPressAction as CFString) == .success {
+                return ["via": "menu-shortcut", "menuItem": redacted(shortcut.title)]
+            }
+            shortcutIndex = nil // the menus changed: read them again next time
+        }
+        postKey(pid: pid, keyCode: code, flags: pressModifiersFlags(Array(mods)))
+        if mods.isEmpty, code == 36 { return ["keys": ["return"]] }
     case "click-at":
         try refusePointerIfItRaises(pid)
         if (action["button"] as? String) == "right" { try refuseMenuInBackground(pid) }
@@ -1299,6 +1868,96 @@ func refuseMenuInBackground(_ pid: pid_t) throws {
     throw ActError.message("NEEDS_FOREGROUND", "this opens a menu, and an open menu takes the keyboard from the user's app, so it is not done in the background. Use the app's menu bar (menu action) or keys if they offer the same choice; otherwise finish the rest and tell the user which choice is left for them")
 }
 
+// ───────────────────────── pop-up choices without a menu ─────────────────────────
+// Opening a pop-up's menu takes the keyboard from the user's app, so in the background a choice is
+// made without it where possible: the items of a menu seen once keep answering AXPress with the menu
+// closed (AppKit), a closed web select lists its options as menu items, and a focused web select
+// takes its option's title typed. Each is checked by what the control shows afterwards.
+
+/// The items of pop-ups whose menu was read once: control → (title, item), at most 64 controls.
+var keptChoices: [(control: AXUIElement, items: [(String, AXUIElement)])] = []
+
+func keepChoices(_ control: AXUIElement, _ items: [(String, AXUIElement)]) {
+    keptChoices.removeAll { CFEqual($0.control, control) }
+    keptChoices.append((control, items))
+    if keptChoices.count > 64 { keptChoices.removeFirst(keptChoices.count - 64) }
+}
+
+/// What the pop-up shows as its choice.
+func shownChoice(_ control: AXUIElement) -> String {
+    plain(axString(control, kAXValueAttribute) ?? axString(control, kAXTitleAttribute) ?? "")
+}
+
+/// The item for `want` among titled items: the exact title (case aside), else the one that starts with it.
+func matchChoice(_ items: [(String, AXUIElement)], _ want: String) -> (String, AXUIElement)? {
+    let w = plain(want).lowercased()
+    guard !w.isEmpty else { return nil }
+    return items.first { plain($0.0).lowercased() == w } ?? items.first { plain($0.0).lowercased().hasPrefix(w) }
+}
+
+/// The control sits in a web page (a <select>).
+func inWebArea(_ el: AXUIElement) -> Bool {
+    var cur = axParent(el)
+    for _ in 0..<40 {
+        guard let c = cur else { return false }
+        if axString(c, kAXRoleAttribute) == "AXWebArea" { return true }
+        cur = axParent(c)
+    }
+    return false
+}
+
+/// Waits (up to `ms`) for the control to show `title`.
+func awaitChoice(_ control: AXUIElement, _ title: String, ms: Double = 600) -> Bool {
+    let t0 = nowMs(), want = plain(title).lowercased()
+    while nowMs() - t0 < ms, !callerGone() {
+        if shownChoice(control).lowercased() == want { return true }
+        usleep(30_000)
+    }
+    return shownChoice(control).lowercased() == want
+}
+
+var lastTypeToChoose = 0.0
+
+/// Choose `value` in a pop-up without opening its menu: (how, the item's title), or nil when it can't be.
+func chooseWithoutMenu(_ control: AXUIElement, _ value: String, pid: pid_t) throws -> (String, String)? {
+    let want = plain(value).lowercased()
+    if shownChoice(control).lowercased() == want { return ("unchanged", value) }
+    // items it has now (a closed web select lists its options), else the ones kept from a menu read before
+    var items: [(String, AXUIElement)] = []
+    if let menu = openMenu(of: control) {
+        items = axChildren(menu).compactMap { i in
+            let t = axString(i, kAXTitleAttribute) ?? axString(i, kAXValueAttribute) ?? ""
+            return t.isEmpty || axBool(i, kAXEnabledAttribute) == false ? nil : (t, i)
+        }
+    }
+    if items.isEmpty { items = keptChoices.first { CFEqual($0.control, control) }?.items.filter { axAlive($0.1) } ?? [] }
+    if let (title, item) = matchChoice(items, value),
+       AXUIElementPerformAction(item, kAXPressAction as CFString) == .success || AXUIElementPerformAction(item, "AXPick" as CFString) == .success,
+       awaitChoice(control, title) {
+        // a menu the press opened after all (an app that shows it on any item press) is closed again
+        if let m = openMenu(of: control) { _ = AXUIElementPerformAction(m, kAXCancelAction as CFString); _ = waitForMenuClosed(control) }
+        return ("kept-choice", title)
+    }
+    // a web select: focused, it takes the first letters of an option typed, as a person would
+    guard inWebArea(control), bgApp(pid)?.kind != .chromium, !value.contains("\n") else { return nil }
+    let before = shownChoice(control)
+    _ = AXUIElementSetAttributeValue(control, kAXFocusedAttribute as CFString, kCFBooleanTrue)
+    // a page in the background reports no focused element of the app, but the select says it has focus
+    guard focusIsOn(control, pid: pid) || axBool(control, kAXFocusedAttribute) == true else { return nil }
+    if userActive(in: pid) { throw ActError.message("USER_ACTIVE", "the user is working in this app; nothing was sent") }
+    // letters typed within a second of the last ones continue that search: start a new one
+    let since = nowMs() - lastTypeToChoose
+    if since < 1100 { usleep(UInt32((1100 - since) * 1000)) }
+    typeText(pid: pid, text: value)
+    lastTypeToChoose = nowMs()
+    if awaitChoice(control, value) { return ("type-to-choose", shownChoice(control)) }
+    let now = shownChoice(control)
+    if now != before {
+        throw ActError.message("CHOSE_OTHER", "typing “\(value)” into the list chose “\(now)” instead; use the option's full title as the list shows it")
+    }
+    throw ActError.message("NO_SUCH_ITEM", "typing “\(value)” into the list chose nothing: no option starts with it (or the page took no keys); check the option's title as the list shows it")
+}
+
 func pickFromMenu(_ control: AXUIElement, _ value: String) throws -> String {
     let want = value.trimmingCharacters(in: .whitespaces).lowercased()
     if (axString(control, kAXValueAttribute) ?? axString(control, kAXTitleAttribute) ?? "").lowercased() == want { return value }
@@ -1317,6 +1976,8 @@ func pickFromMenu(_ control: AXUIElement, _ value: String) throws -> String {
     let items = axChildren(m).filter { [kAXMenuItemRole, kAXStaticTextRole, "AXRow"].contains(axString($0, kAXRoleAttribute) ?? "") }
     let title = { (i: AXUIElement) -> String in axString(i, kAXTitleAttribute) ?? axString(i, kAXValueAttribute) ?? "" }
     let titles = items.map(title)
+    // its items keep answering with the menu closed: the next choice here needs no menu
+    keepChoices(control, zip(titles, items).filter { !$0.0.isEmpty }.map { ($0.0, $0.1) })
     guard let k = titles.firstIndex(where: { $0.lowercased() == want }) ?? titles.firstIndex(where: { $0.lowercased().hasPrefix(want) }),
           axBool(items[k], kAXEnabledAttribute) != false else {
         _ = AXUIElementPerformAction(m, kAXCancelAction as CFString)
@@ -1678,7 +2339,10 @@ func observer(for pid: pid_t) -> AXObserver? {
     for n in [kAXValueChangedNotification, kAXFocusedUIElementChangedNotification, kAXUIElementDestroyedNotification,
               kAXCreatedNotification, kAXSelectedTextChangedNotification, kAXTitleChangedNotification,
               kAXWindowCreatedNotification, kAXSelectedChildrenChangedNotification, kAXSelectedRowsChangedNotification,
-              kAXRowCountChangedNotification, kAXMenuOpenedNotification, kAXLayoutChangedNotification] {
+              kAXRowCountChangedNotification, kAXMenuOpenedNotification, kAXLayoutChangedNotification,
+              kAXFocusedWindowChangedNotification, kAXSheetCreatedNotification, kAXMenuClosedNotification,
+              // web content's own: a live region spoke, a section opened, a page finished loading
+              "AXLiveRegionChanged", "AXExpandedChanged", "AXLoadComplete", "AXElementBusyChanged"] {
         _ = AXObserverAddNotification(o, app, n as CFString, nil)
     }
     CFRunLoopAddSource(CFRunLoopGetCurrent(), AXObserverGetRunLoopSource(o), .defaultMode)
@@ -1686,20 +2350,86 @@ func observer(for pid: pid_t) -> AXObserver? {
     return o
 }
 
-/// Returns how long it waited. Quiet = no notification for 30 ms (after a 30 ms
-/// floor, since some changes post nothing); never longer than 600 ms.
-func settle(pid: pid_t) -> Double {
+/// What the user would see change after an action, in a few reads: the app's key window and
+/// focused element, how many windows it has, the key window's title and child count, and the
+/// focused element's value. Some changes post no notification; this still moves.
+func settleFingerprint(_ pid: pid_t) -> [String] {
+    let app = AXUIElementCreateApplication(pid)
+    guard let v = axMany(app, [kAXFocusedWindowAttribute, kAXFocusedUIElementAttribute, kAXWindowsAttribute]) else { return [] }
+    let win = v[0].value.flatMap { CFGetTypeID($0) == AXUIElementGetTypeID() ? ($0 as! AXUIElement) : nil }
+    let focus = v[1].value.flatMap { CFGetTypeID($0) == AXUIElementGetTypeID() ? ($0 as! AXUIElement) : nil }
+    var out = [win.map { String(CFHash($0)) } ?? "-", focus.map { String(CFHash($0)) } ?? "-", String((v[2].value as? [AnyObject])?.count ?? -1)]
+    if let w = win, let wv = axMany(w, [kAXTitleAttribute, kAXChildrenAttribute]) {
+        out.append(wv[0].value as? String ?? ""); out.append(String((wv[1].value as? [AnyObject])?.count ?? -1))
+    }
+    if let f = focus, !elementIsSecure(f) { out.append(String((axString(f, kAXValueAttribute) ?? "").prefix(200))) }
+    return out
+}
+
+/// Returns how long it waited. Settled = no notification for 30 ms and nothing the user would see
+/// (settleFingerprint) changed for 60 ms; never longer than 800 ms. `long`: after Return or a menu
+/// command (a form sends, a dialog comes up): up to 2 s, and at least 300 ms if the app said nothing.
+func settle(pid: pid_t, long: Bool = false) -> Double {
     let t0 = nowMs()
-    guard observer(for: pid) != nil else { usleep(60_000); return nowMs() - t0 }
-    var seen = axNotifications, last = t0
-    while true {
+    guard observer(for: pid) != nil else { usleep(long ? 300_000 : 60_000); return nowMs() - t0 }
+    let start = axNotifications
+    var seen = start, last = t0
+    var looks = settleFingerprint(pid), looksAt = t0, readAt = t0
+    while !callerGone() {
         CFRunLoopRunInMode(.defaultMode, 0.005, true)
-        let now = nowMs()
+        var now = nowMs()
         if axNotifications != seen { seen = axNotifications; last = now }
-        if now - t0 >= 30 && now - last >= 30 { break }
-        if now - t0 >= 600 { break }
+        if now - readAt >= 30 {
+            let p = settleFingerprint(pid)
+            now = nowMs(); readAt = now
+            if p != looks { looks = p; looksAt = now }
+        }
+        let floor = long && axNotifications == start ? 300.0 : 30.0
+        if now - t0 >= floor && now - last >= 30 && now - looksAt >= 60 { break }
+        if now - t0 >= (long ? 2000 : 800) { break }
     }
     return nowMs() - t0
+}
+
+// ───────────────────────── windows an action opened ─────────────────────────
+// A dialog, sheet or panel that came up in answer to an action is named with its buttons, so the
+// caller can answer it at once instead of reading the screen again to find out.
+
+/// The app's windows and the sheets on them.
+func windowsAndSheets(_ pid: pid_t) -> [AXUIElement] {
+    appWindows(pid).flatMap { w in [w] + axChildren(w).filter { axString($0, kAXRoleAttribute) == "AXSheet" } }
+}
+
+/// Up to `limit` names of the plain buttons in a window (not its close/minimise/zoom buttons).
+func buttonNames(_ root: AXUIElement, limit: Int = 8) -> [String] {
+    var out: [String] = []
+    var stack = [(root, 0)], seen = 0
+    while let (el, depth) = stack.popLast(), out.count < limit, seen < 400 {
+        seen += 1
+        guard let v = axMany(el, [kAXRoleAttribute, kAXSubroleAttribute, kAXTitleAttribute, kAXDescriptionAttribute, kAXChildrenAttribute]) else { continue }
+        let role = v[0].value as? String ?? ""
+        if role == kAXButtonRole, !["AXCloseButton", "AXMinimizeButton", "AXZoomButton", "AXFullScreenButton"].contains(v[1].value as? String ?? ""),
+           let name = [v[2].value as? String, v[3].value as? String].compactMap({ $0 }).first(where: { !$0.isEmpty }) {
+            out.append(redacted(name))
+        }
+        if depth < 8 { stack.append(contentsOf: ((v[4].value as? [AXUIElement]) ?? []).reversed().map { ($0, depth + 1) }) }
+    }
+    return out
+}
+
+/// The windows and sheets in `now` that were not in `before`, each with its title, kind and buttons.
+func openedWindows(_ pid: pid_t, before: [AXUIElement]) -> [[String: Any]] {
+    windowsAndSheets(pid).filter { w in !before.contains { CFEqual($0, w) } }.prefix(4).compactMap { w in
+        let role = axString(w, kAXRoleAttribute) ?? ""
+        let sub = axString(w, kAXSubroleAttribute) ?? ""
+        let title = redacted(axString(w, kAXTitleAttribute) ?? "")
+        let buttons = buttonNames(w)
+        guard !title.isEmpty || !buttons.isEmpty else { return nil }
+        let kind = role == "AXSheet" ? "sheet" : ["AXDialog", "AXSystemDialog"].contains(sub) ? "dialog" : sub == "AXFloatingWindow" ? "panel" : "window"
+        var out: [String: Any] = ["kind": kind, "buttons": buttons]
+        if !title.isEmpty { out["title"] = title }
+        return out
+    }
 }
 
 /// Waits for the app to change (any of its AX notifications), then for it to go quiet; at most
@@ -1709,7 +2439,7 @@ func awaitChange(pid: pid_t, ms: Double) -> Bool {
     let t0 = nowMs()
     guard observer(for: pid) != nil else { usleep(UInt32(min(ms, 120) * 1000)); return false }
     let seen = axNotifications
-    while axNotifications == seen && nowMs() - t0 < ms { CFRunLoopRunInMode(.defaultMode, 0.01, true) }
+    while axNotifications == seen && nowMs() - t0 < ms && !callerGone() { CFRunLoopRunInMode(.defaultMode, 0.01, true) }
     if axNotifications == seen { return false }
     _ = settle(pid: pid)
     return true
@@ -3103,12 +3833,22 @@ func handle(_ req: [String: Any]) -> [String: Any] {
         axNotifications = 0
         var info: [String: Any] = [:]
         let aboveBefore = pidsAboveFront()
+        let windowsBefore = windowsAndSheets(pid_t(pidN))
+        let watch = TopWatch(target: pid_t(pidN), before: aboveBefore)
         do { info = try performAction(pid: pid_t(pidN), action: action, map: map, approved: approved) }
-        catch ActError.message(let code, let msg) { _ = keepUserWindowOnTop(pid_t(pidN), aboveBefore); return fail(id, code, msg) }
-        catch { return fail(id, "ACT_FAILED", "\(error)") }
+        catch ActError.message(let code, let msg) { _ = watch.stop(); _ = keepUserWindowOnTop(pid_t(pidN), aboveBefore); return fail(id, code, msg) }
+        catch { _ = watch.stop(); return fail(id, "ACT_FAILED", "\(error)") }
         var raised = keepUserWindowOnTop(pid_t(pidN), aboveBefore)
-        // settle on the app's own notifications, then re-observe in the same round trip
-        let settleMs = settle(pid: pid_t(pidN))
+        // settle on the app's own notifications, then re-observe in the same round trip; a Return
+        // or a menu command may send a form or bring a dialog up, which takes longer
+        let kind = action["kind"] as? String ?? ""
+        let key = (action["key"] as? String ?? "").lowercased()
+        let long = kind == "menu" || (kind == "press" && ["return", "enter"].contains(key)) ||
+            (info["keys"] as? [String] ?? []).contains("return") || info["menuItem"] != nil
+        let settleMs = settle(pid: pid_t(pidN), long: long)
+        if let w = watch.stop() { raised = (raised ?? true) && w }
+        let opened = openedWindows(pid_t(pidN), before: windowsBefore)
+        if !opened.isEmpty { info["openedWindows"] = opened }
         if let late = keepUserWindowOnTop(pid_t(pidN), aboveBefore) { raised = (raised ?? true) && late }
         if let r = raised {
             info["raisedOverUser"] = true; info["orderRestored"] = r
@@ -3502,6 +4242,35 @@ func keepUserWindowOnTop(_ target: pid_t, _ before: Set<Int32>) -> Bool? {
     return false
 }
 
+/// While an action and its settle run, the user's window goes back over the target's the moment the
+/// target's comes above it (polled every few ms on its own thread), not only once the action is
+/// over: an app that lifts its window on a click shows over the user's for a few ms at most.
+final class TopWatch {
+    private let lock = NSLock()
+    private var running = true
+    private var raised: Bool?
+    private let done = DispatchSemaphore(value: 0)
+    init(target: pid_t, before: Set<Int32>) {
+        let t = Thread { [self] in
+            while self.isRunning() {
+                if let r = keepUserWindowOnTop(target, before) { self.note(r) }
+                usleep(4_000)
+            }
+            self.done.signal()
+        }
+        t.start()
+    }
+    private func isRunning() -> Bool { lock.lock(); defer { lock.unlock() }; return running }
+    private func note(_ restored: Bool) { lock.lock(); raised = (raised ?? true) && restored; lock.unlock() }
+    /// Stops watching (waits for a raise in progress); nil: nothing came over the user's window.
+    func stop() -> Bool? {
+        lock.lock(); running = false; lock.unlock()
+        _ = done.wait(timeout: .now() + 0.3)
+        lock.lock(); defer { lock.unlock() }
+        return raised
+    }
+}
+
 func backgroundPreserved(_ a: [String: Any], _ b: [String: Any]) -> Bool {
     func s(_ d: [String: Any], _ k: String) -> String { String(describing: d[k] ?? "") }
     let frontSame = s(a, "frontmostPid") == s(b, "frontmostPid")
@@ -3738,15 +4507,40 @@ setbuf(stdout, nil)
 // Bound every AX call, so a hung target app cannot hang the helper (global timeout).
 AXUIElementSetMessagingTimeout(AXUIElementCreateSystemWide(), 1.5)
 // Requests run on their own thread; the main thread only draws the virtual cursor.
-let worker = Thread {
+// stdin is read on its own thread, so a cancel or the caller going away is seen while a request
+// runs; requests are handled one at a time on the worker, in order.
+let inbox = DispatchSemaphore(value: 0)
+var queued: [[String: Any]?] = []  // nil: a line that did not parse
+let reader = Thread {
     while let line = readLine(strippingNewline: true) {
         if line.isEmpty { continue }
-        guard let data = line.data(using: .utf8),
-              let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
-            emit(fail(nil, "BAD_JSON", "could not parse request"))
+        let obj = line.data(using: .utf8).flatMap { (try? JSONSerialization.jsonObject(with: $0)) as? [String: Any] }
+        callerLock.lock()
+        if let o = obj, o["op"] as? String == "cancel" {
+            // answered by the cancelled request's own (early) reply, not by one of its own
+            cancelledId = (o["target"]).map { "\($0)" } ?? ""
+            callerLock.unlock()
             continue
         }
+        queued.append(obj)
+        callerLock.unlock()
+        inbox.signal()
+    }
+    callerLock.lock(); callerClosed = true; callerLock.unlock()
+    inbox.signal()
+}
+reader.start()
+let worker = Thread {
+    while true {
+        inbox.wait()
+        callerLock.lock()
+        if queued.isEmpty { let closed = callerClosed; callerLock.unlock(); if closed { break } else { continue } }
+        let next = queued.removeFirst()
+        handlingId = next?["id"].map { "\($0)" } ?? ""
+        callerLock.unlock()
+        guard let obj = next else { emit(fail(nil, "BAD_JSON", "could not parse request")); continue }
         emit(handle(obj))
+        callerLock.lock(); handlingId = ""; callerLock.unlock()
     }
     shutdown()
 }

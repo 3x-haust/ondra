@@ -16,8 +16,8 @@ export type ComputerAction =
   | { kind: "set-value"; ref: Ref; value: string }
   | { kind: "fill-secret"; ref: Ref; secret: string }
   | { kind: "press"; key: string; modifiers?: ("cmd" | "ctrl" | "alt" | "shift")[] }
-  /** Types into ref, or into the focused field when ref is omitted. */
-  | { kind: "type"; ref?: Ref; text: string }
+  /** Types into ref, or into the focused field when ref is omitted; paste: through the clipboard. */
+  | { kind: "type"; ref?: Ref; text: string; paste?: boolean }
   /** Scrolls ref, or under a point of the latest look. */
   | { kind: "scroll"; direction: "up" | "down" | "left" | "right"; amount?: number; ref?: Ref; x?: number; y?: number }
   /** Both ends are refs, or both are points of the latest look. */
@@ -68,7 +68,8 @@ const step = {
     secret: { type: "string", description: "fill-secret: saved secret name from Settings, never the password itself; requires a fresh in-app confirmation" },
     value: { type: "string", description: "set-value: replacement text, or the item to choose" },
     text: { type: "string", description: "type: text to insert at ref, or into the focused field when ref is omitted" },
-    key: { type: "string", description: "press: a letter, digit or punctuation (- = [ ] ; ' , . / `), return, escape, tab, space, delete, forwarddelete, home, end, pageup, pagedown, an arrow or f1–f12" },
+    paste: { type: "boolean", description: "type: paste the text through the clipboard (the user's clipboard is put back after) into the field that has the keyboard, for a field the text did not reach otherwise" },
+    key: { type: "string", description: "press: a letter, digit or symbol as typed on the user's keyboard layout (? and + add shift where the layout needs it), return, escape, tab, space, delete, forwarddelete, home, end, pageup, pagedown, an arrow or f1–f12. A cmd chord runs as the app's menu item for it; system shortcuts (cmd+tab, cmd+space, screenshots) are refused" },
     modifiers: { type: "array", items: { type: "string", enum: ["cmd", "ctrl", "alt", "shift"] }, maxItems: 4, uniqueItems: true },
     name: { type: "string", description: "action: one of the element's actions=… (Increment, Decrement, Confirm, Pick, Cancel)" },
     direction: { type: "string", enum: ["up", "down", "left", "right"], description: "scroll direction" },
@@ -170,7 +171,7 @@ function stepLine(r: Record<string, unknown>): string {
   }
   const a = (r.action ?? {}) as Record<string, unknown>;
   const what = `${r.kind ?? "action"}${r.ref !== undefined ? ` [${r.ref}]` : ""}${typeof r.label === "string" ? ` “${r.label}”` : ""}`;
-  const via = typeof a.via === "string" ? ` (${a.via})` : "";
+  const via = typeof a.via === "string" ? ` (${a.via}${typeof a.menuItem === "string" ? `: its menu item “${a.menuItem}”` : ""})` : "";
   const effect = a.effect === "delivered" ? "password replacement accepted; its contents were not read back. Login or approval is not yet verified"
     : a.effect === "no_change" && a.dropOutside
     ? "sent, but nothing on screen changed: in this app a drag can start but cannot drop in the background. Don't drag again; use the app's other ways (menu items, buttons, keys, set-value)"
@@ -178,10 +179,22 @@ function stepLine(r: Record<string, unknown>): string {
     : a.effect === "changed" ? "screen changed" : "no window to check";
   const front = a.selfActivated ? (a.restored ? "; the app came forward and the user's app was put back in front: from here click by ref in this app, by position only when a ref click did nothing" : "; the app came forward")
     : a.raisedOverUser ? (a.orderRestored ? "; this app lifts its window when clicked with the pointer, and the helper put the user's window back on top at once (nothing to undo, carry on); from here prefer refs, keys and menu commands to pointer clicks in this app" : "; this app lifted its window over the user's and it could not be put back: avoid pointer clicks in this app") : "";
+  const typed = a.typed === "complete" ? "; the field holds the text"
+    : a.typed === "changed" ? "; the field changed, but does not read back as that text: check it before going on"
+    : a.typed === "unchanged" ? "; the field did not change, so the text went nowhere: click the field first, use set-value, or type again with paste: true"
+    : a.typed === "unverified" ? "; the field can't be read back: check the screen"
+    : "";
+  const keys = Array.isArray(a.keys) && a.keys.length ? `; its line breaks and tabs went as the ${[...new Set(a.keys as string[])].join(" and ")} key${a.keys.length > 1 ? "s" : ""}` : "";
+  const opened = Array.isArray(a.opened) && a.opened.length
+    ? `; it brought up ${(a.opened as { kind: string; title?: string; buttons: string[] }[]).map((w) =>
+      `a ${w.kind}${w.title ? ` “${w.title}”` : ""}${w.buttons.length ? ` with buttons ${w.buttons.map((b) => `“${b}”`).join(", ")}` : ""}`).join(" and ")}`
+    : "";
+  const clip = a.clipboardKept ? "; the user copied something meanwhile, so their clipboard was left as they set it (yours was not put back over it)" : "";
+  const read = a.verified === false ? `; but the field reads ${typeof a.valueNow === "string" ? `“${a.valueNow}”` : "something else"} now, not that value` : "";
   const again = typeof a.pressAgain === "string"
     ? `. “${a.pressAgain}” is on screen again, as before the prompt it brought up: that earlier press was probably swallowed. Unless the screen shows its result, press “${a.pressAgain}” again`
     : "";
-  return `${what}: done${via}, ${effect}${front}${again}`;
+  return `${what}: done${via}, ${effect}${typed}${keys}${clip}${read}${opened}${front}${again}`;
 }
 
 export default function (pi: any) {
@@ -344,11 +357,13 @@ export default function (pi: any) {
     const r = await hostSession!.steps(steps.map((x) => ({ ...x })), signal, confirmOf(ctx));
     const done = (r.steps as Record<string, unknown>[]) ?? [];
     const failed = r.failed as { step: number; error: string } | undefined;
+    const halted = r.halted as { step: number; why: string } | undefined;
     const lines = done.map((d, i) => `${i + 1}. ${stepLine(d)}`);
     if (failed) lines.push(`${failed.step}. ${steps[failed.step - 1].kind} failed: ${failed.error}${r.skipped ? ` — the ${r.skipped} after it were not run` : ""}`);
+    if (halted) lines.push(`Stopped after step ${halted.step}: ${halted.why}; the ${r.skipped} after it were not run. Answer what came up, then go on with refs from the screen now`);
     const out = result(`${lines.join("\n")}\n${screenBlock(r)}`);
     const label = done.find((d) => typeof d.label === "string")?.label;
-    return { ...out, ...(failed ? { isError: true } : {}), ...(typeof label === "string" && !out.isError ? { details: { label } } : {}) };
+    return { ...out, ...(failed || halted ? { isError: true } : {}), ...(typeof label === "string" && !out.isError ? { details: { label } } : {}) };
   }
 
   async function execute(input: ComputerInput, signal?: AbortSignal, ctx?: ComputerContext) {

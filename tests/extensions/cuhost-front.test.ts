@@ -114,3 +114,18 @@ describe("computer-use helper keeps the target behind the user's windows", () =>
     expect(keeper).toMatch(/CGWarpMouseCursorPosition\(CGPoint\(x: back\.x - 1, y: back\.y\)\)\s+CGWarpMouseCursorPosition\(back\)/);
   });
 });
+
+describe("the user's window stays on top while an action runs", () => {
+  it("is watched from before the action until it has settled, not only put back afterwards", () => {
+    const src = readFileSync(SOURCE, "utf8");
+    const act = src.slice(src.indexOf('case "act", "commit-approval":'), src.indexOf('case "release":'));
+    const watch = act.indexOf("let watch = TopWatch(target: pid_t(pidN), before: aboveBefore)");
+    expect(watch).toBeGreaterThan(-1);
+    expect(watch).toBeLessThan(act.indexOf("try performAction("));
+    expect(act.indexOf("if let w = watch.stop()")).toBeGreaterThan(act.indexOf("let settleMs = settle("));
+    // a failed action stops the watch too
+    expect(act.match(/_ = watch\.stop\(\)/g)?.length).toBe(2);
+    const keeper = src.slice(src.indexOf("final class TopWatch {"), src.indexOf("func backgroundPreserved(_ a:"));
+    expect(keeper).toContain("keepUserWindowOnTop(target, before)");
+  });
+});
