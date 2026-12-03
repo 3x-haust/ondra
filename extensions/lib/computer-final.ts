@@ -72,8 +72,8 @@ const MESSENGERS = [
   "channel talk", "채널톡",
 ];
 
-/** An app's name as given to start, its bundle ID or a bundle path, compared bare: "kakaotalk". */
-export const bareApp = (name: string) => name.normalize("NFC").trim().toLowerCase().replace(/\/+$/, "").split("/").pop()!.replace(/\.app$/, "");
+/** An app's name as given to start, its bundle ID, a bundle path or a Windows .exe path, compared bare: "kakaotalk". */
+export const bareApp = (name: string) => name.normalize("NFC").trim().toLowerCase().replace(/[\\/]+$/, "").split(/[\\/]/).pop()!.replace(/\.(app|exe)$/, "");
 
 /** Whether one of these names (as start was given it, or the bundle it opened) is a chat app. */
 export function messengerApp(...names: (string | undefined)[]): boolean {

@@ -32,6 +32,8 @@ describe("messengerApp", () => {
     expect(messengerApp("KakaoTalk")).toBe(true);
     expect(messengerApp("카카오톡")).toBe(true);
     expect(messengerApp("com.kakao.KakaoTalkMac")).toBe(true);
+    expect(messengerApp("KakaoTalk.exe")).toBe(true);
+    expect(messengerApp("C:\\Program Files (x86)\\Kakao\\KakaoTalk\\KakaoTalk.exe")).toBe(true);
     expect(messengerApp("kakao", "/Applications/KakaoTalk.app")).toBe(true);
     expect(messengerApp("Slack")).toBe(true);
     expect(messengerApp("메시지")).toBe(true);
