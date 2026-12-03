@@ -20,8 +20,9 @@ Sandboxed hosts without root, if launch fails on a missing shared library (e.g. 
   (this script auto-adds /tmp/libs/usr/lib/*/ to LD_LIBRARY_PATH when that folder exists)
 
 In Ondra (added for Ondra's bundled copy): without Playwright, the same screenshots are
-taken with the headless Chrome Ondra ships ($ONDRA_BROWSER_EXECUTABLE_PATH in every job),
-driven over the DevTools protocol with the standard library only. Nothing to install.
+taken in an unseen tab of Ondra's built-in Chrome ($ONDRA_BROWSER_CDP in every job), or
+with a headless Chrome ($ONDRA_BROWSER_EXECUTABLE_PATH), driven over the DevTools protocol
+with the standard library only. Nothing to install.
 """
 import glob, os, pathlib, sys
 
@@ -37,9 +38,7 @@ def ondra_chrome():
         p = os.environ.get(env)
         if p and os.path.isfile(p):
             return p
-    home = os.path.expanduser("~/Library/Application Support")
-    found = sorted(glob.glob(f"{home}/dev.3xhaust.ondra/components/chrome/*/*/chrome-headless-shell"), reverse=True)
-    found.append("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
+    found = ["/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"]
     return next((p for p in found if os.path.isfile(p)), None)
 
 
@@ -126,6 +125,62 @@ class _Cdp:
         return r.get("result", {}).get("value")
 
 
+def _render(cdp, src, out, sel, scale, full, single):
+    import base64, json, time
+    metrics = lambda w: cdp.send("Emulation.setDeviceMetricsOverride", width=w, height=1000,
+                                 deviceScaleFactor=scale, mobile=False)
+    metrics(1200)
+    cdp.send("Page.enable")
+    cdp.send("Page.navigate", url=src.as_uri())
+    cdp.wait_event("Page.loadEventFired")
+    # .scroller clips a canvas wider than the viewport
+    width = cdp.js("document.querySelector('.canvas')?.offsetWidth ?? 0") or 0
+    if width + 100 > 1200:
+        metrics(int(width) + 100)
+    time.sleep(1.0)  # let embedded fonts settle
+    cdp.js("document.head.appendChild(Object.assign(document.createElement('style'),"
+           f"{{textContent:{json.dumps(SQUARE_CORNERS)}}})).sheet && 1")
+
+    def shoot(path):
+        if full:
+            box = cdp.js("({x:0,y:0,w:document.documentElement.scrollWidth,h:document.documentElement.scrollHeight})")
+        else:
+            box = cdp.js(f"(()=>{{const e=document.querySelector({json.dumps(sel)});if(!e)return null;"
+                         "e.scrollIntoView({block:'nearest'});const r=e.getBoundingClientRect();"
+                         "return {x:r.left+scrollX,y:r.top+scrollY,w:r.width,h:r.height}})()")
+            if not box:
+                sys.exit(f"selector {sel!r} not found in {src.name}")
+        shot = cdp.send("Page.captureScreenshot", format="png", captureBeyondViewport=True,
+                        clip={"x": box["x"], "y": box["y"], "width": box["w"], "height": box["h"], "scale": 1})
+        pathlib.Path(path).write_bytes(base64.b64decode(shot["data"]))
+        print(f"rendered {path}")
+
+    if single:
+        shoot(out)
+    else:
+        cdp.js("document.documentElement.removeAttribute('data-theme')")
+        time.sleep(0.12)
+        shoot(out)
+        cdp.js("document.documentElement.setAttribute('data-theme','dark')")
+        time.sleep(0.12)
+        shoot(out.with_name(out.stem + "-dark" + out.suffix))
+
+
+def render_with_ondra(port, src, out, sel, scale, full, single):
+    """render_png's screenshots in an unseen tab of Ondra's built-in Chrome."""
+    import json, urllib.request
+    v = json.load(urllib.request.urlopen(f"http://127.0.0.1:{port}/json/version", timeout=10))
+    browser = _Cdp(v["webSocketDebuggerUrl"])
+    target = browser.send("Target.createTarget", url="about:blank")["targetId"]
+    try:
+        _render(_Cdp(f"ws://127.0.0.1:{port}/devtools/page/{target}"), src, out, sel, scale, full, single)
+    finally:
+        try:
+            browser.send("Target.closeTarget", targetId=target)
+        except OSError:
+            pass
+
+
 def render_with_chrome(chrome, src, out, sel, scale, full, single):
     """render_png's screenshots without Playwright: the same viewport, waits and themes."""
     import base64, json, shutil, subprocess, tempfile, time, urllib.request
@@ -145,43 +200,7 @@ def render_with_chrome(chrome, src, out, sel, scale, full, single):
         targets = json.load(urllib.request.urlopen(f"http://127.0.0.1:{port}/json/list", timeout=10))
         page = next(t for t in targets if t.get("type") == "page")
         cdp = _Cdp(page["webSocketDebuggerUrl"])
-        metrics = lambda w: cdp.send("Emulation.setDeviceMetricsOverride", width=w, height=1000,
-                                     deviceScaleFactor=scale, mobile=False)
-        metrics(1200)
-        cdp.send("Page.enable")
-        cdp.send("Page.navigate", url=src.as_uri())
-        cdp.wait_event("Page.loadEventFired")
-        # .scroller clips a canvas wider than the viewport
-        width = cdp.js("document.querySelector('.canvas')?.offsetWidth ?? 0") or 0
-        if width + 100 > 1200:
-            metrics(int(width) + 100)
-        time.sleep(1.0)  # let embedded fonts settle
-        cdp.js("document.head.appendChild(Object.assign(document.createElement('style'),"
-               f"{{textContent:{json.dumps(SQUARE_CORNERS)}}})).sheet && 1")
-
-        def shoot(path):
-            if full:
-                box = cdp.js("({x:0,y:0,w:document.documentElement.scrollWidth,h:document.documentElement.scrollHeight})")
-            else:
-                box = cdp.js(f"(()=>{{const e=document.querySelector({json.dumps(sel)});if(!e)return null;"
-                             "e.scrollIntoView({block:'nearest'});const r=e.getBoundingClientRect();"
-                             "return {x:r.left+scrollX,y:r.top+scrollY,w:r.width,h:r.height}})()")
-                if not box:
-                    sys.exit(f"selector {sel!r} not found in {src.name}")
-            shot = cdp.send("Page.captureScreenshot", format="png", captureBeyondViewport=True,
-                            clip={"x": box["x"], "y": box["y"], "width": box["w"], "height": box["h"], "scale": 1})
-            pathlib.Path(path).write_bytes(base64.b64decode(shot["data"]))
-            print(f"rendered {path}")
-
-        if single:
-            shoot(out)
-        else:
-            cdp.js("document.documentElement.removeAttribute('data-theme')")
-            time.sleep(0.12)
-            shoot(out)
-            cdp.js("document.documentElement.setAttribute('data-theme','dark')")
-            time.sleep(0.12)
-            shoot(out.with_name(out.stem + "-dark" + out.suffix))
+        _render(cdp, src, out, sel, scale, full, single)
     finally:
         proc.terminate()
         try:
@@ -226,6 +245,9 @@ def main():
     try:
         from playwright.sync_api import sync_playwright
     except ImportError:
+        port = os.environ.get("ONDRA_BROWSER_CDP")
+        if port and not os.environ.get("ONDRA_BROWSER_EXECUTABLE_PATH"):
+            return render_with_ondra(port, src, out, sel, scale, full, single)
         chrome = ondra_chrome()
         if chrome:
             return render_with_chrome(chrome, src, out, sel, scale, full, single)

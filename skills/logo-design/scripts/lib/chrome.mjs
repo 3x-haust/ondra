@@ -89,8 +89,40 @@ class Page {
   }
 }
 
-/** Start a private headless Chrome. Returns { page(), close() }. */
+async function socket(url) {
+  const ws = new WebSocket(url);
+  await new Promise((r, j) => { ws.addEventListener('open', r, { once: true }); ws.addEventListener('error', j, { once: true }); });
+  return ws;
+}
+
+/** Unseen tabs in Ondra's built-in Chrome ($ONDRA_BROWSER_CDP). Returns { page(), close() }. */
+async function attach(port) {
+  const v = await (await fetch(`http://127.0.0.1:${port}/json/version`)).json();
+  const browser = new Page(await socket(v.webSocketDebuggerUrl));
+  const pages = [];
+  const targets = [];
+  return {
+    exe: 'Ondra built-in Chrome',
+    async page(width = 1200, height = 800, scale = 1) {
+      const { targetId } = await browser.send('Target.createTarget', { url: 'about:blank' });
+      targets.push(targetId);
+      const p = new Page(await socket(`ws://127.0.0.1:${port}/devtools/page/${targetId}`)); pages.push(p);
+      await p.send('Page.enable'); await p.send('Runtime.enable');
+      await p.viewport(width, height, scale);
+      return p;
+    },
+    async close() {
+      for (const p of pages) try { p.ws.close(); } catch { /* closed */ }
+      for (const targetId of targets) await browser.send('Target.closeTarget', { targetId }).catch(() => {});
+      try { browser.ws.close(); } catch { /* closed */ }
+    },
+  };
+}
+
+/** Start a private headless Chrome, or use Ondra's built-in one. Returns { page(), close() }. */
 export async function launch() {
+  const ondra = process.env.ONDRA_BROWSER_CDP;
+  if (ondra && !process.env.ONDRA_BROWSER_EXECUTABLE_PATH && !process.env.CHROME_PATH) return attach(ondra);
   const exe = findChrome();
   const profile = fs.mkdtempSync(path.join(process.env.APP_SCRATCH_DIR || os.tmpdir(), 'logo-chrome-'));
   const args = ['--remote-debugging-port=0', `--user-data-dir=${profile}`, '--no-first-run', '--no-default-browser-check',

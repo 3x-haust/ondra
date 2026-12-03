@@ -20,7 +20,10 @@ export function componentNote(c: ComponentStatus | undefined): string | null {
 const WAITING: Record<string, string> = {
   engine: "에이전트를 받는 중이에요 · 받으면 바로 시작해요",
   chrome: "브라우저를 받는 중이에요 · 받으면 바로 시작해요",
+  cef: "브라우저를 받는 중이에요 · 받으면 바로 시작해요",
 };
+
+export const browserComponent = () => (componentOf("cef") ? "cef" : "chrome");
 
 async function gate(name: string) {
   const done = componentsWait(name);

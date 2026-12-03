@@ -14,8 +14,6 @@ mod chrome_relay;
 mod chrome_profiles;
 #[cfg(target_os = "macos")]
 mod chrome_data;
-#[cfg(target_os = "macos")]
-mod passkeys;
 mod devices;
 mod engine;
 pub mod focus;
@@ -563,6 +561,7 @@ pub fn run() {
             tools::browser_stream_port,
             tools::browser_tab_show,
             tools::browser_tab_hide,
+            tools::browser_tab_alive,
             browser::browser_check,
             inbrowser::inbrowser_show,
             #[cfg(all(target_os = "macos", debug_assertions))]

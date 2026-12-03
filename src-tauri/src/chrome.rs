@@ -71,10 +71,6 @@ fn frameworks(app: &AppHandle) -> Option<PathBuf> {
     crate::components::path(app, "cef").and_then(|p| p.canonicalize().ok())
 }
 
-pub fn available(app: &AppHandle) -> bool {
-    STARTED.load(Ordering::SeqCst) || frameworks(app).is_some()
-}
-
 pub fn launch(app: &AppHandle) {
     if frameworks(app).is_some() {
         start(app);
@@ -892,6 +888,8 @@ fn warm_up(app: &AppHandle) {
         let _ = crate::chrome_relay::browser_call("Extensions.loadUnpacked", serde_json::json!({ "path": dir.to_string_lossy() }));
     }
     close_tab(app, key);
+    crate::chrome_data::migrate_old_browser(app);
+    crate::inbrowser::migrate_webkit(app);
 }
 
 pub fn stop() {
@@ -1230,6 +1228,10 @@ pub fn open_agent_tab(app: &AppHandle, profile: String) -> Result<(String, Strin
         TABS.with(|t| t.borrow_mut().insert(key.clone(), tab));
         Ok((key, mark))
     })?
+}
+
+pub fn has_tab(app: &AppHandle, key: String) -> bool {
+    on_main(app, move || TABS.with(|t| t.borrow().contains_key(&key))).unwrap_or(false)
 }
 
 pub fn close_tab(app: &AppHandle, key: String) {

@@ -5,7 +5,6 @@ import { fileURLToPath } from "node:url";
 import { bundleBinaryAnalysis } from "./bundle-binary-analysis.mjs";
 import { analyzerSigned } from "./signed.mjs";
 import { pack, plan, previousManifest, treeHash } from "./components.mjs";
-import { CHROME_VARIANT, CHROME_VERSION, chromeZip } from "./chrome.mjs";
 import { assemble, buildHelper, CEF_VERSION, ensureCef, helperBundles, signOrder } from "./cef.mjs";
 import { engineNotices, writeAppNotices } from "./notices.mjs";
 
@@ -87,24 +86,7 @@ copyFileSync(join(engineRepo, "LICENSE"), join(engineRes, "LICENSE"));
 writeFileSync(join(engineRes, "THIRD_PARTY_NOTICES.txt"), engineNotices(dirname(engineDist)));
 log("engine assets");
 
-const variant = CHROME_VARIANT;
-const platform = nodeArch === "arm64" ? "mac-arm64" : "mac-x64";
-const chromeDest = join(resDir, "chrome");
-const stamp = join(chromeDest, ".version");
-const zip = await chromeZip(platform, log);
-const want = `${variant} ${CHROME_VERSION}`;
-if (existsSync(stamp) && readFileSync(stamp, "utf8") === want) {
-  log(`chrome (up to date: ${want})`);
-} else {
-  rmSync(chromeDest, { recursive: true, force: true });
-  mkdirSync(chromeDest, { recursive: true });
-  execFileSync("ditto", ["-x", "-k", zip, chromeDest]);
-  try {
-    execFileSync("xattr", ["-dr", "com.apple.quarantine", chromeDest]);
-  } catch {}
-  writeFileSync(stamp, want);
-  log(`chrome → resources/chrome (${want})`);
-}
+rmSync(join(resDir, "chrome"), { recursive: true, force: true });
 
 const releasing = process.argv.includes("--release");
 const cefRes = join(resDir, "cef");
@@ -123,7 +105,6 @@ if (process.argv.includes("--release")) {
   const ditto = (from) => (dir) => execFileSync("ditto", [from, dir]);
   const built = [
     pack({ name: "engine", version: `${enginePkg.version}-${treeHash(engineRes)}`, fill: ditto(engineRes), sign: ["ondra-engine"], log }),
-    pack({ name: "chrome", version: variant === "chrome-headless-shell" ? CHROME_VERSION : `${CHROME_VERSION}-${variant}`, fill: ditto(chromeDest), log }),
     pack({
       name: "cef",
       version: `${CEF_VERSION.split("+")[0]}-${treeHash(cefRes)}`,

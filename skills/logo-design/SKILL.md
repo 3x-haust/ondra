@@ -40,8 +40,9 @@ the mark (`motion-graphics`, after this one).
 | `scripts/kit.mjs` | the brand kit from the approved files |
 
 Below, `$SKILL` is this skill's folder. The `.mjs` scripts need only Node
-22+ and a Chrome: they find the app's bundled one (`$ONDRA_BROWSER_EXECUTABLE_PATH`), or take `CHROME_PATH`, and
-start a private headless instance — never the shared browser. `outline.py`
+22+ and a Chrome: on a Mac they draw in unseen tabs of Ondra's built-in Chrome
+(`$ONDRA_BROWSER_CDP`), elsewhere they start a private headless instance of the app's Chrome
+(`$ONDRA_BROWSER_EXECUTABLE_PATH`) or `CHROME_PATH`. They never touch the job's own tab. `outline.py`
 needs `fonttools`, `union.py` also `skia-pathops`
 (`python3 -m pip install --user fonttools skia-pathops`).
 

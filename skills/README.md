@@ -5,7 +5,7 @@ The app passes them to every pi worker with `--skill`.
 
 | Skill | What it is for |
 |---|---|
-| `visual-report` | How workers report: JSON blocks the app draws (rings, bars, checklists, before/after, decision buttons) instead of prose. Its `stack-diagram/` guide draws architecture, stack and infra diagram files with official logos (아키텍처·스택 다이어그램, 시스템 구성도) as HTML and light/dark PNGs; vendored from [caru-ini/stack-diagram](https://github.com/caru-ini/stack-diagram) at `9175bde` (MIT, `LICENSE`; fonts SIL OFL); Ondra's only changes are the PNG fallback to its bundled headless Chrome in `render_png.py` and a few notes in `SKILL.md`. |
+| `visual-report` | How workers report: JSON blocks the app draws (rings, bars, checklists, before/after, decision buttons) instead of prose. Its `stack-diagram/` guide draws architecture, stack and infra diagram files with official logos (아키텍처·스택 다이어그램, 시스템 구성도) as HTML and light/dark PNGs; vendored from [caru-ini/stack-diagram](https://github.com/caru-ini/stack-diagram) at `9175bde` (MIT, `LICENSE`; fonts SIL OFL); Ondra's only changes are the PNG fallback to its built-in Chrome in `render_png.py` and a few notes in `SKILL.md`. |
 | `browser-use` | Browser use with the bundled ondra-browser (our own browser tool, `src-tauri/helpers/browser`): one shared browser, own tab per worker, keychain sign-in, live stream, recordings as proof. |
 | `web-design` | Designing pages that look made by a designer: real references first, concepts as live prototypes, the user picks, and the tells of AI-made pages to avoid. |
 | `mimikyu` | Implementing supplied designs (Figma links, 피그마 그대로, 디자인 그대로): save the design contract, build, measure pixels and DOM, then fix until the gates pass. Available to every job without a personal skill install; Figma access and project measurement dependencies are checked when used. |
@@ -95,7 +95,7 @@ Set by the app when it starts a worker (`worker_env` in `src-tauri/src/tools.rs`
 | `ONDRA_BROWSER_PIN_TAB` | `1`: the session opens and keeps its own tab |
 | `ONDRA_BROWSER_IDLE_TIMEOUT_MS` | the session daemon's idle timeout (its tab stays) |
 | `ONDRA_BROWSER_KEYCHAIN` | the keychain helper for `auth login` (`ondra --keychain-credential`, `src-tauri/src/keychain.rs`) |
-| `ONDRA_BROWSER_EXECUTABLE_PATH` | the bundled Chrome, for a session that starts a browser of its own |
+| `ONDRA_BROWSER_EXECUTABLE_PATH` | Windows and Linux: the bundled headless Chrome, for a session that starts a browser of its own (not set on a Mac, where the built-in Chrome is the only browser) |
 | `ONDRA_BROWSER_INIT_SCRIPTS` | `browse`'s `net.js`, run in every page of the job's tab |
 | `APP_WORKER_ID` | the worker's id |
 | `APP_ARTIFACTS_DIR` | where screenshots and recordings go (one folder per worker) |
