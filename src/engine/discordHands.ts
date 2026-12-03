@@ -81,7 +81,8 @@ export async function discordHands(worker: string | undefined, a: Args, far = fa
       const made = await discordChannelCreate(guild, name, { kind: a.kind === "category" ? "category" : "text", category: str(a.category) || undefined, topic: str(a.topic) || undefined, only });
       return { created: made, private: only.length > 0 };
     }
-    case "delete": {
+    case "delete_channel": {
+      if (a.message !== undefined || a.messages !== undefined) return { error: "delete_channel removes whole channels: to take messages away, use delete {channel, messages}" };
       const ids = (Array.isArray(a.channels) ? a.channels : [a.channel]).map(str).filter(Boolean);
       if (!ids.length) return { error: "channel (or channels) is empty" };
       const done: string[] = [];
@@ -192,11 +193,18 @@ export async function discordHands(worker: string | undefined, a: Args, far = fa
         })),
       };
     }
+    // messages only: the channel itself goes with delete_channel alone
+    case "delete":
     case "delete_messages": {
       const channel = str(a.channel);
-      const ids = (Array.isArray(a.messages) ? a.messages : [a.message]).map(str).filter(Boolean);
-      if (!channel || !ids.length) return { error: "channel and message (or messages) are needed" };
+      const ids = [...new Set((Array.isArray(a.messages) ? a.messages : [a.message]).map(str).filter(Boolean))];
+      if (!channel || !ids.length) return { error: "channel and message (or messages) are needed; to remove the channel itself, use delete_channel" };
       if (ids.length > 100) return { error: "at most 100 messages at a time" };
+      if (ids.length > 1) {
+        // Discord refuses a bulk delete with a message older than two weeks, or without Manage Messages: then one by one
+        const bulk = await discordApi("POST", `/channels/${channel}/messages/bulk-delete`, { messages: ids }).then(() => true, () => false);
+        if (bulk) return { deleted: ids };
+      }
       const done: string[] = [];
       const failed: Record<string, string> = {};
       for (const id of ids) {
@@ -210,5 +218,5 @@ export async function discordHands(worker: string | undefined, a: Args, far = fa
       return { deleted: done, ...(Object.keys(failed).length ? { failed } : {}) };
     }
   }
-  return { error: `unknown action ${action}: servers, channels, create, delete, send, edit, react, unreact, read, search, delete_messages, respond, become, back, api` };
+  return { error: `unknown action ${action}: servers, channels, create, delete_channel, send, edit, react, unreact, read, search, delete, respond, become, back, api` };
 }

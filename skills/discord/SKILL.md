@@ -27,9 +27,9 @@ else a bot can do there.
 | `send {channel, text?, components?, embeds?, poll?, files?, reply_to?, ping?}` | post a message: words, buttons and menus, embeds, a poll, local files |
 | `edit {channel, message, text?, components?, embeds?}` | change your own message (`components: []` takes its buttons away) |
 | `react` / `unreact {channel, message, emoji}` | a unicode emoji, or `name:id` for a server's own |
-| `delete_messages {channel, messages}` | delete messages by id (yours; others' only where you may) |
+| `delete {channel, messages}` | delete those messages in that channel, several in bulk (yours; others' only where you may); the channel stays |
 | `create {server, name, kind?, category?, topic?, private?}` | a text channel or a category; private means only the user and you see it |
-| `delete {channel}` | remove a channel |
+| `delete_channel {channel}` | remove the channel itself, only when that was asked for |
 | `respond {interaction, text?, components?, follow_up?}` | answer a slash command (its "thinking…" becomes your answer) or follow up a click |
 | `api {method, path, body?, files?}` | any other call on `https://discord.com/api/v10`, as a bot's code would |
 
@@ -93,7 +93,7 @@ else a bot can do there.
 - Find where a new channel belongs from `channels`. The server may keep one per project
   under a category. Follow how its existing channels are named.
 - Private or public: your ways and the kind of work decide. When it's unclear, ask.
-- Taking back what you said: `read` to find your message ids, then `delete_messages`.
+- Taking back what you said: `read` to find your message ids, then `delete`.
   Delete only what was asked, and only yours unless told otherwise.
 
 ## How a message shows

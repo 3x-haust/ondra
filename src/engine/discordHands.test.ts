@@ -51,6 +51,7 @@ describe("the Discord agent's hands", () => {
   });
 
   it("delete one message or several, saying which failed", async () => {
+    vi.spyOn(native, "discordApi").mockRejectedValue("디스코드가 거절했어요 (403 Forbidden): Missing Permissions");
     const del = vi.spyOn(native, "discordDelete").mockImplementation(async (_c, id) => {
       if (id === "m3") throw "디스코드가 거절했어요 (404 Not Found): Unknown Message";
     });
@@ -63,6 +64,30 @@ describe("the Discord agent's hands", () => {
     expect(await discordHands("captain:home~@agent", { action: "delete_messages", messages: ["m1"] })).toHaveProperty("error");
     expect(await discordHands("captain:home~@agent", { action: "delete_messages", channel: "c1", messages: Array.from({ length: 101 }, (_, i) => `x${i}`) })).toHaveProperty("error");
     expect(del).toHaveBeenCalledTimes(3);
+  });
+
+  it("delete with a channel and messages takes the messages away, never the channel", async () => {
+    const gone = vi.spyOn(native, "discordChannelDelete").mockResolvedValue();
+    const del = vi.spyOn(native, "discordDelete").mockResolvedValue();
+    const api = vi.spyOn(native, "discordApi").mockResolvedValue(undefined as never);
+    const messages = Array.from({ length: 15 }, (_, i) => `15760810672476693${String(i).padStart(2, "0")}`);
+    expect(await discordHands("captain:home~@agent", { action: "delete", channel: "1576072833891836045", messages })).toEqual({ deleted: messages });
+    expect(api).toHaveBeenCalledWith("POST", "/channels/1576072833891836045/messages/bulk-delete", { messages });
+    expect(await discordHands("captain:home~@agent", { action: "delete", channel: "c1", message: "m1" })).toEqual({ deleted: ["m1"] });
+    expect(del).toHaveBeenCalledWith("c1", "m1");
+    // a channel goes only when that is what was asked for, by name
+    expect(await discordHands("captain:home~@agent", { action: "delete", channel: "c1" })).toHaveProperty("error");
+    expect(await discordHands("captain:home~@agent", { action: "delete_channel", channel: "c1", messages: ["m1"] })).toHaveProperty("error");
+    expect(gone).not.toHaveBeenCalled();
+    expect(await discordHands("captain:home~@agent", { action: "delete_channel", channels: ["c1", "c2"] })).toEqual({ deleted: ["c1", "c2"] });
+    expect(gone).toHaveBeenCalledTimes(2);
+  });
+
+  it("several messages at once that Discord won't take in bulk (older than two weeks) go one by one", async () => {
+    vi.spyOn(native, "discordApi").mockRejectedValue("디스코드가 거절했어요 (400 Bad Request): You can only bulk delete messages that are under 14 days old.");
+    const del = vi.spyOn(native, "discordDelete").mockResolvedValue();
+    expect(await discordHands("captain:home~@agent", { action: "delete_messages", channel: "c1", messages: ["m1", "m2", "m1"] })).toEqual({ deleted: ["m1", "m2"] });
+    expect(del).toHaveBeenCalledTimes(2);
   });
 
   it("everything else a bot can do: buttons and files, edits, reactions, a slash command's answer, any API call", async () => {
