@@ -171,7 +171,6 @@ export async function discordHands(worker: string | undefined, a: Args, far = fa
         })),
       };
     }
-    // messages only: the channel itself goes with delete_channel alone
     case "delete":
     case "delete_messages": {
       const channel = str(a.channel);
@@ -179,7 +178,6 @@ export async function discordHands(worker: string | undefined, a: Args, far = fa
       if (!channel || !ids.length) return { error: "channel and message (or messages) are needed; to remove the channel itself, use delete_channel" };
       if (ids.length > 100) return { error: "at most 100 messages at a time" };
       if (ids.length > 1) {
-        // Discord refuses a bulk delete with a message older than two weeks, or without Manage Messages: then one by one
         const bulk = await discordApi("POST", `/channels/${channel}/messages/bulk-delete`, { messages: ids }).then(() => true, () => false);
         if (bulk) return { deleted: ids };
       }

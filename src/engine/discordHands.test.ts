@@ -75,7 +75,6 @@ describe("the Discord agent's hands", () => {
     expect(api).toHaveBeenCalledWith("POST", "/channels/1576072833891836045/messages/bulk-delete", { messages });
     expect(await discordHands("captain:home~@agent", { action: "delete", channel: "c1", message: "m1" })).toEqual({ deleted: ["m1"] });
     expect(del).toHaveBeenCalledWith("c1", "m1");
-    // a channel goes only when that is what was asked for, by name
     expect(await discordHands("captain:home~@agent", { action: "delete", channel: "c1" })).toHaveProperty("error");
     expect(await discordHands("captain:home~@agent", { action: "delete_channel", channel: "c1", messages: ["m1"] })).toHaveProperty("error");
     expect(gone).not.toHaveBeenCalled();

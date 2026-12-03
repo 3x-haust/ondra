@@ -102,7 +102,6 @@ onPeerKind("hub", (host, d) => {
   const on = d.on === true;
   const at = typeof d.at === "number" ? d.at : 0;
   if (mirror.hosts[host]) setMirror("hosts", host, "hub", { on, at });
-  // kept on a device that never turned it on too: the hub's jobs here are stored by what it asks (agentJob)
   if (on && !holding() && state.settings.agent?.hub !== host) setAgent({ hub: host });
 });
 createRoot(() =>
