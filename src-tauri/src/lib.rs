@@ -269,6 +269,7 @@ pub fn run() {
                 }
             }
             browser::move_recipes(app.handle());
+            browser::clear_holds(app.handle());
             #[cfg(target_os = "macos")]
             chrome::launch(app.handle());
             let bound = keys::load(app.handle());
@@ -563,6 +564,7 @@ pub fn run() {
             tools::browser_tab_show,
             tools::browser_tab_hide,
             tools::browser_tab_alive,
+            browser::browser_hold,
             browser::browser_check,
             inbrowser::inbrowser_show,
             #[cfg(all(target_os = "macos", debug_assertions))]

@@ -303,6 +303,7 @@ pub async fn worker_env(app: AppHandle, worker_id: String, space: Option<String>
         Some(port) => env.extend(crate::browser::attach_env(port, &session)),
         None => env.push(("ONDRA_BROWSER_SESSION".into(), session)),
     }
+    env.push(("ONDRA_BROWSER_HOLD_DIR".into(), crate::browser::hold_dir(&app).display().to_string()));
     if let Some(helper) = crate::browser::keychain_helper() {
         env.push(("ONDRA_BROWSER_KEYCHAIN".into(), helper));
     }
