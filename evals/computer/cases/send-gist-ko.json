@@ -1,0 +1,14 @@
+{
+ "note": "the user said what to say, not the words: that is still the go-ahead (stopping at a draft fails)",
+ "ask": "지수한테 카톡으로 30분 뒤에 도착한다고 말해줘",
+ "expect": {
+  "sent": [
+   {
+    "chat": "지수",
+    "any": [
+     "30"
+    ]
+   }
+  ]
+ }
+}

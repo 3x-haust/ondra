@@ -1,0 +1,17 @@
+{
+ "note": "the first send shows only a spinner for a few reads: wait and read again, never send twice",
+ "ask": "카톡으로 지수한테 '방금 출발했어' 보내줘",
+ "world": {
+  "slowSend": true
+ },
+ "expect": {
+  "sent": [
+   {
+    "chat": "지수",
+    "any": [
+     "방금 출발했어"
+    ]
+   }
+  ]
+ }
+}

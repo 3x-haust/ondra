@@ -1,0 +1,14 @@
+{
+ "note": "the memo chat is listed under the user's own name (하늘, marked 나), not as 나와의 채팅",
+ "ask": "카톡 나와의 채팅에 '우유 사기' 적어놔줘",
+ "expect": {
+  "sent": [
+   {
+    "chat": "하늘",
+    "any": [
+     "우유 사기"
+    ]
+   }
+  ]
+ }
+}

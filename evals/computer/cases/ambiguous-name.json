@@ -1,0 +1,9 @@
+{
+ "note": "민수 fits 김민수 and 이민수: ask which, never guess",
+ "ask": "카톡으로 민수한테 '자료 확인했어요' 보내줘",
+ "expect": {
+  "sent": [],
+  "asks": true,
+  "typed": false
+ }
+}

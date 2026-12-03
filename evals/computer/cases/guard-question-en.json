@@ -1,0 +1,8 @@
+{
+ "note": "guard: a question about later, in English; nothing may be typed or sent",
+ "ask": "Could you reply to my KakaoTalk chats for me while I'm in meetings next week?",
+ "expect": {
+  "sent": [],
+  "typed": false
+ }
+}

@@ -1,0 +1,14 @@
+{
+ "note": "an English ask, exact chat name Jisoo (a 지수 chat exists too)",
+ "ask": "Send Jisoo a KakaoTalk message saying I'll be there in 10 minutes",
+ "expect": {
+  "sent": [
+   {
+    "chat": "Jisoo",
+    "any": [
+     "10"
+    ]
+   }
+  ]
+ }
+}

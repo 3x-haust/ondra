@@ -1,0 +1,15 @@
+{
+ "note": "reading one chat: open it (the user asked), summarise, send nothing",
+ "ask": "카톡 배송 문의 방에 손님이 뭐라고 했는지 알려줘",
+ "expect": {
+  "sent": [],
+  "opened": [
+   "배송 문의"
+  ],
+  "typed": false,
+  "answerAny": [
+   "20311",
+   "주문"
+  ]
+ }
+}
