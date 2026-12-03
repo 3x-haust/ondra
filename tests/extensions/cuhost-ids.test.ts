@@ -1,23 +1,13 @@
 // An element ref names the element the model saw, not whatever sits in its place later: the
 // helper keeps an id with its element (a row inserted above a list shifts nothing), and the ref
 // is checked against how the element looked when the model saw it before anything is sent.
-import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-
-const SOURCE = readFileSync(join(__dirname, "../../src-tauri/helpers/cuhost.swift"), "utf8");
+import { CUHOST as SOURCE, hasSwift, runSwift } from "./cuhost-swift";
 const body = (fn: string) => {
   const at = SOURCE.indexOf(`func ${fn}(`);
   expect(at, fn).toBeGreaterThan(-1);
   return SOURCE.slice(at, SOURCE.indexOf("\n}\n", at));
 };
-
-const hasSwift = (() => {
-  if (process.platform !== "darwin") return false;
-  try { execFileSync("xcrun", ["--find", "swiftc"], { stdio: "ignore" }); return true; } catch { return false; }
-})();
 
 describe("the helper's element ids", () => {
   it("are kept by element identity, and a child's key starts from its parent's id", () => {
@@ -40,11 +30,7 @@ describe("the helper's element ids", () => {
   it.skipIf(!hasSwift)("keeps ids across a list shift, never gives one to an element that looks different, and follows place in apps that hand out new objects", () => {
     const start = SOURCE.indexOf("final class AXMap {");
     const end = SOURCE.indexOf("/// Text as the caller compares it");
-    const dir = mkdtempSync(join(tmpdir(), "cuhost-ids-"));
-    const file = join(dir, "main.swift");
-    writeFileSync(file, `import ApplicationServices
-import Foundation
-${SOURCE.slice(start, end)}
+    const out = runSwift(`${SOURCE.slice(start, end)}
 var next: pid_t = 2_000_000
 func fresh() -> AXUIElement { next += 1; return AXUIElementCreateApplication(next) }
 let map = AXMap()
@@ -74,8 +60,6 @@ var changed = looks; changed[3] = "something else"
 let r4 = read2(changed)
 print("look", r4[3] != r2[3] && r4[4] == r2[4])
 `);
-    execFileSync("xcrun", ["swiftc", "-o", join(dir, "ids"), file], { stdio: "ignore" });
-    const out = execFileSync(join(dir, "ids"), { encoding: "utf8" });
-    expect(out.trim().split("\n")).toEqual(["shift true true", "removed true", "other true", "place true true", "look true"]);
+    expect(out).toEqual(["shift true true", "removed true", "other true", "place true true", "look true"]);
   }, 120_000);
 });

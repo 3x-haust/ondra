@@ -105,6 +105,10 @@ func fail(_ id: Any?, _ code: String, _ message: String) -> [String: Any] {
 
 func nowMs() -> Double { Double(DispatchTime.now().uptimeNanoseconds) / 1_000_000.0 }
 
+/// The caller closed its end: waits stop early (cleanup still runs) and the helper shuts down.
+var callerClosed = false
+func callerGone() -> Bool { callerClosed }
+
 // ───────────────────────── environment snapshot ─────────────────────────
 // The three things that must never change in the background.
 
@@ -1089,6 +1093,137 @@ func resolvePoint(_ spec: [String: Any], pid: pid_t, map: AXMap) throws -> (CGPo
             EventWindow(id: look.windowID, frame: look.frame))
 }
 
+// ───────────────────────── text that lands, checked ─────────────────────────
+// Typing is judged by what the field holds afterwards, not by the keys having gone out.
+
+/// LibreOffice crashes on accessibility text writes: it only ever gets keys.
+func takesNoAXText(_ pid: pid_t) -> Bool {
+    (NSRunningApplication(processIdentifier: pid)?.bundleIdentifier ?? "").lowercased().hasPrefix("org.libreoffice")
+}
+
+func axRange(_ el: AXUIElement, _ attr: String = kAXSelectedTextRangeAttribute) -> CFRange? {
+    var v: CFTypeRef?
+    guard AXUIElementCopyAttributeValue(el, attr as CFString, &v) == .success, let r = v, CFGetTypeID(r) == AXValueGetTypeID() else { return nil }
+    var range = CFRange(location: 0, length: 0)
+    return AXValueGetValue(r as! AXValue, .cfRange, &range) ? range : nil
+}
+
+/// A field's text, caret and length, to tell afterwards what typing did.
+struct FieldState: Equatable {
+    var value: String?, caret: CFRange?, count: Int?
+    static func == (a: FieldState, b: FieldState) -> Bool {
+        a.value == b.value && a.caret?.location == b.caret?.location && a.caret?.length == b.caret?.length && a.count == b.count
+    }
+}
+func fieldState(_ el: AXUIElement) -> FieldState {
+    let v = axMany(el, [kAXValueAttribute, kAXNumberOfCharactersAttribute])
+    let value = v?[0].value as? String ?? axString(el, kAXValueAttribute)
+    let count = (v?[1].value as? NSNumber)?.intValue
+    return FieldState(value: value, caret: axRange(el), count: count)
+}
+
+/// `value` with its UTF-16 `range` replaced by `text`: what the field holds once the text replaces the selection.
+func replacing(_ value: String, _ range: CFRange, with text: String) -> String? {
+    let u = Array(value.utf16)
+    guard range.location >= 0, range.length >= 0, range.location + range.length <= u.count else { return nil }
+    return String(decoding: u[..<range.location] + Array(text.utf16) + u[(range.location + range.length)...], as: UTF16.self)
+}
+
+/// What typing `text` did to a field, judged from before and after:
+/// complete — the field holds exactly what the text over the selection makes (or the caret moved on by the
+/// text's length, or the length adds up); changed — it changed, but not into that; unchanged.
+func typedOutcome(_ text: String, before: FieldState, after: FieldState) -> String {
+    let n = text.utf16.count
+    if let v0 = before.value, let r0 = before.caret, let want = replacing(v0, r0, with: text), after.value == want { return "complete" }
+    if after == before { return "unchanged" }
+    if let r0 = before.caret, let r1 = after.caret, r1.length == 0, r1.location == r0.location + n,
+       let v1 = after.value, v1.contains(text) { return "complete" }
+    if let r0 = before.caret, let c0 = before.count, let c1 = after.count, c1 == c0 - r0.length + n,
+       let v1 = after.value, v1.contains(text) { return "complete" }
+    return "changed"
+}
+
+/// Waits (polling, up to `ms`) for the field to show the outcome of typing; web fields report a frame or more late.
+func awaitTyped(_ el: AXUIElement, _ text: String, before: FieldState, ms: Double = 525) -> (String, FieldState) {
+    let t0 = nowMs()
+    var after = fieldState(el), outcome = typedOutcome(text, before: before, after: after)
+    while outcome != "complete", nowMs() - t0 < ms, !callerGone() {
+        usleep(35_000)
+        after = fieldState(el); outcome = typedOutcome(text, before: before, after: after)
+    }
+    return (outcome, after)
+}
+
+/// Insert `text` at the field's caret (over its selection) through AXSelectedText: no keys, so no
+/// focus has to be won and no input method composes it. Nil: this field takes no such insert, or it
+/// did not land (the caller types instead).
+func insertAtCaret(_ el: AXUIElement, _ text: String) -> [String: Any]? {
+    let role = axString(el, kAXRoleAttribute) ?? ""
+    // a line break in a one-line field is a key (Return submits); a tab moves on: both go as keys
+    guard !text.contains("\t"), !text.contains("\n") || role == kAXTextAreaRole, axSettable(el, kAXSelectedTextAttribute) else { return nil }
+    let before = fieldState(el)
+    // nothing to judge it by: keys instead (their arrival can't be judged either, but they go where the caret is)
+    guard before.value != nil, before.caret != nil else { return nil }
+    // that very text is already there, selected: writing it again changes nothing, and that is done
+    if let v0 = before.value, let r0 = before.caret, replacing(v0, r0, with: text) == v0 { return ["via": "ax-insert", "typed": "complete"] }
+    guard AXUIElementSetAttributeValue(el, kAXSelectedTextAttribute as CFString, text as CFTypeRef) == .success else { return nil }
+    var (outcome, _) = awaitTyped(el, text, before: before)
+    // the app said yes but shows nothing yet: give a slow (web) field a little longer before typing it again
+    if outcome == "unchanged" { (outcome, _) = awaitTyped(el, text, before: before, ms: 500) }
+    if outcome == "unchanged" { return nil }
+    return ["via": "ax-insert", "typed": outcome]
+}
+
+/// Type `text` as key events to the app: Unicode text for the words, the real Return and Tab keys for
+/// line breaks and tabs (an app may ignore them as text). With a field, focus is checked before each
+/// piece, and a field that loses it stops the typing, saying how much went in.
+func typeKeys(pid: pid_t, _ text: String, field: AXUIElement?) throws -> [String: Any] {
+    let before = field.map(fieldState)
+    var sent = 0, keys: [String] = []
+    var piece = ""
+    func flush() throws {
+        guard !piece.isEmpty else { return }
+        for chunk in piece.unicodeScalars.chunked(into: 20) {
+            if let f = field, !focusIsOn(f, pid: pid) {
+                throw ActError.message("TYPE_INTERRUPTED", "the field lost the keyboard after \(sent) of \(text.unicodeScalars.count) characters; the rest was not typed. Observe, then type the rest")
+            }
+            typeText(pid: pid, text: String(String.UnicodeScalarView(chunk)))
+            sent += chunk.count
+        }
+        piece = ""
+    }
+    for ch in text.unicodeScalars {
+        if ch == "\n" || ch == "\r" || ch == "\t" {
+            try flush()
+            if let f = field, !focusIsOn(f, pid: pid) {
+                throw ActError.message("TYPE_INTERRUPTED", "the field lost the keyboard after \(sent) of \(text.unicodeScalars.count) characters; the rest was not typed. Observe, then type the rest")
+            }
+            let tab = ch == "\t"
+            postKey(pid: pid, keyCode: tab ? 48 : 36, flags: [])
+            keys.append(tab ? "tab" : "return")
+            sent += 1
+            usleep(30_000)
+        } else {
+            piece.unicodeScalars.append(ch)
+        }
+    }
+    try flush()
+    var out: [String: Any] = ["via": "keys"]
+    if !keys.isEmpty { out["keys"] = keys }
+    // a Return or Tab moves on (or sends): what the field holds then says nothing about the text
+    if let f = field, let b = before, keys.isEmpty, b.value != nil { out["typed"] = awaitTyped(f, text, before: b).0 }
+    return out
+}
+
+/// What a value write did, read back: the field may format it ("1000" → "1,000") or report late.
+func valueMatches(_ now: String?, _ want: String) -> Bool {
+    guard let now = now else { return false }
+    if plain(now) == plain(want) { return true }
+    let digits = { (s: String) in s.filter { "0123456789.-".contains($0) } }
+    let a = digits(now), b = digits(want)
+    return !b.isEmpty && b.count * 2 >= want.count && Double(a) != nil && Double(a) == Double(b)
+}
+
 func performAction(pid: pid_t, action: [String: Any], map: AXMap, approved: Bool = false) throws -> [String: Any] {
     guard let kind = action["kind"] as? String else { throw ActError.message("BAD_ACTION", "missing kind") }
     guard pid != hostAppPID else { throw ActError.message("HOST_APP_REFUSED", "the app that owns the confirmation cannot be controlled") }
@@ -1213,10 +1348,20 @@ func performAction(pid: pid_t, action: [String: Any], map: AXMap, approved: Bool
             if let (p, w) = try? resolvePoint(["ref": action["ref"] ?? ""], pid: pid, map: map) { VirtualCursor.shared.show(at: p, window: w, click: true) }
             return ["via": "menu", "picked": picked]
         }
-        if AXUIElementSetAttributeValue(el, kAXValueAttribute as CFString, value as CFTypeRef) != .success {
-            throw ActError.message("AX_SET_FAILED", "could not set value")
+        let set = AXUIElementSetAttributeValue(el, kAXValueAttribute as CFString, value as CFTypeRef)
+        // judged by the value read back: a web field reports late, and some refuse a write they took
+        let t0 = nowMs()
+        var now = axString(el, kAXValueAttribute)
+        while !valueMatches(now, value), nowMs() - t0 < (set == .success ? 600 : 2000), !callerGone() {
+            usleep(50_000)
+            now = axString(el, kAXValueAttribute)
         }
+        let matched = valueMatches(now, value)
+        if set != .success && !matched { throw ActError.message("AX_SET_FAILED", "could not set value") }
         if let (p, w) = try? resolvePoint(["ref": action["ref"] ?? ""], pid: pid, map: map) { VirtualCursor.shared.show(at: p, window: w, click: false) }
+        var out: [String: Any] = ["via": "ax", "verified": matched]
+        if !matched, let n = now { out["valueNow"] = n.count > 200 ? String(n.prefix(200)) + "…" : n }
+        return out
     case "focus": // make a field key without activating the app
         let el = try elementFor()
         _ = AXUIElementSetAttributeValue(el, kAXFocusedAttribute as CFString, kCFBooleanTrue)
@@ -1241,11 +1386,19 @@ func performAction(pid: pid_t, action: [String: Any], map: AXMap, approved: Bool
             guard cdpInsertText(bg, text) else { throw ActError.message("TYPE_FAILED", "could not insert text into the page") }
             return ["via": "cdp"]
         }
+        let axText = !takesNoAXText(pid)
         if let _ = action["ref"] {
             let el = try elementFor()
             if elementIsSecure(el) { throw ActError.message("SECURE_FIELD", "password fields are left to the user") }
             _ = AXUIElementSetAttributeValue(el, kAXFocusedAttribute as CFString, kCFBooleanTrue)
             let spot = try? resolvePoint(["ref": action["ref"] ?? ""], pid: pid, map: map)
+            // inserted at the caret, with no keys: where the field has the keyboard, or keeps its caret
+            // without it (a text view), or is empty (then there is only one place for the text)
+            if axText, focusIsOn(el, pid: pid) || axString(el, kAXRoleAttribute) == kAXTextAreaRole || (axString(el, kAXValueAttribute) ?? "").isEmpty,
+               let done = insertAtCaret(el, text) {
+                if let (p, w) = spot { VirtualCursor.shared.show(at: p, window: w, click: false) }
+                return done
+            }
             // In the background a pointer click lifts most apps' windows over the user's: a field
             // that takes its value directly gets it that way (below) without any click.
             let background = NSWorkspace.shared.frontmostApplication?.processIdentifier != pid
@@ -1260,25 +1413,33 @@ func performAction(pid: pid_t, action: [String: Any], map: AXMap, approved: Bool
             if let (p, w) = spot { VirtualCursor.shared.show(at: p, window: w, click: false) }
             // Keys go to whatever has focus; only send them if focus really landed on the target.
             if !focusIsOn(el, pid: pid) {
-                if axSettable(el, kAXValueAttribute) {
+                if axText, axSettable(el, kAXValueAttribute) {
+                    // added at the end, unless the field changed under it meanwhile
                     let current = axString(el, kAXValueAttribute) ?? ""
                     if AXUIElementSetAttributeValue(el, kAXValueAttribute as CFString, (current + text) as CFTypeRef) == .success {
-                        return ["via": "value"]
+                        let t0 = nowMs()
+                        var now = axString(el, kAXValueAttribute)
+                        while now != current + text, nowMs() - t0 < 600, !callerGone() { usleep(50_000); now = axString(el, kAXValueAttribute) }
+                        return ["via": "value", "typed": now == current + text ? "complete" : now == current ? "unchanged" : "changed"]
                     }
                 }
                 throw ActError.message("FOCUS_UNVERIFIED", "keyboard focus is not on the target; nothing was typed")
             }
+            if axText, let done = insertAtCaret(el, text) { return done }
+            return try typeKeys(pid: pid, text, field: el)
         } else {
             // Some apps (LibreOffice, GTK apps) report no AX focus although they take keys, as
             // press shows: type into wherever the app's own caret is, as press would
             if let f = focusedElement(pid: pid) {
                 if elementIsSecure(f) { throw ActError.message("SECURE_FIELD", "password fields are left to the user") }
+                if axText, let done = insertAtCaret(f, text) { return done }
+                return try typeKeys(pid: pid, text, field: f)
             } else {
-                typeText(pid: pid, text: text)
-                return ["via": "keys", "focusUnknown": true]
+                var out = try typeKeys(pid: pid, text, field: nil)
+                out["focusUnknown"] = true
+                return out
             }
         }
-        typeText(pid: pid, text: text)
     case "press":
         guard let key = action["key"] as? String, let code = keyCodes[key.lowercased()] else {
             throw ActError.message("BAD_KEY", "unknown key")

@@ -678,6 +678,10 @@ export class ComputerHostSession {
     return {
       kind: action.kind, ...(ref !== undefined ? { ref: String(ref).replace(/^\[|\]$/g, "") } : {}),
       action: { ok: true, effect, ...(typeof r.via === "string" ? { via: r.via } : {}),
+        // what the field holds afterwards: the text typed checked in it, a value read back
+        ...(typeof r.typed === "string" ? { typed: r.typed } : {}),
+        ...(Array.isArray(r.keys) && r.keys.length ? { keys: r.keys.filter((k): k is string => typeof k === "string") } : {}),
+        ...(r.verified === false ? { verified: false, ...(typeof r.valueNow === "string" ? { valueNow: r.valueNow } : {}) } : {}),
         ...(r.selfActivated ? { selfActivated: true, restored: r.restored === true } : {}),
         ...(r.dropInApp === false ? { dropOutside: true } : {}),
         ...(r.raisedOverUser === true ? { raisedOverUser: true, orderRestored: r.orderRestored === true } : {}),

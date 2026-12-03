@@ -28,7 +28,9 @@ process.stdin.on("data", c => { buf += c; let nl;
     if (r.op === "launch" && r.app === "Nope") { process.stdout.write(JSON.stringify({ version: 1, id: r.id, ok: false, error: { code: "LAUNCH_FAILED", message: "app not found" } }) + "\\n"); continue; }
     if (r.op === "launch") res = { pid: 4242, ...(r.app === "Installed" ? { path: "/Applications/Installed.app" } : {}), ...(r.app === "Remote" ? { mode: "background:sandboxed" } : r.app === "Guarded" ? { mode: "background:native+guard" } : {}), env: ENV, backgroundPreserved: true };
     else if (r.op === "observe") res = { tree: tree("a"), env: ENV };
-    else if (r.op === "act") res = { actionMs: 5, env: ENV, backgroundPreserved: true, tree: tree(r.action.kind === "set-value" ? r.action.value : "a") };
+    else if (r.op === "act") res = { actionMs: 5, env: ENV, backgroundPreserved: true, tree: tree(r.action.kind === "set-value" ? r.action.value : r.action.kind === "type" && r.action.text !== "lost" ? r.action.text : "a"),
+      ...(r.action.kind === "type" ? (r.action.text.includes("\\n") ? { via: "keys", keys: ["return"] } : { via: "ax-insert", typed: r.action.text === "lost" ? "unchanged" : "complete" }) : {}),
+      ...(r.action.kind === "set-value" && r.action.value === "7" ? { via: "ax", verified: false, valueNow: "17" } : {}) };
     else if (r.op === "look") res = { matchedTree: ${JSON.stringify(matchedTree)}, image: { mimeType: "image/png", data: ${JSON.stringify(png)}, width: 1, height: 1 }, env: ENV };
     else res = { env: ENV };
     process.stdout.write(JSON.stringify({ version: 1, id: r.id, ok: true, result: res }) + "\\n");
@@ -69,6 +71,16 @@ describe("computer tool — host background mode", () => {
     expect(look.content[1].type).toBe("image");
     const stopped = data(await call({ action: "stop" }));
     expect(stopped.stopped).toBe(true);
+  });
+
+  it("says what the field holds after typing or a value write, not only that it was sent", async () => {
+    const { call } = load();
+    await call({ action: "start", app: "TextEdit" });
+    expect(text(await call({ action: "act", input: { kind: "type", ref: 2, text: "안녕" } }))).toMatch(/^type \[2\]: done \(ax-insert\), screen changed; the field holds the text\n/);
+    expect(text(await call({ action: "act", input: { kind: "type", ref: 2, text: "lost" } }))).toMatch(/^type \[2\]: done \(ax-insert\), screen changed; the field did not change, so the text went nowhere/);
+    expect(text(await call({ action: "act", input: { kind: "type", ref: 2, text: "a\nb" } }))).toContain("its line breaks and tabs went as the return key");
+    expect(text(await call({ action: "act", input: { kind: "set-value", ref: 2, value: "7" } }))).toMatch(/^set-value \[2\]: done \(ax\), screen changed; but the field reads “17” now, not that value/);
+    await call({ action: "stop" });
   });
 
   it("a flow done once is saved and done again in one call, opening the app and filling its values", async () => {

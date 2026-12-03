@@ -178,10 +178,16 @@ function stepLine(r: Record<string, unknown>): string {
     : a.effect === "changed" ? "screen changed" : "no window to check";
   const front = a.selfActivated ? (a.restored ? "; the app came forward and the user's app was put back in front: from here click by ref in this app, by position only when a ref click did nothing" : "; the app came forward")
     : a.raisedOverUser ? (a.orderRestored ? "; this app lifts its window when clicked with the pointer, and the helper put the user's window back on top at once (nothing to undo, carry on); from here prefer refs, keys and menu commands to pointer clicks in this app" : "; this app lifted its window over the user's and it could not be put back: avoid pointer clicks in this app") : "";
+  const typed = a.typed === "complete" ? "; the field holds the text"
+    : a.typed === "changed" ? "; the field changed, but does not read back as that text: check it before going on"
+    : a.typed === "unchanged" ? "; the field did not change, so the text went nowhere: click the field first, or use set-value"
+    : "";
+  const keys = Array.isArray(a.keys) && a.keys.length ? `; its line breaks and tabs went as the ${[...new Set(a.keys as string[])].join(" and ")} key${a.keys.length > 1 ? "s" : ""}` : "";
+  const read = a.verified === false ? `; but the field reads ${typeof a.valueNow === "string" ? `“${a.valueNow}”` : "something else"} now, not that value` : "";
   const again = typeof a.pressAgain === "string"
     ? `. “${a.pressAgain}” is on screen again, as before the prompt it brought up: that earlier press was probably swallowed. Unless the screen shows its result, press “${a.pressAgain}” again`
     : "";
-  return `${what}: done${via}, ${effect}${front}${again}`;
+  return `${what}: done${via}, ${effect}${typed}${keys}${read}${front}${again}`;
 }
 
 export default function (pi: any) {
