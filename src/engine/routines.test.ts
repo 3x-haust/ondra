@@ -143,6 +143,23 @@ describe("routine runs", () => {
     expect(routineById(d.id)!.runs + routineById(off.id)!.runs).toBe(0);
   });
 
+  it("a failed run turns the routine off, so failed runs don't pile up", async () => {
+    const r = make();
+    const first = runRoutine(r.id, { manual: true })!;
+    setState("tasks", (x) => x.id === first, { status: "failed", error: "로그인이 필요해요 · 설정 › 계정" });
+    settleRun(taskById(first)!);
+    expect(routineById(r.id)).toMatchObject({ enabled: false, lastStatus: "failed", lastError: "로그인이 필요해요 · 설정 › 계정" });
+    expect(routineLine(routineById(r.id)!)).toContain("실패해서 멈췄어요");
+    saveRoutine(r.id, { nextAt: 0 });
+    await tickRoutines(Date.now());
+    expect(routineById(r.id)!.runs).toBe(1);
+    // turned back on, it runs again
+    saveRoutine(r.id, { enabled: true });
+    saveRoutine(r.id, { nextAt: 0 });
+    await tickRoutines(Date.now());
+    expect(routineById(r.id)!.runs).toBe(2);
+  });
+
   it("a run with nothing to report is put away quietly", () => {
     const r = make();
     const id = runRoutine(r.id, { manual: true })!;

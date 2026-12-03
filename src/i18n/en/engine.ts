@@ -328,4 +328,5 @@ export default {
   "로그인이 필요해요 · 설정 › 계정": "Sign in needed · Settings › Accounts",
   "연결된 계정이 없어요 · 설정 › 계정": "No account connected · Settings › Accounts",
   "«{name}» 계정 로그인이 만료됐어요 · 설정 › 계정에서 다시 로그인해 주세요": "The sign-in of «{name}» expired · sign in again in Settings › Accounts",
+  "루틴 «{name}» 실행이 실패해서 멈췄어요 · 고친 뒤 다시 켜 주세요": "Routine «{name}» stopped after a failed run · turn it back on once it's fixed",
 } satisfies Record<string, string>;
