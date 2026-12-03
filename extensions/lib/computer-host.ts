@@ -391,8 +391,13 @@ export class ComputerHostHelper {
     return new Promise<HostResult>((resolve, reject) => {
       this.pending = { id, resolve, reject };
       // Keep the slot until its reply arrives; a cancelled request must not consume
-      // the next request's response or let an approval overtake an unfinished act.
-      const onAbort = () => { if (this.pending?.id === id) reject(new Error("Aborted")); };
+      // the next request's response or let an approval overtake an unfinished act. The helper is
+      // told, so it stops waiting (a settle, a wait for a change) and answers at once.
+      const onAbort = () => {
+        if (this.pending?.id !== id) return;
+        reject(new Error("Aborted"));
+        try { this.child?.stdin.write(JSON.stringify({ op: "cancel", target: id }) + "\n"); } catch { /* closing */ }
+      };
       signal?.addEventListener("abort", onAbort, { once: true });
       this.child!.stdin.write(JSON.stringify({ id, op, ...params }) + "\n");
     });

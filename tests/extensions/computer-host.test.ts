@@ -146,6 +146,37 @@ process.stdin.on("data", c => {
   });
 });
 
+describe("a cancelled request", () => {
+  it("tells the helper, which stops waiting and answers it at once, so the next request is not held up", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "cuhost-cancel-"));
+    const path = join(dir, "h.mjs");
+    // answers a slow request only when it is cancelled (or after 5 s)
+    writeFileSync(path, `
+let buf = "", slow;
+const answer = (id, result) => process.stdout.write(JSON.stringify({ version: 1, id, ok: true, result }) + "\\n");
+process.stdin.setEncoding("utf8");
+process.stdin.on("data", c => { buf += c; let nl;
+  while ((nl = buf.indexOf("\\n")) >= 0) { const line = buf.slice(0, nl); buf = buf.slice(nl + 1); if (!line.trim()) continue;
+    const req = JSON.parse(line);
+    if (req.op === "cancel") { if (slow && req.target === slow.id) { clearTimeout(slow.t); answer(slow.id, { changed: false }); slow = undefined; } continue; }
+    if (req.op === "changes") { const id = req.id; slow = { id, t: setTimeout(() => answer(id, { changed: false }), 5000) }; continue; }
+    answer(req.id, { echoed: req.op });
+  }
+});
+`);
+    const helper = new ComputerHostHelper(process.execPath, [path]);
+    helper.start();
+    const controller = new AbortController();
+    const t0 = Date.now();
+    const waiting = helper.request("changes", { pid: 1, ms: 2000 }, controller.signal);
+    setTimeout(() => controller.abort(), 50);
+    await expect(waiting).rejects.toThrow("Aborted");
+    await vi.waitFor(async () => { expect((await helper.request("frontmost")).echoed).toBe("frontmost"); }, { timeout: 2000, interval: 20 });
+    expect(Date.now() - t0).toBeLessThan(2000);
+    helper.stop();
+  });
+});
+
 describe("ComputerHostSession actions", () => {
   // A fake helper that records each act request and answers with a tree whose
   // report text changes only when the request asks it to (changes: true).

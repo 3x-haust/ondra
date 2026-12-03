@@ -105,9 +105,34 @@ func fail(_ id: Any?, _ code: String, _ message: String) -> [String: Any] {
 
 func nowMs() -> Double { Double(DispatchTime.now().uptimeNanoseconds) / 1_000_000.0 }
 
-/// The caller closed its end: waits stop early (cleanup still runs) and the helper shuts down.
+/// The caller closed its end, or cancelled the request being handled: waits stop early (cleanup,
+/// like closing a menu, still gets its short budget) and the answer goes out at once. A request is
+/// cancelled with {"op":"cancel","target":<its id>}, read while it runs; a closed stdin ends the
+/// helper once the request in hand is answered.
+let callerLock = NSLock()
 var callerClosed = false
-func callerGone() -> Bool { callerClosed }
+var handlingId = ""
+var cancelledId = ""
+func callerGone() -> Bool {
+    callerLock.lock(); defer { callerLock.unlock() }
+    return callerClosed || (!handlingId.isEmpty && cancelledId == handlingId)
+}
+
+/// Every AX call of a read is bounded by the read's deadline: one element's messaging timeout is
+/// what is left of it (at most the global 1.5 s), so an app that hangs mid-read costs the read at
+/// most its deadline, never 1.5 s for each of a thousand elements.
+var axDeadline: Double?
+/// Elements given a shorter timeout near a read's end: put back on the global one after it (an
+/// action on them later must not fail for a timeout that was only the read's).
+var shortened: [AXUIElement] = []
+func bounded(_ el: AXUIElement) {
+    guard let d = axDeadline else { return }
+    let left = (d - nowMs()) / 1000
+    guard left < 1.5 else { return } // the global 1.5 s ends sooner anyway
+    AXUIElementSetMessagingTimeout(el, Float(max(0.05, left)))
+    shortened.append(el)
+}
+func pastDeadline() -> Bool { axDeadline.map { nowMs() >= $0 } ?? false }
 
 // ───────────────────────── environment snapshot ─────────────────────────
 // The three things that must never change in the background.
@@ -306,6 +331,7 @@ func axElements(_ el: AXUIElement, _ attr: String) -> [AXUIElement]? {
 /// Several attributes in one round trip, each with its own result: the value, or why it failed
 /// (.noValue for an empty one). Nil when the app doesn't answer the batched call at all.
 func axMany(_ el: AXUIElement, _ attrs: [String]) -> [(value: CFTypeRef?, error: AXError)]? {
+    bounded(el)
     var raw: CFArray?
     guard AXUIElementCopyMultipleAttributeValues(el, attrs as CFArray, AXCopyMultipleAttributeOptions(rawValue: 0), &raw) == .success,
           let vals = raw as? [AnyObject], vals.count == attrs.count else { return nil }
@@ -384,6 +410,7 @@ struct Attrs {
 }
 
 func readAttrs(_ el: AXUIElement) -> Attrs {
+    bounded(el)
     var out = Attrs()
     // Determine the role before the batch: secure values and selections never leave AX.
     let secure = elementIsSecure(el) || wasSecureField(el)
@@ -423,6 +450,8 @@ func elementNode(_ el: AXUIElement, key parentKey: String, map: AXMap, depth: In
     if count >= limit { return nil }
     count += 1
     let a = pre ?? readAttrs(el)
+    // out of time (an app that answers slowly): this element is shown, what is under it is not
+    let late = pastDeadline()
     let id = map.id(for: el, key: "\(parentKey)/\(a.role)#\(a.ident ?? "")", look: lookOf(a))
     var node: [String: Any] = ["id": id, "role": a.role]
     let secure = isSecure(role: a.role, subrole: a.subrole) || wasSecureField(el)
@@ -454,12 +483,12 @@ func elementNode(_ el: AXUIElement, key parentKey: String, map: AXMap, depth: In
     // Children are clipped to the nearest scroll area / list that contains them.
     var childClip = clip
     if kClipRoles.contains(a.role), let f = a.frame, f.width > 0, f.height > 0 { childClip = clip.intersection(f) }
-    if depth < maxDepth && !secure {
+    if depth < maxDepth && !secure && !late {
         var kids: [[String: Any]] = []
         let (pick, hidden) = visibleChildren(el, role: a.role, children: a.children)
         var offscreen = hidden
         for (i, child) in pick {
-            if count >= limit { node["truncated"] = true; break }
+            if count >= limit || pastDeadline() { node["truncated"] = true; break }
             let ca = readAttrs(child)
             if let f = ca.frame, f.width > 0, f.height > 0, !f.intersects(childClip) { offscreen += 1; continue }
             // a child's key starts from its parent's id, so it moves with its parent, not its index
@@ -514,7 +543,18 @@ func askForWebAccessibility(_ pid: pid_t) {
     usleep(200_000) // the first build of the tree
 }
 
+/// How long one read of a window may take before what is left is cut off (marked truncated).
+let readBudgetMs = 6000.0
+
 func observeTree(pid: pid_t, map: AXMap) -> [String: Any]? {
+    let outer = axDeadline
+    axDeadline = nowMs() + readBudgetMs
+    defer {
+        axDeadline = outer
+        // 0: the element uses the global timeout again
+        for el in shortened { AXUIElementSetMessagingTimeout(el, 0) }
+        shortened.removeAll()
+    }
     askForWebAccessibility(pid)
     guard let window = keyWindowElement(forPid: pid) else { return nil }
     func build() -> [String: Any]? {
@@ -533,7 +573,7 @@ func observeTree(pid: pid_t, map: AXMap) -> [String: Any]? {
     // A web view (WebKit, Electron) fills in its page only after the first request reaches its
     // content process: a large container with nothing in it is asked again, a few times at most.
     // (a pane that stays empty, like a canvas, costs this wait only for the first few reads)
-    while emptyPaneWaits[pid, default: 0] < 8, tree.map({ hasEmptyPane($0, map) }) == true {
+    while emptyPaneWaits[pid, default: 0] < 8, !callerGone(), !pastDeadline(), tree.map({ hasEmptyPane($0, map) }) == true {
         emptyPaneWaits[pid, default: 0] += 1
         // still empty after a wait: WebKit builds a page's tree once an assistive app says it is
         // there, which is what this attribute (set by screen readers) does
@@ -2138,7 +2178,7 @@ func awaitChange(pid: pid_t, ms: Double) -> Bool {
     let t0 = nowMs()
     guard observer(for: pid) != nil else { usleep(UInt32(min(ms, 120) * 1000)); return false }
     let seen = axNotifications
-    while axNotifications == seen && nowMs() - t0 < ms { CFRunLoopRunInMode(.defaultMode, 0.01, true) }
+    while axNotifications == seen && nowMs() - t0 < ms && !callerGone() { CFRunLoopRunInMode(.defaultMode, 0.01, true) }
     if axNotifications == seen { return false }
     _ = settle(pid: pid)
     return true
@@ -4175,15 +4215,40 @@ setbuf(stdout, nil)
 // Bound every AX call, so a hung target app cannot hang the helper (global timeout).
 AXUIElementSetMessagingTimeout(AXUIElementCreateSystemWide(), 1.5)
 // Requests run on their own thread; the main thread only draws the virtual cursor.
-let worker = Thread {
+// stdin is read on its own thread, so a cancel or the caller going away is seen while a request
+// runs; requests are handled one at a time on the worker, in order.
+let inbox = DispatchSemaphore(value: 0)
+var queued: [[String: Any]?] = []  // nil: a line that did not parse
+let reader = Thread {
     while let line = readLine(strippingNewline: true) {
         if line.isEmpty { continue }
-        guard let data = line.data(using: .utf8),
-              let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
-            emit(fail(nil, "BAD_JSON", "could not parse request"))
+        let obj = line.data(using: .utf8).flatMap { (try? JSONSerialization.jsonObject(with: $0)) as? [String: Any] }
+        callerLock.lock()
+        if let o = obj, o["op"] as? String == "cancel" {
+            // answered by the cancelled request's own (early) reply, not by one of its own
+            cancelledId = (o["target"]).map { "\($0)" } ?? ""
+            callerLock.unlock()
             continue
         }
+        queued.append(obj)
+        callerLock.unlock()
+        inbox.signal()
+    }
+    callerLock.lock(); callerClosed = true; callerLock.unlock()
+    inbox.signal()
+}
+reader.start()
+let worker = Thread {
+    while true {
+        inbox.wait()
+        callerLock.lock()
+        if queued.isEmpty { let closed = callerClosed; callerLock.unlock(); if closed { break } else { continue } }
+        let next = queued.removeFirst()
+        handlingId = next?["id"].map { "\($0)" } ?? ""
+        callerLock.unlock()
+        guard let obj = next else { emit(fail(nil, "BAD_JSON", "could not parse request")); continue }
         emit(handle(obj))
+        callerLock.lock(); handlingId = ""; callerLock.unlock()
     }
     shutdown()
 }
