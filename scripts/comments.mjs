@@ -385,7 +385,7 @@ function langOf(file, src) {
   if (ext === ".py") return "python";
   if (ext === ".sh") return "shell";
   if ([".toml", ".yml", ".yaml"].includes(ext)) return "config";
-  if (ext === ".html") return "html";
+  if ([".html", ".plist", ".entitlements", ".xml", ".svg"].includes(ext)) return "html";
   if (!ext && src.startsWith("#!")) {
     const first = src.slice(0, src.indexOf("\n"));
     if (/python/.test(first)) return "python";

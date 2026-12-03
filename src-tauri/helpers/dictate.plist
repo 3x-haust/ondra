@@ -1,8 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
-<!-- Linked into ondra-dictate (__TEXT,__info_plist, see build.sh): the privacy APIs quit a
-     process whose Info.plist has no usage string. The prompts are the app's (Info.plist). -->
 <dict>
   <key>CFBundleIdentifier</key>
   <string>dev.3xhaust.ondra.dictate</string>

@@ -28,5 +28,7 @@ describe("Ondra code", () => {
     expect(strip(sw, comments("x.swift", sw))).toBe('let s = "a \\(f("//")) b"\nlet t = #"//"#\n');
     const sh = '#!/bin/sh\n# yes\necho "#no" $# ${#x} # yes\ncat <<EOF\n# kept\nEOF\n';
     expect(strip(sh, comments("x.sh", sh))).toBe('#!/bin/sh\necho "#no" $# ${#x}\ncat <<EOF\n# kept\nEOF\n');
+    const pl = '<plist>\n<!-- yes -->\n<dict><key>a</key><string>&lt;!-- no --&gt;</string></dict>\n</plist>\n';
+    expect(strip(pl, comments("Info.plist", pl))).toBe('<plist>\n<dict><key>a</key><string>&lt;!-- no --&gt;</string></dict>\n</plist>\n');
   });
 });
