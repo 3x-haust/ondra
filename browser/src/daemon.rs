@@ -93,8 +93,13 @@ pub struct DState {
     pub downloads: HashMap<String, Json>,
     /// a popup our tab opened (sign-in with Google, payment, OAuth) → the tab that opened it
     pub openers: HashMap<String, String>,
-    /// said once, after the next command's own result: the tab commands act on changed by itself
-    pub tab_note: Option<String>,
+    /// said once, with the next command's own result (or the batch step's): the tab commands act
+    /// on changed by itself, a dialog was answered
+    pub notes: Vec<String>,
+    /// a popup our tab opened, not followed yet: (its target, the opener)
+    pub pending_popup: Option<(String, String)>,
+    /// the answer for the next confirm or prompt (`dialog accept|dismiss`), once
+    pub dialog_answer: Option<(bool, Option<String>)>,
     pub last_use: f64,
     /// when the tabs were last tidied (see `tidy`)
     pub tidied_at: f64,
@@ -309,8 +314,9 @@ impl Daemon {
                     if Some(op) == active_tid.as_deref() {
                         // window.open / target=_blank from the tab this session works in: Google's sign-in
                         // button and other OAuth flows finish in that popup, so commands and the panel follow it
-                        let (tid, op) = (tid.to_string(), op.to_string());
-                        self.later(move |d| d.follow_popup(&tid, &op));
+                        // (at once inside a batch, so its later steps act on it too; else after this command)
+                        self.st().pending_popup = Some((tid.to_string(), op.to_string()));
+                        self.later(|d| d.follow_pending());
                     }
                 }
             }
@@ -353,6 +359,10 @@ impl Daemon {
             if let Some(r) = self.recorder.lock().unwrap().as_ref() {
                 r.frame(data);
             }
+            return;
+        }
+        if method == "Page.javascriptDialogOpening" {
+            self.answer_dialog(&tab, p);
             return;
         }
         tab.handle(method, p);
@@ -540,6 +550,44 @@ impl Daemon {
         }
     }
 
+    pub fn note(&self, s: String) {
+        self.st().notes.push(s);
+    }
+
+    pub fn take_notes(&self) -> Option<String> {
+        let notes = std::mem::take(&mut self.st().notes);
+        (!notes.is_empty()).then(|| notes.join("; "))
+    }
+
+    /// A JS dialog blocks its page and every later command: answer it at once (Cancel to a
+    /// confirm or prompt unless `dialog accept` asked otherwise, OK to an alert or a "leave this
+    /// page?") and say what it showed.
+    fn answer_dialog(&self, tab: &Tab, p: &Json) {
+        let kind = p.str("type").unwrap_or("alert");
+        let asks = kind == "confirm" || kind == "prompt";
+        let want = if asks { self.st().dialog_answer.take() } else { None };
+        let accept = !asks || want.as_ref().is_some_and(|w| w.0);
+        let mut params = obj!({ "accept": accept });
+        if accept && kind == "prompt" {
+            let text = want.and_then(|w| w.1).or_else(|| p.str("defaultPrompt").map(String::from)).unwrap_or_default();
+            params.insert("promptText".into(), json!(text));
+        }
+        self.cdp.send("Page.handleJavaScriptDialog", params, Some(&tab.session_id));
+        let mut n = format!("the page showed a{} {kind} dialog \"{}\", answered {}", if kind == "alert" { "n" } else { "" }, clip(p.str("message").unwrap_or_default(), 200), if accept { "OK" } else { "Cancel" });
+        if !accept {
+            n += " (to answer OK: `dialog accept` before the step that opens it)";
+        }
+        self.note(n);
+    }
+
+    /// Follow a popup our tab opened, if one is waiting.
+    pub fn follow_pending(&self) {
+        let pending = self.st().pending_popup.take();
+        if let Some((tid, op)) = pending {
+            self.follow_popup(&tid, &op);
+        }
+    }
+
     fn follow_popup(&self, target_id: &str, opener: &str) {
         let Some(from) = self.active() else { return };
         if from.target_id != opener || from.gone() {
@@ -552,7 +600,7 @@ impl Daemon {
         let _ = self.wait_lifecycle(&tab, None, "domcontentloaded", 8000.0, None);
         let url = tab.url();
         let (o, t) = (self.tab_number(opener), self.tab_number(target_id));
-        self.st().tab_note = Some(format!("→ t{o} opened a popup, t{t} {url}; commands now act on it (take a fresh snapshot). When it closes they go back to t{o}."));
+        self.note(format!("t{o} opened a popup, t{t} {url}; commands now act on it (take a fresh snapshot). When it closes they go back to t{o}."));
     }
 
     fn popup_closed(&self, popup: &Arc<Tab>, opener: &str) {
@@ -562,7 +610,8 @@ impl Daemon {
         }
         if let Some(back) = self.attached(opener).filter(|b| !b.gone()) {
             self.make_active(&back);
-            self.st().tab_note = Some(format!("→ the popup closed; commands act on t{} again (take a fresh snapshot).", self.tab_number(opener)));
+            let n = format!("the popup closed; commands act on t{} again (take a fresh snapshot).", self.tab_number(opener));
+            self.note(n);
             return;
         }
         if let Some(s) = self.stream() {
@@ -836,13 +885,30 @@ impl Daemon {
         }
         match self.run(&req.args, req) {
             Ok(o) => {
-                let mut text = o.text;
-                if let Some(n) = self.st().tab_note.take() {
-                    text += &format!("\n{n}");
-                }
-                json!({ "success": true, "data": o.data, "text": text })
+                let (data, text) = self.with_notes(o.data, o.text);
+                json!({ "success": true, "data": data, "text": text })
             }
-            Err(e) => json!({ "success": false, "error": e }),
+            Err(e) => json!({ "success": false, "error": self.error_with_notes(e) }),
+        }
+    }
+
+    /// A reply with the notes gathered while it ran (a popup followed, a dialog answered).
+    fn with_notes(&self, mut data: Value, text: String) -> (Value, String) {
+        let Some(n) = self.take_notes() else { return (data, text) };
+        let all = match data.get("note").and_then(|v| v.as_str()) {
+            Some(old) => format!("{old}; {n}"),
+            None => n.clone(),
+        };
+        if data.is_object() {
+            data["note"] = json!(all);
+        }
+        (data, format!("{text}\n→ {n}"))
+    }
+
+    fn error_with_notes(&self, e: String) -> String {
+        match self.take_notes() {
+            Some(n) => format!("{e}\n→ {n}"),
+            None => e,
         }
     }
 
@@ -888,7 +954,8 @@ impl Daemon {
                             self.settle(t, m);
                         }
                     }
-                    let (mut data, mut text) = (o.data, o.text);
+                    self.follow_pending();
+                    let (mut data, mut text) = self.with_notes(o.data, o.text);
                     let mut stop = data.get("pause").is_some();
                     if data.get("pick").and_then(|v| v.as_bool()) == Some(true) && c.len() > 1 && answers_list(&cmds, i + 1) {
                         // not a stop: the next keys pick
@@ -925,6 +992,7 @@ impl Daemon {
                 }
                 Err(e) => {
                     all_ok = false;
+                    let e = self.error_with_notes(e);
                     texts.push(format!("✗ {e}"));
                     rows.push(json!({ "command": c, "success": false, "result": null, "error": e }));
                     if bail {

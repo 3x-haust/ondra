@@ -477,6 +477,21 @@ impl Daemon {
             "record" => self.record(&a, req),
             "stream" => self.stream_command(&a),
             "session" => Ok(self.session_info()),
+            "dialog" => {
+                // dialogs are answered as they open; this sets the answer for the next confirm or prompt
+                match a.pos(0) {
+                    Some("accept") => {
+                        let text = (a.pos.len() > 1).then(|| a.rest(1));
+                        self.st().dialog_answer = Some((true, text));
+                        Ok(Outcome::new(json!({ "next": "accept" }), "✓ the next confirm or prompt is answered OK"))
+                    }
+                    Some("dismiss") => {
+                        self.st().dialog_answer = Some((false, None));
+                        Ok(Outcome::new(json!({ "next": "dismiss" }), "✓ the next confirm or prompt is answered Cancel"))
+                    }
+                    _ => err("usage: dialog accept [prompt text] | dialog dismiss"),
+                }
+            }
             "auth" => self.auth(&a),
             "close" | "quit" | "exit" => {
                 // the reply goes out first; then the session ends (a shared browser and its tabs stay)

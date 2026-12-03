@@ -313,6 +313,18 @@ extension Daemon {
 
         case "tab", "tabs":
             return try tabCommand(a)
+        case "dialog":
+            // dialogs are answered as they open; this sets the answer for the next confirm or prompt
+            switch a.pos.first {
+            case "accept":
+                let text = a.pos.count > 1 ? a.pos.dropFirst().joined(separator: " ") : nil
+                lock.withLock { dialogAnswer = (true, text) }
+                return Outcome(["next": "accept"], "✓ the next confirm or prompt is answered OK")
+            case "dismiss":
+                lock.withLock { dialogAnswer = (false, nil) }
+                return Outcome(["next": "dismiss"], "✓ the next confirm or prompt is answered Cancel")
+            default: throw BrowserError("usage: dialog accept [prompt text] | dialog dismiss")
+            }
         case "record":
             return try record(a, req)
         case "stream":

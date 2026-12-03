@@ -485,6 +485,37 @@ def batch_waits_for_the_page_between_steps(b):
         expect(all(r["success"] for r in rows) and b.ev(f"document.querySelector('{field}').value") == "1234", rows)
 
 
+# ───────────── J: dialogs and popups ─────────────
+
+
+@check
+def click_that_opens_a_confirm_answers_cancel_and_says_so(b):
+    b.open("dialog.html")
+    ok, out, _ = b.ab("click", "#del", timeout=20)
+    expect(ok and "Delete this draft?" in str(out.get("note")) and "Cancel" in str(out.get("note")) and b.ev("out.textContent") == "kept", out)
+    ok, out, _ = b.ab("click", "#other", timeout=20)
+    expect(ok and b.ev("out.textContent") == "other", out)
+
+
+@check
+def dialog_accept_answers_the_next_confirm_ok(b):
+    b.open("dialog.html")
+    rows = b.batch(["dialog", "accept"], ["click", "#del"], ["click", "#warn"], timeout=30)
+    notes = " ".join(str(r["result"].get("note")) for r in rows if r["success"])
+    expect(len(rows) == 3 and all(r["success"] for r in rows) and "answered OK" in notes and "Saved offline" in notes and b.ev("out.textContent") == "warned", rows)
+
+
+@check
+def batch_follows_a_popup_and_says_so(b):
+    b.open("popup.html")
+    rows = b.batch(["click", "#pop"], ["get", "title"], timeout=60)
+    try:
+        expect(len(rows) == 2 and "opened a popup" in str(rows[0]["result"].get("note")) and rows[1]["result"].get("title") == "Popup page", rows)
+    finally:
+        b.ab("eval", "window.close()")
+        b.ab("get", "url")
+
+
 class Skip(Exception):
     pass
 

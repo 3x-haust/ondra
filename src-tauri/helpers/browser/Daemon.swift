@@ -76,8 +76,13 @@ final class Daemon {
     var downloads: [String: JSON] = [:]
     /// a popup our tab opened (sign-in with Google, payment, OAuth) → the tab that opened it
     var openers: [String: String] = [:]
-    /// said once, after the next command's own result: the tab commands act on changed by itself
-    var tabNote: String?
+    /// said once, with the next command's own result (or the batch step's): the tab commands act
+    /// on changed by itself, a dialog was answered (guarded by `lock`: events add to it too)
+    var notes: [String] = []
+    /// a popup our tab opened, not followed yet: (its target, the opener)
+    var pendingPopup: (String, String)?
+    /// the answer for the next confirm or prompt (`dialog accept|dismiss`), once
+    var dialogAnswer: (accept: Bool, text: String?)?
     /// inode of the socket this daemon listens on
     var ownSocket: ino_t = 0
 
@@ -223,7 +228,9 @@ final class Daemon {
            let tid = info.str("targetId"), let op = info.str("openerId"), op == active?.targetId {
             // window.open / target=_blank from the tab this session works in: Google's sign-in
             // button and other OAuth flows finish in that popup, so commands and the panel follow it
-            q.async { self.followPopup(tid, opener: op) }
+            // (at once inside a batch, so its later steps act on it too; else after this command)
+            lock.withLock { pendingPopup = (tid, op) }
+            q.async { self.followPending() }
             return
         }
         if method == "Target.targetInfoChanged", let info = p.obj("targetInfo"), let tid = info.str("targetId") {
@@ -252,6 +259,7 @@ final class Daemon {
             recorder?.frame(data)
             return
         }
+        if method == "Page.javascriptDialogOpening" { answerDialog(tab, p); return }
         tab.handle(method, p)
         if tab === active, method == "Page.frameNavigated" || method == "Page.navigatedWithinDocument" {
             stream?.url(tab.with { tab.url })
@@ -401,6 +409,37 @@ final class Daemon {
         if changed { stream?.tabChanged() }
     }
 
+    func note(_ s: String) { lock.withLock { notes.append(s) } }
+
+    func takeNotes() -> String? {
+        lock.withLock {
+            defer { notes = [] }
+            return notes.isEmpty ? nil : notes.joined(separator: "; ")
+        }
+    }
+
+    /// A JS dialog blocks its page and every later command: answer it at once (Cancel to a
+    /// confirm or prompt unless `dialog accept` asked otherwise, OK to an alert or a "leave this
+    /// page?") and say what it showed.
+    func answerDialog(_ tab: Tab, _ p: JSON) {
+        let type = p.str("type") ?? "alert"
+        let asks = type == "confirm" || type == "prompt"
+        let want = asks ? lock.withLock { () -> (accept: Bool, text: String?)? in defer { dialogAnswer = nil }; return dialogAnswer } : nil
+        let accept = !asks || want?.accept == true
+        var params: JSON = ["accept": accept]
+        if accept && type == "prompt" { params["promptText"] = want?.text ?? p.str("defaultPrompt") ?? "" }
+        cdp.send("Page.handleJavaScriptDialog", params, session: tab.sessionId)
+        var n = "the page showed a\(type == "alert" ? "n" : "") \(type) dialog \"\(clip(p.str("message") ?? "", 200))\", answered \(accept ? "OK" : "Cancel")"
+        if !accept { n += " (to answer OK: `dialog accept` before the step that opens it)" }
+        note(n)
+    }
+
+    /// Follow a popup our tab opened, if one is waiting.
+    func followPending() {
+        guard let (tid, op) = lock.withLock({ () -> (String, String)? in defer { pendingPopup = nil }; return pendingPopup }) else { return }
+        followPopup(tid, opener: op)
+    }
+
     func followPopup(_ targetId: String, opener: String) {
         guard let from = active, from.targetId == opener, !from.gone, let tab = try? attach(targetId) else { return }
         lock.withLock { openers[targetId] = opener }
@@ -408,7 +447,7 @@ final class Daemon {
         sleepMs(300)
         try? waitLifecycle(tab, loader: nil, until: "domcontentloaded", timeoutMs: 8000)
         let url = tab.with { tab.url }
-        tabNote = "→ t\(tabNumber(opener)) opened a popup, t\(tabNumber(targetId)) \(url); commands now act on it (take a fresh snapshot). When it closes they go back to t\(tabNumber(opener))."
+        note("t\(tabNumber(opener)) opened a popup, t\(tabNumber(targetId)) \(url); commands now act on it (take a fresh snapshot). When it closes they go back to t\(tabNumber(opener)).")
     }
 
     func popupClosed(_ popup: Tab, opener: String) {
@@ -416,7 +455,7 @@ final class Daemon {
         guard active === popup else { return }
         if let back = attached(opener), !back.gone {
             makeActive(back)
-            tabNote = "→ the popup closed; commands act on t\(tabNumber(opener)) again (take a fresh snapshot)."
+            note("the popup closed; commands act on t\(tabNumber(opener)) again (take a fresh snapshot).")
             return
         }
         stream?.tabChanged()
@@ -660,12 +699,20 @@ final class Daemon {
         if req.args.first == "batch" { return runBatch(req) }
         do {
             let o = try run(req.args, req)
-            var text = o.text
-            if let n = tabNote { tabNote = nil; text += "\n\(n)" }
-            return ["success": true, "data": o.data, "text": text]
+            let (data, text) = withNotes(o.data, o.text)
+            return ["success": true, "data": data, "text": text]
         } catch {
-            return ["success": false, "error": "\(error)"]
+            let n = takeNotes()
+            return ["success": false, "error": n.map { "\(error)\n→ \($0)" } ?? "\(error)"]
         }
+    }
+
+    /// A reply with the notes gathered while it ran (a popup followed, a dialog answered).
+    private func withNotes(_ data: JSON, _ text: String) -> (JSON, String) {
+        guard let n = takeNotes() else { return (data, text) }
+        var d = data
+        d["note"] = [d.str("note"), n].compactMap { $0 }.joined(separator: "; ")
+        return (d, text + "\n→ \(n)")
     }
 
     private func runBatch(_ req: Request) -> JSON {
@@ -690,27 +737,29 @@ final class Daemon {
             let before = active.flatMap { $0.gone ? nil : ($0, mark($0)) }
             do {
                 let o = try run(c, req)
-                rows.append(["command": c, "success": true, "result": o.data, "error": NSNull()])
-                texts.append(o.text)
                 let more = i + 1 < cmds.count
                 // the next step acts on the page this one produced (fill and select wait themselves)
                 if more, let (t, m) = before, !t.gone, Daemon.acting.contains(c.first ?? "") { settle(t, since: m) }
-                var stop = o.data["pause"] != nil
-                if o.data.bool("pick") == true, c.count > 1, answersList(cmds, from: i + 1) {
+                followPending()
+                let (data, text) = withNotes(o.data, o.text)
+                rows.append(["command": c, "success": true, "result": data, "error": NSNull()])
+                texts.append(text)
+                var stop = data["pause"] != nil
+                if data.bool("pick") == true, c.count > 1, answersList(cmds, from: i + 1) {
                     // not a stop: the next keys pick
                     stop = false
-                    picking = (c[1], o.data.str("value") ?? "", false)
-                    var r = o.data
+                    picking = (c[1], data.str("value") ?? "", false)
+                    var r = data
                     r["pause"] = nil
                     rows[rows.count - 1]["result"] = r
-                    texts[texts.count - 1] = "✓ typed into \(c[1]); it reads \"\(o.data.str("value") ?? "")\" and its list is open"
+                    texts[texts.count - 1] = "✓ typed into \(c[1]); it reads \"\(data.str("value") ?? "")\" and its list is open"
                 } else if let p = picking {
                     if isKey(c, ["ArrowDown", "ArrowUp"]) { picking?.arrows = true } else {
                         picking = nil
                         // the Enter that answered the list: read the field before anything is saved
                         if isKey(c, ["Enter"]), let now = fieldValue(p.target), p.arrows || now != p.value {
                             let pause = "Enter picked from the list: \(p.target) now reads \"\(clip(now, 200))\"; check it before going on"
-                            rows[rows.count - 1]["result"] = (o.data).merging(["pause": pause]) { $1 }
+                            rows[rows.count - 1]["result"] = data.merging(["pause": pause]) { $1 }
                             texts[texts.count - 1] = "⏸ \(pause)"
                             stop = true
                         }
@@ -723,8 +772,9 @@ final class Daemon {
                 }
             } catch {
                 allOk = false
-                rows.append(["command": c, "success": false, "result": NSNull(), "error": "\(error)"])
-                texts.append("✗ \(error)")
+                let e = takeNotes().map { "\(error)\n→ \($0)" } ?? "\(error)"
+                rows.append(["command": c, "success": false, "result": NSNull(), "error": e])
+                texts.append("✗ \(e)")
                 if bail { break }
             }
         }
