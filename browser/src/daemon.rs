@@ -7,7 +7,7 @@ use crate::stream::{Recorder, StreamServer};
 use crate::tab::Tab;
 use crate::util::*;
 use serde_json::{json, Value};
-use crate::page_js::SETTLE_JS;
+use crate::page_js::{FIELD_JS, SETTLE_JS};
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::process::{Child, Stdio};
@@ -824,11 +824,57 @@ impl Daemon {
             }
         }
         let (mut rows, mut texts, mut all_ok) = (Vec::new(), Vec::new(), true);
-        for c in cmds {
-            match self.run(&c, req) {
+        let mut paused = None;
+        // a fill left a list open and the next steps answer it: (its target, what it read, arrows used)
+        let mut picking: Option<(String, String, bool)> = None;
+        for (i, c) in cmds.iter().enumerate() {
+            let before = self.active().filter(|t| !t.gone()).map(|t| {
+                let m = self.mark(&t);
+                (t, m)
+            });
+            match self.run(c, req) {
                 Ok(o) => {
-                    rows.push(json!({ "command": c, "success": true, "result": o.data, "error": null }));
-                    texts.push(o.text);
+                    let more = i + 1 < cmds.len();
+                    // the next step acts on the page this one produced (fill and select wait themselves)
+                    if let (true, Some((t, m))) = (more, &before) {
+                        if !t.gone() && ACTING.contains(&c.first().map(String::as_str).unwrap_or_default()) {
+                            self.settle(t, m);
+                        }
+                    }
+                    let (mut data, mut text) = (o.data, o.text);
+                    let mut stop = data.get("pause").is_some();
+                    if data.get("pick").and_then(|v| v.as_bool()) == Some(true) && c.len() > 1 && answers_list(&cmds, i + 1) {
+                        // not a stop: the next keys pick
+                        stop = false;
+                        let v = data.get("value").and_then(|v| v.as_str()).unwrap_or_default().to_string();
+                        if let Some(m) = data.as_object_mut() {
+                            m.remove("pause");
+                        }
+                        text = format!("✓ typed into {}; it reads \"{v}\" and its list is open", c[1]);
+                        picking = Some((c[1].clone(), v, false));
+                    } else if let Some((target, value, arrows)) = picking.clone() {
+                        if is_key(c, &["ArrowDown", "ArrowUp"]) {
+                            picking = Some((target, value, true));
+                        } else {
+                            picking = None;
+                            // the Enter that answered the list: read the field before anything is saved
+                            if is_key(c, &["Enter"]) {
+                                if let Some(now) = self.field_value(&target).filter(|now| arrows || *now != value) {
+                                    let pause = format!("Enter picked from the list: {target} now reads \"{}\"; check it before going on", clip(&now, 200));
+                                    data["pause"] = json!(pause);
+                                    text = format!("⏸ {pause}");
+                                    stop = true;
+                                }
+                            }
+                        }
+                    }
+                    rows.push(json!({ "command": c, "success": true, "result": data, "error": null }));
+                    texts.push(text);
+                    if stop && more {
+                        paused = Some(i + 1);
+                        texts.push(format!("⏸ stopped after step {} of {}: the steps after it did not run", i + 1, cmds.len()));
+                        break;
+                    }
                 }
                 Err(e) => {
                     all_ok = false;
@@ -840,8 +886,38 @@ impl Daemon {
                 }
             }
         }
-        json!({ "success": all_ok, "data": rows, "text": texts.join("\n"), "batch": true })
+        let mut reply = json!({ "success": all_ok, "data": rows, "text": texts.join("\n"), "batch": true });
+        if let Some(p) = paused {
+            reply["paused"] = json!(p);
+        }
+        reply
     }
+
+    /// What a field holds now; None when it is gone (the page moved on).
+    fn field_value(&self, target: &str) -> Option<String> {
+        let t = self.active().filter(|t| !t.gone())?;
+        let el = self.element(&t, target).ok()?;
+        let r = self.call_on(&t, &el, FIELD_JS, vec![json!(""), json!(false)], true);
+        self.release(&t, &el);
+        let r = r.ok()?.obj("value").cloned()?;
+        (r.bool("field") == Some(true)).then(|| r.str("value").unwrap_or_default().to_string())
+    }
+}
+
+/// Commands that change the page: in a batch, the next step waits for the page to answer.
+const ACTING: &[&str] = &["click", "dblclick", "hover", "type", "press", "key", "keyboard", "check", "uncheck", "upload", "drag", "scroll", "mouse", "focus", "back", "forward", "find"];
+
+fn is_key(c: &[String], keys: &[&str]) -> bool {
+    matches!(c.first().map(String::as_str), Some("press" | "key")) && c.len() > 1 && keys.contains(&c[1].as_str())
+}
+
+/// The steps from `i` answer an open list: arrow keys (or none), then Enter.
+fn answers_list(cmds: &[Vec<String>], i: usize) -> bool {
+    let mut j = i;
+    while j < cmds.len() && is_key(&cmds[j], &["ArrowDown", "ArrowUp"]) {
+        j += 1;
+    }
+    j < cmds.len() && is_key(&cmds[j], &["Enter"])
 }
 
 pub fn exception_text(ex: &Json) -> String {

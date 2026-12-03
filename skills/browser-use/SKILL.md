@@ -47,6 +47,9 @@ browse look [-s <css>] [--all]       # more than the folded look shows
 - **Plan several steps from one look.** Every target you need is in it: put
   them all in one `do`, with the action that ends the step last. Refs stay valid
   on the page; after a navigation the next look has new ones.
+- **`⏸` or `✗` in a `do` names the next thing to act on**: a field that
+  rewrote what you typed, a list to pick from, a cover or dialog over the
+  target. The steps after it did not run; deal with that, then go on.
 - **Read, don't look, for text.** `look` lists controls (`role "name" @ref`,
   menus and footers folded); `read` gives the words. Public pages you only read
   (docs, articles, a README): `web_fetch` needs no browser at all.

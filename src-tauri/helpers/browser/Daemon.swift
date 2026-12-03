@@ -647,11 +647,44 @@ final class Daemon {
         var rows: [JSON] = []
         var texts: [String] = []
         var allOk = true
-        for c in cmds {
+        var paused: Int?
+        // a fill left a list open and the next steps answer it: (its target, what it read, arrows used)
+        var picking: (target: String, value: String, arrows: Bool)?
+        for (i, c) in cmds.enumerated() {
+            let before = active.flatMap { $0.gone ? nil : ($0, mark($0)) }
             do {
                 let o = try run(c, req)
                 rows.append(["command": c, "success": true, "result": o.data, "error": NSNull()])
                 texts.append(o.text)
+                let more = i + 1 < cmds.count
+                // the next step acts on the page this one produced (fill and select wait themselves)
+                if more, let (t, m) = before, !t.gone, Daemon.acting.contains(c.first ?? "") { settle(t, since: m) }
+                var stop = o.data["pause"] != nil
+                if o.data.bool("pick") == true, c.count > 1, answersList(cmds, from: i + 1) {
+                    // not a stop: the next keys pick
+                    stop = false
+                    picking = (c[1], o.data.str("value") ?? "", false)
+                    var r = o.data
+                    r["pause"] = nil
+                    rows[rows.count - 1]["result"] = r
+                    texts[texts.count - 1] = "✓ typed into \(c[1]); it reads \"\(o.data.str("value") ?? "")\" and its list is open"
+                } else if let p = picking {
+                    if isKey(c, ["ArrowDown", "ArrowUp"]) { picking?.arrows = true } else {
+                        picking = nil
+                        // the Enter that answered the list: read the field before anything is saved
+                        if isKey(c, ["Enter"]), let now = fieldValue(p.target), p.arrows || now != p.value {
+                            let pause = "Enter picked from the list: \(p.target) now reads \"\(clip(now, 200))\"; check it before going on"
+                            rows[rows.count - 1]["result"] = (o.data).merging(["pause": pause]) { $1 }
+                            texts[texts.count - 1] = "⏸ \(pause)"
+                            stop = true
+                        }
+                    }
+                }
+                if stop && more {
+                    paused = i + 1
+                    texts.append("⏸ stopped after step \(i + 1) of \(cmds.count): the steps after it did not run")
+                    break
+                }
             } catch {
                 allOk = false
                 rows.append(["command": c, "success": false, "result": NSNull(), "error": "\(error)"])
@@ -659,7 +692,32 @@ final class Daemon {
                 if bail { break }
             }
         }
-        return ["success": allOk, "data": rows, "text": texts.joined(separator: "\n"), "batch": true]
+        var reply: JSON = ["success": allOk, "data": rows, "text": texts.joined(separator: "\n"), "batch": true]
+        if let paused { reply["paused"] = paused }
+        return reply
+    }
+
+    /// Commands that change the page: in a batch, the next step waits for the page to answer.
+    static let acting: Set<String> = ["click", "dblclick", "hover", "type", "press", "key", "keyboard", "check", "uncheck",
+                                      "upload", "drag", "scroll", "mouse", "focus", "back", "forward", "find"]
+
+    private func isKey(_ c: [String], _ keys: Set<String>) -> Bool {
+        (c.first == "press" || c.first == "key") && c.count > 1 && keys.contains(c[1])
+    }
+
+    /// The steps from `i` answer an open list: arrow keys (or none), then Enter.
+    private func answersList(_ cmds: [[String]], from i: Int) -> Bool {
+        var j = i
+        while j < cmds.count && isKey(cmds[j], ["ArrowDown", "ArrowUp"]) { j += 1 }
+        return j < cmds.count && isKey(cmds[j], ["Enter"])
+    }
+
+    /// What a field holds now; nil when it is gone (the page moved on).
+    private func fieldValue(_ target: String) -> String? {
+        guard let t = active, !t.gone, let el = try? element(t, target) else { return nil }
+        defer { release(t, el) }
+        guard let r = (try? callOn(t, el, fieldJS, ["", false]))?["value"] as? JSON, r.bool("field") == true else { return nil }
+        return r.str("value")
     }
 }
 

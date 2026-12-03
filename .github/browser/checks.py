@@ -4,7 +4,9 @@ way the tool once went wrong (a press that landed on something else, a value the
 keep, a batch that went on after a step it should have stopped at). Both builds (the Swift one
 macOS ships, the Rust one for Windows and Linux) must pass the same checks.
 
-  checks.py <ondra-browser> <chrome> [name ...]     a name runs only the checks that contain it
+  checks.py <ondra-browser> <chrome> [--browse <browse>] [name ...]
+                                                    a name runs only the checks that contain it;
+                                                    --browse also checks that wrapper over it
 
 It serves checks/ on a local port, starts the given Chrome headless with a debugging port, and
 drives it as the app does (ONDRA_BROWSER_CDP, a tab of its own)."""
@@ -60,8 +62,9 @@ def free_port():
 
 
 class Run:
-    def __init__(self, tool, chrome):
+    def __init__(self, tool, chrome, browse=None):
         self.tool = tool
+        self.browse_bin = browse
         self.tmp = tempfile.mkdtemp(prefix="ondra-checks-")
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), Pages)
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
@@ -80,7 +83,7 @@ class Run:
                 time.sleep(0.1)
         else:
             sys.exit("Chrome did not start")
-        self.env = dict(os.environ, ONDRA_BROWSER_CDP=str(port), ONDRA_BROWSER_PIN_TAB="1", APP_SCRATCH_DIR=self.tmp,
+        self.env = dict(os.environ, BROWSE_BIN=tool, ONDRA_BROWSER_CDP=str(port), ONDRA_BROWSER_PIN_TAB="1", APP_SCRATCH_DIR=self.tmp,
                         ONDRA_BROWSER_SESSION=f"checks-{os.getpid()}", ONDRA_BROWSER_IDLE_TIMEOUT_MS="600000")
 
     def close(self):
@@ -105,6 +108,11 @@ class Run:
     def batch(self, *cmds, timeout=120):
         p = subprocess.run([self.tool, "batch", "--json"], input=json.dumps([list(c) for c in cmds]), env=self.env, capture_output=True, text=True, timeout=timeout)
         return json.loads(p.stdout)
+
+    def browse(self, *args):
+        """`browse` over this tool: (exit code, what it printed)."""
+        p = subprocess.run([self.browse_bin, *args], env=self.env, capture_output=True, text=True, timeout=120)
+        return p.returncode, p.stdout + p.stderr
 
     def open(self, page):
         ok, data, _ = self.ab("open", f"{self.base}/{page}")
@@ -391,11 +399,93 @@ def fill_custom_element_through_its_own_setter(b):
     expect(ok and b.ev("amount.value") == "42", out)
 
 
+# ───────────── G: batches stop and settle ─────────────
+
+
+def ran(rows):
+    return [" ".join(r["command"][:2]) for r in rows]
+
+
+@check
+def batch_stops_after_typing_opens_a_list(b):
+    b.open("combobox.html")
+    rows = b.batch(["fill", "#city", "Seo"], ["click", "#search"])
+    out = b.ev("out.textContent")
+    expect(ran(rows) == ["fill #city"] and "pick one" in str(rows[0]["result"].get("pause")) and out == "0 0", f"{rows} {out}")
+
+
+@check
+def batch_reads_the_field_after_enter_picks_from_the_list(b):
+    b.open("combobox.html")
+    rows = b.batch(["fill", "#city", "Seo"], ["press", "ArrowDown"], ["press", "Enter"], ["click", "#save"])
+    state = b.ev("city.value + ' ' + out.textContent")
+    expect(ran(rows) == ["fill #city", "press ArrowDown", "press Enter"] and "Seoul" in str(rows[-1]["result"].get("pause")) and state == "Seoul 0 0", f"{rows} {state}")
+
+
+@check
+def batch_goes_on_when_enter_keeps_what_was_typed(b):
+    b.open("combobox.html")
+    rows = b.batch(["fill", "#city", "Seo"], ["press", "Enter"], ["click", "#search"])
+    state = b.ev("city.value + ' ' + out.textContent")
+    expect(len(rows) == 3 and state == "Seo 1 0", f"{rows} {state}")
+
+
+@check
+def batch_does_not_save_a_value_the_field_rewrote(b):
+    b.open("fill.html")
+    rows = b.batch(["fill", "#us", "1250"], ["click", "#save"])
+    expect(ran(rows) == ["fill #us"] and b.ev("saved.textContent") == "0", rows)
+
+
+@check
+def batch_waits_for_the_page_between_steps(b):
+    for button, field in (("#go", "#new"), ("#fetchgo", "#fetched")):
+        b.open("settle.html")
+        rows = b.batch(["click", button], ["fill", field, "1234"])
+        expect(all(r["success"] for r in rows) and b.ev(f"document.querySelector('{field}').value") == "1234", rows)
+
+
+class Skip(Exception):
+    pass
+
+
+def browse_only(fn):
+    def run(b):
+        if not b.browse_bin:
+            raise Skip("no --browse given")
+        fn(b)
+
+    run.__name__ = fn.__name__
+    return check(run)
+
+
+@browse_only
+def browse_do_says_where_it_stopped_and_why(b):
+    code, out = b.browse("open", f"{b.base}/fill.html")
+    expect(code == 0, out)
+    code, out = b.browse("do", "fill #us 1250", "click #save")
+    expect(code == 0 and '⏸ fill #us 1250: typed "1250" into #us and the field rewrote it: it reads "$1,250"' in out
+           and "stopped after step 1 of 2" in out and b.ev("saved.textContent") == "0", out)
+
+
+@browse_only
+def browse_do_shows_a_note(b):
+    b.browse("open", f"{b.base}/click-menu.html")
+    code, out = b.browse("do", "click #sort")
+    expect(code == 0 and '→ click #sort: closed the open menu "Size" first' in out, out)
+
+
 def main():
     if len(sys.argv) < 3:
         sys.exit(__doc__)
-    tool, chrome, names = sys.argv[1], sys.argv[2], sys.argv[3:]
-    run = Run(tool, chrome)
+    argv = sys.argv[1:]
+    browse = None
+    if "--browse" in argv:
+        i = argv.index("--browse")
+        browse = os.path.abspath(argv[i + 1])
+        argv = argv[:i] + argv[i + 2:]
+    tool, chrome, names = os.path.abspath(argv[0]), argv[1], argv[2:]
+    run = Run(tool, chrome, browse)
     failed = []
     try:
         for fn in CHECKS:
@@ -405,6 +495,8 @@ def main():
             try:
                 fn(run)
                 print(f"ok    {fn.__name__} ({time.time() - t:.1f}s)", flush=True)
+            except Skip as e:
+                print(f"skip  {fn.__name__}: {e}", flush=True)
             except Exception as e:
                 failed.append(fn.__name__)
                 detail = str(e) if isinstance(e, AssertionError) else traceback.format_exc()
