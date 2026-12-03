@@ -1343,6 +1343,12 @@ func performAction(pid: pid_t, action: [String: Any], map: AXMap, approved: Bool
             guard [kAXPopUpButtonRole, kAXMenuButtonRole, kAXComboBoxRole].contains(role) else {
                 throw ActError.message("NOT_SETTABLE", "value is not settable")
             }
+            // chosen without opening the menu where that can be done (it already shows it, its items
+            // were seen before, a web select takes the title typed): no menu takes the keyboard
+            if let (via, picked) = try chooseWithoutMenu(el, value, pid: pid) {
+                if let (p, w) = try? resolvePoint(["ref": action["ref"] ?? ""], pid: pid, map: map) { VirtualCursor.shared.show(at: p, window: w, click: true) }
+                return ["via": via, "picked": picked]
+            }
             try refuseMenuInBackground(pid)
             let picked = try pickFromMenu(el, value)
             if let (p, w) = try? resolvePoint(["ref": action["ref"] ?? ""], pid: pid, map: map) { VirtualCursor.shared.show(at: p, window: w, click: true) }
@@ -1561,6 +1567,96 @@ func refuseMenuInBackground(_ pid: pid_t) throws {
     throw ActError.message("NEEDS_FOREGROUND", "this opens a menu, and an open menu takes the keyboard from the user's app, so it is not done in the background. Use the app's menu bar (menu action) or keys if they offer the same choice; otherwise finish the rest and tell the user which choice is left for them")
 }
 
+// ───────────────────────── pop-up choices without a menu ─────────────────────────
+// Opening a pop-up's menu takes the keyboard from the user's app, so in the background a choice is
+// made without it where possible: the items of a menu seen once keep answering AXPress with the menu
+// closed (AppKit), a closed web select lists its options as menu items, and a focused web select
+// takes its option's title typed. Each is checked by what the control shows afterwards.
+
+/// The items of pop-ups whose menu was read once: control → (title, item), at most 64 controls.
+var keptChoices: [(control: AXUIElement, items: [(String, AXUIElement)])] = []
+
+func keepChoices(_ control: AXUIElement, _ items: [(String, AXUIElement)]) {
+    keptChoices.removeAll { CFEqual($0.control, control) }
+    keptChoices.append((control, items))
+    if keptChoices.count > 64 { keptChoices.removeFirst(keptChoices.count - 64) }
+}
+
+/// What the pop-up shows as its choice.
+func shownChoice(_ control: AXUIElement) -> String {
+    plain(axString(control, kAXValueAttribute) ?? axString(control, kAXTitleAttribute) ?? "")
+}
+
+/// The item for `want` among titled items: the exact title (case aside), else the one that starts with it.
+func matchChoice(_ items: [(String, AXUIElement)], _ want: String) -> (String, AXUIElement)? {
+    let w = plain(want).lowercased()
+    guard !w.isEmpty else { return nil }
+    return items.first { plain($0.0).lowercased() == w } ?? items.first { plain($0.0).lowercased().hasPrefix(w) }
+}
+
+/// The control sits in a web page (a <select>).
+func inWebArea(_ el: AXUIElement) -> Bool {
+    var cur = axParent(el)
+    for _ in 0..<40 {
+        guard let c = cur else { return false }
+        if axString(c, kAXRoleAttribute) == "AXWebArea" { return true }
+        cur = axParent(c)
+    }
+    return false
+}
+
+/// Waits (up to `ms`) for the control to show `title`.
+func awaitChoice(_ control: AXUIElement, _ title: String, ms: Double = 600) -> Bool {
+    let t0 = nowMs(), want = plain(title).lowercased()
+    while nowMs() - t0 < ms, !callerGone() {
+        if shownChoice(control).lowercased() == want { return true }
+        usleep(30_000)
+    }
+    return shownChoice(control).lowercased() == want
+}
+
+var lastTypeToChoose = 0.0
+
+/// Choose `value` in a pop-up without opening its menu: (how, the item's title), or nil when it can't be.
+func chooseWithoutMenu(_ control: AXUIElement, _ value: String, pid: pid_t) throws -> (String, String)? {
+    let want = plain(value).lowercased()
+    if shownChoice(control).lowercased() == want { return ("unchanged", value) }
+    // items it has now (a closed web select lists its options), else the ones kept from a menu read before
+    var items: [(String, AXUIElement)] = []
+    if let menu = openMenu(of: control) {
+        items = axChildren(menu).compactMap { i in
+            let t = axString(i, kAXTitleAttribute) ?? axString(i, kAXValueAttribute) ?? ""
+            return t.isEmpty || axBool(i, kAXEnabledAttribute) == false ? nil : (t, i)
+        }
+    }
+    if items.isEmpty { items = keptChoices.first { CFEqual($0.control, control) }?.items.filter { axAlive($0.1) } ?? [] }
+    if let (title, item) = matchChoice(items, value),
+       AXUIElementPerformAction(item, kAXPressAction as CFString) == .success || AXUIElementPerformAction(item, "AXPick" as CFString) == .success,
+       awaitChoice(control, title) {
+        // a menu the press opened after all (an app that shows it on any item press) is closed again
+        if let m = openMenu(of: control) { _ = AXUIElementPerformAction(m, kAXCancelAction as CFString); _ = waitForMenuClosed(control) }
+        return ("kept-choice", title)
+    }
+    // a web select: focused, it takes the first letters of an option typed, as a person would
+    guard inWebArea(control), bgApp(pid)?.kind != .chromium, !value.contains("\n") else { return nil }
+    let before = shownChoice(control)
+    _ = AXUIElementSetAttributeValue(control, kAXFocusedAttribute as CFString, kCFBooleanTrue)
+    // a page in the background reports no focused element of the app, but the select says it has focus
+    guard focusIsOn(control, pid: pid) || axBool(control, kAXFocusedAttribute) == true else { return nil }
+    if userActive(in: pid) { throw ActError.message("USER_ACTIVE", "the user is working in this app; nothing was sent") }
+    // letters typed within a second of the last ones continue that search: start a new one
+    let since = nowMs() - lastTypeToChoose
+    if since < 1100 { usleep(UInt32((1100 - since) * 1000)) }
+    typeText(pid: pid, text: value)
+    lastTypeToChoose = nowMs()
+    if awaitChoice(control, value) { return ("type-to-choose", shownChoice(control)) }
+    let now = shownChoice(control)
+    if now != before {
+        throw ActError.message("CHOSE_OTHER", "typing “\(value)” into the list chose “\(now)” instead; use the option's full title as the list shows it")
+    }
+    throw ActError.message("NO_SUCH_ITEM", "typing “\(value)” into the list chose nothing: no option starts with it (or the page took no keys); check the option's title as the list shows it")
+}
+
 func pickFromMenu(_ control: AXUIElement, _ value: String) throws -> String {
     let want = value.trimmingCharacters(in: .whitespaces).lowercased()
     if (axString(control, kAXValueAttribute) ?? axString(control, kAXTitleAttribute) ?? "").lowercased() == want { return value }
@@ -1579,6 +1675,8 @@ func pickFromMenu(_ control: AXUIElement, _ value: String) throws -> String {
     let items = axChildren(m).filter { [kAXMenuItemRole, kAXStaticTextRole, "AXRow"].contains(axString($0, kAXRoleAttribute) ?? "") }
     let title = { (i: AXUIElement) -> String in axString(i, kAXTitleAttribute) ?? axString(i, kAXValueAttribute) ?? "" }
     let titles = items.map(title)
+    // its items keep answering with the menu closed: the next choice here needs no menu
+    keepChoices(control, zip(titles, items).filter { !$0.0.isEmpty }.map { ($0.0, $0.1) })
     guard let k = titles.firstIndex(where: { $0.lowercased() == want }) ?? titles.firstIndex(where: { $0.lowercased().hasPrefix(want) }),
           axBool(items[k], kAXEnabledAttribute) != false else {
         _ = AXUIElementPerformAction(m, kAXCancelAction as CFString)
