@@ -184,6 +184,19 @@ describe("its work runs on the device that has the workspace", () => {
     await wait(() => expect(b.m.store.taskById(id)?.agent?.thread).toBe("333333"));
   });
 
+  it("a device that never turned the agent on still keeps the thread of the hub's job there", async () => {
+    b.m.store.setState("settings", "agent", undefined);
+    // connected again: the hub says it holds it
+    b.hear({ ev: "peer", peer: A, state: "ok" });
+    await wait(() => expect(b.m.mirror.mirror.hosts[A]?.hub?.on).toBe(true));
+    const id = a.m.tasks.createTask({ space: `h:${B}:home`, title: "스킬 등록", topic: "pomo", ask: "스킬 등록해 줘", project: `r:${B}:pomo`, agent: { channel: "222222" } });
+    await wait(() => expect(a.m.jobs.agentTasks().some((t) => t.id === id && t.host === B)).toBe(true));
+    a.m.jobs.setJobAgent(id, { thread: "444444", threadIn: "222222", head: "555555", folded: false });
+    // stored where the job is, so the hub doesn't post its head again once it restarts
+    await wait(() => expect(b.m.store.taskById(id)?.agent).toMatchObject({ thread: "444444", head: "555555" }));
+    await wait(() => expect(a.m.mirror.mirroredTasks().find((t) => t.id === id)?.agent?.head).toBe("555555"));
+  });
+
   it("its question shows on the hub, answered there it is answered on that device", async () => {
     const id = b.m.store.state.tasks.find((t) => t.agent)!.id;
     b.m.store.setState("decisions", (l) => [...l, { id: "dq", taskId: id, at: 1, question: "어느 쪽?", options: [{ id: "x", label: "왼쪽" }, { id: "y", label: "오른쪽" }], context: [], kind: "ask" }]);
