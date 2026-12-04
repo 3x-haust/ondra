@@ -697,6 +697,26 @@ fn present_popup(window: &Window) {
     unsafe { main.addChildWindow_ordered(&win, NSWindowOrderingMode::Above) };
 }
 
+fn set_muted(tab: &Tab, on: bool) {
+    if let Some(host) = tab.view.as_ref().and_then(|v| v.browser()).and_then(|b| b.host()) {
+        host.set_audio_muted(on as ::std::os::raw::c_int);
+    }
+}
+
+pub fn quiet_agent_tab(app: &AppHandle, key: String) {
+    let _ = on_main(app, move || {
+        TABS.with(|t| {
+            if let Some(tab) = t.borrow().get(&key).filter(|tab| tab.kind == Kind::Agent && !tab.docked) {
+                set_muted(tab, true);
+            }
+        })
+    });
+}
+
+pub fn agent_tab_shown(app: &AppHandle, key: String) -> bool {
+    on_main(app, move || TABS.with(|t| t.borrow().get(&key).is_some_and(|tab| tab.docked))).unwrap_or(false)
+}
+
 fn dock(app: &AppHandle, key: &str, tab: &mut Tab, x: f64, y: f64, w: f64, h: f64) {
     let Some(main) = main_ns_window(app) else { return };
     let Some(content) = main.contentView() else { return };
@@ -717,6 +737,9 @@ fn dock(app: &AppHandle, key: &str, tab: &mut Tab, x: f64, y: f64, w: f64, h: f6
         win.setIgnoresMouseEvents(false);
         unsafe { main.addChildWindow_ordered(&win, NSWindowOrderingMode::Above) };
         tab.docked = true;
+        if tab.kind == Kind::Agent {
+            set_muted(tab, false);
+        }
     }
     place_caps(app, key, &win);
 }
@@ -910,6 +933,9 @@ fn undock(key: &str, tab: &mut Tab) {
     }
     tab.docked = false;
     caps_off(key);
+    if tab.kind == Kind::Agent {
+        set_muted(tab, true);
+    }
     match tab.kind {
         Kind::Agent => park(&tab.window),
         _ => {
