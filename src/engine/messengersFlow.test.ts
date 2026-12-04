@@ -101,6 +101,6 @@ describe("the agent on Telegram", () => {
     await vi.waitFor(() => expect(said.thrown).toHaveLength(1));
     expect(said.thrown[0].discord?.channel).toBe("tg:-1001234");
     tell({ kind: "update", update: { update_id: 5, message: { message_id: 21, from: { id: 88, first_name: "민수" }, chat: group, date: now, text: "@metamong_bot 안녕", entities: [{ type: "mention", offset: 0, length: 13 }] } } });
-    await vi.waitFor(() => expect(vi.mocked(native.telegramApi).mock.calls.some(([m, b]) => m === "sendChatAction" || m === "sendMessage")).toBe(true));
+    await vi.waitFor(() => expect(vi.mocked(native.telegramApi).mock.calls.some(([m]) => m === "sendChatAction" || m === "sendMessage")).toBe(true));
   });
 });
