@@ -1382,6 +1382,27 @@ pub fn run_shown(app: &AppHandle, code: String) -> Result<(), String> {
     })?
 }
 
+pub fn open_window(app: &AppHandle, space: String, profile: String, url: String, size: (i32, i32)) -> Result<(), String> {
+    prepare(app, &profile)?;
+    on_main(app, move || {
+        let key = format!("window:{}", NEXT.fetch_add(1, Ordering::SeqCst));
+        let mut client = TabClient::new(key.clone(), space.clone());
+        let mut rc = context(&profile);
+        let mut delegate = TabView::new(key.clone(), space, profile.clone(), false);
+        let view = browser_view_create(Some(&mut client), Some(&CefString::from(url.as_str())), Some(&BrowserSettings::default()), None, rc.as_mut(), Some(&mut delegate)).ok_or("창을 열 수 없어요")?;
+        let mut wd = TabWindow::new(RefCell::new(Some(view.clone())), true, false);
+        let window = window_create_top_level(Some(&mut wd)).ok_or("창을 열 수 없어요")?;
+        window.set_size(Some(&Size { width: size.0, height: size.1 }));
+        TABS.with(|t| {
+            let mut t = t.borrow_mut();
+            t.retain(|k, tab| !k.starts_with("window:") || tab.window.is_closed() == 0);
+            t.insert(key, Tab { window: window.clone(), view: Some(view), kind: Kind::Popup, profile, docked: false });
+        });
+        present_popup(&window);
+        Ok(())
+    })?
+}
+
 pub fn open_agent_tab(app: &AppHandle, profile: String) -> Result<(String, String), String> {
     prepare(app, &profile)?;
     on_main(app, move || {

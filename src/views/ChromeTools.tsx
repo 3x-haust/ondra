@@ -1,6 +1,7 @@
 import { createResource, createSignal, For, Show } from "solid-js";
 import {
   chromeExtensionAdd,
+  chromeExtensionOpen,
   chromeExtensionRemove,
   chromeExtensions,
   chromeExtensionSet,
@@ -13,6 +14,7 @@ import {
   chromeSources,
   chromeState,
   inBrowserGo,
+  type ChromeExtension,
   type ChromeImported,
   type ChromeProfiles,
 } from "../lib/native";
@@ -52,6 +54,11 @@ export function ChromeBar(props: { space: string }) {
     void chromeProfileUse(props.space, key).then(keep(props.space), said);
   };
   const tool = (s: "import" | "extensions") => (setMenu(false), setSheet(s));
+  const [exts, setExts] = createSignal<ChromeExtension[]>([]);
+  const openMenu = () => {
+    if (!menu()) void chromeExtensions().then((l) => setExts(l.filter((e) => e.on && e.popup)), () => setExts([]));
+    setMenu(!menu());
+  };
   return (
     <>
       <div class="picker" onClick={(e) => e.stopPropagation()}>
@@ -82,11 +89,22 @@ export function ChromeBar(props: { space: string }) {
         </Show>
       </div>
       <div class="picker" onClick={(e) => e.stopPropagation()}>
-        <button class="icon-btn sm" classList={{ on: menu() }} title={t("브라우저 도구")} aria-label={t("브라우저 도구")} onClick={() => setMenu(!menu())}>
+        <button class="icon-btn sm" classList={{ on: menu() }} title={t("브라우저 도구")} aria-label={t("브라우저 도구")} onClick={openMenu}>
           <Icon name="more" size={14} />
         </button>
         <Show when={menu()}>
           <div class="pop cb-pop cb-menu">
+            <Show when={exts().length}>
+              <div class="pop-label">{t("확장 프로그램")}</div>
+              <For each={exts()}>
+                {(e) => (
+                  <button type="button" class="pop-item" onClick={() => (setMenu(false), void chromeExtensionOpen(props.space, e.id).catch(said))}>
+                    <span class="pop-item-main">{e.name}</span>
+                  </button>
+                )}
+              </For>
+              <div class="pop-sep" />
+            </Show>
             <button type="button" class="pop-item" onClick={() => tool("import")}>
               <span class="pop-item-main">{t("다른 브라우저에서 가져오기")}</span>
             </button>

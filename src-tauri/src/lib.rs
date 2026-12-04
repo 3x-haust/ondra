@@ -603,6 +603,8 @@ pub fn run() {
             #[cfg(target_os = "macos")]
             chrome_data::chrome_extensions,
             #[cfg(target_os = "macos")]
+            chrome_data::chrome_extension_open,
+            #[cfg(target_os = "macos")]
             chrome_data::chrome_extension_add,
             #[cfg(target_os = "macos")]
             chrome_data::chrome_extension_set,
