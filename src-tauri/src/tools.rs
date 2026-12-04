@@ -304,6 +304,9 @@ pub async fn worker_env(app: AppHandle, worker_id: String, space: Option<String>
         None => env.push(("ONDRA_BROWSER_SESSION".into(), session)),
     }
     env.push(("ONDRA_BROWSER_HOLD_DIR".into(), crate::browser::hold_dir(&app).display().to_string()));
+    env.push(("ONDRA_BROWSER_DOWNLOADS".into(), std::path::Path::new(&crate::store::artifacts_dir(app.clone(), worker_id.clone())).join("downloads").display().to_string()));
+    env.push(("ONDRA_BROWSER_NEW_SECRETS".into(), crate::secrets::new_dir(&app).display().to_string()));
+    env.push(("ONDRA_BROWSER_APPROVE_DIR".into(), crate::browser::ask_dir(&app).display().to_string()));
     if let Some(helper) = crate::browser::keychain_helper() {
         env.push(("ONDRA_BROWSER_KEYCHAIN".into(), helper));
     }
