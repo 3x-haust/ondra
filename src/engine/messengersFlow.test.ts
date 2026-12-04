@@ -91,4 +91,16 @@ describe("the agent on Telegram", () => {
     await vi.waitFor(() => expect(said.thrown).toHaveLength(1));
     expect(said.thrown[0].note).toContain("The user sent this from Telegram");
   });
+
+  it("answers a mention in a group, from the owner and from someone else", async () => {
+    await startAgent();
+    tell({ kind: "ready", id: 999, name: "메타몽", username: "metamong_bot" });
+    const group = { id: -1001234, type: "supergroup", title: "팀" };
+    const now = Math.floor(Date.now() / 1000);
+    tell({ kind: "update", update: { update_id: 4, message: { message_id: 20, from: owner, chat: group, date: now, text: "@metamong_bot 이거 봐줘", entities: [{ type: "mention", offset: 0, length: 13 }] } } });
+    await vi.waitFor(() => expect(said.thrown).toHaveLength(1));
+    expect(said.thrown[0].discord?.channel).toBe("tg:-1001234");
+    tell({ kind: "update", update: { update_id: 5, message: { message_id: 21, from: { id: 88, first_name: "민수" }, chat: group, date: now, text: "@metamong_bot 안녕", entities: [{ type: "mention", offset: 0, length: 13 }] } } });
+    await vi.waitFor(() => expect(vi.mocked(native.telegramApi).mock.calls.some(([m, b]) => m === "sendChatAction" || m === "sendMessage")).toBe(true));
+  });
 });
