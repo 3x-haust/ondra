@@ -554,6 +554,8 @@ export interface AgentPlace {
   account?: string;
 }
 
+export type Messenger = "discord" | "telegram" | "slack" | "imessage";
+
 export interface AgentSettings {
   on: boolean;
   name: string;
@@ -572,6 +574,9 @@ export interface AgentSettings {
   v?: number;
   claimAt?: number;
   hub?: string;
+  owners?: Partial<Record<Exclude<Messenger, "discord">, string>>;
+  messengers?: Partial<Record<Exclude<Messenger, "discord">, boolean>>;
+  dmOn?: Messenger;
 }
 
 export interface AppState {

@@ -8,16 +8,20 @@ import { agentHome, placeChoices } from "../engine/agentPlaces";
 import { hostName } from "../engine/hosts";
 import { mirror } from "../state/mirror";
 import { accountName } from "../ui/AccountPicker";
-import { Logo } from "../ui/Logos";
 import { GroupTitle, PageHead, Row, Switch_ } from "./Settings";
 import { TalkRooms, useRooms, WorkPlaces } from "./AgentPlaces";
+import { AgentMessengers } from "./AgentMessengers";
+import { anyReady } from "../engine/messengers";
+import type { JSX } from "solid-js";
 import type { AgentSource } from "./agentSource";
 import { t } from "../i18n";
 
 export const thisName = () => state.settings.thisMac?.name || t("이 기기");
 
-function localAgent(): AgentSource {
-  const [hasToken, { refetch }] = createResource(discordTokenHas, { initialValue: false });
+const canRun = async () => (await discordTokenHas().catch(() => false)) || (await anyReady());
+
+function localAgent(): AgentSource & { recheck: () => void } {
+  const [hasToken, { refetch }] = createResource(canRun, { initialValue: false });
   const [status, setStatus] = createSignal<AgentStatus>({ state: "off" });
   onCleanup(onAgentStatus(setStatus));
   const rooms = useRooms();
@@ -42,14 +46,16 @@ function localAgent(): AgentSource {
     },
     take: () => takeHere(),
     turnOff: () => (setAgent({ on: false }), void stopAgent()),
+    recheck: () => void refetch(),
   };
 }
 
 export function AgentSettings() {
-  return <AgentSettingsPage src={localAgent()} />;
+  const src = localAgent();
+  return <AgentSettingsPage src={src} extra={<AgentMessengers changed={src.recheck} />} />;
 }
 
-export function AgentSettingsPage(props: { src: AgentSource; place?: string }) {
+export function AgentSettingsPage(props: { src: AgentSource; place?: string; extra?: JSX.Element }) {
   const src = props.src;
   const a = () => src.a();
   const hasToken = () => src.hasToken();
@@ -108,10 +114,9 @@ export function AgentSettingsPage(props: { src: AgentSource; place?: string }) {
   return (
     <>
       <PageHead tab="agent" />
-      <GroupTitle title={t("디스코드")} />
+      <GroupTitle title={t("에이전트")} />
       <div class="set-group prov-list">
         <div class="prov-row ag-head">
-          <span class="prov-logo"><Logo name="discord" size={18} mono /></span>
           <div class="prov-text">
             <span class="prov-title">{a().name}</span>
             <span class="prov-sub ag-status" classList={{ bad: status().state === "stopped" }}>
@@ -122,7 +127,7 @@ export function AgentSettingsPage(props: { src: AgentSource; place?: string }) {
           <span class="spacer" />
           <Show
             when={hub()}
-            fallback={<Switch_ on={a().on} set={(on) => (hasToken() ? turn(on) : toast(t("먼저 봇 토큰을 넣어 주세요")))} label={t("디스코드에서 쓰기")} />}
+            fallback={<Switch_ on={a().on} set={(on) => (hasToken() || !on ? turn(on) : toast(t("먼저 봇 토큰을 넣어 주세요")))} label={t("에이전트 켜기")} />}
           >
             {(h) => (
               <button
@@ -136,6 +141,13 @@ export function AgentSettingsPage(props: { src: AgentSource; place?: string }) {
             )}
           </Show>
         </div>
+        <Row title={t("이름")} desc={t("채널에서 이 이름을 부르면 대답해요")}>
+          <input class="input" aria-label={t("이름")} value={a().name} onChange={(e) => src.set({ name: e.currentTarget.value.trim() || "메타몽" })} />
+        </Row>
+      </div>
+
+      <GroupTitle title={t("디스코드")} />
+      <div class="set-group prov-list">
         <Row title={t("봇 토큰")} desc={t("Discord 개발자 포털 › Bot에서 복사해요. MESSAGE CONTENT INTENT를 켜 주세요")}>
           <Show
             when={!hasToken() || editing()}
@@ -160,13 +172,12 @@ export function AgentSettingsPage(props: { src: AgentSource; place?: string }) {
             </form>
           </Show>
         </Row>
-        <Row title={t("이름")} desc={t("채널에서 이 이름을 부르면 대답해요")}>
-          <input class="input" aria-label={t("이름")} value={a().name} onChange={(e) => src.set({ name: e.currentTarget.value.trim() || "메타몽" })} />
-        </Row>
         <Row title={t("내 디스코드 ID")} desc={t("이 계정의 말만 일로 받아요. 비우면 봇을 만든 계정이에요")}>
-          <input class="input" inputmode="numeric" aria-label={t("내 디스코드 ID")} placeholder={t("봇을 만든 계정")} value={a().ownerId ?? ""} onChange={(e) => src.set({ ownerId: e.currentTarget.value.replace(/\D/g, "") || undefined })} />
+          <input class="input" inputmode="numeric" aria-label={t("내 디스코드 ID")} placeholder={t("봇을 만든 계정")} value={/^\d+$/.test(a().ownerId ?? "") ? a().ownerId : ""} onChange={(e) => src.set({ ownerId: e.currentTarget.value.replace(/\D/g, "") || undefined })} />
         </Row>
       </div>
+
+      <Show when={!hub()}>{props.extra}</Show>
 
       <Show when={hub()} fallback={<Groups />}>
         {(h) => <p class="set-quiet ag-far-note">{t("대화와 기억, 설정은 {name}에 있어요. 일은 그 공간이 있는 기기에서 해요", { name: h().name })}</p>}
