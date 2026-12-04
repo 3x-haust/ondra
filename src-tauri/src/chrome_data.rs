@@ -505,6 +505,7 @@ pub struct Extension {
     pub name: String,
     pub version: String,
     pub on: bool,
+    pub popup: Option<String>,
 }
 
 pub fn extensions(app: &AppHandle) -> Vec<Extension> {
@@ -522,6 +523,7 @@ pub fn extensions(app: &AppHandle) -> Vec<Extension> {
             name: if name.starts_with("__MSG_") { e.file_name().to_string_lossy().to_string() } else { name },
             version: m.get("version").and_then(Value::as_str).unwrap_or_default().to_string(),
             on: !dir.join(".off").exists(),
+            popup: live.and_then(|x| x.get("id").and_then(Value::as_str)).zip(["action", "browser_action"].iter().find_map(|k| m.pointer(&format!("/{k}/default_popup")).and_then(Value::as_str).filter(|p| !p.is_empty()))).map(|(id, p)| format!("chrome-extension://{id}/{}", p.trim_start_matches('/'))),
         });
     }
     out.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
@@ -582,6 +584,17 @@ pub async fn chrome_import_dir(app: AppHandle, space: Option<String>, dir: Strin
 #[tauri::command]
 pub async fn chrome_extensions(app: AppHandle) -> Vec<Extension> {
     tauri::async_runtime::spawn_blocking(move || extensions(&app)).await.unwrap_or_default()
+}
+
+#[tauri::command]
+pub async fn chrome_extension_open(app: AppHandle, space: Option<String>, id: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let url = extensions(&app).into_iter().find(|e| e.id == id && e.on).and_then(|e| e.popup).ok_or("이 확장 프로그램은 열 창이 없어요")?;
+        let profile = crate::chrome_profiles::active(&app, &space.clone().unwrap_or_default());
+        crate::chrome::open_window(&app, space.unwrap_or_default(), profile, url, (380, 600))
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
