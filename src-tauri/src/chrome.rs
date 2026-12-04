@@ -376,6 +376,70 @@ struct Found {
     active: i32,
 }
 
+static PROXY_AUTH: std::sync::Mutex<Vec<(String, String, String)>> = std::sync::Mutex::new(Vec::new());
+
+wrap_request_handler! {
+    struct ProxyAuth {}
+
+    impl RequestHandler {
+        fn auth_credentials(&self, _browser: Option<&mut Browser>, _origin_url: Option<&CefString>, is_proxy: ::std::os::raw::c_int, host: Option<&CefString>, port: ::std::os::raw::c_int, _realm: Option<&CefString>, _scheme: Option<&CefString>, callback: Option<&mut AuthCallback>) -> ::std::os::raw::c_int {
+            if is_proxy == 0 {
+                return 0;
+            }
+            let at = format!("{}:{port}", host.map(|h| h.to_string()).unwrap_or_default().to_ascii_lowercase());
+            let found = PROXY_AUTH.lock().ok().and_then(|l| l.iter().find(|(h, _, _)| *h == at).map(|(_, u, p)| (u.clone(), p.clone())));
+            match (found, callback) {
+                (Some((user, pass)), Some(cb)) => {
+                    cb.cont(Some(&CefString::from(user.as_str())), Some(&CefString::from(pass.as_str())));
+                    1
+                }
+                _ => 0,
+            }
+        }
+    }
+}
+
+pub struct ProxySetting {
+    pub server: Option<String>,
+    pub auth: Option<(String, String, String)>,
+}
+
+fn apply_proxy(rc: &RequestContext, server: Option<&str>) -> Result<(), String> {
+    let dict = dictionary_value_create().ok_or("설정을 만들 수 없어요")?;
+    let s = |v: &str| CefString::from(v);
+    match server {
+        Some(server) => {
+            dict.set_string(Some(&s("mode")), Some(&s("fixed_servers")));
+            dict.set_string(Some(&s("server")), Some(&s(server)));
+        }
+        None => {
+            dict.set_string(Some(&s("mode")), Some(&s("system")));
+        }
+    }
+    let mut value = value_create().ok_or("설정을 만들 수 없어요")?;
+    let mut dict = dict;
+    value.set_dictionary(Some(&mut dict));
+    let mut err = CefString::from(" ");
+    if rc.set_preference(Some(&s("proxy")), Some(&mut value), Some(&mut err)) == 0 {
+        return Err(format!("프록시를 바꾸지 못했어요: {}", err.to_string().trim()));
+    }
+    Ok(())
+}
+
+pub fn set_proxy(app: &AppHandle, profile: String, setting: ProxySetting) -> Result<(), String> {
+    if let (Some((host, user, pass)), Ok(mut list)) = (setting.auth.clone(), PROXY_AUTH.lock()) {
+        list.retain(|(h, _, _)| *h != host);
+        list.push((host, user, pass));
+    }
+    if profile != "home" && !inited().lock().is_ok_and(|s| s.contains(&profile)) {
+        return Ok(());
+    }
+    on_main(app, move || {
+        let rc = context(&profile).ok_or("브라우저 계정을 열 수 없어요")?;
+        apply_proxy(&rc, setting.server.as_deref())
+    })?
+}
+
 wrap_keyboard_handler! {
     struct Keys {
         key: String,
@@ -404,6 +468,10 @@ wrap_client! {
     }
 
     impl Client {
+        fn request_handler(&self) -> Option<RequestHandler> {
+            Some(ProxyAuth::new())
+        }
+
         fn keyboard_handler(&self) -> Option<KeyboardHandler> {
             Some(Keys::new(self.key.clone(), self.space.clone()))
         }
@@ -559,7 +627,16 @@ wrap_request_context_handler! {
     }
 
     impl RequestContextHandler {
-        fn on_request_context_initialized(&self, _request_context: Option<&mut RequestContext>) {
+        fn on_request_context_initialized(&self, request_context: Option<&mut RequestContext>) {
+            if let (Some(rc), Some(app)) = (request_context, APP.get()) {
+                if let Some(p) = crate::chrome_profiles::proxy_setting(app, &self.profile) {
+                    let _ = apply_proxy(rc, p.server.as_deref());
+                    if let (Some(auth), Ok(mut list)) = (p.auth, PROXY_AUTH.lock()) {
+                        list.retain(|(h, _, _)| *h != auth.0);
+                        list.push(auth);
+                    }
+                }
+            }
             if let Ok(mut s) = inited().lock() {
                 s.insert(self.profile.clone());
             }
@@ -1036,6 +1113,9 @@ fn warm_up(app: &AppHandle) {
     }
     for dir in installed_extensions(app) {
         let _ = crate::chrome_relay::browser_call("Extensions.loadUnpacked", serde_json::json!({ "path": dir.to_string_lossy() }));
+    }
+    if let Some(p) = crate::chrome_profiles::proxy_setting(app, "home") {
+        let _ = set_proxy(app, "home".into(), p);
     }
     close_tab(app, key);
     crate::chrome_data::migrate_old_browser(app);
