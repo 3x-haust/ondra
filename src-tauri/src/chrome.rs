@@ -256,6 +256,12 @@ wrap_display_handler! {
     impl DisplayHandler {
         fn on_console_message(&self, _browser: Option<&mut Browser>, _level: LogSeverity, message: Option<&CefString>, _source: Option<&CefString>, _line: ::std::os::raw::c_int) -> ::std::os::raw::c_int {
             let text = message.map(|m| m.to_string()).unwrap_or_default();
+            if let Some(rest) = text.strip_prefix(REC_MARK) {
+                if let (true, Some(app)) = (RECORDING.load(Ordering::SeqCst) && self.key.starts_with("panel:"), APP.get()) {
+                    let _ = app.emit("inbrowser-rec", serde_json::json!({ "space": self.space, "step": rest }));
+                }
+                return 1;
+            }
             if let Some(rest) = text.strip_prefix(LOGIN_MARK) {
                 if let (Some(profile), Some(app), Ok(v)) = (self.key.strip_prefix("panel:"), APP.get(), serde_json::from_str::<serde_json::Value>(rest)) {
                     let s = |k: &str| v.get(k).and_then(serde_json::Value::as_str).unwrap_or_default().to_string();
@@ -290,6 +296,9 @@ wrap_load_handler! {
             let Some(f) = frame else { return };
             if f.is_main() != 0 && self.key.starts_with("panel:") {
                 f.execute_java_script(Some(&CefString::from(LOGIN_JS)), None, 0);
+                if RECORDING.load(Ordering::SeqCst) {
+                    f.execute_java_script(Some(&CefString::from(REC_JS)), None, 0);
+                }
             }
         }
 
@@ -307,6 +316,43 @@ wrap_load_handler! {
 
 const FIND_MARK: &str = "\u{1}ondra-find:";
 const LOGIN_MARK: &str = "\u{1}ondra-login:";
+const REC_MARK: &str = "\u{1}ondra-rec:";
+static RECORDING: AtomicBool = AtomicBool::new(false);
+
+const REC_JS: &str = r#"(() => {
+  if (window.__ondraRec) { window.__ondraRec = 1; return; }
+  window.__ondraRec = 1;
+  const send = (o) => window.__ondraRec === 1 && console.log("\u0001ondra-rec:" + JSON.stringify(o));
+  const clean = (s) => (s || "").replace(/\s+/g, " ").trim().slice(0, 80);
+  const labelOf = (i) => {
+    const byFor = i.id && document.querySelector('label[for="' + CSS.escape(i.id) + '"]');
+    const wrap = i.closest && i.closest("label");
+    return clean((byFor && byFor.innerText) || (wrap && wrap.innerText) || i.getAttribute("aria-label") || i.placeholder || i.name || i.type);
+  };
+  const textOf = (el) => clean(el.getAttribute("aria-label") || el.innerText || el.value || el.title || el.getAttribute("alt") || labelOf(el));
+  const roleOf = (el) => el.getAttribute("role") || { A: "link", BUTTON: "button", SUMMARY: "button", LABEL: "label" }[el.tagName] || (el.tagName === "INPUT" ? el.type : "element");
+  const typing = "input:not([type]),input[type=text],input[type=email],input[type=password],input[type=search],input[type=tel],input[type=url],input[type=number],textarea,[contenteditable=true]";
+  const typed = (i) => send({ t: "type", label: labelOf(i), value: i.type === "password" ? "" : String(i.value || "").slice(0, 200), secret: i.type === "password" });
+  addEventListener("click", (e) => {
+    const t = e.target;
+    if (!t || !t.closest || t.closest(typing)) return;
+    const el = t.closest("a,button,summary,label,[role=button],[role=link],[role=tab],[role=menuitem],[role=option],[role=checkbox],[role=switch],input,select") || (getComputedStyle(t).cursor === "pointer" ? t : null);
+    if (!el || el.tagName === "SELECT") return;
+    send({ t: "click", label: textOf(el), role: roleOf(el) });
+  }, true);
+  addEventListener("change", (e) => {
+    const i = e.target;
+    if (!i || !i.matches) return;
+    if (i.tagName === "SELECT") return send({ t: "select", label: labelOf(i), value: clean((i.selectedOptions[0] || {}).text || i.value) });
+    if (i.matches(typing)) typed(i);
+  }, true);
+  addEventListener("keydown", (e) => {
+    const i = e.target;
+    if (e.key !== "Enter" || !i || !i.matches || !i.matches(typing)) return;
+    typed(i);
+    send({ t: "key", key: "Enter", label: labelOf(i) });
+  }, true);
+})()"#;
 
 const LOGIN_JS: &str = r#"(() => {
   if (window.__ondraLogin || !/^https?:$/.test(location.protocol)) return;
@@ -1366,6 +1412,12 @@ pub fn go(app: &AppHandle, space: String, action: String, url: Option<String>) -
                     let step = match action.as_str() { "find-next" => 1, "find-prev" => -1, _ => 0 };
                     let code = FIND_JS.replace("__Q__", &serde_json::to_string(&text).unwrap_or_default()).replace("__STEP__", &step.to_string());
                     browser.main_frame().ok_or("페이지가 없어요")?.execute_java_script(Some(&CefString::from(code.as_str())), None, 0);
+                }
+                "rec-start" | "rec-stop" => {
+                    let on = action == "rec-start";
+                    RECORDING.store(on, Ordering::SeqCst);
+                    let code = if on { REC_JS } else { "window.__ondraRec && (window.__ondraRec = 2)" };
+                    browser.main_frame().ok_or("페이지가 없어요")?.execute_java_script(Some(&CefString::from(code)), None, 0);
                 }
                 _ => return Err("unknown action".to_string()),
             }

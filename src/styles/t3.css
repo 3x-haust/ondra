@@ -9341,3 +9341,6 @@ select.select.dev-space {
 .bbar .bask { gap: var(--s-8); }
 .bbar .bask .bask-text { flex: 1; min-width: 96px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-sm); color: var(--ink-2); }
 .bbar .bask .bask-text b { color: var(--ink); font-weight: 600; }
+.bbar .brec { display: inline-flex; align-items: center; gap: var(--s-6); flex: none; }
+.bbar .brec .brec-text { font-size: var(--fs-sm); color: var(--ink-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.demo-steps { margin: 0; padding-left: var(--s-20); display: grid; gap: var(--s-4); max-height: 220px; overflow-y: auto; font-size: var(--fs-sm); color: var(--ink-2); line-height: 1.5; }

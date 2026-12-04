@@ -227,3 +227,8 @@ lift tokens or cookies out of it (no reading a session token from
   terms, a company's press kit. Download the original from its page rather than
   a search thumbnail, and keep where it came from and its license next to it
   (`sources.txt`). A search engine's license filter is a hint, not permission.
+
+## Skills the user recorded
+
+The user can record what they do in the app browser (browser tools menu › Record steps as a skill). That saves a skill whose steps read like "Click the button "Export"" or "Type "weekly" into "Search"". Follow them with fresh snapshots and labels; a password step means `fill --secret`, never a typed value.
+

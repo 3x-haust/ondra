@@ -1,9 +1,12 @@
 import { createEffect, createSignal, For, on, onCleanup, onMount, Show, untrack } from "solid-js";
-import { chromeCorners, chromeDim, chromeLoginAnswer, chromeLoginFill, chromeSiteLogins, chromeSnapshot, inBrowserGo, inBrowserHide, inBrowserShow, onInBrowserFind, onInBrowserFound, onInBrowserLogin, onInBrowserPage, openExternal } from "../lib/native";
+import { chromeCorners, chromeDim, chromeLoginAnswer, chromeLoginFill, chromeSiteLogins, chromeSnapshot, inBrowserGo, inBrowserHide, inBrowserShow, onInBrowserFind, onInBrowserFound, onInBrowserLogin, onInBrowserPage, onInBrowserRec, openExternal } from "../lib/native";
 import { state } from "../state/store";
 import { browserTarget, paletteOpen, setBrowserPage, setBrowserTarget, sheetsOpen, toast } from "../state/ui";
 import { anyPop, usePop } from "../ui/ModelPicker";
-import { activeProfile, ChromeBar, chromeReady } from "./ChromeTools";
+import { activeProfile, ChromeBar, chromeReady, recording, setRecording } from "./ChromeTools";
+import { addStep, demoSkillBody, demoSkillName, stepLine, type DemoStep } from "../lib/demo";
+import { newSkill } from "./SkillsTab";
+import { Sheet } from "../ui/Sheet";
 import { componentNote, componentOf } from "../engine/components";
 import { Icon } from "../ui/Icon";
 import { t } from "../i18n";
@@ -88,6 +91,16 @@ export function BrowserView(_props: { embedded?: boolean }) {
   const [finding, setFinding] = createSignal(false);
   const [found, setFound] = createSignal<{ count: number; active: number } | null>(null);
   let findEl: HTMLInputElement | undefined;
+  const [steps, setSteps] = createSignal<DemoStep[]>([]);
+  const [saving, setSaving] = createSignal<DemoStep[] | null>(null);
+  const record = (s: DemoStep) => setSteps((l) => addStep(l, s));
+  const stopRec = (keep: boolean) => {
+    void inBrowserGo("rec-stop", state.space).catch(() => {});
+    setRecording(false);
+    if (keep && steps().length > 1) setSaving(steps());
+    else if (keep) toast(t("녹화된 동작이 없어요"));
+    setSteps([]);
+  };
   const [keys, setKeys] = usePop();
   const [users, setUsers] = createSignal<string[]>([]);
   const [ask, setAsk] = createSignal<{ host: string; username: string; update: boolean } | null>(null);
@@ -239,10 +252,24 @@ export function BrowserView(_props: { embedded?: boolean }) {
     const offFind = onInBrowserFind((space) => (!space || space === state.space) && openFind());
     const offFound = onInBrowserFound((p) => (!p.space || p.space === state.space) && setFound({ count: p.count, active: p.active }));
     const offLogin = onInBrowserLogin((p) => (!p.space || p.space === state.space) && setAsk({ host: p.host, username: p.username, update: p.update }));
-    onCleanup(() => void Promise.all([offFind, offFound, offLogin]).then((fs) => fs.forEach((f) => f())));
+    const offRec = onInBrowserRec((p) => {
+      if ((p.space && p.space !== state.space) || !untrack(recording)) return;
+      try {
+        record(JSON.parse(p.step) as DemoStep);
+      } catch {}
+    });
+    onCleanup(() => void Promise.all([offFind, offFound, offLogin, offRec]).then((fs) => fs.forEach((f) => f())));
   });
   createEffect(on(url, () => untrack(finding) && closeFind(), { defer: true }));
   createEffect(on(url, (u) => loadUsers(u)));
+  createEffect(
+    on(recording, (on) => {
+      if (!on) return;
+      setSteps(/^https?:/.test(untrack(url)) ? [{ t: "open", url: untrack(url) }] : []);
+      void inBrowserGo("rec-start", state.space).catch(() => {});
+    }),
+  );
+  onCleanup(() => untrack(recording) && stopRec(false));
   createEffect(() => setBrowserPage(url()));
   onCleanup(() => {
     alive = false;
@@ -255,6 +282,7 @@ export function BrowserView(_props: { embedded?: boolean }) {
     const target = address(raw);
     setDraft(null);
     if (!target) return;
+    if (untrack(recording)) record({ t: "open", url: target });
     setUrl(target);
     void inBrowserGo("open", state.space, target).catch(() => {});
   };
@@ -341,6 +369,14 @@ export function BrowserView(_props: { embedded?: boolean }) {
               }}
             />
           </label>
+          <Show when={recording()}>
+            <div class="brec" title={t("브라우저에서 하는 동작을 기록하고 있어요")}>
+              <span class="bdot live" />
+              <span class="brec-text">{t("녹화 중")} · {steps().length}</span>
+              <button class="btn primary sm" onClick={() => stopRec(true)}>{t("끝내기")}</button>
+              <button class="btn sm ghost" onClick={() => stopRec(false)}>{t("취소")}</button>
+            </div>
+          </Show>
           <Show when={users().length && !ask() && !finding()}>
             <div class="picker" onClick={(e) => e.stopPropagation()}>
               <button class="icon-btn sm" classList={{ on: keys() }} title={t("저장된 비밀번호")} aria-label={t("저장된 비밀번호")} onClick={() => setKeys(!keys())}>
@@ -377,6 +413,52 @@ export function BrowserView(_props: { embedded?: boolean }) {
           {failed() ? <div class="bempty">{preparing() ?? t("브라우저를 열 수 없어요")}</div> : !url() ? <div class="bempty">{t("열린 페이지 없음")}</div> : null}
         </div>
       </div>
+      <Show when={saving()}>{(l) => <DemoSheet steps={l()} onClose={() => setSaving(null)} />}</Show>
     </div>
+  );
+}
+
+function DemoSheet(props: { steps: DemoStep[]; onClose: () => void }) {
+  const first = props.steps.find((s) => s.t === "open");
+  const [name, setName] = createSignal(demoSkillName(first?.t === "open" ? first.url : ""));
+  const [what, setWhat] = createSignal("");
+  const save = () => {
+    const d = what().trim();
+    if (!d) return toast(t("언제 쓰는 스킬인지 적어 주세요"));
+    void newSkill(name(), d, demoSkillBody(d, props.steps), state.skills.map((s) => s.name))
+      .then(() => {
+        toast(t("스킬로 저장했어요. 설정 › 스킬에서 고칠 수 있어요"));
+        props.onClose();
+      })
+      .catch((e) => toast(String(e).replace(/^Error:\s*/, "")));
+  };
+  return (
+    <Sheet
+      title={t("녹화한 동작을 스킬로")}
+      class="sp-sheet"
+      onClose={props.onClose}
+      foot={
+        <>
+          <span class="spacer" />
+          <button class="btn sm" onClick={props.onClose}>{t("취소")}</button>
+          <button class="btn primary sm" disabled={!what().trim() || !name().trim()} onClick={save}>{t("저장")}</button>
+        </>
+      }
+    >
+      <div class="cb-form">
+        <label class="sp-field">
+          <span>{t("언제 쓰나요")}</span>
+          <input class="input" value={what()} placeholder={t("예: 매주 매출 보고서 받기")} autofocus onInput={(e) => setWhat(e.currentTarget.value)} onKeyDown={(e) => e.key === "Enter" && !e.isComposing && save()} />
+        </label>
+        <label class="sp-field">
+          <span>{t("스킬 이름")}</span>
+          <input class="input" value={name()} spellcheck={false} onInput={(e) => setName(e.currentTarget.value)} />
+        </label>
+        <ol class="demo-steps">
+          <For each={props.steps}>{(s) => <li>{stepLine(s)}</li>}</For>
+        </ol>
+        <p class="cb-note">{t("비밀번호는 저장하지 않아요. AI가 다시 할 때 저장된 비밀 값을 쓰거나 물어봐요.")}</p>
+      </div>
+    </Sheet>
   );
 }
