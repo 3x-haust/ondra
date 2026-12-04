@@ -116,7 +116,8 @@ than looking for them.
    keychain fills it. A password saved in Settings › Secrets (its name is in
    your instructions): `fill @e3 --secret NAME`. Signing up somewhere new:
    `fill @e3 --new-secret SITE_PASSWORD` makes a strong one, fills the confirm
-   field too, and saves it under that name. Either way you never see the
+   field too, and saves it under that name. A two-step code: `fill @e5 --otp
+   NAME` when the site's setup key is saved as NAME. Either way you never see the
    password. Never type, read or print a password yourself. Details and what to
    do when it fails: `reference.md`.
 5. **Proof is a picture.** For anything you claim works, save evidence under

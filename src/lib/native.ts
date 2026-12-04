@@ -363,7 +363,11 @@ export const browserTabHide = () => call<void>("browser_tab_hide", {}, undefined
 export const browserHold = (workerId: string, space: string | undefined, on: boolean) => call<boolean>("browser_hold", { workerId, space: space ?? null, on }, on);
 export const browserTabAlive = (workerId: string, space: string | undefined) => call<boolean>("browser_tab_alive", { workerId, space: space ?? null }, false);
 export const inBrowserShare = (space: string, url?: string) => call<void>("inbrowser_share", { url: url ?? null, space });
-export const inBrowserGo = (action: "open" | "back" | "forward" | "reload", space: string, url?: string) => call<void>("inbrowser_go", { action, url: url ?? null, space });
+export const inBrowserGo = (action: "open" | "back" | "forward" | "reload" | "find" | "find-next" | "find-prev" | "find-stop", space: string, url?: string) => call<void>("inbrowser_go", { action, url: url ?? null, space });
+export const onInBrowserFind = (f: (space: string) => void): Promise<UnlistenFn> =>
+  inTauri ? listen<string>("inbrowser-find", (e) => f(e.payload)) : Promise.resolve(() => {});
+export const onInBrowserFound = (f: (p: { space: string; count: number; active: number }) => void): Promise<UnlistenFn> =>
+  inTauri ? listen<{ space: string; count: number; active: number }>("inbrowser-found", (e) => f(e.payload)) : Promise.resolve(() => {});
 export const onInBrowserPage = (f: (p: { url: string; loading: boolean; space: string }) => void): Promise<UnlistenFn> =>
   inTauri ? listen<{ url: string; loading: boolean; space: string }>("inbrowser-page", (e) => f(e.payload)) : Promise.resolve(() => {});
 

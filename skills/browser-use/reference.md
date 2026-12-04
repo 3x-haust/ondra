@@ -86,7 +86,9 @@ instructions; one that is missing, ask for with an `ask` block's secret field,
 id = the name): `ondra-browser fill <password field> --secret NAME`. A new
 account: `fill <password field> --new-secret SITE_PASSWORD` makes a strong
 password, fills it and the confirm field, and saves it in Settings › Secrets as
-that name for the next sign-in.
+that name for the next sign-in. A two-step (authenticator) code: when the user
+saved the site's setup key or its `otpauth://` link as a secret, `fill <code
+field> --otp NAME` puts in the current code; otherwise ask the user for it.
 
 The password goes from the system's password store straight into the page; you
 never see it. That store is the keychain on macOS (it may show the user an

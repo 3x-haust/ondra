@@ -33,6 +33,7 @@ mod imp {
         waiting()?;
         let url = match action.as_str() {
             "open" => Some(url.as_deref().and_then(parse).ok_or("주소가 올바르지 않아요")?.to_string()),
+            "find" | "find-next" | "find-prev" => url,
             _ => None,
         };
         crate::chrome::go(&app, space.unwrap_or_default(), action, url)
