@@ -255,6 +255,7 @@ fn serve(app: AppHandle, space: String, me: u16, conn: TcpStream) {
         });
     }
     let mut client = client;
+    let mut mine: Vec<String> = vec![];
     loop {
         let msg = match client.read() {
             Ok(Message::Text(t)) => t.to_string(),
@@ -266,7 +267,7 @@ fn serve(app: AppHandle, space: String, me: u16, conn: TcpStream) {
             Ok(_) => continue,
         };
         let parsed: Option<Value> = serde_json::from_str(&msg).ok();
-        let reply = parsed.as_ref().filter(|v| v.get("sessionId").is_none()).and_then(|v| intercept(&app, &space, real, v));
+        let reply = parsed.as_ref().filter(|v| v.get("sessionId").is_none()).and_then(|v| intercept(&app, &space, real, v, &mut mine));
         match reply {
             Some(r) => {
                 let _ = to_client.lock().map(|mut c| c.send(Message::text(r.to_string())));
@@ -278,9 +279,24 @@ fn serve(app: AppHandle, space: String, me: u16, conn: TcpStream) {
             }
         }
     }
+    close_left(&app, mine);
 }
 
-fn intercept(app: &AppHandle, space: &str, real: u16, v: &Value) -> Option<Value> {
+fn close_left(app: &AppHandle, mine: Vec<String>) {
+    for target in mine {
+        let key = targets().lock().ok().and_then(|t| t.get(&target).cloned());
+        let Some(key) = key else { continue };
+        if crate::chrome::agent_tab_shown(app, key.clone()) {
+            continue;
+        }
+        if let Ok(mut t) = targets().lock() {
+            t.remove(&target);
+        }
+        crate::chrome::close_tab(app, key);
+    }
+}
+
+fn intercept(app: &AppHandle, space: &str, real: u16, v: &Value, mine: &mut Vec<String>) -> Option<Value> {
     let id = v.get("id")?.clone();
     match v.get("method")?.as_str()? {
         "Target.createTarget" => {
@@ -290,7 +306,9 @@ fn intercept(app: &AppHandle, space: &str, real: u16, v: &Value) -> Option<Value
                     std::thread::sleep(Duration::from_millis(30));
                 }
                 let target = find_target(real, &mark).ok_or("탭이 늦게 떠요")?;
-                targets().lock().map_err(|e| e.to_string())?.insert(target.clone(), key);
+                targets().lock().map_err(|e| e.to_string())?.insert(target.clone(), key.clone());
+                crate::chrome::quiet_agent_tab(app, key);
+                mine.push(target.clone());
                 Ok(target)
             });
             Some(match result {
