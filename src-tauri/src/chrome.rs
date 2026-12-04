@@ -201,12 +201,16 @@ wrap_app! {
             if cfg!(debug_assertions) {
                 cl.append_switch(Some(&CefString::from("use-mock-keychain")));
             }
-            for s in ["disable-backgrounding-occluded-windows", "disable-renderer-backgrounding", "disable-background-timer-throttling", "disable-session-crashed-bubble", "hide-crash-restore-bubble", "no-default-browser-check", "no-first-run", "enable-unsafe-extension-debugging", "remote-allow-origins=*", "disable-features=MachPortRendezvousValidatePeerRequirements,MachPortRendezvousEnforcePeerRequirements,GatherProcessRequirementMetrics"] {
+            for s in ["disable-backgrounding-occluded-windows", "disable-renderer-backgrounding", "disable-background-timer-throttling", "disable-session-crashed-bubble", "hide-crash-restore-bubble", "no-default-browser-check", "no-first-run", "enable-unsafe-extension-debugging", "remote-allow-origins=*"] {
                 match s.split_once('=') {
                     Some((k, v)) => cl.append_switch_with_value(Some(&CefString::from(k)), Some(&CefString::from(v))),
                     None => cl.append_switch(Some(&CefString::from(s))),
                 }
             }
+            let name = CefString::from("disable-features");
+            let had = CefString::from(&cl.switch_value(Some(&name))).to_string();
+            let off = [had.as_str(), "MachPortRendezvousValidatePeerRequirements,MachPortRendezvousEnforcePeerRequirements,GatherProcessRequirementMetrics"].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(",");
+            cl.append_switch_with_value(Some(&name), Some(&CefString::from(off.as_str())));
         }
 
         fn browser_process_handler(&self) -> Option<BrowserProcessHandler> {
