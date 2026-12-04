@@ -1,7 +1,7 @@
 // Headless Chrome over the DevTools protocol, no npm packages (Node 22+ has WebSocket).
 // Finds Ondra's bundled Chrome first ($ONDRA_BROWSER_EXECUTABLE_PATH), then $CHROME_PATH,
 // Google Chrome, Chromium and Playwright's cached builds. Starts a private instance with a
-// throwaway profile: it never touches the shared browser or its logins.
+// throwaway profile: it never touches the app browser or its logins.
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';

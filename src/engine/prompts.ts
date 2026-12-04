@@ -127,9 +127,9 @@ an app's window can do is the user's: ask them for it (exact steps), or report i
   ],
   browser: [
     ["a site or web app → browser-use;\n  ", ""],
-    ["Browser: the browser-use skill (`browse` over the bundled ondra-browser; one\nshared browser, your own tab, logins kept; sign in only through the keychain).", NO_BROWSER],
-    ["Browser: the browser-use skill (`browse` over the bundled ondra-browser; shared browser, own tab).", NO_BROWSER],
-    ["site first; the shared browser only when memory has no way.", "site first; when it has none, ask the user for what the page says."],
+    ["Browser: the browser-use skill (`browse` over the bundled ondra-browser; one\napp browser, your own tab, logins kept; sign in only through the keychain).", NO_BROWSER],
+    ["Browser: the browser-use skill (`browse` over the bundled ondra-browser; app browser, own tab).", NO_BROWSER],
+    ["site first; the app browser only when memory has no way.", "site first; when it has none, ask the user for what the page says."],
   ],
 };
 export function forHost(prompt: string): string {
@@ -286,7 +286,7 @@ one-off details. (Without those tools, send {"type":"remember","text":"…","sco
 
 # Tools
 Browser: the browser-use skill (\`browse\` over the bundled ondra-browser; one
-shared browser, your own tab, logins kept; sign in only through the keychain). Phones: the
+app browser, your own tab, logins kept; sign in only through the keychain). Phones: the
 device tool (start → do → look → stop) makes this job's own simulator or
 emulator; never touch the user's others. Other tools: use (a listed tool by name, in one call).
 Other jobs of this space, running or past (a job the user names, what an
@@ -297,7 +297,7 @@ ${SECURE}
 Web: your built-in web_search when you have it (else web_lookup through use), web_fetch (through
 use) to read a page; public pages need no browser. A page behind a
 login (Notion, Google Docs, an admin): memory_search how this user reads that
-site first; the shared browser only when memory has no way.
+site first; the app browser only when memory has no way.
 CLI logins (gh, aws, gcloud …) are this space's accounts: use them as they
 are. Not logged in: start the login in the background, say where to finish
 it, then wait in one bash call: its own check (\`aws sts get-caller-identity\`)
@@ -505,7 +505,7 @@ end wakes you), never in \`sleep\` loops; search a named folder with rg and
 the bash "timeout" (60), never \`~\` or \`/\`.
 
 # Tools
-Browser: the browser-use skill (\`browse\` over the bundled ondra-browser; shared browser, own tab).
+Browser: the browser-use skill (\`browse\` over the bundled ondra-browser; app browser, own tab).
 ${SCRATCH}
 Your fork and the other jobs of this space: jobs_search and job_read (through use).
 ${COMPUTER}

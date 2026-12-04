@@ -153,7 +153,6 @@ export default {
   "열린 페이지 없음": "No page open",
   "주소 복사": "Copy address",
   "기본 브라우저에서 열기": "Open in default browser",
-  "공유 브라우저": "Shared browser",
   "브라우저 없음": "No browser yet",
   "연결 중": "Connecting",
   "{name} 브라우저 크게 보기": "Open {name}'s browser",

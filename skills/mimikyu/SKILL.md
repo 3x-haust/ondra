@@ -38,7 +38,7 @@ design, not the agent's taste. The measurement gates below are fixed.
 ## Tools and evidence
 
 This skill is a workflow, not an installed measurement toolchain. `browser-use`
-covers driving the browser; use Ondra's shared browser and your own tab. Discover available Figma tools with `tool_search`; use the user's
+covers driving the browser; use Ondra's app browser and your own tab. Discover available Figma tools with `tool_search`; use the user's
 existing access rather than assuming a particular MCP server is installed.
 
 Inspect the project's measurement tools first. If it already has screenshot,

@@ -201,7 +201,7 @@ wrap_app! {
             if cfg!(debug_assertions) {
                 cl.append_switch(Some(&CefString::from("use-mock-keychain")));
             }
-            for s in ["disable-backgrounding-occluded-windows", "disable-renderer-backgrounding", "disable-background-timer-throttling", "disable-session-crashed-bubble", "hide-crash-restore-bubble", "no-default-browser-check", "no-first-run", "enable-unsafe-extension-debugging", "remote-allow-origins=*"] {
+            for s in ["disable-backgrounding-occluded-windows", "disable-renderer-backgrounding", "disable-background-timer-throttling", "disable-session-crashed-bubble", "hide-crash-restore-bubble", "no-default-browser-check", "no-first-run", "enable-unsafe-extension-debugging", "remote-allow-origins=*", "disable-features=MachPortRendezvousValidatePeerRequirements,MachPortRendezvousEnforcePeerRequirements,GatherProcessRequirementMetrics"] {
                 match s.split_once('=') {
                     Some((k, v)) => cl.append_switch_with_value(Some(&CefString::from(k)), Some(&CefString::from(v))),
                     None => cl.append_switch(Some(&CefString::from(s))),
