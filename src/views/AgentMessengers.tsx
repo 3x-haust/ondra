@@ -231,7 +231,7 @@ export function AgentMessengers(props: { src: MessengerSource }): JSX.Element {
         <Head src={src} via="telegram" can={tokens().telegram} cannot={t("봇 토큰을 넣으면 켤 수 있어요")} />
         <TokenRow
           title={t("봇 토큰")}
-          desc={t("텔레그램 @BotFather에게 /newbot을 보내 받은 토큰이에요. 그룹의 모든 말을 보려면 /setprivacy를 꺼 주세요")}
+          desc={t("텔레그램 @BotFather에게 /newbot을 보내 받은 토큰이에요. 그룹에서 부르면 답하게 하려면 /setprivacy를 Disable로 꺼 주세요. 켜져 있으면 그룹에서는 @멘션도 못 받고 봇 메시지에 단 답장만 받아요. 끄기 전에 넣은 그룹은 봇을 다시 넣거나 관리자로 올려야 적용돼요")}
           has={tokens().telegram}
           placeholder="123456:ABC…"
           save={(v) => src.saveToken("telegram", v)}
