@@ -1,4 +1,5 @@
 import { liveKey } from "./live";
+import { farAccount } from "./agentFarAccount";
 import { mcpArgs } from "./services";
 import { formAnswer, readFields, type FormValues } from "./form";
 import { noteSecrets } from "./secretMemory";
@@ -117,8 +118,8 @@ const zero = (): TokenStats => ({ input: 0, output: 0, cacheRead: 0, cacheWrite:
 
 export function agentAccount(space: Task["space"], channel?: string): string | undefined {
   const a = state.settings.agent;
-  const place = channel ? a?.places?.find((p) => p.channel === channel) : undefined;
-  const id = place?.space ? place.account : (place?.account ?? a?.account);
+  const place = channel ? (a?.places?.find((p) => p.channel === channel) ?? a?.places?.find((p) => p.channel === channel.split("~")[0])) : undefined;
+  const id = a?.on ? (place?.space ? place.account : (place?.account ?? a?.account)) : farAccount(channel);
   return id && id !== "auto" && loggedIn(space).some((a) => a.id === id) ? id : undefined;
 }
 

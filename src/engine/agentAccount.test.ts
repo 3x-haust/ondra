@@ -75,3 +75,20 @@ describe("per Discord channel", () => {
     expect(agentAccount("work", "c-work")).toBeUndefined();
   });
 });
+
+describe("work sent here by the agent on another device", () => {
+  it("uses the account that device picked for the channel, and keeps a Telegram channel to answer to", async () => {
+    const { setFarAccount } = await import("./agentFarAccount");
+    const { discordOf } = await import("./agentTalk");
+    setState("settings", "agent", { on: false, name: "메타몽" });
+    setFarAccount("tg:-100", "a2");
+    expect(agentAccount("home", "tg:-100")).toBe("a2");
+    expect(agentAccount("home", "tg:-100~4")).toBe("a2");
+    expect(agentAccount("home", "tg:-200")).toBeUndefined();
+    expect(agentAccount("work", "tg:-100")).toBeUndefined();
+    expect(discordOf({ channel: "tg:-100~4", message: "12" })).toEqual({ channel: "tg:-100~4", message: "12" });
+    expect(discordOf({ channel: "sl:C1~1733.0001", message: "1733.0002" })).toEqual({ channel: "sl:C1~1733.0001", message: "1733.0002" });
+    expect(discordOf({ channel: "xx:1" })).toBeUndefined();
+    setFarAccount("tg:-100");
+  });
+});

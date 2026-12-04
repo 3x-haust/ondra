@@ -37,7 +37,7 @@ import { formNote, formNow, isDitto, back as popBack, keepTime, sayAsForm } from
 import { forThem, nonLatin } from "./tongue";
 import { allowed, placeOf, roomName, seeChannels, seePeople, seeServers, tagged } from "./discordPeople";
 import { localLinks, openClick, openRow } from "./discordFiles";
-import { agentHome, placeNote } from "./agentPlaces";
+import { agentHome, placeFor, placeNote } from "./agentPlaces";
 import { agentTasks, decisionById, jobAgent, jobDecisions, setJobAgent } from "./agentJobs";
 import { hostName, onFarMainSaid } from "./hosts";
 import { farMessage, farOf, messagesIn, onFarSayFailed } from "../state/shared";
@@ -951,7 +951,9 @@ async function toChat(a: AgentSettings, channel: string, text: string, opts: { n
   const space = agentSpace(a, channel);
   const here = agentHome(a, channel, false);
   if (space === here) return void throwThought(text, space, { project: AGENT_CHAT, ...opts });
-  const id = throwThought(text, space, { project: AGENT_CHAT, ...opts, endNote: endNote({ id: "" }, a, channel) });
+  const p = placeFor(a, channel);
+  const account = p.kind === "device" ? p.account : undefined;
+  const id = throwThought(text, space, { project: AGENT_CHAT, ...opts, endNote: endNote({ id: "" }, a, channel), ...(account ? { account } : {}) });
   if (!id) return;
   farAsked.set(id, () => (farAsked.delete(id), void throwThought(text, here, { project: AGENT_CHAT, ...opts })));
   if (farAsked.size > 100) farAsked.delete(farAsked.keys().next().value!);

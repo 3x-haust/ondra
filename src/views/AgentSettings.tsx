@@ -4,7 +4,7 @@ import { state } from "../state/store";
 import { toast } from "../state/ui";
 import { DEFAULT_VOICE, onAgentStatus, setAgent, startAgent, stopAgent, type AgentStatus } from "../engine/discord";
 import { knownHub, takeHere } from "../engine/agentHub";
-import { agentHome, placeChoices } from "../engine/agentPlaces";
+import { agentHome, deviceAccounts, placeChoices } from "../engine/agentPlaces";
 import { hostName } from "../engine/hosts";
 import { mirror } from "../state/mirror";
 import { accountName } from "../ui/AccountPicker";
@@ -40,8 +40,8 @@ function localAgent(): AgentSource & { recheck: () => void } {
     rooms,
     choices: () => placeChoices(thisName(), hostName).map((d) => ({ name: d.name, spaces: d.spaces })),
     home: (channel) => agentHome(state.settings.agent ?? { on: false, name: "메타몽" }, channel),
-    accounts: (space) => state.accounts.filter((x) => x.space === space).map((x) => ({ id: x.id, label: accountName(x, true) })),
-    pickAccount: (space) => !state.spaces.find((x) => x.id === space)?.host,
+    accounts: (space) => (state.spaces.find((x) => x.id === space)?.host ? deviceAccounts(space) : state.accounts.filter((x) => x.space === space).map((x) => ({ id: x.id, label: accountName(x, true) }))),
+    pickAccount: (space) => !state.spaces.find((x) => x.id === space)?.host || deviceAccounts(space).length > 0,
     set: (patch) => setAgent(patch),
     saveToken: async (v) => {
       await discordTokenSet(v);

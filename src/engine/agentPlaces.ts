@@ -1,17 +1,24 @@
 import { ownSpaces, projectsShown, state } from "../state/store";
-import { mirror } from "../state/mirror";
+import { mirror, splitSpaceId } from "../state/mirror";
 import type { AgentSettings, SpaceId } from "../state/types";
 
 export type WorkPlace =
   | { kind: "none"; account?: string }
   | { kind: "here"; space: SpaceId; account?: string }
-  | { kind: "device"; host: string; space: SpaceId; label: string };
+  | { kind: "device"; host: string; space: SpaceId; label: string; account?: string };
+
+export function deviceAccounts(space: string | undefined): { id: string; label: string }[] {
+  const s = space ? state.spaces.find((x) => x.id === space) : undefined;
+  const raw = splitSpaceId(space)?.id;
+  if (!s?.host || !raw) return [];
+  return (mirror.hosts[s.host]?.info?.accounts ?? []).filter((a) => a.space === raw).map((a) => ({ id: a.id, label: a.name || a.email || a.id }));
+}
 
 export function placeOfSpace(space: string | undefined, account?: string): WorkPlace {
   const s = space ? state.spaces.find((x) => x.id === space) : undefined;
   if (!s) return { kind: "none", ...(account ? { account } : {}) };
   if (!s.host) return { kind: "here", space: s.id, ...(account ? { account } : {}) };
-  return { kind: "device", host: s.host, space: s.id, label: s.label };
+  return { kind: "device", host: s.host, space: s.id, label: s.label, ...(account ? { account } : {}) };
 }
 
 export function placeFor(a: AgentSettings, channel?: string): WorkPlace {

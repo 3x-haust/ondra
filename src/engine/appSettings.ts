@@ -1,4 +1,4 @@
-import { agentHome } from "./agentPlaces";
+import { agentHome, deviceAccounts } from "./agentPlaces";
 import { discordTokenFromSecret, discordTokenHas, discordTokenSet } from "../lib/native";
 import { setState, state } from "../state/store";
 import type { AgentPlace, Permission } from "../state/types";
@@ -148,14 +148,14 @@ export function checkedPlaces(v: unknown): AgentPlace[] {
     const space = (p.space as string | undefined) || undefined;
     const account = (p.account as string | undefined) || undefined;
     if (space && !state.spaces.some((s) => s.id === space)) throw new Error(`no workspace ${space}`);
-    if (account && !state.accounts.some((a) => a.id === account)) throw new Error(`no account ${account}`);
+    if (account && !state.accounts.some((a) => a.id === account) && !deviceAccounts(space).some((a) => a.id === account)) throw new Error(`no account ${account}`);
     const label = typeof p.label === "string" ? p.label.slice(0, 120) : undefined;
     return { channel, ...(label ? { label } : {}), ...(space ? { space } : {}), ...(account ? { account } : {}) } as AgentPlace;
   });
 }
 
 const spaceIds = () => ["none", ...state.spaces.map((s) => s.id)];
-const agentAccountIds = () => ["auto", ...state.accounts.filter((a) => a.space === agentHome(agent())).map((a) => a.id)];
+const agentAccountIds = () => ["auto", ...state.accounts.filter((a) => a.space === agentHome(agent())).map((a) => a.id), ...deviceAccounts(agent().space).map((a) => a.id)];
 const kindOf = (key: string, e: Entry): Kind => (key === "agent.space" ? { type: "enum", of: spaceIds() } : key === "agent.account" ? { type: "enum", of: agentAccountIds() } : e.kind);
 
 export async function readSettings(): Promise<Record<string, unknown>> {
