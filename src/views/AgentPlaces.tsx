@@ -3,6 +3,8 @@ import { discordChannels, discordGuilds } from "../lib/native";
 import { state } from "../state/store";
 import type { AgentPlace } from "../state/types";
 import { ownerDmChannel } from "../engine/discord";
+import { APP, ownerDms, viaOf } from "../engine/messengers";
+import { Logo } from "../ui/Logos";
 import { Icon } from "../ui/Icon";
 import { GroupTitle } from "./Settings";
 import type { AgentSource, Room } from "./agentSource";
@@ -10,12 +12,19 @@ import { t } from "../i18n";
 
 export type { Room };
 
+const appOfRoom = (id: string) => {
+  const v = viaOf(id);
+  return v === "discord" ? {} : { app: v };
+};
+
 export async function findRooms(): Promise<Room[]> {
   const out: Room[] = [];
-  const dm = await ownerDmChannel().catch(() => undefined);
-  if (dm) out.push({ id: dm, name: "", server: "", dm: true });
+  const a = state.settings.agent;
+  const dm = a ? await ownerDmChannel({ ...a, dmOn: "discord" }).catch(() => undefined) : undefined;
+  if (dm && viaOf(dm) === "discord") out.push({ id: dm, name: "", server: "", dm: true });
+  for (const d of await ownerDms().catch(() => [])) if (!out.some((r) => r.id === d.id)) out.push({ id: d.id, name: "", server: "", dm: true, app: d.via });
   for (const g of (await discordGuilds().catch(() => [])) ?? []) {
-    for (const c of (await discordChannels(g.id).catch(() => [])) ?? []) if (c.kind === "text") out.push({ id: c.id, name: c.name, server: g.name });
+    for (const c of (await discordChannels(g.id).catch(() => [])) ?? []) if (c.kind === "text" && !out.some((r) => r.id === c.id)) out.push({ id: c.id, name: c.name, server: g.name, ...appOfRoom(c.id) });
   }
   return out;
 }
@@ -24,13 +33,17 @@ export function useRooms(): Accessor<Room[]> {
   return () => found() ?? [];
 }
 
+const appName = (r: Pick<Room, "app">) => (r.app ? t(APP[r.app].ko) : "");
+const dmName = (r: Pick<Room, "app">) => (r.app ? t("내 {app} DM", { app: appName(r) }) : t("내 DM"));
+const serverName = (r: Room) => (r.app ? `${r.server} · ${appName(r)}` : r.server);
+
 function roomName(rooms: Room[], id: string, saved?: string): { name: string; server?: string; dm?: boolean } {
   const r = rooms.find((x) => x.id === id);
-  if (r) return r.dm ? { name: t("내 DM"), dm: true } : { name: `#${r.name}`, server: r.server };
-  const [name, server] = (saved ?? id).split(" · ");
-  return name.startsWith("#") || server ? { name: name.startsWith("#") ? name : `#${name}`, server } : { name, dm: true };
+  if (r) return r.dm ? { name: dmName(r), dm: true } : { name: `#${r.name}`, server: serverName(r) };
+  const [name, ...server] = (saved ?? id).split(" · ");
+  return name.startsWith("#") || server.length ? { name: name.startsWith("#") ? name : `#${name}`, server: server.join(" · ") } : { name, dm: true };
 }
-const roomLabel = (r: Room) => (r.dm ? t("내 DM") : `#${r.name} · ${r.server}`);
+const roomLabel = (r: Room) => (r.dm ? dmName(r) : `#${r.name} · ${serverName(r)}`);
 
 function Where(props: { src: AgentSource; space: string | undefined; account: string | undefined; home: string; set: (p: { space?: string; account?: string }) => void }) {
   return (
@@ -105,7 +118,11 @@ export function WorkPlaces(props: { src: AgentSource }) {
             const n = () => roomName(rooms(), p.channel, p.label);
             return (
               <div class="prov-row">
-                <span class="prov-logo ag-hash">{n().dm ? <Icon name="at" size={15} /> : "#"}</span>
+                <span class="prov-logo ag-hash">
+                  <Show when={viaOf(p.channel) === "discord"} fallback={<Logo name={viaOf(p.channel)} size={15} mono />}>
+                    {n().dm ? <Icon name="at" size={15} /> : "#"}
+                  </Show>
+                </span>
                 <div class="prov-text">
                   <span class="prov-title">{n().name.replace(/^#/, "")}</span>
                   <Show when={n().server}><span class="prov-sub">{n().server}</span></Show>
@@ -119,7 +136,7 @@ export function WorkPlaces(props: { src: AgentSource }) {
             );
           }}
         </For>
-        <AddRoom label={t("채널 따로 정하기")} rooms={open()} pick={(r) => save([...list(), { channel: r.id, label: r.dm ? t("내 DM") : `#${r.name} · ${r.server}` }])} />
+        <AddRoom label={t("채널 따로 정하기")} rooms={open()} pick={(r) => save([...list(), { channel: r.id, label: roomLabel(r) }])} />
       </div>
     </>
   );

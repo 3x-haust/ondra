@@ -62,7 +62,7 @@ export const SETTINGS: Record<string, Entry> = {
   focusGuard: { where: "macOS 권한 › 창 보호", kind: { type: "bool" }, get: () => state.settings.focusGuard, set: (v: boolean) => setState("settings", "focusGuard", v) },
   telemetry: { where: "일반 › 익명 사용 통계 보내기", kind: { type: "bool" }, missing: true, get: () => state.settings.telemetry !== false, set: (v: boolean) => setState("settings", "telemetry", v) },
   skillReflect: { where: "일반 › 확인과 메모리 › 스킬 고치기 제안", kind: { type: "bool" }, get: () => !!state.settings.skillReflect, set: (v: boolean) => setState("settings", "skillReflect", v) },
-  "agent.on": { where: "에이전트 › 디스코드에서 쓰기 (needs the bot token first)", kind: { type: "bool" }, get: () => agent().on, set: (v: boolean) => setAgent({ on: v }) },
+  "agent.on": { where: "에이전트 › 에이전트 켜기 (needs a bot token: Discord, Telegram or Slack, or iMessage on a Mac)", kind: { type: "bool" }, get: () => agent().on, set: (v: boolean) => setAgent({ on: v }) },
   "agent.name": { where: "에이전트 › 이름", kind: { type: "text", max: 32 }, get: () => agent().name, set: (v: string) => setAgent({ name: v }) },
   "agent.ownerId": { where: "에이전트 › 내 디스코드 ID (digits; empty = the bot's owner)", kind: { type: "text", max: 24 }, get: () => agent().ownerId ?? "", set: (v: string) => setAgent({ ownerId: v.replace(/\D/g, "") || undefined }) },
   "agent.space": { where: "에이전트 › 일하는 곳 › 모든 채널 (a workspace id, a connected device's h:<device>:<id>, or none: found by the project named, else asked)", kind: { type: "enum", of: [] }, get: () => agent().space ?? "none", set: (v: string) => setAgent({ space: v === "none" ? undefined : v }) },
@@ -143,7 +143,7 @@ export function checkedPlaces(v: unknown): AgentPlace[] {
     const p = (x ?? {}) as Record<string, unknown>;
     const channel = typeof p.channel === "string" ? p.channel : "";
     const ok = (k: string) => p[k] === undefined || typeof p[k] === "string";
-    if (!/^\d{1,24}$/.test(channel) || seen.has(channel) || !ok("label") || !ok("space") || !ok("account")) throw new Error("bad request");
+    if (!/^(\d{1,24}|(tg|sl|im):[^\s~]{1,200})$/.test(channel) || seen.has(channel) || !ok("label") || !ok("space") || !ok("account")) throw new Error("bad request");
     seen.add(channel);
     const space = (p.space as string | undefined) || undefined;
     const account = (p.account as string | undefined) || undefined;

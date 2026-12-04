@@ -1,8 +1,8 @@
 import type { Accessor } from "solid-js";
-import type { AgentSettings } from "../state/types";
+import type { AgentSettings, Messenger } from "../state/types";
 import type { AgentStatus } from "../engine/discord";
 
-export type Room = { id: string; name: string; server: string; dm?: boolean };
+export type Room = { id: string; name: string; server: string; dm?: boolean; app?: Exclude<Messenger, "discord"> };
 
 export interface AgentHub { name: string; connected: boolean; on: boolean }
 

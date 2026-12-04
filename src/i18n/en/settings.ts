@@ -684,6 +684,7 @@ export default {
   "채널 따로 정하기": "Set a channel apart",
   "프로젝트 이름으로 공간을 찾고, 모르면 물어봐요": "Finds the workspace by the project named, else asks",
   "내 DM": "My DM",
+  "내 {app} DM": "My {app} DM",
   "{name}에서 연결돼 있어요": "Connected on {name}",
   "{name}이(가) 맡고 있어요. 지금은 연결되지 않았어요": "{name} holds it. Not connected right now",
   "{name}이(가) 맡고 있어요. 지금은 꺼져 있어요": "{name} holds it. Off right now",

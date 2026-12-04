@@ -22,6 +22,7 @@ import { RoutineRow } from "./Routines";
 import { agentPart, setAgentPart, type AgentPart } from "./agentPart";
 import { AgentJobs, SidebarToggle } from "./Sidebar";
 import { t } from "../i18n";
+import { APP, viaOf } from "../engine/messengers";
 
 type Part = AgentPart;
 const [part, setPart] = [agentPart, setAgentPart];
@@ -92,7 +93,7 @@ export function AgentView() {
 
       <HostCtx.Provider value={host}>
       <Show when={part() === "talk"}>
-        <Show when={msgs().length || asks().length} fallback={<p class="agent-empty">{t("디스코드에서 {name}에게 말을 걸면 여기에 남아요", { name: a().name })}</p>}>
+        <Show when={msgs().length || asks().length} fallback={<p class="agent-empty">{t("메신저에서 {name}에게 말을 걸면 여기에 남아요", { name: a().name })}</p>}>
           <div class="thread" ref={(el) => onCleanup(keepBottom(el, undefined, { key: () => inSpace(state.space, "agent/talk") }))}>
             <div class="thread-inner convo">
               <For each={msgs()}>
@@ -105,7 +106,7 @@ export function AgentView() {
                       </Show>
                     }
                   >
-                    <UserMsg id={m.id} text={m.text ?? ""} at={m.at} from={t("디스코드")} />
+                    <UserMsg id={m.id} text={m.text ?? ""} at={m.at} from={t(APP[viaOf(m.discord?.channel)].ko)} />
                   </Show>
                 )}
               </For>
@@ -128,7 +129,7 @@ export function AgentView() {
 
       <Show when={part() === "routines"}>
         <div class="agent-part" ref={scrollKept(() => inSpace(state.space, `agent/${part()}`))}>
-          <Show when={routines().length} fallback={<p class="agent-empty">{t("디스코드에서 \"매일 9시에 PR 정리해서 알려줘\"처럼 말하면 루틴이 생겨요")}</p>}>
+          <Show when={routines().length} fallback={<p class="agent-empty">{t("메신저에서 \"매일 9시에 PR 정리해서 알려줘\"처럼 말하면 루틴이 생겨요")}</p>}>
             <div class="set-group agent-routines">
               <For each={routines()}>
                 {(r) => (
@@ -181,7 +182,7 @@ function WaysCard(props: { far?: string }) {
   return (
     <div class="agent-ways">
       <b>{t("내 방식")}</b>
-      <Show when={ways()} fallback={<p class="agent-empty">{t("디스코드에서 \"멘션 안 해도 들어\", \"보다가 끼어들어\"처럼 말하면 여기에 적어 두고 그대로 해요")}</p>}>
+      <Show when={ways()} fallback={<p class="agent-empty">{t("메신저에서 \"멘션 안 해도 들어\", \"보다가 끼어들어\"처럼 말하면 여기에 적어 두고 그대로 해요")}</p>}>
         <p class="agent-ways-text selectable">{ways()}</p>
       </Show>
     </div>

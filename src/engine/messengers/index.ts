@@ -55,6 +55,18 @@ function ownerDm(to?: string): string | undefined {
   return imessage.dmChannel(raw);
 }
 
+export async function ownerDms(): Promise<{ via: Via; id: string }[]> {
+  const out: { via: Via; id: string }[] = [];
+  for (const via of VIAS) {
+    const raw = agent()?.owners?.[via];
+    if (!raw || statuses[via].state !== "on") continue;
+    if (via === "slack") await openSlackDm();
+    const id = via === "telegram" ? telegram.channelId(raw) : via === "slack" ? slackDm.get(raw) : imessage.dmChannel(raw);
+    if (id) out.push({ via, id });
+  }
+  return out;
+}
+
 async function openSlackDm() {
   const raw = agent()?.owners?.slack;
   if (!raw || slackDm.has(raw)) return;
