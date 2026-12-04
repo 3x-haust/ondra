@@ -7,6 +7,8 @@ import {
   chromeExtensionSet,
   chromeImport,
   chromeProfileAdd,
+  chromeProfileProxy,
+  chromeProfileSetProxy,
   chromeProfileRemove,
   chromeProfileRename,
   chromeProfiles,
@@ -83,7 +85,7 @@ export function ChromeBar(props: { space: string }) {
               <span class="pop-item-main">{t("계정 추가")}</span>
             </button>
             <button type="button" class="pop-item" onClick={() => (setOpen(false), setEditing(cur()?.active ?? null), setSheet("account"))}>
-              <span class="pop-item-main">{t("이 계정 이름 바꾸기")}</span>
+              <span class="pop-item-main">{t("이 계정 설정")}</span>
             </button>
           </div>
         </Show>
@@ -134,12 +136,21 @@ function AccountSheet(props: { space: string; edit: string | null; onClose: () =
   const cur = () => profiles()[props.space];
   const editing = () => cur()?.list.find((p) => p.key === props.edit);
   const [label, setLabel] = createSignal(editing()?.name ?? "");
+  const [proxy, setProxy] = createSignal("");
+  let firstProxy = "";
+  if (props.edit) void chromeProfileProxy(props.edit).then((p) => ((firstProxy = p), setProxy(p)));
   const main = () => cur()?.list[0]?.key;
   const save = () => {
     const n = label().trim();
     if (!n) return;
     const job = props.edit ? chromeProfileRename(props.space, props.edit, n) : chromeProfileAdd(props.space, n);
-    void job.then(keep(props.space)).then(props.onClose, said);
+    void job
+      .then(keep(props.space))
+      .then(async (list) => {
+        const key = props.edit ?? list?.active;
+        if (key && proxy().trim() !== firstProxy) await chromeProfileSetProxy(key, proxy());
+      })
+      .then(props.onClose, said);
   };
   const remove = () => {
     if (!props.edit) return;
@@ -147,7 +158,7 @@ function AccountSheet(props: { space: string; edit: string | null; onClose: () =
   };
   return (
     <Sheet
-      title={props.edit ? t("계정 이름 바꾸기") : t("브라우저 계정 추가")}
+      title={props.edit ? t("계정 설정") : t("브라우저 계정 추가")}
       class="sp-sheet"
       onClose={props.onClose}
       foot={
@@ -166,9 +177,13 @@ function AccountSheet(props: { space: string; edit: string | null; onClose: () =
           <span>{t("이름")}</span>
           <input class="input" value={label()} placeholder={t("예: 회사, 개인, u4")} autofocus onInput={(e) => setLabel(e.currentTarget.value)} onKeyDown={(e) => e.key === "Enter" && !e.isComposing && save()} />
         </label>
-        <Show when={!props.edit}>
-          <p class="cb-note">{t("계정마다 로그인·비밀번호·쿠키가 따로 있어요. AI도 지금 고른 계정으로 일해요.")}</p>
-        </Show>
+        <label class="sp-field">
+          <span>{t("프록시")}</span>
+          <input class="input" value={proxy()} placeholder={t("안 씀 (예: socks5://1.2.3.4:1080)")} spellcheck={false} onInput={(e) => setProxy(e.currentTarget.value)} onKeyDown={(e) => e.key === "Enter" && !e.isComposing && save()} />
+        </label>
+        <p class="cb-note">
+          {props.edit ? t("프록시는 이 계정의 브라우저와 AI가 함께 써요.") : t("계정마다 로그인·비밀번호·쿠키가 따로 있어요. AI도 지금 고른 계정으로 일해요.")}
+        </p>
       </div>
     </Sheet>
   );

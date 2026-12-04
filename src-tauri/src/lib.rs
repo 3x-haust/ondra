@@ -589,6 +589,10 @@ pub fn run() {
             #[cfg(target_os = "macos")]
             chrome_profiles::chrome_profile_remove,
             #[cfg(target_os = "macos")]
+            chrome_profiles::chrome_profile_proxy,
+            #[cfg(target_os = "macos")]
+            chrome_profiles::chrome_profile_set_proxy,
+            #[cfg(target_os = "macos")]
             chrome_data::chrome_sources,
             #[cfg(target_os = "macos")]
             chrome_data::chrome_import,

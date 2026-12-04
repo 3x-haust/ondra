@@ -341,6 +341,8 @@ export const inBrowserHide = () => call<void>("inbrowser_hide");
 export type ChromeProfiles = { active: string; list: { key: string; name: string }[] };
 export type ChromeSource = { id: string; browser: string; name: string; cookies: number; passwords: number; extensions: number };
 export type ChromeImported = { cookies: number; passwords: number; extensions: number; skipped: string[] };
+export const chromeProfileProxy = (key: string) => call<string>("chrome_profile_proxy", { key }, "");
+export const chromeProfileSetProxy = (key: string, proxy: string) => call<string>("chrome_profile_set_proxy", { key, proxy });
 export type ChromeExtension = { id: string; name: string; version: string; on: boolean; popup?: string | null };
 export const chromeExtensionOpen = (space: string, id: string) => call<void>("chrome_extension_open", { space, id });
 export const chromeDim = (job = false) => call<void>("chrome_dim", { job }, undefined);
