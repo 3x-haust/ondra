@@ -419,8 +419,13 @@ fn hold_file(app: &AppHandle, session: &str) -> PathBuf {
     hold_dir(app).join(name)
 }
 
+pub fn ask_dir(app: &AppHandle) -> PathBuf {
+    crate::engine::data_dir(app).join("asks")
+}
+
 pub fn clear_holds(app: &AppHandle) {
     let _ = std::fs::remove_dir_all(hold_dir(app));
+    let _ = std::fs::remove_dir_all(ask_dir(app));
 }
 
 #[tauri::command]

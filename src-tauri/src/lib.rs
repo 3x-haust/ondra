@@ -270,6 +270,7 @@ pub fn run() {
             }
             browser::move_recipes(app.handle());
             browser::clear_holds(app.handle());
+            secrets::watch_new(app.handle().clone());
             #[cfg(target_os = "macos")]
             chrome::launch(app.handle());
             let bound = keys::load(app.handle());

@@ -32,6 +32,7 @@ struct Request {
     let args: [String]
     let cwd: String
     let stdin: String?
+    var secrets: [String: String] = [:]
 }
 
 struct Outcome {
@@ -66,6 +67,8 @@ final class Daemon {
     var stream: StreamServer?
     var recorder: Recorder?
     var downloads: [String: JSON] = [:]
+    var saved: [String: String] = [:]
+    var choosers: [String: Int] = [:]
     var openers: [String: String] = [:]
     var notes: [String] = []
     var pendingPopup: (String, String)?
@@ -232,6 +235,21 @@ final class Daemon {
             return
         }
         if method == "Page.javascriptDialogOpening" { answerDialog(tab, p); return }
+        if method == "Page.fileChooserOpened" {
+            if let node = p.int("backendNodeId") { lock.withLock { choosers[sid] = node } }
+            note("the page opened a file picker\(p.str("mode") == "selectMultiple" ? " (several files allowed)" : ""); nothing was chosen. Put files in it with `upload picker <file> [file…]`")
+            return
+        }
+        if method == "Page.downloadWillBegin", let g = p.str("guid") {
+            lock.withLock { saved[g] = p.str("suggestedFilename") ?? "download" }
+            return
+        }
+        if method == "Page.downloadProgress", let g = p.str("guid"), let state = p.str("state"), state != "inProgress" {
+            let name = lock.withLock { saved.removeValue(forKey: g) } ?? "download"
+            if state == "completed", let dir = Daemon.downloadDir { note("downloaded \"\(name)\" to \(dir)/\(name)") }
+            else if state == "canceled" { note("the download of \"\(name)\" was canceled") }
+            return
+        }
         tab.handle(method, p)
         if tab === active, method == "Page.frameNavigated" || method == "Page.navigatedWithinDocument" {
             stream?.url(tab.with { tab.url })
@@ -289,6 +307,11 @@ final class Daemon {
         lock.lock(); tabs[sid] = tab; lock.unlock()
         _ = tabNumber(targetId)
         for m in ["Page.enable", "Runtime.enable", "Network.enable"] { try cdp.call(m, session: sid) }
+        if let dir = Daemon.downloadDir {
+            try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+            _ = try? cdp.call("Page.setDownloadBehavior", ["behavior": "allow", "downloadPath": dir], session: sid)
+        }
+        _ = try? cdp.call("Page.setInterceptFileChooserDialog", ["enabled": true], session: sid)
         try cdp.call("Page.setLifecycleEventsEnabled", ["enabled": true], session: sid)
         if let tree = try? cdp.call("Page.getFrameTree", session: sid), let f = tree.obj("frameTree")?.obj("frame") {
             tab.with {

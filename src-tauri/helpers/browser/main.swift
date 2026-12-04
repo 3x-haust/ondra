@@ -190,7 +190,7 @@ func runDaemon(session: String, cdp: String?, pin: Bool) -> Never {
                     _ = writeAll(c, jsonData(["restart": true]) + Data("\n".utf8))
                     daemon.q.sync { daemon.shutdown(code: 0) }
                 }
-                let req = Request(args: msg["args"] as? [String] ?? [], cwd: msg["cwd"] as? String ?? "/", stdin: msg["stdin"] as? String)
+                let req = Request(args: msg["args"] as? [String] ?? [], cwd: msg["cwd"] as? String ?? "/", stdin: msg["stdin"] as? String, secrets: msg["secrets"] as? [String: String] ?? [:])
                 let reply = daemon.handle(req)
                 _ = writeAll(c, jsonData(reply) + Data("\n".utf8))
             }
@@ -354,7 +354,8 @@ func main() -> Int32 {
     if wantsStdin && isatty(0) == 0 {
         stdinText = String(decoding: FileHandle.standardInput.readDataToEndOfFile(), as: UTF8.self)
     }
-    let msg: JSON = ["args": argv, "cwd": FileManager.default.currentDirectoryPath, "stdin": stdinText.map { $0 as Any } ?? NSNull(), "cdp": cdp.map { $0 as Any } ?? NSNull(), "pin": pin]
+    let msg: JSON = ["args": argv, "cwd": FileManager.default.currentDirectoryPath, "stdin": stdinText.map { $0 as Any } ?? NSNull(), "cdp": cdp.map { $0 as Any } ?? NSNull(), "pin": pin,
+                     "secrets": secretsNamed(in: (argv + [stdinText ?? ""]).joined(separator: "\n"))]
     let reply: JSON
     do { reply = try client.send(msg) } catch {
         return finish(false, NSNull(), "", "\(error)")

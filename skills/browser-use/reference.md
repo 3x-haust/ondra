@@ -81,6 +81,13 @@ ondra-browser auth login <site> --credential-provider keychain --no-navigate --u
 # unusual fields: add --username-selector / --password-selector / --submit-selector
 ```
 
+A password the user saved in Settings › Secrets (the names are in your
+instructions; one that is missing, ask for with an `ask` block's secret field,
+id = the name): `ondra-browser fill <password field> --secret NAME`. A new
+account: `fill <password field> --new-secret SITE_PASSWORD` makes a strong
+password, fills it and the confirm field, and saves it in Settings › Secrets as
+that name for the next sign-in.
+
 The password goes from the system's password store straight into the page; you
 never see it. That store is the keychain on macOS (it may show the user an
 approval prompt: say so in `now`, "키체인 승인 기다리는 중"), Credential Manager

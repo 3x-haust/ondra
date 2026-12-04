@@ -113,9 +113,12 @@ than looking for them.
    it fills the form by itself (the password field shows dots), so just press
    the sign-in button. Not filled: `ondra-browser auth login <site>
    --credential-provider keychain --no-navigate --url "<login page URL>"`; the
-   keychain fills it. Either way you never see the password. Never type, read or
-   print a password yourself. Details and what to do when it fails:
-   `reference.md`.
+   keychain fills it. A password saved in Settings › Secrets (its name is in
+   your instructions): `fill @e3 --secret NAME`. Signing up somewhere new:
+   `fill @e3 --new-secret SITE_PASSWORD` makes a strong one, fills the confirm
+   field too, and saves it under that name. Either way you never see the
+   password. Never type, read or print a password yourself. Details and what to
+   do when it fails: `reference.md`.
 5. **Proof is a picture.** For anything you claim works, save evidence under
    `$APP_ARTIFACTS_DIR` (`browse shot`, a recording): `reference.md`. Never
    screenshot a page while a password is visible in it.
@@ -126,6 +129,12 @@ than looking for them.
    The app closes your tab when the job ends.
 8. **Outward actions need a decision.** Submitting, purchasing, posting or
    sending anything visible to other people goes through an `ask` block first.
+   Pressing a send, post or pay button (or Enter in its form) also shows the
+   user a card and waits; `APPROVAL_DENIED` means nothing happened: never press
+   it another way (eval, keys, coordinates).
+9. **Files.** Downloads land in `$APP_ARTIFACTS_DIR/downloads` by themselves and
+   the next answer names the file. A button that opens a file picker answers
+   `the page opened a file picker`: `upload picker <file>`.
 
 ## Fast loop: fewer turns, smaller pages
 

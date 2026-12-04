@@ -39,7 +39,7 @@ struct Args {
 }
 
 private let valued: Set<String> = [
-    "wait-until", "selector", "depth", "timeout", "load", "text", "url", "fn", "state", "name", "type", "method",
+    "secret", "new-secret", "wait-until", "selector", "depth", "timeout", "load", "text", "url", "fn", "state", "name", "type", "method",
     "status", "filter", "body", "allow-origin", "resource-type", "domain", "path", "same-site", "expires",
     "credential-provider", "item", "username-selector", "password-selector", "submit-selector", "username",
     "port", "index", "frame", "exact-name", "quality", "format",
@@ -123,6 +123,7 @@ extension Daemon {
             let t = try tab()
             let el = try element(t, sel)
             defer { release(t, el) }
+            if cmd == "click" || cmd == "dblclick" { try approveClick(t, el) }
             let (note, pause) = try act(t, el, cmd, a, target: sel)
             return said(note: note, pause: pause)
         case "fill", "type":
@@ -130,6 +131,8 @@ extension Daemon {
             let t = try tab()
             let el = try element(t, a.pos[0])
             defer { release(t, el) }
+            if let name = a["secret"] { return try fillSecret(t, el, name, req) }
+            if let name = a["new-secret"] { return try fillNewSecret(t, el, name, req) }
             let text = a.pos.dropFirst().joined(separator: " ")
             try guardPassword(t, el)
             if cmd == "fill" { return try fillChecked(t, el, text, target: a.pos[0]) }
@@ -138,6 +141,7 @@ extension Daemon {
         case "press", "key":
             guard let k = a.pos.first else { throw BrowserError("usage: press <key>") }
             let t = try tab()
+            try approveEnter(t, k)
             try press(t, k)
             return Outcome()
         case "keyboard":
@@ -161,8 +165,15 @@ extension Daemon {
             let p = try pick(t, el, Array(a.pos.dropFirst()), target: a.pos[0])
             return said(["selected": p.values], "✓ selected \(p.names)", note: nil, pause: p.pause)
         case "upload":
-            guard a.pos.count >= 2 else { throw BrowserError("usage: upload <selector|@ref> <files...>") }
+            guard a.pos.count >= 2 else { throw BrowserError("usage: upload <selector|@ref|picker> <files...>") }
             let t = try tab()
+            if a.pos[0] == "picker" {
+                let files = a.pos.dropFirst().map { absolutePath($0, cwd: req.cwd) }
+                for f in files where !FileManager.default.fileExists(atPath: f) { throw BrowserError("no such file: \(f)") }
+                guard let node = lock.withLock({ choosers.removeValue(forKey: t.sessionId) }) else { throw BrowserError("no file picker is open in this tab: click the page's upload button first, or `upload <file input> <files>`") }
+                try cdp.call("DOM.setFileInputFiles", ["files": Array(files), "backendNodeId": node], session: t.sessionId)
+                return Outcome(["files": Array(files)])
+            }
             let el = try element(t, a.pos[0])
             defer { release(t, el) }
             let files = a.pos.dropFirst().map { absolutePath($0, cwd: req.cwd) }
@@ -733,6 +744,7 @@ extension Daemon {
         defer { release(t, el) }
         switch action {
         case "click", "dblclick", "hover", "focus", "check", "uncheck", "scrollintoview":
+            if action == "click" || action == "dblclick" { try approveClick(t, el) }
             let (note, pause) = try act(t, el, action, a, target: "find \(how) \(value)")
             return said(note: note, pause: pause)
         case "fill": try guardPassword(t, el); return try fillChecked(t, el, text, target: "find \(how) \(value)")

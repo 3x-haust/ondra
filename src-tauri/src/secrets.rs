@@ -511,6 +511,38 @@ pub async fn secret_set(
     Ok(saved)
 }
 
+pub fn new_dir(app: &AppHandle) -> std::path::PathBuf {
+    crate::engine::data_dir(app).join("new-secrets")
+}
+
+pub fn watch_new(app: AppHandle) {
+    std::thread::spawn(move || loop {
+        let mut any = false;
+        for e in std::fs::read_dir(new_dir(&app)).into_iter().flatten().flatten() {
+            let path = e.path();
+            let name = e.file_name().to_string_lossy().to_string();
+            if name.ends_with(".failed") {
+                continue;
+            }
+            let Ok(value) = std::fs::read_to_string(&path) else { continue };
+            match set_secret(app.clone(), name.clone(), value, None, None, None, None) {
+                Ok(_) => {
+                    let _ = std::fs::remove_file(&path);
+                    any = true;
+                }
+                Err(err) => {
+                    eprintln!("new browser password {name}: {err}");
+                    let _ = std::fs::rename(&path, path.with_file_name(format!("{name}.failed")));
+                }
+            }
+        }
+        if any {
+            tauri::async_runtime::block_on(crate::engine::push_secrets(app.clone()));
+        }
+        std::thread::sleep(std::time::Duration::from_secs(2));
+    });
+}
+
 fn set_secret(
     app: AppHandle,
     name: String,
