@@ -6,7 +6,7 @@ import { inLang, t, type Lang } from "../i18n";
 import { accountName } from "../ui/AccountPicker";
 import { agentStatus, type AgentStatus } from "./discord";
 import { knownHub } from "./agentHub";
-import { agentHome, placeChoices } from "./agentPlaces";
+import { agentHome, deviceAccounts, placeChoices } from "./agentPlaces";
 import { hostName } from "./hosts";
 import type { AgentHub, PlaceChoice } from "../views/agentSource";
 import { anyReady, messengersPage, type MessengersPage } from "./messengers";
@@ -35,6 +35,7 @@ export async function agentPage(l: Lang): Promise<FarAgentPage> {
     for (const p of cur.places ?? []) homes[p.channel] = agentHome(cur, p.channel);
     const accounts: Record<string, { id: string; label: string }[]> = {};
     for (const x of state.accounts) (accounts[x.space] ??= []).push({ id: x.id, label: accountName(x, true) });
+    for (const sp of state.spaces.filter((x) => x.host)) accounts[sp.id] = deviceAccounts(sp.id);
     return {
       a: a as AgentSettings,
       token,

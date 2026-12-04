@@ -93,7 +93,7 @@ function FarAgentSettings(props: { host: string }) {
     choices: () => st.page?.choices ?? [],
     home: (channel) => st.page?.homes[channel ?? ""] ?? st.page?.homes[""] ?? "",
     accounts: (space) => st.page?.accounts[space] ?? [],
-    pickAccount: (space) => !st.page?.farSpaces.includes(space ?? ""),
+    pickAccount: (space) => !st.page?.farSpaces.includes(space ?? "") || (st.page?.accounts[space ?? ""]?.length ?? 0) > 0,
     set: (patch) => {
       const now = src.a();
       const changes = changesOf(now, patch);

@@ -1,4 +1,5 @@
 import type { FormValues } from "./form";
+import { chatChannel } from "./agentFarAccount";
 import { createEffect, createMemo, createRoot, createSignal, on } from "solid-js";
 import { produce, unwrap } from "solid-js/store";
 import { discordTokenHas, ghWatch, inTauri, onRemote, remoteAwake, remoteCmd, remoteDevices, remoteForget, remoteHostName, secretDelete, secretList, secretSet, secretSync, spaceEnv, type SavedSecrets } from "../lib/native";
@@ -494,7 +495,7 @@ function agentJob(c: Conn, id: unknown, patch: unknown) {
 function agentAsk(a: unknown): FarAsk["agent"] {
   if (!a || typeof a !== "object") return undefined;
   const o = a as Record<string, unknown>;
-  const id = (x: unknown) => (typeof x === "string" && /^\d{5,25}$/.test(x) ? x : undefined);
+  const id = chatChannel;
   if (!id(o.channel)) return undefined;
   return { channel: id(o.channel), ...(id(o.room) ? { room: id(o.room) } : {}), ...(o.quiet === true ? { quiet: true } : {}), ...(o.shots === false ? { shots: false } : {}) };
 }

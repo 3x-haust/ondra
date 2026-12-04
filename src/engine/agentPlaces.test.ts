@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { reconcile } from "solid-js/store";
 import { agentPlacesNone, freshState, setState } from "../state/store";
-import { agentHome, placeChoices, placeFor, placeNote, talkHost } from "./agentPlaces";
+import { agentHome, deviceAccounts, placeChoices, placeFor, placeNote, talkHost } from "./agentPlaces";
 import { setMirror } from "../state/mirror";
 import type { AgentSettings } from "../state/types";
 
@@ -103,5 +103,15 @@ describe("an older agent's work place for every channel", () => {
     expect(once).toEqual({ on: true, name: "메타몽", account: "a1", places: [{ channel: "c", space: "home" }], v: 2 });
     const later = { ...s, settings: { ...s.settings, agent: { ...once, space: "home" } } };
     expect(agentPlacesNone(later).settings.agent!.space).toBe("home");
+  });
+});
+
+describe("an account on another device's workspace", () => {
+  it("lists that device's accounts for its workspace and keeps the pick on the place", () => {
+    setMirror("hosts", MB, { status: "ok", projects: [], tasks: [], info: { pick: {}, spaces: [], accounts: [{ id: "acc-w", space: "work", name: "회사 Claude", services: [], limits: [], models: [] }, { id: "acc-h", space: "home", name: "개인", services: [], limits: [], models: [] }] } } as never);
+    expect(deviceAccounts(`h:${MB}:work`)).toEqual([{ id: "acc-w", label: "회사 Claude" }]);
+    expect(deviceAccounts("side")).toEqual([]);
+    const a = agent({ places: [{ channel: "tg:-100", space: `h:${MB}:work`, account: "acc-w" }] });
+    expect(placeFor(a, "tg:-100~3")).toEqual({ kind: "device", host: MB, space: `h:${MB}:work`, label: "회사", account: "acc-w" });
   });
 });

@@ -134,13 +134,13 @@ function addThought(key: string, delta: string) {
   setThoughtsAll((all) => ({ ...all, [key]: ((all[key] ?? "") + delta).slice(-40_000) }));
 }
 
-export function throwThought(text: string, spaceId: SpaceId, opts: { cwd?: string; isolate?: boolean; project?: string; note?: string; discord?: CaptainMessage["discord"]; ids?: { me?: string; reply?: string }; endNote?: string } = {}): string {
+export function throwThought(text: string, spaceId: SpaceId, opts: { cwd?: string; isolate?: boolean; project?: string; note?: string; discord?: CaptainMessage["discord"]; ids?: { me?: string; reply?: string }; account?: string; endNote?: string } = {}): string {
   const t = text.trim();
   if (!t) return "";
   track("message_sent", { where: "main" });
   const project = opts.project || undefined;
   const host = farOf(spaceId);
-  if (host) return sayFar(host, t, spaceId, project, isAgentChat(chatKey(spaceId, project)) ? { note: opts.note, discord: opts.discord, endNote: opts.endNote } : undefined);
+  if (host) return sayFar(host, t, spaceId, project, isAgentChat(chatKey(spaceId, project)) ? { note: opts.note, discord: opts.discord, endNote: opts.endNote, ...(opts.account ? { account: opts.account } : {}) } : undefined);
   const space = chatKey(spaceId, project);
   const me: CaptainMessage = { id: opts.ids?.me ?? uid("c"), at: Date.now(), space: spaceId, project, from: "me", text: t, ...(opts.discord ? { discord: opts.discord } : {}) };
   const reply: CaptainMessage = { id: opts.ids?.reply ?? uid("c"), at: Date.now(), space: spaceId, project, from: "captain", pending: true };

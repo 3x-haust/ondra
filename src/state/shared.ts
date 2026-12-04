@@ -25,6 +25,7 @@ export interface FarAgentSay {
   note?: string;
   discord?: CaptainMessage["discord"];
   endNote?: string;
+  account?: string;
 }
 
 export function sayFar(host: string, text: string, space: string, project?: string, agent?: FarAgentSay): string {
