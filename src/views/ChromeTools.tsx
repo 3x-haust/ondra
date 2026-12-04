@@ -27,6 +27,7 @@ import { Sheet } from "../ui/Sheet";
 import { t } from "../i18n";
 
 const [ready, setReady] = createSignal(false);
+export const [recording, setRecording] = createSignal(false);
 let asked = false;
 export function chromeReady() {
   if (!asked) {
@@ -107,6 +108,10 @@ export function ChromeBar(props: { space: string }) {
               </For>
               <div class="pop-sep" />
             </Show>
+            <button type="button" class="pop-item" disabled={recording()} onClick={() => (setMenu(false), setRecording(true))}>
+              <span class="pop-item-main">{t("동작 녹화해서 스킬 만들기")}</span>
+            </button>
+            <div class="pop-sep" />
             <button type="button" class="pop-item" onClick={() => tool("import")}>
               <span class="pop-item-main">{t("다른 브라우저에서 가져오기")}</span>
             </button>

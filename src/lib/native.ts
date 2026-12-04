@@ -366,7 +366,7 @@ export const browserTabHide = () => call<void>("browser_tab_hide", {}, undefined
 export const browserHold = (workerId: string, space: string | undefined, on: boolean) => call<boolean>("browser_hold", { workerId, space: space ?? null, on }, on);
 export const browserTabAlive = (workerId: string, space: string | undefined) => call<boolean>("browser_tab_alive", { workerId, space: space ?? null }, false);
 export const inBrowserShare = (space: string, url?: string) => call<void>("inbrowser_share", { url: url ?? null, space });
-export const inBrowserGo = (action: "open" | "back" | "forward" | "reload" | "find" | "find-next" | "find-prev" | "find-stop", space: string, url?: string) => call<void>("inbrowser_go", { action, url: url ?? null, space });
+export const inBrowserGo = (action: "open" | "back" | "forward" | "reload" | "find" | "find-next" | "find-prev" | "find-stop" | "rec-start" | "rec-stop", space: string, url?: string) => call<void>("inbrowser_go", { action, url: url ?? null, space });
 export const chromeSiteLogins = (space: string, url: string) => call<string[]>("chrome_site_logins", { space, url }, []);
 export const chromeLoginFill = (space: string, url: string, username: string) => call<void>("chrome_login_fill", { space, url, username });
 export const chromeLoginAnswer = (space: string, answer: "save" | "skip" | "never") => call<string>("chrome_login_answer", { space, answer }, "");
@@ -374,6 +374,8 @@ export const onInBrowserLogin = (f: (p: { space: string; host: string; username:
   inTauri ? listen<{ space: string; host: string; username: string; update: boolean }>("inbrowser-login", (e) => f(e.payload)) : Promise.resolve(() => {});
 export const onInBrowserFind = (f: (space: string) => void): Promise<UnlistenFn> =>
   inTauri ? listen<string>("inbrowser-find", (e) => f(e.payload)) : Promise.resolve(() => {});
+export const onInBrowserRec = (f: (p: { space: string; step: string }) => void): Promise<UnlistenFn> =>
+  inTauri ? listen<{ space: string; step: string }>("inbrowser-rec", (e) => f(e.payload)) : Promise.resolve(() => {});
 export const onInBrowserFound = (f: (p: { space: string; count: number; active: number }) => void): Promise<UnlistenFn> =>
   inTauri ? listen<{ space: string; count: number; active: number }>("inbrowser-found", (e) => f(e.payload)) : Promise.resolve(() => {});
 export const onInBrowserPage = (f: (p: { url: string; loading: boolean; space: string }) => void): Promise<UnlistenFn> =>
