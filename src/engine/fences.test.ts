@@ -53,4 +53,31 @@ describe("fences", () => {
     expect(prose(raw)).toBe("앞\n```board\ntitle x\n```\n\n```js\nlet a = 1\n```\n뒤");
     expect(prose("말\n```route\n{\"reply\":\"a")).toBe("말");
   });
+
+  it("reads a route however the fence is written, and never shows it", () => {
+    const route = { reply: "", routes: [{ kind: "answer", text: "그렸어요.\n\n```board\ntitle x\n```\n\n끝." }] };
+    const json = JSON.stringify(route);
+    for (const raw of ["````route\n" + json + "\n````", "~~~route\n" + json + "\n~~~", "```Route\n" + json + "\n```", "``` route\n" + json + "\n```", "```json\n" + json + "\n```", "```\n" + json + "\n```", json, "앞말\n" + json, json + "\n"]) {
+      expect(readFences(raw, "route").items, raw).toEqual([route]);
+      expect(prose(raw), raw).toBe(raw.startsWith("앞말") ? "앞말" : "");
+    }
+  });
+
+  it("keeps a board inside a longer fence whole", () => {
+    const raw = "앞\n````md\n```board\ntitle x\n```\n````\n뒤";
+    expect(prose(raw)).toBe(raw);
+  });
+
+  it("leaves json that is not a route as code", () => {
+    for (const raw of ['```json\n{"reply":"a","x":1}\n```', '```json\n{"name":"a"}\n```', '설명 {"reply" 이라는 키']) {
+      expect(readFences(raw, "route").items, raw).toEqual([]);
+      expect(prose(raw), raw).toBe(raw);
+    }
+  });
+
+  it("hides a bare route while it is still being written", () => {
+    expect(prose('말\n{"reply":"","routes":[{"kind":"answer","text":"반')).toBe("말");
+    expect(draftAnswer('{"reply":"","routes":[{"kind":"answer","text":"반')).toBe("반");
+    expect(draftAnswer('````route\n{"routes":[{"kind":"answer","text":"가나')).toBe("가나");
+  });
 });
