@@ -508,7 +508,7 @@ function BrowserPane(props: { t: Task }) {
           <Icon name="external" size={14} />
         </button>
         <Show when={!chromeReady()}>
-          <button class="icon-btn sm" title={tr("공유 브라우저")} onClick={() => setPanelShared(true)}>
+          <button class="icon-btn sm" title={tr("브라우저")} onClick={() => setPanelShared(true)}>
             <Icon name="key" size={14} />
           </button>
         </Show>

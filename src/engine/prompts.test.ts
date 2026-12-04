@@ -332,7 +332,7 @@ describe("worker prompt delivery", () => {
 
       const [, , args] = vi.mocked(native.agentSpawn).mock.calls[0];
       const role0 = args[args.indexOf("--append-system-prompt") + 1];
-      for (const gone of ["computer-use", "computer tool", "ondra-browser", "browser-use", "`browse`", "shared browser"]) expect(role0).not.toContain(gone);
+      for (const gone of ["computer-use", "computer tool", "ondra-browser", "browser-use", "`browse`", "app browser"]) expect(role0).not.toContain(gone);
       expect(role0).toContain("web_fetch");
       for (const gone of ["computer-use;", "browser-use;"]) expect(forHost(CAPTAIN_SYSTEM)).not.toContain(gone);
     });

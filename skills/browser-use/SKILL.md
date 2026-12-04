@@ -5,7 +5,7 @@ description: >
   underneath): light pages, lean looks, one call per step. Use when a
   worker must open a site, check a web app, fill a
   form, read a page, take screenshots, or record proof of a change. Covers the
-  shared browser (your own tab, shared logins), signing in from the
+  app browser (your own tab, shared logins), signing in from the
   system keychain, live streaming to the app window, recordings as evidence, CAPTCHAs
   and canvas apps, Google Docs/Sheets and Gmail in the signed-in browser, and
   how to report with visual-report blocks. Not for a public page you only need
@@ -73,9 +73,9 @@ an icon): `browse shot <file.png>` turns visuals back on and captures, or
 `browse visuals on` before you start (it loads the page again, so before filling
 a form); `browse visuals off` when done.
 
-## Your tab in the shared browser
+## Your tab in the app browser
 
-The app keeps **one shared browser per space** for every job in it: on macOS it
+The app keeps **one browser per space** for every job in it: on macOS it
 is the same Chrome the user browses in the app's browser panel. You get **your
 own tab** in it; cookies, storage, saved passwords and extensions are shared with
 every other job in this space and with the user, and they stay across restarts:
@@ -94,7 +94,7 @@ than looking for them.
    back when done. If your tab was closed (`tab_gone`), `browse open <url>` opens
    a new one by itself; for a plain command, run `ondra-browser tab new <url>`
    and carry on. If it fails with `Failed to read`
-   / `no response came back`, the shared browser stopped answering and the app
+   / `no response came back`, the app browser stopped answering and the app
    restarts it on the same port: wait 10 seconds, then `browse open <url>`
    again. Don't loop on `tab list` or `get url`, and don't pass a `timeout`
    under 60 to browser commands.

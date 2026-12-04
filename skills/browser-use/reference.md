@@ -66,7 +66,7 @@ a form) worked, save it there. No passwords, tokens or personal data in a recipe
 ## Signing in (rule 4)
 
 First reload or re-open the page: you may already be signed in. If a login form
-is in front of you, look at it first: on macOS the shared browser fills a
+is in front of you, look at it first: on macOS the app browser fills a
 password it has saved for the site by itself (the user saves them in the panel,
 or imports them from Chrome or another browser). If the username and password
 fields are already filled (the password shows as dots in `look`), press the
@@ -184,7 +184,7 @@ with their own work, not to defeat them.
 
 ## Google, Notion, Slack and other signed-in apps
 
-The shared browser is often signed in already. Work through the page: never
+The app browser is often signed in already. Work through the page: never
 lift tokens or cookies out of it (no reading a session token from
 `localStorage` to build an API client).
 

@@ -6,7 +6,7 @@ The app passes them to every pi worker with `--skill`.
 | Skill | What it is for |
 |---|---|
 | `visual-report` | How workers report: JSON blocks the app draws (rings, bars, checklists, before/after, decision buttons) instead of prose. Its `stack-diagram/` guide draws architecture, stack and infra diagram files with official logos (아키텍처·스택 다이어그램, 시스템 구성도) as HTML and light/dark PNGs; vendored from [caru-ini/stack-diagram](https://github.com/caru-ini/stack-diagram) at `9175bde` (MIT, `LICENSE`; fonts SIL OFL); Ondra's only changes are the PNG fallback to its built-in Chrome in `render_png.py` and a few notes in `SKILL.md`. |
-| `browser-use` | Browser use with the bundled ondra-browser (our own browser tool, `src-tauri/helpers/browser`): one shared browser, own tab per worker, keychain sign-in, live stream, recordings as proof. |
+| `browser-use` | Browser use with the bundled ondra-browser (our own browser tool, `src-tauri/helpers/browser`): one app browser, own tab per worker, keychain sign-in, live stream, recordings as proof. |
 | `web-design` | Designing pages that look made by a designer: real references first, concepts as live prototypes, the user picks, and the tells of AI-made pages to avoid. |
 | `mimikyu` | Implementing supplied designs (Figma links, 피그마 그대로, 디자인 그대로): save the design contract, build, measure pixels and DOM, then fix until the gates pass. Available to every job without a personal skill install; Figma access and project measurement dependencies are checked when used. |
 | `motion-graphics` | Promo and launch films, reels and kinetic type (모션그래픽, 홍보 영상): strong product films as references, a beat-timed structure, scenes as deterministic HTML rendered to MP4 with motion blur, synthesized sound, and measured flicker and loudness checks. |
@@ -90,8 +90,8 @@ Set by the app when it starts a worker (`worker_env` in `src-tauri/src/tools.rs`
 | Variable | Value |
 |---|---|
 | `PATH` | the app's bundled binaries first |
-| `ONDRA_BROWSER_SESSION` | `w-<worker id>-<shared browser port>` (`w-<worker id>` if the shared browser could not start) |
-| `ONDRA_BROWSER_CDP` | the shared browser's DevTools port (`src-tauri/src/browser.rs`) |
+| `ONDRA_BROWSER_SESSION` | `w-<worker id>-<app browser port>` (`w-<worker id>` if the app browser could not start) |
+| `ONDRA_BROWSER_CDP` | the app browser's DevTools port (`src-tauri/src/browser.rs`) |
 | `ONDRA_BROWSER_PIN_TAB` | `1`: the session opens and keeps its own tab |
 | `ONDRA_BROWSER_IDLE_TIMEOUT_MS` | the session daemon's idle timeout (its tab stays) |
 | `ONDRA_BROWSER_KEYCHAIN` | the keychain helper for `auth login` (`ondra --keychain-credential`, `src-tauri/src/keychain.rs`) |
