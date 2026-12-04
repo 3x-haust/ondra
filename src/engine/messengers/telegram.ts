@@ -1,5 +1,6 @@
 import { modalFor, telegramApi, telegramSaveFile, telegramSendFile, telegramStart, telegramStop, type ChatRoute, type DiscordChannel, type DiscordMessage } from "../../lib/native";
 import { seeChannels, seePeople, seeServers } from "../discordPeople";
+import { logInfo } from "../../lib/log";
 import { agent, apiPath, bot, buttonRows, cannot, componentsOf, contentOf, ephemeral, give, Keys, personId, pieces, plain, rawPerson, Recent, replyOf, tryClaim, type Btn } from "./common";
 
 type TgUser = { id: number; is_bot?: boolean; first_name?: string; last_name?: string; username?: string };
@@ -369,6 +370,7 @@ export function onUpdate(u: TgUpdate) {
     return;
   }
   if (typedAnswer(d)) return;
+  if (m.chat.type !== "private") logInfo("agent", `telegram ${m.chat.type} message${d.mentions.includes(bot()) ? " mentioning me" : ""}${me?.username ? "" : " (my username is unknown)"}`);
   give({ kind: "message", message: d });
 }
 

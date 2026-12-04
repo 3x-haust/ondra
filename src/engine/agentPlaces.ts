@@ -15,7 +15,7 @@ export function placeOfSpace(space: string | undefined, account?: string): WorkP
 }
 
 export function placeFor(a: AgentSettings, channel?: string): WorkPlace {
-  const p = channel ? a.places?.find((x) => x.channel === channel) : undefined;
+  const p = channel ? (a.places?.find((x) => x.channel === channel) ?? a.places?.find((x) => x.channel === channel.split("~")[0])) : undefined;
   return p ? placeOfSpace(p.space, p.account) : placeOfSpace(a.space, a.account);
 }
 

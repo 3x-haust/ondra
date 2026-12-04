@@ -37,12 +37,12 @@ export function noTokens(v: unknown): unknown {
 const rich = (a: Args) => ["components", "embeds", "poll", "files", "reply_to", "flags"].some((k) => a[k] !== undefined) || a.ping === true;
 
 export async function discordHands(worker: string | undefined, a: Args, far = false): Promise<unknown> {
-  if (!worker?.startsWith("captain:") || !worker.endsWith("~@agent")) return { error: "only the Discord agent's own chat can use its hands" };
+  if (!worker?.startsWith("captain:") || !worker.endsWith("~@agent")) return { error: "only the agent's own chat can use its hands" };
   const agent = state.settings.agent;
   if (!agent?.on) {
     const hub = far ? undefined : (await import("./agentHub")).hubElsewhere();
     if (hub) return askHost(hub, "agentHands", [a], 120_000).catch((e) => ({ error: e instanceof Error ? e.message : String(e) }));
-    return { error: "the Discord agent is off (Settings › 에이전트)" };
+    return { error: "the agent is off (Settings › 에이전트)" };
   }
   if (far && a.files !== undefined) return { error: "files can't go up from your device: the bot runs on another one. Put a link to it, or say what it is" };
   const action = str(a.action);

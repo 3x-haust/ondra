@@ -292,3 +292,38 @@ describe("changing messengers from another device", () => {
     expect(tryClaim("telegram", "99", code)).toBe(true);
   });
 });
+
+describe("pictures and places from other messengers", () => {
+  it("sends a Telegram photo on to the device that does the work", async () => {
+    const { withPictures } = await import("../discord");
+    const far = await import("../far");
+    vi.spyOn(native, "discordSaveFile").mockResolvedValue("/here/attachments/telegram/1-photo.jpg");
+    const sent = vi.spyOn(far, "sendFiles").mockResolvedValue(["/there/uploads/photo.jpg"]);
+    const text = await withPictures("이거 봐\ntg-file:AB:photo.jpg", ["tg-file:AB:photo.jpg"], { host: "h1" });
+    expect(sent).toHaveBeenCalledWith("h1", ["/here/attachments/telegram/1-photo.jpg"]);
+    expect(text).toBe("이거 봐\n\n첨부한 파일:\n- /there/uploads/photo.jpg");
+  });
+
+  it("says so when a photo can't be fetched instead of leaving a link nobody can open", async () => {
+    const { withPictures } = await import("../discord");
+    vi.spyOn(native, "discordSaveFile").mockRejectedValue(new Error("too big"));
+    const text = await withPictures("봐\ntg-file:AB:photo.jpg", ["tg-file:AB:photo.jpg"]);
+    expect(text).not.toContain("tg-file:");
+    expect(text).toContain("could not be fetched: too big");
+  });
+
+  it("follows a channel's place inside its topics and threads", async () => {
+    const { placeFor } = await import("../agentPlaces");
+    setState("spaces", [{ id: "s1", label: "일", path: "/w" } as never, { id: "s2", label: "딴", path: "/x" } as never]);
+    const a = { on: true, name: "메타몽", space: "s1", places: [{ channel: "tg:-100", space: "s2" }] };
+    expect(placeFor(a, "tg:-100~7")).toEqual(placeFor(a, "tg:-100"));
+    expect(placeFor(a, "tg:-200~7")).toEqual(placeFor(a, undefined));
+  });
+
+  it("lets another device pick a messenger channel as a place", async () => {
+    const { checkedPlaces } = await import("../appSettings");
+    expect(checkedPlaces([{ channel: "tg:-100" }, { channel: "sl:C1" }, { channel: "im:chat123" }, { channel: "123" }]).map((p) => p.channel)).toEqual(["tg:-100", "sl:C1", "im:chat123", "123"]);
+    expect(() => checkedPlaces([{ channel: "tg:-100~7" }])).toThrow("bad request");
+    expect(() => checkedPlaces([{ channel: "xx:1" }])).toThrow("bad request");
+  });
+});
