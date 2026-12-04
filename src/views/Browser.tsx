@@ -1,8 +1,8 @@
-import { createEffect, createSignal, on, onCleanup, onMount, Show, untrack } from "solid-js";
-import { chromeCorners, chromeDim, chromeSnapshot, inBrowserGo, inBrowserHide, inBrowserShow, onInBrowserFind, onInBrowserFound, onInBrowserPage, openExternal } from "../lib/native";
+import { createEffect, createSignal, For, on, onCleanup, onMount, Show, untrack } from "solid-js";
+import { chromeCorners, chromeDim, chromeLoginAnswer, chromeLoginFill, chromeSiteLogins, chromeSnapshot, inBrowserGo, inBrowserHide, inBrowserShow, onInBrowserFind, onInBrowserFound, onInBrowserLogin, onInBrowserPage, openExternal } from "../lib/native";
 import { state } from "../state/store";
-import { browserTarget, paletteOpen, setBrowserPage, setBrowserTarget, sheetsOpen } from "../state/ui";
-import { anyPop } from "../ui/ModelPicker";
+import { browserTarget, paletteOpen, setBrowserPage, setBrowserTarget, sheetsOpen, toast } from "../state/ui";
+import { anyPop, usePop } from "../ui/ModelPicker";
 import { activeProfile, ChromeBar, chromeReady } from "./ChromeTools";
 import { componentNote, componentOf } from "../engine/components";
 import { Icon } from "../ui/Icon";
@@ -88,6 +88,29 @@ export function BrowserView(_props: { embedded?: boolean }) {
   const [finding, setFinding] = createSignal(false);
   const [found, setFound] = createSignal<{ count: number; active: number } | null>(null);
   let findEl: HTMLInputElement | undefined;
+  const [keys, setKeys] = usePop();
+  const [users, setUsers] = createSignal<string[]>([]);
+  const [ask, setAsk] = createSignal<{ host: string; username: string; update: boolean } | null>(null);
+  const loadUsers = (u: string) => {
+    setUsers([]);
+    if (!/^https?:/.test(u)) return;
+    void chromeSiteLogins(state.space, u).then((l) => url() === u && setUsers(l)).catch(() => {});
+  };
+  const fill = (name: string) => {
+    setKeys(false);
+    void chromeLoginFill(state.space, url(), name).catch((e) => toast(String(e)));
+  };
+  const answer = (a: "save" | "skip" | "never") => {
+    setAsk(null);
+    void chromeLoginAnswer(state.space, a)
+      .then((r) => {
+        if (r === "added" || r === "changed") {
+          toast(t("비밀번호를 저장했어요"));
+          loadUsers(url());
+        }
+      })
+      .catch((e) => toast(String(e)));
+  };
   const openFind = () => {
     setFinding(true);
     requestAnimationFrame(() => (findEl?.focus(), findEl?.select()));
@@ -215,9 +238,11 @@ export function BrowserView(_props: { embedded?: boolean }) {
     onCleanup(() => void off.then((f) => f()));
     const offFind = onInBrowserFind((space) => (!space || space === state.space) && openFind());
     const offFound = onInBrowserFound((p) => (!p.space || p.space === state.space) && setFound({ count: p.count, active: p.active }));
-    onCleanup(() => void Promise.all([offFind, offFound]).then((fs) => fs.forEach((f) => f())));
+    const offLogin = onInBrowserLogin((p) => (!p.space || p.space === state.space) && setAsk({ host: p.host, username: p.username, update: p.update }));
+    onCleanup(() => void Promise.all([offFind, offFound, offLogin]).then((fs) => fs.forEach((f) => f())));
   });
   createEffect(on(url, () => untrack(finding) && closeFind(), { defer: true }));
+  createEffect(on(url, (u) => loadUsers(u)));
   createEffect(() => setBrowserPage(url()));
   onCleanup(() => {
     alive = false;
@@ -280,7 +305,21 @@ export function BrowserView(_props: { embedded?: boolean }) {
               </button>
             </label>
           </Show>
-          <label class="burl" classList={{ gone: finding() }}>
+          <Show when={ask()}>
+            {(a) => (
+              <div class="burl bask">
+                <Icon name="key" size={13} />
+                <span class="bask-text">
+                  {a().update ? t("비밀번호를 바꿀까요?") : t("비밀번호를 저장할까요?")} <b>{a().host}</b>
+                  <Show when={a().username}> · {a().username}</Show>
+                </span>
+                <button class="btn primary sm" onClick={() => answer("save")}>{a().update ? t("바꾸기") : t("저장")}</button>
+                <button class="btn sm" onClick={() => answer("skip")}>{t("안 함")}</button>
+                <button class="btn sm ghost" title={t("이 사이트는 묻지 않기")} onClick={() => answer("never")}>{t("묻지 않기")}</button>
+              </div>
+            )}
+          </Show>
+          <label class="burl" classList={{ gone: finding() || !!ask() }}>
             <span class="bdot" classList={{ live: loading() }} />
             <input
               class="burl-in"
@@ -302,7 +341,31 @@ export function BrowserView(_props: { embedded?: boolean }) {
               }}
             />
           </label>
-          <Show when={chromeReady()}>
+          <Show when={users().length && !ask() && !finding()}>
+            <div class="picker" onClick={(e) => e.stopPropagation()}>
+              <button class="icon-btn sm" classList={{ on: keys() }} title={t("저장된 비밀번호")} aria-label={t("저장된 비밀번호")} onClick={() => setKeys(!keys())}>
+                <Icon name="key" size={14} />
+              </button>
+              <Show when={keys()}>
+                <div class="pop cb-pop">
+                  <div class="pop-label">{t("이 사이트 계정")}</div>
+                  <For each={users()}>
+                    {(name) => (
+                      <button type="button" class="pop-item" onClick={() => fill(name)}>
+                        <span class="pop-item-main">{name || t("(이름 없음)")}</span>
+                        <span class="pop-item-sub">{t("채우기")}</span>
+                      </button>
+                    )}
+                  </For>
+                  <div class="pop-sep" />
+                  <button type="button" class="pop-item" onClick={() => (setKeys(false), void inBrowserGo("open", state.space, "chrome://password-manager/passwords").catch(() => {}))}>
+                    <span class="pop-item-main">{t("비밀번호 관리")}</span>
+                  </button>
+                </div>
+              </Show>
+            </div>
+          </Show>
+          <Show when={chromeReady() && !ask()}>
             <ChromeBar space={state.space} />
           </Show>
           <button class="icon-btn sm" title={t("기본 브라우저에서 열기")} aria-label={t("기본 브라우저에서 열기")} disabled={!url()} onClick={() => void openExternal(url())}>

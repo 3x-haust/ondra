@@ -256,6 +256,13 @@ wrap_display_handler! {
     impl DisplayHandler {
         fn on_console_message(&self, _browser: Option<&mut Browser>, _level: LogSeverity, message: Option<&CefString>, _source: Option<&CefString>, _line: ::std::os::raw::c_int) -> ::std::os::raw::c_int {
             let text = message.map(|m| m.to_string()).unwrap_or_default();
+            if let Some(rest) = text.strip_prefix(LOGIN_MARK) {
+                if let (Some(profile), Some(app), Ok(v)) = (self.key.strip_prefix("panel:"), APP.get(), serde_json::from_str::<serde_json::Value>(rest)) {
+                    let s = |k: &str| v.get(k).and_then(serde_json::Value::as_str).unwrap_or_default().to_string();
+                    crate::chrome_data::offer_login(app, &self.space, profile, &s("o"), &s("u"), &s("p"));
+                }
+                return 1;
+            }
             let Some(rest) = text.strip_prefix(FIND_MARK) else { return 0 };
             let (count, active) = rest.split_once('/').map(|(a, b)| (a.parse().unwrap_or(0), b.parse().unwrap_or(0))).unwrap_or((0, 0));
             if let Some(app) = APP.get() {
@@ -279,6 +286,13 @@ wrap_load_handler! {
     }
 
     impl LoadHandler {
+        fn on_load_end(&self, _browser: Option<&mut Browser>, frame: Option<&mut Frame>, _http_status_code: ::std::os::raw::c_int) {
+            let Some(f) = frame else { return };
+            if f.is_main() != 0 && self.key.starts_with("panel:") {
+                f.execute_java_script(Some(&CefString::from(LOGIN_JS)), None, 0);
+            }
+        }
+
         fn on_loading_state_change(&self, browser: Option<&mut Browser>, is_loading: ::std::os::raw::c_int, _can_go_back: ::std::os::raw::c_int, _can_go_forward: ::std::os::raw::c_int) {
             let Some(b) = browser else { return };
             if is_loading == 0 {
@@ -292,6 +306,33 @@ wrap_load_handler! {
 }
 
 const FIND_MARK: &str = "\u{1}ondra-find:";
+const LOGIN_MARK: &str = "\u{1}ondra-login:";
+
+const LOGIN_JS: &str = r#"(() => {
+  if (window.__ondraLogin || !/^https?:$/.test(location.protocol)) return;
+  window.__ondraLogin = 1;
+  let last = 0;
+  const shown = (i) => i.offsetParent !== null || i.getClientRects().length > 0;
+  const grab = (root) => {
+    const scope = root && root.querySelectorAll ? root : document;
+    const pw = [...scope.querySelectorAll("input[type=password]")].find((i) => i.value);
+    if (!pw || Date.now() - last < 2000) return;
+    const fields = [...(pw.form || document).querySelectorAll("input")].filter((i) => /^(text|email|tel)$/.test(i.type) && i.value && shown(i));
+    const before = fields.filter((i) => i.compareDocumentPosition(pw) & Node.DOCUMENT_POSITION_FOLLOWING);
+    const user = (before.pop() || fields[0] || { value: "" }).value;
+    last = Date.now();
+    console.log("\u0001ondra-login:" + JSON.stringify({ o: location.origin, u: user, p: pw.value }));
+  };
+  const words = /log ?in|sign ?in|continue|next|submit|로그인|계속|다음|확인|가입/i;
+  addEventListener("submit", (e) => grab(e.target), true);
+  addEventListener("click", (e) => {
+    const b = e.target && e.target.closest && e.target.closest("button,input[type=submit],[role=button]");
+    if (!b) return;
+    const submits = b.type === "submit" || (b.tagName === "BUTTON" && !b.getAttribute("type") && b.form);
+    if (submits || words.test(b.innerText || b.value || b.getAttribute("aria-label") || "")) setTimeout(() => grab(b.form || null), 0);
+  }, true);
+  addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target && e.target.type === "password") grab(e.target.form || null); }, true);
+})()"#;
 
 const FIND_JS: &str = r#"(() => {
   const q = __Q__, step = __STEP__;
@@ -1304,6 +1345,14 @@ pub fn go(app: &AppHandle, space: String, action: String, url: Option<String>) -
             }
             Ok(())
         })
+    })?
+}
+
+pub fn run_shown(app: &AppHandle, code: String) -> Result<(), String> {
+    on_main(app, move || {
+        shown_pane(|pane| pane.browser.main_frame().map(|f| f.execute_java_script(Some(&CefString::from(code.as_str())), None, 0)))
+            .flatten()
+            .ok_or_else(|| "열린 페이지가 없어요".to_string())
     })?
 }
 
