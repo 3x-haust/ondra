@@ -793,7 +793,7 @@ export default {
   "슬랙": "Slack",
   "아이메시지": "iMessage",
   "슬랙 앱 설정을 복사했어요": "Copied the Slack app manifest",
-  "텔레그램 @BotFather에게 /newbot을 보내 받은 토큰이에요. 그룹의 모든 말을 보려면 /setprivacy를 꺼 주세요": "The token @BotFather gives you for /newbot on Telegram. To see everything said in groups, turn /setprivacy off",
+  "텔레그램 @BotFather에게 /newbot을 보내 받은 토큰이에요. 그룹에서 부르면 답하게 하려면 /setprivacy를 Disable로 꺼 주세요. 켜져 있으면 그룹에서는 @멘션도 못 받고 봇 메시지에 단 답장만 받아요. 끄기 전에 넣은 그룹은 봇을 다시 넣거나 관리자로 올려야 적용돼요": "The token @BotFather gives you for /newbot. To have it answer in groups, set /setprivacy to Disable: while it's on, the bot gets no @mentions in groups, only replies to its own messages. Groups it joined before you turned it off need the bot re-added or made an admin",
   "봇에게 DM으로 이 숫자를 보내면 내 계정이 돼요. 내 말만 일로 받아요": "DM this number to the bot to link your account. Only your words are taken as work",
   "앱 설정 복사": "Copy app manifest",
   "봇 토큰과 앱 토큰을 넣으면 켤 수 있어요": "Add the bot and app tokens to turn it on",
