@@ -576,29 +576,110 @@ export type DiscordEvent =
   | { kind: "message"; message: DiscordMessage }
   | { kind: "typing"; channel: string; user: string }
   | { kind: "interaction"; interaction: DiscordInteraction };
+export interface ChatRoute {
+  send: (channel: string, text: string, replyTo?: string, pings?: string[]) => Promise<string[]>;
+  sendFile: (channel: string, path: string, text?: string) => Promise<string[]>;
+  react: (channel: string, message: string, emoji: string) => Promise<void>;
+  unreact: (channel: string, message: string, emoji: string) => Promise<void>;
+  remove: (channel: string, message: string) => Promise<void>;
+  typing: (channel: string) => Promise<void>;
+  history: (channel: string, before?: string, limit?: number) => Promise<DiscordMessage[]>;
+  api: (method: string, path: string, body?: unknown, files?: string[]) => Promise<any>;
+  reply: (id: string, body: unknown, followUp?: boolean) => Promise<any>;
+  saveFile: (url: string) => Promise<string>;
+  servers: () => Promise<{ id: string; name: string }[]>;
+  channels: (guild: string) => Promise<DiscordChannel[]>;
+  channelCreate: (guild: string, name: string, o: { kind?: "text" | "category"; category?: string; topic?: string; only?: string[] }) => Promise<DiscordChannel>;
+  channelDelete: (channel: string) => Promise<void>;
+}
+const chatRoutes = new Map<string, ChatRoute>();
+let ownerDmRoute: ((to?: string) => string | undefined) | undefined;
+export const setChatRoute = (prefix: string, r: ChatRoute | undefined) => void (r ? chatRoutes.set(prefix, r) : chatRoutes.delete(prefix));
+export const setOwnerDmRoute = (fn: ((to?: string) => string | undefined) | undefined) => void (ownerDmRoute = fn);
+export const chatPrefix = (id?: string | null) => /^([a-z]{2}):/.exec(id ?? "")?.[1];
+const routeOf = (id?: string | null) => {
+  const p = chatPrefix(id);
+  return p ? chatRoutes.get(p) : undefined;
+};
+const noRoute = (id: string) => Promise.reject(new Error(`${id}: 그 메신저는 지금 꺼져 있어요`));
+const routed = (id: string): ChatRoute | undefined => (chatPrefix(id) ? (routeOf(id) ?? ({ api: () => noRoute(id), send: () => noRoute(id) } as unknown as ChatRoute)) : undefined);
+const pathChannel = (path: string) => /^\/channels\/([^/?]+)/.exec(path)?.[1];
+const fileRoutes: [RegExp, string][] = [[/^tg-file:/, "tg"], [/^https:\/\/files\.slack\.com\//, "sl"], [/^im-file:/, "im"]];
+const modalStore = new Map<string, unknown>();
+export const modalFor = (customId: string) => modalStore.get(customId);
 export const discordStart = () => call<void>("discord_start");
 export const discordStop = () => call<void>("discord_stop", undefined, undefined);
-export const discordSend = (channel: string, text: string, replyTo?: string, pings?: string[]) => call<string[]>("discord_send", { channel, text, replyTo, pings });
-export const discordSendFile = (channel: string, path: string, text?: string) => call<string[]>("discord_send_file", { channel, path, text });
+export const discordSend = (channel: string, text: string, replyTo?: string, pings?: string[]) =>
+  routed(channel)?.send(channel, text, replyTo, pings) ?? call<string[]>("discord_send", { channel, text, replyTo, pings });
+export const discordSendFile = (channel: string, path: string, text?: string) => routed(channel)?.sendFile(channel, path, text) ?? call<string[]>("discord_send_file", { channel, path, text });
 export const discordOwner = () => call<string | null>("discord_owner", undefined, null);
-export const discordReact = (channel: string, message: string, emoji: string) => call<void>("discord_react", { channel, message, emoji });
-export const discordSaveFile = (url: string) => call<string>("discord_save_file", { url });
-export const discordUnreact = (channel: string, message: string, emoji: string) => call<void>("discord_unreact", { channel, message, emoji });
-export const discordDelete = (channel: string, message: string) => call<void>("discord_delete", { channel, message });
-export const discordTyping = (channel: string) => call<void>("discord_typing", { channel }, undefined);
-export const discordHistory = (channel: string, before?: string, limit?: number) => call<DiscordMessage[]>("discord_history", { channel, before, limit }, []);
+export const discordReact = (channel: string, message: string, emoji: string) => routed(channel)?.react(channel, message, emoji) ?? call<void>("discord_react", { channel, message, emoji });
+export const discordSaveFile = (url: string) => {
+  const hit = fileRoutes.find(([re]) => re.test(url));
+  const r = hit ? chatRoutes.get(hit[1]) : undefined;
+  return hit ? (r ? r.saveFile(url) : noRoute(url)) : call<string>("discord_save_file", { url });
+};
+export const discordUnreact = (channel: string, message: string, emoji: string) => routed(channel)?.unreact(channel, message, emoji) ?? call<void>("discord_unreact", { channel, message, emoji });
+export const discordDelete = (channel: string, message: string) => routed(channel)?.remove(channel, message) ?? call<void>("discord_delete", { channel, message });
+export const discordTyping = (channel: string) => routed(channel)?.typing(channel) ?? call<void>("discord_typing", { channel }, undefined);
+export const discordHistory = (channel: string, before?: string, limit?: number) => routed(channel)?.history(channel, before, limit) ?? call<DiscordMessage[]>("discord_history", { channel, before, limit }, []);
 export const discordTokenSet = (token: string) => call<void>("discord_token_set", { token });
 export const discordTokenFromSecret = (name: string) => call<void>("discord_token_from_secret", { name });
 export type DiscordChannel = { id: string; name: string; kind: string; category?: string | null; topic?: string | null; position?: number };
-export const discordGuilds = () => call<{ id: string; name: string }[]>("discord_guilds");
-export const discordChannels = (guild: string) => call<DiscordChannel[]>("discord_channels", { guild });
+export const discordGuilds = async () => {
+  const own = chatRoutes.size ? await call<{ id: string; name: string }[]>("discord_guilds").catch(() => []) : await call<{ id: string; name: string }[]>("discord_guilds");
+  const far = await Promise.all([...chatRoutes.values()].map((r) => r.servers().catch(() => [])));
+  return [...(own ?? []), ...far.flat()];
+};
+export const discordChannels = (guild: string) => routed(guild)?.channels(guild) ?? call<DiscordChannel[]>("discord_channels", { guild });
 export const discordChannelCreate = (guild: string, name: string, o: { kind?: "text" | "category"; category?: string; topic?: string; only?: string[] } = {}) =>
-  call<DiscordChannel>("discord_channel_create", { guild, name, kind: o.kind, category: o.category, topic: o.topic, only: o.only });
-export const discordChannelDelete = (channel: string) => call<void>("discord_channel_delete", { channel });
-export const discordApi = (method: string, path: string, body?: unknown, files?: string[]) => call<any>("discord_api", { method, path, body, files });
-export const discordInteractionReply = (id: string, body: unknown, followUp?: boolean) => call<any>("discord_interaction_reply", { id, body, followUp });
-export const discordModalSet = (customId: string, modal: unknown) => call<void>("discord_modal_set", { customId, modal }, undefined);
+  routed(guild)?.channelCreate(guild, name, o) ?? call<DiscordChannel>("discord_channel_create", { guild, name, kind: o.kind, category: o.category, topic: o.topic, only: o.only });
+export const discordChannelDelete = (channel: string) => routed(channel)?.channelDelete(channel) ?? call<void>("discord_channel_delete", { channel });
+export const discordApi = (method: string, path: string, body?: unknown, files?: string[]) => {
+  if (path === "/users/@me/channels" && method.toUpperCase() === "POST") {
+    const to = (body as { recipient_id?: string } | undefined)?.recipient_id;
+    const dm = ownerDmRoute?.(to);
+    if (dm) return Promise.resolve({ id: dm });
+    const r = to ? routed(to) : undefined;
+    if (r) return r.api(method, path, body, files);
+  }
+  const c = pathChannel(path);
+  const r = c ? routed(decodeURIComponent(c)) : undefined;
+  return r ? r.api(method, path, body, files) : call<any>("discord_api", { method, path, body, files });
+};
+export const discordInteractionReply = (id: string, body: unknown, followUp?: boolean) => routed(id)?.reply(id, body, followUp) ?? call<any>("discord_interaction_reply", { id, body, followUp });
+export const discordModalSet = (customId: string, modal: unknown) => {
+  if (modal) modalStore.set(customId, modal);
+  else modalStore.delete(customId);
+  if (modalStore.size > 500) modalStore.delete(modalStore.keys().next().value!);
+  return call<void>("discord_modal_set", { customId, modal }, undefined);
+};
 export const discordTokenHas = () => call<boolean>("discord_token_has", undefined, false);
+export const telegramStart = () => call<void>("telegram_start");
+export const telegramStop = () => call<void>("telegram_stop", undefined, undefined);
+export const telegramApi = (method: string, body?: unknown) => call<any>("telegram_api", { method, body });
+export const telegramSendFile = (chat: string, path: string, o: { caption?: string; thread?: number; replyTo?: number } = {}) =>
+  call<any>("telegram_send_file", { chat, path, caption: o.caption, thread: o.thread, replyTo: o.replyTo });
+export const telegramSaveFile = (file: string, name?: string) => call<string>("telegram_save_file", { file, name });
+export const telegramTokenSet = (token: string) => call<void>("telegram_token_set", { token });
+export const telegramTokenHas = () => call<boolean>("telegram_token_has", undefined, false);
+export const telegramTokenFromSecret = (name: string) => call<void>("telegram_token_from_secret", { name });
+export const slackStart = () => call<void>("slack_start");
+export const slackStop = () => call<void>("slack_stop", undefined, undefined);
+export const slackApi = (method: string, body?: unknown) => call<any>("slack_api", { method, body });
+export const slackSendFile = (channel: string, path: string, o: { text?: string; thread?: string } = {}) => call<any>("slack_send_file", { channel, path, text: o.text, thread: o.thread });
+export const slackSaveFile = (url: string, name?: string) => call<string>("slack_save_file", { url, name });
+export const slackTokenSet = (which: "bot" | "app", token: string) => call<void>("slack_token_set", { which, token });
+export const slackTokenHas = () => call<{ bot: boolean; app: boolean }>("slack_token_has", undefined, { bot: false, app: false });
+export const slackTokenFromSecret = (which: "bot" | "app", name: string) => call<void>("slack_token_from_secret", { which, name });
+export type IMessageRow = { row: number; guid: string; chat: string; ident?: string | null; title?: string | null; group: boolean; handle?: string | null; mine: boolean; text: string; files: string[]; at: number; reaction: boolean; reply?: string | null };
+export const imessageStart = () => call<void>("imessage_start");
+export const imessageStop = () => call<void>("imessage_stop", undefined, undefined);
+export const imessageSend = (chat: string, text: string) => call<void>("imessage_send", { chat, text });
+export const imessageSendFile = (chat: string, path: string) => call<void>("imessage_send_file", { chat, path });
+export const imessageHistory = (chat: string, before?: number, limit?: number) => call<IMessageRow[]>("imessage_history", { chat, before, limit }, []);
+export const imessageChats = () => call<{ chat: string; ident?: string | null; title?: string | null; group: boolean }[]>("imessage_chats", undefined, []);
+export const imessageSaveFile = (path: string) => call<string>("imessage_save_file", { path });
 
 export interface SavedSecrets {
   global: string[];

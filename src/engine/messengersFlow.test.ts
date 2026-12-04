@@ -1,0 +1,94 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+// @ts-ignore node types are not in this project: the test runs under node
+import { reconcile } from "solid-js/store";
+import * as native from "../lib/native";
+import { freshState, setState, state } from "../state/store";
+import type { CaptainMessage } from "../state/types";
+
+const said = vi.hoisted(() => ({ hook: undefined as undefined | ((id: string) => void), thrown: [] as { text: string; note?: string; discord?: { channel: string } }[] }));
+vi.mock("./captain", async () => {
+  const { setState } = await import("../state/store");
+  return {
+    AGENT_CHAT: "@agent",
+    throwThought: (text: string, space: string, opts: { note?: string; project?: string; discord?: { channel: string; message: string } } = {}) => {
+      said.thrown.push({ text, note: opts.note, discord: opts.discord });
+      const n = said.thrown.length;
+      setState("captain", (l: CaptainMessage[]) => [...l, { id: `me${n}`, at: Date.now(), space, project: opts.project, from: "me", text, discord: opts.discord }, { id: `reply${n}`, at: Date.now(), space, project: opts.project, from: "captain", pending: true }]);
+      return `reply${n}`;
+    },
+    onMainSaid: (fn: (id: string) => void) => ((said.hook = fn), () => (said.hook = undefined)),
+    onJobEndNote: () => () => {},
+  };
+});
+vi.mock("./aside", () => ({ oneShot: async () => "" }));
+
+import { agentStatus, BURST, discordStatus, PACE, startAgent, stopAgent, TYPING } from "./discord";
+import { claimCode } from "./messengers";
+
+describe("the agent on Telegram", () => {
+  const handlers = new Map<string, (ev: any) => void>();
+  const tell = (ev: Record<string, unknown>) => handlers.get("messenger")?.({ via: "telegram", ...ev });
+  const pace0 = { ...PACE, think: [...PACE.think] as [number, number] };
+  beforeEach(() => {
+    setState(reconcile(freshState()));
+    setState("settings", "agent", { on: true, name: "메타몽", ownerId: "111", owners: { telegram: "77" } });
+    said.thrown = [];
+    vi.spyOn(native, "onEvent").mockImplementation(async (name, fn) => (handlers.set(name, fn as never), () => handlers.delete(name)));
+    vi.spyOn(native, "discordTokenHas").mockResolvedValue(false);
+    vi.spyOn(native, "telegramTokenHas").mockResolvedValue(true);
+    vi.spyOn(native, "telegramStart").mockResolvedValue();
+    vi.spyOn(native, "telegramStop").mockResolvedValue();
+    vi.spyOn(native, "discordStart").mockResolvedValue();
+    vi.spyOn(native, "discordStop").mockResolvedValue();
+    vi.spyOn(native, "telegramApi").mockImplementation(async (method: string) => (method === "sendMessage" ? { message_id: 500 + vi.mocked(native.telegramApi).mock.calls.length } : true));
+    vi.spyOn(native, "engineInfo").mockResolvedValue({ enginePath: null, engineVersion: null, dataDir: "/data", home: "/Users/me" });
+    vi.spyOn(native, "fsRead").mockRejectedValue("파일이 없어요");
+    BURST.ms = 0;
+    TYPING.ms = 0;
+    Object.assign(PACE, { read: 0, think: [0, 0], perChar: 0 });
+  });
+  afterEach(async () => {
+    await stopAgent();
+    vi.restoreAllMocks();
+    Object.assign(PACE, pace0);
+  });
+
+  const owner = { id: 77, first_name: "성윤", username: "lyu" };
+
+  it("runs without Discord: Discord stays off, the agent is on", async () => {
+    await startAgent();
+    expect(native.discordStart).not.toHaveBeenCalled();
+    tell({ kind: "ready", id: 999, name: "메타몽", username: "metamong_bot" });
+    expect(discordStatus().state).toBe("off");
+    expect(agentStatus()).toMatchObject({ state: "on", name: "메타몽" });
+  });
+
+  it("the owner's DM goes to the agent's chat as from Telegram, and the reply goes back to that DM", async () => {
+    await startAgent();
+    tell({ kind: "ready", id: 999, name: "메타몽", username: "metamong_bot" });
+    tell({ kind: "update", update: { update_id: 1, message: { message_id: 10, from: owner, chat: { id: 77, type: "private" }, date: Math.floor(Date.now() / 1000) - 5, text: "로그인 버그 고쳐줘" } } });
+    await vi.waitFor(() => expect(said.thrown).toHaveLength(1));
+    expect(said.thrown[0].text).toBe("로그인 버그 고쳐줘");
+    expect(said.thrown[0].note).toContain("The user sent this from Telegram");
+    expect(said.thrown[0].discord?.channel).toBe("tg:77");
+    expect(native.telegramApi).toHaveBeenCalledWith("sendChatAction", { chat_id: "77", action: "typing" });
+    setState("captain", (m) => m.id === "reply1", { pending: false, reply: "ㅇㅋ 고치는 중" });
+    said.hook?.("reply1");
+    await vi.waitFor(() => expect(native.telegramApi).toHaveBeenCalledWith("sendMessage", expect.objectContaining({ chat_id: "77", text: "ㅇㅋ 고치는 중" })));
+  });
+
+  it("someone else in a group is talked with, not given work, and a stranger can link themselves only with the code", async () => {
+    setState("settings", "agent", reconcile({ on: true, name: "메타몽" }));
+    await startAgent();
+    tell({ kind: "ready", id: 999, name: "메타몽", username: "metamong_bot" });
+    const code = claimCode();
+    tell({ kind: "update", update: { update_id: 2, message: { message_id: 11, from: owner, chat: { id: 77, type: "private" }, date: 1, text: `/start ${code}` } } });
+    await vi.waitFor(() => expect(state.settings.agent?.owners?.telegram).toBe("77"));
+    expect(state.settings.agent?.ownerId).toBe("tg:77");
+    expect(native.telegramApi).toHaveBeenCalledWith("sendMessage", expect.objectContaining({ chat_id: "77", text: expect.stringContaining("주인으로 등록했어요") }));
+    expect(said.thrown).toHaveLength(0);
+    tell({ kind: "update", update: { update_id: 3, message: { message_id: 12, from: owner, chat: { id: 77, type: "private" }, date: Math.floor(Date.now() / 1000), text: "안녕" } } });
+    await vi.waitFor(() => expect(said.thrown).toHaveLength(1));
+    expect(said.thrown[0].note).toContain("The user sent this from Telegram");
+  });
+});

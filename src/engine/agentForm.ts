@@ -1,4 +1,4 @@
-import { discordApi } from "../lib/native";
+import { chatPrefix, discordApi } from "../lib/native";
 import { allowed } from "./discordPeople";
 import { setState, state } from "../state/store";
 import type { AgentSettings } from "../state/types";
@@ -73,6 +73,7 @@ async function hookOf(channel: string): Promise<{ id: string; token: string } | 
 export async function sayAsForm(channel: string, text: string, pings: string[] = []): Promise<string[] | undefined> {
   const f = formNow();
   if (!f) return undefined;
+  if (chatPrefix(channel) === "sl") return (await import("./messengers/slack")).sendAs(channel, text, f.who, f.picture).catch(() => undefined);
   const h = await hookOf(channel);
   if (!h) return undefined;
   const ids: string[] = [];

@@ -23,6 +23,7 @@ mod secrets;
 mod winvault;
 mod mcp;
 mod discord;
+mod messengers;
 mod providers;
 mod git;
 mod import;
@@ -518,6 +519,29 @@ pub fn run() {
             discord::discord_api,
             discord::discord_interaction_reply,
             discord::discord_modal_set,
+            messengers::telegram::telegram_start,
+            messengers::telegram::telegram_stop,
+            messengers::telegram::telegram_api,
+            messengers::telegram::telegram_send_file,
+            messengers::telegram::telegram_save_file,
+            messengers::telegram::telegram_token_set,
+            messengers::telegram::telegram_token_has,
+            messengers::telegram::telegram_token_from_secret,
+            messengers::slack::slack_start,
+            messengers::slack::slack_stop,
+            messengers::slack::slack_api,
+            messengers::slack::slack_send_file,
+            messengers::slack::slack_save_file,
+            messengers::slack::slack_token_set,
+            messengers::slack::slack_token_has,
+            messengers::slack::slack_token_from_secret,
+            messengers::imessage::imessage_start,
+            messengers::imessage::imessage_stop,
+            messengers::imessage::imessage_send,
+            messengers::imessage::imessage_send_file,
+            messengers::imessage::imessage_history,
+            messengers::imessage::imessage_chats,
+            messengers::imessage::imessage_save_file,
             secrets::secret_list,
             secrets::secret_set,
             mcp::mcp_dir,

@@ -2,9 +2,9 @@ import { Show } from "solid-js";
 import {
   siAndroid, siAnthropic, siApachekafka, siApple, siAmazondynamodb, siAmazons3, siAmazonsqs, siBun, siClaude, siCloudflare, siDeno, siDiscord, siDjango,
   siDocker, siDrizzle, siElasticsearch, siElectron, siExpo, siExpress, siFastapi, siFigma, siFirebase, siFlutter, siGithub, siGithubactions, siGithubcopilot,
-  siGo, siGooglecloud, siGooglegemini, siGrafana, siGraphql, siHono, siHuggingface, siJavascript, siKotlin, siKubernetes, siLinear, siMeta, siMongodb,
+  siGo, siGooglecloud, siGooglegemini, siGrafana, siGraphql, siHono, siHuggingface, siImessage, siJavascript, siKotlin, siKubernetes, siLinear, siMeta, siMongodb,
   siMysql, siNextdotjs, siNginx, siNodedotjs, siNotion, siOllama, siOpenai, siPlanetscale, siPostgresql, siPrisma, siPrometheus, siPython, siRabbitmq,
-  siReact, siRedis, siRust, siSentry, siSlack, siSolid, siSqlite, siStripe, siSupabase, siSvelte, siSwift, siTailwindcss, siTauri, siTerraform, siTurso,
+  siReact, siRedis, siRust, siSentry, siSlack, siSolid, siSqlite, siStripe, siSupabase, siSvelte, siSwift, siTailwindcss, siTauri, siTelegram, siTerraform, siTurso,
   siTypescript, siVercel, siVite, siVuedotjs, siAwslambda,
   type SimpleIcon,
 } from "simple-icons";
@@ -12,9 +12,9 @@ import {
 const ALL: SimpleIcon[] = [
   siAndroid, siAnthropic, siApachekafka, siApple, siAmazondynamodb, siAmazons3, siAmazonsqs, siBun, siClaude, siCloudflare, siDeno, siDiscord, siDjango,
   siDocker, siDrizzle, siElasticsearch, siElectron, siExpo, siExpress, siFastapi, siFigma, siFirebase, siFlutter, siGithub, siGithubactions, siGithubcopilot,
-  siGo, siGooglecloud, siGooglegemini, siGrafana, siGraphql, siHono, siHuggingface, siJavascript, siKotlin, siKubernetes, siLinear, siMeta, siMongodb,
+  siGo, siGooglecloud, siGooglegemini, siGrafana, siGraphql, siHono, siHuggingface, siImessage, siJavascript, siKotlin, siKubernetes, siLinear, siMeta, siMongodb,
   siMysql, siNextdotjs, siNginx, siNodedotjs, siNotion, siOllama, siOpenai, siPlanetscale, siPostgresql, siPrisma, siPrometheus, siPython, siRabbitmq,
-  siReact, siRedis, siRust, siSentry, siSlack, siSolid, siSqlite, siStripe, siSupabase, siSvelte, siSwift, siTailwindcss, siTauri, siTerraform, siTurso,
+  siReact, siRedis, siRust, siSentry, siSlack, siSolid, siSqlite, siStripe, siSupabase, siSvelte, siSwift, siTailwindcss, siTauri, siTelegram, siTerraform, siTurso,
   siTypescript, siVercel, siVite, siVuedotjs, siAwslambda,
 ];
 const BY_SLUG = new Map(ALL.map((i) => [i.slug, i]));

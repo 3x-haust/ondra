@@ -228,7 +228,7 @@ function sendShared(conn: number, c: Conn) {
 let ways = "";
 let token = false;
 async function readAgentWays() {
-  const [now, has] = await Promise.all([readWays().catch(() => ways), discordTokenHas().catch(() => token)]);
+  const [now, has] = await Promise.all([readWays().catch(() => ways), discordTokenHas().then(async (d) => d || (await (await import("./messengers")).anyReady())).catch(() => token)]);
   if (now !== ways || has !== token) (ways = now), (token = has), (sharedDirty = true), soon();
 }
 

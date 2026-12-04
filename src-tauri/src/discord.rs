@@ -393,7 +393,7 @@ pub fn secret_file(path: &str) -> bool {
         || ["auth.json", "keys.json", "devbridge.token", ".netrc", ".npmrc", ".pypirc", "hosts.yml"].contains(&name)
 }
 
-async fn load_file(path: &str) -> Result<(String, String, Vec<u8>), String> {
+pub(crate) async fn load_file(path: &str) -> Result<(String, String, Vec<u8>), String> {
     let full = match path.strip_prefix("~/") {
         Some(rest) => format!("{}/{rest}", std::env::var("HOME").unwrap_or_default()),
         None => path.to_string(),
