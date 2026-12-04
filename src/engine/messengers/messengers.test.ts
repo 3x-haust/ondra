@@ -256,3 +256,39 @@ describe("the engine's Discord calls reach the right messenger", () => {
     }
   });
 });
+
+describe("changing messengers from another device", () => {
+  it("saves a token on the device that runs the agent", async () => {
+    const { setAgentShared } = await import("../appSettings");
+    const tg = vi.spyOn(native, "telegramTokenSet").mockResolvedValue(undefined as never);
+    const sl = vi.spyOn(native, "slackTokenSet").mockResolvedValue(undefined as never);
+    setState("settings", "agent", "on", false);
+    await setAgentShared("agent.messengerToken", { slot: "telegram", value: " 1:abc " });
+    await setAgentShared("agent.messengerToken", { slot: "slackApp", value: "xapp-1" });
+    expect(tg).toHaveBeenCalledWith("1:abc");
+    expect(sl).toHaveBeenCalledWith("app", "xapp-1");
+    await expect(setAgentShared("agent.messengerToken", { slot: "discord", value: "x" })).rejects.toThrow("bad request");
+    await expect(setAgentShared("agent.messengerToken", { slot: "telegram", value: "" })).rejects.toThrow("bad request");
+  });
+
+  it("switches a messenger, unlinks an owner and picks where questions go", async () => {
+    const { setAgentShared } = await import("../appSettings");
+    setState("settings", "agent", { on: false, name: "메타몽", ownerId: "tg:77", owners: { telegram: "77", slack: "UOWNER" }, dmOn: "telegram" });
+    await setAgentShared("agent.messengerOn", { via: "slack", on: false });
+    expect(state.settings.agent?.messengers?.slack).toBe(false);
+    await setAgentShared("agent.dmOn", "slack");
+    expect(state.settings.agent?.dmOn).toBe("slack");
+    await setAgentShared("agent.unlink", "telegram");
+    expect(state.settings.agent?.owners).toEqual({ slack: "UOWNER" });
+    expect(state.settings.agent?.ownerId).toBeUndefined();
+    await expect(setAgentShared("agent.dmOn", "kakao")).rejects.toThrow("bad request");
+    await expect(setAgentShared("agent.messengerOn", { via: "discord", on: true })).rejects.toThrow("bad request");
+  });
+
+  it("hands out a link code made on that device", async () => {
+    const { setAgentShared } = await import("../appSettings");
+    const code = String(await setAgentShared("agent.claim", true));
+    expect(code).toMatch(/^\d{6}$/);
+    expect(tryClaim("telegram", "99", code)).toBe(true);
+  });
+});

@@ -9,6 +9,7 @@ import { lang, t } from "../i18n";
 import { AgentSettings as LocalAgentSettings, AgentSettingsPage } from "./AgentSettings";
 import type { AgentSource, Room } from "./agentSource";
 import { farPicked, PageHead, sharingDevices } from "./Settings";
+import { AgentMessengers, farMessengers } from "./AgentMessengers";
 
 export function AgentPage() {
   return (
@@ -114,9 +115,11 @@ function FarAgentSettings(props: { host: string }) {
     },
   };
 
+  const messengers = farMessengers({ host: props.host, a: src.a, page: () => st.page?.messengers, loaded: () => !!st.page, reload: () => void load() });
+
   return (
     <Show when={st.page} fallback={<Note host={props.host} loading={!st.older} />}>
-      <AgentSettingsPage src={src} place={name()} />
+      <AgentSettingsPage src={src} place={name()} messengers={<AgentMessengers src={messengers} />} />
     </Show>
   );
 }

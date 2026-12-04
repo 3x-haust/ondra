@@ -29,6 +29,12 @@ import { mirrorReplacer } from "./farMirror";
 import { mirrorPath, normPath } from "./farPaths";
 import { engine } from "./rpc";
 import { agentStatus, onAgentStatus } from "./discord";
+import { messengerStatus, onMessengerStatus, VIAS } from "./messengers";
+
+const messengerStates = () => Object.fromEntries(VIAS.map((v) => {
+  const s = messengerStatus(v);
+  return [v, { state: s.state, ...(s.why ? { why: s.why } : {}) }];
+}));
 import { readWays } from "./agentWays";
 import { forgetNote } from "./agentMemory";
 import * as hub from "./agentHub";
@@ -244,6 +250,7 @@ function agentNow(): FarAgent {
     name: a?.name || "메타몽",
     on: !!a?.on,
     status: { state: s.state, ...(s.why ? { why: s.why } : {}) },
+    messengers: messengerStates(),
     notes: state.agentNotes ?? [],
     ways,
     routines: (state.routines ?? []).filter((r) => r.agent && !r.draft && ownChat(r.space)),
@@ -832,6 +839,7 @@ export function initRemote() {
     if ([...conns.values()].some(showsAgent)) void readAgentWays();
   }, 20_000);
   onAgentStatus(() => ((sharedDirty = true), soon()));
+  onMessengerStatus(() => ((sharedDirty = true), soon()));
   fromInSide({
     cameIn: (id) => Object.values(remote().live).some((d) => d.id === id),
     removedThere: (id, name) => void forgetDevice(id).then((ok) => ok && forgotten(id, name)),

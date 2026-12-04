@@ -9,6 +9,7 @@ import { knownHub } from "./agentHub";
 import { agentHome, placeChoices } from "./agentPlaces";
 import { hostName } from "./hosts";
 import type { AgentHub, PlaceChoice } from "../views/agentSource";
+import { anyReady, messengersPage, type MessengersPage } from "./messengers";
 
 export interface FarAgentPage {
   a: AgentSettings;
@@ -19,10 +20,12 @@ export interface FarAgentPage {
   homes: Record<string, string>;
   accounts: Record<string, { id: string; label: string }[]>;
   farSpaces: string[];
+  messengers?: MessengersPage;
 }
 
 export async function agentPage(l: Lang): Promise<FarAgentPage> {
-  const token = await discordTokenHas().catch(() => false);
+  const [discordToken, otherToken, messengers] = await Promise.all([discordTokenHas().catch(() => false), anyReady().catch(() => false), messengersPage()]);
+  const token = discordToken || otherToken;
   return inLang(l, () => {
     const cur = state.settings.agent ?? { on: false, name: "메타몽" };
     const { hub: _h, claimAt: _c, ...a } = cur as AgentSettings & { hub?: unknown; claimAt?: unknown };
@@ -41,6 +44,7 @@ export async function agentPage(l: Lang): Promise<FarAgentPage> {
       homes,
       accounts,
       farSpaces: state.spaces.filter((x) => x.host).map((x) => x.id),
+      messengers,
     };
   });
 }

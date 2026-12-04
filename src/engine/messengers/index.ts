@@ -1,4 +1,6 @@
-import { onEvent, setChatRoute, setOwnerDmRoute, slackApi, slackTokenHas, telegramTokenHas, type ChatRoute, type DiscordEvent, type IMessageRow } from "../../lib/native";
+import { onEvent, setChatRoute, setOwnerDmRoute, slackApi, slackTokenHas, slackTokenSet, telegramTokenHas, telegramTokenSet, type ChatRoute, type DiscordEvent, type IMessageRow } from "../../lib/native";
+import { setState } from "../../state/store";
+import type { Messenger } from "../../state/types";
 import { logError, logInfo } from "../../lib/log";
 import { agent, PREFIX, setDeliver, VIAS, type Via } from "./common";
 import * as telegram from "./telegram";
@@ -128,3 +130,48 @@ export async function stopMessengers(): Promise<void> {
 }
 
 export { appOf, buttonsIn, claimCode, claimOpen, APP, SELF, VIAS, viaOf, type Via } from "./common";
+
+export type TokenSlot = "telegram" | "slackBot" | "slackApp";
+export type MessengersPage = { status: Record<Via, MessengerStatus>; tokens: Record<TokenSlot, boolean>; mac: boolean };
+
+export async function messengersPage(): Promise<MessengersPage> {
+  const [tg, sl] = await Promise.all([telegramTokenHas().catch(() => false), slackTokenHas().catch(() => ({ bot: false, app: false }))]);
+  return { status: { ...statuses }, tokens: { telegram: tg, slackBot: sl.bot, slackApp: sl.app }, mac: onMac() };
+}
+
+const slotVia: Record<TokenSlot, Via> = { telegram: "telegram", slackBot: "slack", slackApp: "slack" };
+
+async function restart(via: Via) {
+  if (agent()?.on && agent()?.messengers?.[via] !== false) await stopOne(via).then(() => startOne(via));
+}
+
+export async function setMessengerToken(slot: TokenSlot, value: string): Promise<void> {
+  const v = value.trim();
+  if (slot === "telegram") await telegramTokenSet(v);
+  else await slackTokenSet(slot === "slackBot" ? "bot" : "app", v);
+  await restart(slotVia[slot]);
+}
+
+export async function setMessengerOn(via: Via, on: boolean): Promise<void> {
+  const a = agent() ?? { on: false, name: "메타몽" };
+  setState("settings", "agent", { ...a, messengers: { ...a.messengers, [via]: on }, v: 2 });
+  if (!agent()?.on) return;
+  await (on ? startOne(via) : stopOne(via));
+}
+
+export function unlinkOwner(via: Via) {
+  const a = agent();
+  if (!a?.owners?.[via]) return;
+  const owners = { ...a.owners };
+  delete owners[via];
+  const ownerId = a.ownerId === `${PREFIX[via]}:${a.owners[via]}` ? undefined : a.ownerId;
+  setState("settings", "agent", { ...a, owners, ownerId, ...(a.dmOn === via ? { dmOn: undefined } : {}), v: 2 });
+}
+
+export function setDmOn(v: string) {
+  const a = agent();
+  if (!a) return;
+  const ok = v === "discord" || (VIAS as string[]).includes(v);
+  if (!ok) throw new Error("bad request");
+  setState("settings", "agent", { ...a, dmOn: v as Messenger, v: 2 });
+}
