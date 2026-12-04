@@ -83,7 +83,9 @@ export async function setShared(key: string, v: unknown): Promise<unknown> {
   return SETTINGS[key].get();
 }
 
-export const AGENT_SHARED = ["agent.on", "agent.name", "agent.ownerId", "agent.others", "agent.voice", "agent.space", "agent.account", "agent.channels", "agent.token", "agent.tokenValue", "agent.places"] as const;
+export const AGENT_SHARED = ["agent.on", "agent.name", "agent.ownerId", "agent.others", "agent.voice", "agent.space", "agent.account", "agent.channels", "agent.token", "agent.tokenValue", "agent.places", "agent.messengerToken", "agent.messengerOn", "agent.unlink", "agent.dmOn", "agent.claim"] as const;
+const VIA_KEYS = ["telegram", "slack", "imessage"] as const;
+const SLOTS = ["telegram", "slackBot", "slackApp"] as const;
 export async function setAgentShared(key: string, v: unknown): Promise<unknown> {
   if (!(AGENT_SHARED as readonly string[]).includes(key)) throw new Error(`no setting ${key}`);
   if (key === "agent.tokenValue") {
@@ -93,6 +95,7 @@ export async function setAgentShared(key: string, v: unknown): Promise<unknown> 
     if (state.settings.agent?.on) void import("./discord").then((m) => m.startAgent());
     return true;
   }
+  if (["agent.messengerToken", "agent.messengerOn", "agent.unlink", "agent.dmOn", "agent.claim"].includes(key)) return setMessengerShared(key, v);
   if (key === "agent.places") {
     const places = checkedPlaces(v);
     await setAgent({ places });
@@ -108,6 +111,29 @@ export async function setAgentShared(key: string, v: unknown): Promise<unknown> 
   if (key === "agent.space") await setAgent({ space: c.value === "none" ? undefined : c.value, account: undefined });
   else await SETTINGS[key].set(c.value as never);
   return SETTINGS[key].get();
+}
+
+async function setMessengerShared(key: string, v: unknown): Promise<unknown> {
+  const m = await import("./messengers");
+  const o = (v ?? {}) as Record<string, unknown>;
+  const via = (x: unknown) => {
+    if (!(VIA_KEYS as readonly unknown[]).includes(x)) throw new Error("bad request");
+    return x as (typeof VIA_KEYS)[number];
+  };
+  if (key === "agent.messengerToken") {
+    const value = typeof o.value === "string" ? o.value.trim() : "";
+    if (!(SLOTS as readonly unknown[]).includes(o.slot) || !value || value.length > 300) throw new Error("bad request");
+    await m.setMessengerToken(o.slot as (typeof SLOTS)[number], value);
+    return true;
+  }
+  if (key === "agent.messengerOn") {
+    if (typeof o.on !== "boolean") throw new Error("bad request");
+    await m.setMessengerOn(via(o.via), o.on);
+    return true;
+  }
+  if (key === "agent.unlink") return m.unlinkOwner(via(v)), true;
+  if (key === "agent.dmOn") return m.setDmOn(String(v)), true;
+  return m.claimCode();
 }
 
 export function checkedPlaces(v: unknown): AgentPlace[] {

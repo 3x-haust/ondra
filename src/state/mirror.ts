@@ -28,6 +28,7 @@ export interface FarAgent {
   ways: string;
   routines: Routine[];
   settings?: FarAgentSettings;
+  messengers?: Record<string, { state: "off" | "connecting" | "on" | "stopped"; why?: string }>;
 }
 
 export interface FarAgentSettings {

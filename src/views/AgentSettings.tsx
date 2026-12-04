@@ -1,4 +1,4 @@
-import { createResource, createSignal, onCleanup, Show } from "solid-js";
+import { createEffect, createResource, createSignal, on, onCleanup, Show } from "solid-js";
 import { discordTokenHas, discordTokenSet } from "../lib/native";
 import { state } from "../state/store";
 import { toast } from "../state/ui";
@@ -10,7 +10,11 @@ import { mirror } from "../state/mirror";
 import { accountName } from "../ui/AccountPicker";
 import { GroupTitle, PageHead, Row, Switch_ } from "./Settings";
 import { TalkRooms, useRooms, WorkPlaces } from "./AgentPlaces";
-import { AgentMessengers } from "./AgentMessengers";
+import { AgentMessengers, farMessengers, localMessengers, type MessengerSource } from "./AgentMessengers";
+import { askHost } from "../engine/hosts";
+import type { FarAgentPage } from "../engine/agentPage";
+import { lang } from "../i18n";
+import { createStore, reconcile } from "solid-js/store";
 import { anyReady } from "../engine/messengers";
 import type { JSX } from "solid-js";
 import type { AgentSource } from "./agentSource";
@@ -50,12 +54,35 @@ function localAgent(): AgentSource & { recheck: () => void } {
   };
 }
 
-export function AgentSettings() {
-  const src = localAgent();
-  return <AgentSettingsPage src={src} extra={<AgentMessengers changed={src.recheck} />} />;
+function hubMessengers(host: string): MessengerSource {
+  const [st, setSt] = createStore<{ page?: FarAgentPage; loaded?: boolean }>({});
+  const load = () =>
+    askHost<FarAgentPage>(host, "agentPage", [lang()], 60_000).then(
+      (p) => (setSt("page", reconcile(p, { merge: true })), setSt("loaded", true)),
+      () => setSt("loaded", true),
+    );
+  createEffect(on(() => JSON.stringify(mirror.hosts[host]?.agent?.messengers ?? null), () => void load()));
+  const timer = setInterval(() => !document.hidden && void load(), 10_000);
+  onCleanup(() => clearInterval(timer));
+  return farMessengers({ host, a: () => st.page?.a ?? { on: false, name: "메타몽" }, page: () => st.page?.messengers, loaded: () => !!st.loaded, reload: () => void load() });
 }
 
-export function AgentSettingsPage(props: { src: AgentSource; place?: string; extra?: JSX.Element }) {
+export function AgentSettings() {
+  const src = localAgent();
+  const local = localMessengers(src.recheck);
+  return (
+    <AgentSettingsPage
+      src={src}
+      messengers={
+        <Show when={knownHub()} keyed fallback={<AgentMessengers src={local} />}>
+          {(h) => <AgentMessengers src={hubMessengers(h)} />}
+        </Show>
+      }
+    />
+  );
+}
+
+export function AgentSettingsPage(props: { src: AgentSource; place?: string; messengers?: JSX.Element }) {
   const src = props.src;
   const a = () => src.a();
   const hasToken = () => src.hasToken();
@@ -177,7 +204,7 @@ export function AgentSettingsPage(props: { src: AgentSource; place?: string; ext
         </Row>
       </div>
 
-      <Show when={!hub()}>{props.extra}</Show>
+      {props.messengers}
 
       <Show when={hub()} fallback={<Groups />}>
         {(h) => <p class="set-quiet ag-far-note">{t("대화와 기억, 설정은 {name}에 있어요. 일은 그 공간이 있는 기기에서 해요", { name: h().name })}</p>}
