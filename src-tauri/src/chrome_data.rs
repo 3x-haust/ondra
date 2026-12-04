@@ -655,3 +655,135 @@ mod tests {
         assert_eq!(v, vec!["1.9.2_0", "1.10.0_0", "1.10.0_1"]);
     }
 }
+
+struct Offer {
+    profile: String,
+    origin: String,
+    username: String,
+    password: String,
+}
+
+static OFFERS: std::sync::Mutex<Vec<(String, Offer)>> = std::sync::Mutex::new(Vec::new());
+
+#[derive(Serialize, Clone)]
+struct Asked {
+    space: String,
+    host: String,
+    username: String,
+    update: bool,
+}
+
+fn host_of(origin: &str) -> String {
+    origin.split_once("://").map_or(origin, |(_, r)| r).split(['/', ':']).next().unwrap_or_default().to_ascii_lowercase()
+}
+
+fn never_file(app: &AppHandle) -> PathBuf {
+    crate::engine::data_dir(app).join("chrome").join("never-save.json")
+}
+
+fn never_list(app: &AppHandle) -> Vec<String> {
+    std::fs::read_to_string(never_file(app)).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default()
+}
+
+fn site_users(profile: &Path, host: &str) -> Vec<String> {
+    let mut out: Vec<String> = vec![];
+    for f in ["Login Data", "Login Data For Account"] {
+        for row in sqlite(&profile.join(f), "select signon_realm r, username_value n from logins where blacklisted_by_user = 0") {
+            let realm = row.get("r").and_then(Value::as_str).unwrap_or_default();
+            let user = row.get("n").and_then(Value::as_str).unwrap_or_default().to_string();
+            if host_matches(realm, host) && !out.contains(&user) {
+                out.push(user);
+            }
+        }
+    }
+    out
+}
+
+pub fn offer_login(app: &AppHandle, space: &str, profile: &str, origin: &str, username: &str, password: &str) {
+    let host = host_of(origin);
+    if host.is_empty() || password.is_empty() || never_list(app).contains(&host) {
+        return;
+    }
+    let dir = crate::chrome::profile_dir(app, profile);
+    let known = site_users(&dir, &host);
+    let username = match known.as_slice() {
+        [only] if username.is_empty() => only.as_str(),
+        _ => username,
+    };
+    let saved = own_key().and_then(|k| login_with(&dir, &host, Some(username), &k));
+    if saved.as_ref().is_some_and(|(_, p)| p == password) {
+        return;
+    }
+    let offer = Offer { profile: profile.to_string(), origin: origin.to_string(), username: username.to_string(), password: password.to_string() };
+    if let Ok(mut all) = OFFERS.lock() {
+        all.retain(|(s, _)| s != space);
+        all.push((space.to_string(), offer));
+    }
+    use tauri::Emitter;
+    let _ = app.emit("inbrowser-login", Asked { space: space.to_string(), host, username: username.to_string(), update: saved.is_some() });
+}
+
+fn save_login(app: &AppHandle, o: &Offer) -> Result<String, String> {
+    let item = json!({ "u": o.origin, "n": o.username, "p": o.password, "h": host_of(&o.origin) });
+    let script = format!(
+        "(async (c) => {{ const list = await new Promise((r) => chrome.passwordsPrivate.getSavedPasswordList(r)); const same = list.find((e) => e.username === c.n && (e.affiliatedDomains || []).some((d) => (d.signonRealm || '').includes(c.h))); if (same) {{ try {{ await chrome.passwordsPrivate.changeCredential({{ ...same, password: c.p }}); return 'changed'; }} catch (e) {{ return 'error: ' + e.message; }} }} return await new Promise((r) => chrome.passwordsPrivate.addPassword({{ url: c.u, username: c.n, password: c.p, note: '', useAccountStore: false }}, () => r(chrome.runtime.lastError ? 'error: ' + chrome.runtime.lastError.message : 'added'))); }})({})",
+        serde_json::to_string(&item).map_err(|e| e.to_string())?
+    );
+    crate::chrome_relay::with_tab(app, &o.profile, Some("chrome://password-manager/passwords"), |cdp, session| {
+        let r = cdp.eval(session, &script)?;
+        let r = r.as_str().unwrap_or_default().to_string();
+        if r.starts_with("error") { Err(r) } else { Ok(r) }
+    })
+}
+
+#[tauri::command]
+pub async fn chrome_login_answer(app: AppHandle, space: Option<String>, answer: String) -> Result<String, String> {
+    let space = space.unwrap_or_default();
+    let offer = {
+        let mut all = OFFERS.lock().map_err(|e| e.to_string())?;
+        all.iter().position(|(s, _)| *s == space).map(|i| all.remove(i).1)
+    };
+    let Some(offer) = offer else { return Ok(String::new()) };
+    match answer.as_str() {
+        "save" => tauri::async_runtime::spawn_blocking(move || save_login(&app, &offer)).await.map_err(|e| e.to_string())?,
+        "never" => {
+            let mut list = never_list(&app);
+            let host = host_of(&offer.origin);
+            if !list.contains(&host) {
+                list.push(host);
+            }
+            let file = never_file(&app);
+            let _ = std::fs::create_dir_all(file.parent().unwrap_or(Path::new(".")));
+            std::fs::write(file, serde_json::to_string(&list).unwrap_or_default()).map_err(|e| e.to_string())?;
+            Ok("never".into())
+        }
+        _ => Ok(String::new()),
+    }
+}
+
+#[tauri::command]
+pub async fn chrome_site_logins(app: AppHandle, space: Option<String>, url: String) -> Vec<String> {
+    let host = host_of(&url);
+    if host.is_empty() || !url.starts_with("http") {
+        return vec![];
+    }
+    let profile = crate::chrome_profiles::active(&app, &space.unwrap_or_default());
+    tauri::async_runtime::spawn_blocking(move || site_users(&crate::chrome::profile_dir(&app, &profile), &host)).await.unwrap_or_default()
+}
+
+#[tauri::command]
+pub async fn chrome_login_fill(app: AppHandle, space: Option<String>, url: String, username: String) -> Result<(), String> {
+    let host = host_of(&url);
+    let profile = crate::chrome_profiles::active(&app, &space.unwrap_or_default());
+    let app2 = app.clone();
+    let found = tauri::async_runtime::spawn_blocking(move || own_key().and_then(|k| login_with(&crate::chrome::profile_dir(&app2, &profile), &host, Some(&username), &k)))
+        .await
+        .map_err(|e| e.to_string())?;
+    let (user, pass) = found.ok_or("저장된 비밀번호를 찾지 못했어요")?;
+    let code = format!(
+        "((u, p) => {{ const set = (i, v) => {{ Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(i, v); i.dispatchEvent(new Event('input', {{ bubbles: true }})); i.dispatchEvent(new Event('change', {{ bubbles: true }})); }}; const shown = (i) => i.offsetParent !== null || i.getClientRects().length > 0; const pw = [...document.querySelectorAll('input[type=password]')].find(shown); const users = [...((pw && pw.form) || document).querySelectorAll('input')].filter((i) => /^(text|email|tel)$/.test(i.type) && shown(i) && !i.readOnly); const user = pw ? users.filter((i) => i.compareDocumentPosition(pw) & 4).pop() || users[0] : users[0]; if (user) set(user, u); if (pw) set(pw, p); }})({}, {})",
+        serde_json::to_string(&user).map_err(|e| e.to_string())?,
+        serde_json::to_string(&pass).map_err(|e| e.to_string())?
+    );
+    crate::chrome::run_shown(&app, code)
+}

@@ -9338,3 +9338,6 @@ select.select.dev-space {
 .bbar .burl.gone { display: none; }
 .bbar .bfind .bfound { flex: none; font-size: var(--fs-sm); color: var(--ink-3); font-variant-numeric: tabular-nums; }
 .bbar .bacting { display: inline-flex; align-items: center; gap: var(--s-6); flex: none; font-size: var(--fs-sm); color: var(--ink-3); }
+.bbar .bask { gap: var(--s-8); }
+.bbar .bask .bask-text { flex: 1; min-width: 96px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-sm); color: var(--ink-2); }
+.bbar .bask .bask-text b { color: var(--ink); font-weight: 600; }

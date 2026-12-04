@@ -592,6 +592,12 @@ pub fn run() {
             chrome_data::chrome_sources,
             #[cfg(target_os = "macos")]
             chrome_data::chrome_import,
+            #[cfg(target_os = "macos")]
+            chrome_data::chrome_login_answer,
+            #[cfg(target_os = "macos")]
+            chrome_data::chrome_site_logins,
+            #[cfg(target_os = "macos")]
+            chrome_data::chrome_login_fill,
             #[cfg(all(target_os = "macos", debug_assertions))]
             chrome_data::chrome_import_dir,
             #[cfg(target_os = "macos")]
