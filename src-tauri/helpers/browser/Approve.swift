@@ -100,7 +100,7 @@ extension Daemon {
 func secretsNamed(in text: String) -> [String: String] {
     let env = ProcessInfo.processInfo.environment
     let allowed = Set((env["ONDRA_SECRET_NAMES"] ?? "").split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) })
-    let r = try! NSRegularExpression(pattern: "--(?:new-)?secret[=\\s]+([A-Za-z_][A-Za-z0-9_]*)")
+    let r = try! NSRegularExpression(pattern: "--(?:new-secret|secret|otp)[=\\s]+([A-Za-z_][A-Za-z0-9_]*)")
     var out: [String: String] = [:]
     for m in r.matches(in: text, range: NSRange(text.startIndex..., in: text)) {
         guard let range = Range(m.range(at: 1), in: text) else { continue }

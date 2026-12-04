@@ -39,7 +39,7 @@ struct Args {
 }
 
 private let valued: Set<String> = [
-    "secret", "new-secret", "wait-until", "selector", "depth", "timeout", "load", "text", "url", "fn", "state", "name", "type", "method",
+    "secret", "new-secret", "otp", "wait-until", "selector", "depth", "timeout", "load", "text", "url", "fn", "state", "name", "type", "method",
     "status", "filter", "body", "allow-origin", "resource-type", "domain", "path", "same-site", "expires",
     "credential-provider", "item", "username-selector", "password-selector", "submit-selector", "username",
     "port", "index", "frame", "exact-name", "quality", "format",
@@ -133,6 +133,7 @@ extension Daemon {
             defer { release(t, el) }
             if let name = a["secret"] { return try fillSecret(t, el, name, req) }
             if let name = a["new-secret"] { return try fillNewSecret(t, el, name, req) }
+            if let name = a["otp"] { return try fillOtp(t, el, name, req) }
             let text = a.pos.dropFirst().joined(separator: " ")
             try guardPassword(t, el)
             if cmd == "fill" { return try fillChecked(t, el, text, target: a.pos[0]) }

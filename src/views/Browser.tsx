@@ -1,5 +1,5 @@
-import { createEffect, createSignal, onCleanup, onMount, Show } from "solid-js";
-import { chromeCorners, chromeDim, chromeSnapshot, inBrowserGo, inBrowserHide, inBrowserShow, onInBrowserPage, openExternal } from "../lib/native";
+import { createEffect, createSignal, on, onCleanup, onMount, Show, untrack } from "solid-js";
+import { chromeCorners, chromeDim, chromeSnapshot, inBrowserGo, inBrowserHide, inBrowserShow, onInBrowserFind, onInBrowserFound, onInBrowserPage, openExternal } from "../lib/native";
 import { state } from "../state/store";
 import { browserTarget, paletteOpen, setBrowserPage, setBrowserTarget, sheetsOpen } from "../state/ui";
 import { anyPop } from "../ui/ModelPicker";
@@ -85,6 +85,18 @@ export function BrowserView(_props: { embedded?: boolean }) {
   const [draft, setDraft] = createSignal<string | null>(null);
   const [failed, setFailed] = createSignal(false);
   const [still, setStill] = createSignal("");
+  const [finding, setFinding] = createSignal(false);
+  const [found, setFound] = createSignal<{ count: number; active: number } | null>(null);
+  let findEl: HTMLInputElement | undefined;
+  const openFind = () => {
+    setFinding(true);
+    requestAnimationFrame(() => (findEl?.focus(), findEl?.select()));
+  };
+  const closeFind = () => {
+    setFinding(false);
+    setFound(null);
+    void inBrowserGo("find-stop", state.space).catch(() => {});
+  };
   let area!: HTMLDivElement;
   let placed = "";
   let shot = 0;
@@ -201,7 +213,11 @@ export function BrowserView(_props: { embedded?: boolean }) {
       if (p.url && p.url !== "about:blank") setUrl(p.url);
     });
     onCleanup(() => void off.then((f) => f()));
+    const offFind = onInBrowserFind((space) => (!space || space === state.space) && openFind());
+    const offFound = onInBrowserFound((p) => (!p.space || p.space === state.space) && setFound({ count: p.count, active: p.active }));
+    onCleanup(() => void Promise.all([offFind, offFound]).then((fs) => fs.forEach((f) => f())));
   });
+  createEffect(on(url, () => untrack(finding) && closeFind(), { defer: true }));
   createEffect(() => setBrowserPage(url()));
   onCleanup(() => {
     alive = false;
@@ -221,7 +237,15 @@ export function BrowserView(_props: { embedded?: boolean }) {
   return (
     <div class="browser-view embedded">
       <div class="bpane">
-        <div class="bbar">
+        <div
+          class="bbar"
+          onKeyDown={(e) => {
+            if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "f" && !e.shiftKey) {
+              e.preventDefault();
+              openFind();
+            }
+          }}
+        >
           <button class="icon-btn sm" title={t("뒤로")} onClick={() => void inBrowserGo("back", state.space).catch(() => {})}>
             <Icon name="back" size={14} />
           </button>
@@ -231,7 +255,32 @@ export function BrowserView(_props: { embedded?: boolean }) {
           <button class="icon-btn sm" title={t("새로고침")} onClick={() => void inBrowserGo("reload", state.space).catch(() => {})}>
             <Icon name="refresh" size={14} />
           </button>
-          <label class="burl">
+          <Show when={finding()}>
+            <label class="burl bfind">
+              <Icon name="search" size={13} />
+              <input
+                ref={findEl}
+                class="burl-in"
+                spellcheck={false}
+                autocomplete="off"
+                placeholder={t("페이지에서 찾기")}
+                onInput={(e) => {
+                  const q = e.currentTarget.value;
+                  if (!q) setFound(null);
+                  void inBrowserGo("find", state.space, q).catch(() => {});
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && !e.isComposing) void inBrowserGo(e.shiftKey ? "find-prev" : "find-next", state.space, e.currentTarget.value).catch(() => {});
+                  else if (e.key === "Escape") closeFind();
+                }}
+              />
+              <Show when={found()}>{(f) => <span class="bfound">{f().count ? `${f().active}/${f().count}` : t("없음")}</span>}</Show>
+              <button class="icon-btn sm" title={t("닫기")} onClick={closeFind}>
+                <Icon name="x" size={13} />
+              </button>
+            </label>
+          </Show>
+          <label class="burl" classList={{ gone: finding() }}>
             <span class="bdot" classList={{ live: loading() }} />
             <input
               class="burl-in"

@@ -254,6 +254,16 @@ wrap_display_handler! {
     }
 
     impl DisplayHandler {
+        fn on_console_message(&self, _browser: Option<&mut Browser>, _level: LogSeverity, message: Option<&CefString>, _source: Option<&CefString>, _line: ::std::os::raw::c_int) -> ::std::os::raw::c_int {
+            let text = message.map(|m| m.to_string()).unwrap_or_default();
+            let Some(rest) = text.strip_prefix(FIND_MARK) else { return 0 };
+            let (count, active) = rest.split_once('/').map(|(a, b)| (a.parse().unwrap_or(0), b.parse().unwrap_or(0))).unwrap_or((0, 0));
+            if let Some(app) = APP.get() {
+                let _ = app.emit("inbrowser-found", Found { space: self.space.clone(), count, active });
+            }
+            1
+        }
+
         fn on_address_change(&self, _browser: Option<&mut Browser>, frame: Option<&mut Frame>, url: Option<&CefString>) {
             if is_shown(&self.key) && frame.is_some_and(|f| f.is_main() != 0) {
                 emit(&self.space, url.map(|u| u.to_string()).unwrap_or_default(), false);
@@ -281,6 +291,71 @@ wrap_load_handler! {
     }
 }
 
+const FIND_MARK: &str = "\u{1}ondra-find:";
+
+const FIND_JS: &str = r#"(() => {
+  const q = __Q__, step = __STEP__;
+  const S = window.__ondraFind || (window.__ondraFind = { q: "", ranges: [], i: -1, sheet: null });
+  const H = CSS.highlights;
+  const say = () => console.log("\u0001ondra-find:" + S.ranges.length + "/" + (S.ranges.length ? S.i + 1 : 0));
+  if (!q) { H && (H.delete("ondra-find"), H.delete("ondra-find-now")); S.q = ""; S.ranges = []; S.i = -1; return; }
+  if (!S.sheet && H) {
+    S.sheet = new CSSStyleSheet();
+    S.sheet.replaceSync("::highlight(ondra-find){background:rgba(255,213,0,.45)} ::highlight(ondra-find-now){background:rgb(255,150,0);color:#000}");
+    document.adoptedStyleSheets = [...document.adoptedStyleSheets, S.sheet];
+  }
+  if (S.q !== q || step === 0) {
+    const needle = q.toLowerCase(), found = [];
+    const walk = document.createTreeWalker(document.body || document.documentElement, NodeFilter.SHOW_TEXT, {
+      acceptNode: (n) => { const p = n.parentElement; if (!p || /^(SCRIPT|STYLE|NOSCRIPT|TEMPLATE)$/.test(p.tagName)) return 2; return p.getClientRects().length ? 1 : 2; },
+    });
+    for (let n; (n = walk.nextNode()) && found.length < 5000; ) {
+      const hay = n.data.toLowerCase();
+      for (let at = hay.indexOf(needle); at >= 0 && found.length < 5000; at = hay.indexOf(needle, at + needle.length)) {
+        const r = new Range(); r.setStart(n, at); r.setEnd(n, at + needle.length); found.push(r);
+      }
+    }
+    S.q = q; S.ranges = found; S.i = found.length ? 0 : -1;
+  } else if (S.ranges.length) {
+    S.i = (S.i + step + S.ranges.length) % S.ranges.length;
+  }
+  if (H) {
+    H.set("ondra-find", new Highlight(...S.ranges));
+    S.ranges.length ? H.set("ondra-find-now", new Highlight(S.ranges[S.i])) : H.delete("ondra-find-now");
+  }
+  const now = S.ranges[S.i];
+  if (now) (now.startContainer.parentElement || document.body).scrollIntoView({ block: "center", inline: "nearest" });
+  say();
+})()"#;
+
+#[derive(Clone, serde::Serialize)]
+struct Found {
+    space: String,
+    count: i32,
+    active: i32,
+}
+
+wrap_keyboard_handler! {
+    struct Keys {
+        key: String,
+        space: String,
+    }
+
+    impl KeyboardHandler {
+        fn on_pre_key_event(&self, _browser: Option<&mut Browser>, event: Option<&KeyEvent>, _os_event: *mut u8, _is_keyboard_shortcut: Option<&mut ::std::os::raw::c_int>) -> ::std::os::raw::c_int {
+            let Some(e) = event else { return 0 };
+            let command = e.modifiers & (1 << 7) != 0;
+            if !command || e.windows_key_code != 0x46 || !is_shown(&self.key) || e.type_ != KeyEventType::RAWKEYDOWN {
+                return 0;
+            }
+            if let Some(app) = APP.get() {
+                let _ = app.emit("inbrowser-find", self.space.clone());
+            }
+            1
+        }
+    }
+}
+
 wrap_client! {
     struct TabClient {
         key: String,
@@ -288,6 +363,10 @@ wrap_client! {
     }
 
     impl Client {
+        fn keyboard_handler(&self) -> Option<KeyboardHandler> {
+            Some(Keys::new(self.key.clone(), self.space.clone()))
+        }
+
         fn display_handler(&self) -> Option<DisplayHandler> {
             Some(Shown::new(self.key.clone(), self.space.clone()))
         }
@@ -1215,6 +1294,12 @@ pub fn go(app: &AppHandle, space: String, action: String, url: Option<String>) -
                 "back" => browser.go_back(),
                 "forward" => browser.go_forward(),
                 "reload" => browser.reload(),
+"find" | "find-next" | "find-prev" | "find-stop" => {
+                    let text = if action == "find-stop" { String::new() } else { url.unwrap_or_default() };
+                    let step = match action.as_str() { "find-next" => 1, "find-prev" => -1, _ => 0 };
+                    let code = FIND_JS.replace("__Q__", &serde_json::to_string(&text).unwrap_or_default()).replace("__STEP__", &step.to_string());
+                    browser.main_frame().ok_or("페이지가 없어요")?.execute_java_script(Some(&CefString::from(code.as_str())), None, 0);
+                }
                 _ => return Err("unknown action".to_string()),
             }
             Ok(())

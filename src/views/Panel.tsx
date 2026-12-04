@@ -348,6 +348,16 @@ function TerminalPane(props: { t: Task }) {
 function BrowserPane(props: { t: Task }) {
   const [native, setNative] = createSignal<boolean | null>(null);
   const [held, setHeld] = createSignal(false);
+  const acting = () => {
+    if (props.t.status !== "running") return false;
+    const es = props.t.entries;
+    for (let i = es.length - 1; i >= Math.max(0, es.length - 40); i--) {
+      const e = es[i];
+      if (e.kind === "tool" && !e.tool.endedAt) return e.tool.kind === "browser";
+      if (e.kind === "turn" || e.kind === "text") return false;
+    }
+    return false;
+  };
   let heldFor: [string, string | undefined] | null = null;
   const hold = (want: boolean) => {
     if (!want) return release();
@@ -495,6 +505,12 @@ function BrowserPane(props: { t: Task }) {
           <Icon name="globe" size={13} />
           <span>{shown().replace(/^https?:\/\//, "") || tr("열린 페이지 없음")}</span>
         </div>
+        <Show when={acting() && !held()}>
+          <span class="bacting" title={tr("AI가 이 탭을 조작하고 있어요")}>
+            <span class="bdot live" />
+            {tr("AI 조작 중")}
+          </span>
+        </Show>
         <Show when={held() || ((!!native() || !!frame()) && props.t.status === "running")}>
           <button class="bhold" classList={{ on: held() }} title={held() ? tr("AI가 이어서 하게 돌려줘요") : tr("내가 직접 조작해요 · AI는 기다려요")} onClick={() => hold(!held())}>
             <Icon name={held() ? "play" : "hand"} size={13} />
