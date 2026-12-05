@@ -8,9 +8,11 @@ import { Icon } from "./Icon";
 import { LimitBars } from "./LimitBars";
 import { usePop } from "./ModelPicker";
 import { t } from "../i18n";
+import { autoOf, autoServices, isAutoPick, service, servicesOf } from "../state/autoPick";
 
-export const service = (p: string) => (/anthropic|claude/.test(p) ? "Claude" : /codex|chatgpt|openai/.test(p) ? "ChatGPT" : /gemini|google/.test(p) ? "Gemini" : /copilot/.test(p) ? "Copilot" : p);
-const services = (a: Account) => [...new Set(a.providers.map(service))];
+export { service };
+const services = (a: Account) => servicesOf(a);
+const autoName = (pick?: string) => (autoOf(pick) ? t("{service}만 자동", { service: autoOf(pick)! }) : t("자동"));
 const find = (a: Account | string | undefined) => (typeof a === "string" ? state.accounts.find((x) => x.id === a) : a);
 const ownLabel = (a: Account) => (a.label && !state.spaces.some((s) => a.label === s.label || a.label.startsWith(`${s.label} `)) ? a.label : "");
 export function accountName(account: Account | string | undefined, short = false): string {
@@ -42,7 +44,8 @@ export function AccountPicker(props: {
   };
   const pool = () => accountsIn(props.space);
   const pick = () => state.accountPick?.[props.space] ?? "auto";
-  const auto = () => !props.onPick && pick() === "auto";
+  const auto = () => !props.onPick && isAutoPick(pick());
+  const autos = () => autoServices(pool().filter((x) => x.providers.length).map(services));
   createEffect(() => {
     if (!open()) return;
     for (const x of pool()) {
@@ -63,12 +66,12 @@ export function AccountPicker(props: {
       <button
         class="st-acc"
         classList={{ on: open() }}
-        aria-label={auto() ? t("자동 선택") : accountName(props.accountId)}
-        title={auto() ? t("자동 선택") : accountName(props.accountId)}
+        aria-label={auto() ? autoName(pick()) : accountName(props.accountId)}
+        title={auto() ? autoName(pick()) : accountName(props.accountId)}
         onClick={(e) => toggle(e.currentTarget)}
       >
         <Show when={!auto()}><Logos id={props.accountId} /></Show>
-        <span class="st-acc-name">{auto() ? t("자동") : accountName(props.accountId, true)}</span>
+        <span class="st-acc-name">{auto() ? autoName(pick()) : accountName(props.accountId, true)}</span>
         <Icon name="chevron" size={12} class="st-acc-chev" />
       </button>
       <Show when={open()}>
@@ -79,6 +82,14 @@ export function AccountPicker(props: {
               <span class="pop-item-main">{t("자동")}</span>
               <Show when={pick() === "auto"}><Icon name="check" size={14} /></Show>
             </button>
+            <For each={autos()}>
+              {(s) => (
+                <button type="button" class="pop-item" onClick={() => choose(`auto:${s}`)}>
+                  <span class="pop-item-main">{t("{service}만 자동", { service: s })}</span>
+                  <Show when={pick() === `auto:${s}`}><Icon name="check" size={14} /></Show>
+                </button>
+              )}
+            </For>
           </Show>
           <For each={pool()}>
             {(x) => (
@@ -109,7 +120,7 @@ export function AccountPicker(props: {
 
 export interface FarAccount { id: string; name: string; email?: string; services: string[]; usage: string }
 
-export function FarAccountPicker(props: { accounts: FarAccount[]; current?: FarAccount; auto: boolean; onPick: (id: string | undefined) => void; onManage: () => void; title?: string }) {
+export function FarAccountPicker(props: { accounts: FarAccount[]; current?: FarAccount; auto: boolean; only?: string; onPick: (id: string | undefined) => void; onManage: () => void; title?: string }) {
   const [open, setOpen] = usePop();
   const [room, setRoom] = createSignal<{ up: boolean; max: number }>({ up: true, max: 480 });
   const toggle = (el: HTMLElement) => {
@@ -126,7 +137,7 @@ export function FarAccountPicker(props: { accounts: FarAccount[]; current?: FarA
     <div class="picker" onClick={(e) => e.stopPropagation()}>
       <button class="st-acc" classList={{ on: open() }} aria-label={props.current?.name} title={props.title} onClick={(e) => toggle(e.currentTarget)}>
         <Show when={!props.auto}><Logos a={props.current} /></Show>
-        <span class="st-acc-name">{props.auto ? t("자동") : props.current?.name}</span>
+        <span class="st-acc-name">{props.auto ? autoName(props.only && `auto:${props.only}`) : props.current?.name}</span>
         <Icon name="chevron" size={12} class="st-acc-chev" />
       </button>
       <Show when={open()}>
@@ -134,8 +145,16 @@ export function FarAccountPicker(props: { accounts: FarAccount[]; current?: FarA
           <div class="pop-label">{t("계정")}</div>
           <button type="button" class="pop-item" onClick={() => choose(undefined)}>
             <span class="pop-item-main">{t("자동")}</span>
-            <Show when={props.auto}><Icon name="check" size={14} /></Show>
+            <Show when={props.auto && !props.only}><Icon name="check" size={14} /></Show>
           </button>
+          <For each={autoServices(props.accounts.map((x) => x.services))}>
+            {(s) => (
+              <button type="button" class="pop-item" onClick={() => choose(`auto:${s}`)}>
+                <span class="pop-item-main">{t("{service}만 자동", { service: s })}</span>
+                <Show when={props.auto && props.only === s}><Icon name="check" size={14} /></Show>
+              </button>
+            )}
+          </For>
           <For each={props.accounts}>
             {(x) => (
               <button type="button" class="pop-item" onClick={() => choose(x.id)}>

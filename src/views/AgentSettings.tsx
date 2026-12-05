@@ -8,6 +8,7 @@ import { agentHome, deviceAccounts, placeChoices } from "../engine/agentPlaces";
 import { hostName } from "../engine/hosts";
 import { mirror } from "../state/mirror";
 import { accountName } from "../ui/AccountPicker";
+import { servicesOf } from "../state/autoPick";
 import { GroupTitle, PageHead, Row, Switch_ } from "./Settings";
 import { TalkRooms, useRooms, WorkPlaces } from "./AgentPlaces";
 import { AgentMessengers, farMessengers, localMessengers, type MessengerSource } from "./AgentMessengers";
@@ -40,7 +41,7 @@ function localAgent(): AgentSource & { recheck: () => void } {
     rooms,
     choices: () => placeChoices(thisName(), hostName).map((d) => ({ name: d.name, spaces: d.spaces })),
     home: (channel) => agentHome(state.settings.agent ?? { on: false, name: "메타몽" }, channel),
-    accounts: (space) => (state.spaces.find((x) => x.id === space)?.host ? deviceAccounts(space) : state.accounts.filter((x) => x.space === space).map((x) => ({ id: x.id, label: accountName(x, true) }))),
+    accounts: (space) => (state.spaces.find((x) => x.id === space)?.host ? deviceAccounts(space) : state.accounts.filter((x) => x.space === space).map((x) => ({ id: x.id, label: accountName(x, true), services: servicesOf(x) }))),
     pickAccount: (space) => !state.spaces.find((x) => x.id === space)?.host || deviceAccounts(space).length > 0,
     set: (patch) => setAgent(patch),
     saveToken: async (v) => {

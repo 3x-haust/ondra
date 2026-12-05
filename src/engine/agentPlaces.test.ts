@@ -109,7 +109,7 @@ describe("an older agent's work place for every channel", () => {
 describe("an account on another device's workspace", () => {
   it("lists that device's accounts for its workspace and keeps the pick on the place", () => {
     setMirror("hosts", MB, { status: "ok", projects: [], tasks: [], info: { pick: {}, spaces: [], accounts: [{ id: "acc-w", space: "work", name: "회사 Claude", services: [], limits: [], models: [] }, { id: "acc-h", space: "home", name: "개인", services: [], limits: [], models: [] }] } } as never);
-    expect(deviceAccounts(`h:${MB}:work`)).toEqual([{ id: "acc-w", label: "회사 Claude" }]);
+    expect(deviceAccounts(`h:${MB}:work`)).toEqual([{ id: "acc-w", label: "회사 Claude", services: [] }]);
     expect(deviceAccounts("side")).toEqual([]);
     const a = agent({ places: [{ channel: "tg:-100", space: `h:${MB}:work`, account: "acc-w" }] });
     expect(placeFor(a, "tg:-100~3")).toEqual({ kind: "device", host: MB, space: `h:${MB}:work`, label: "회사", account: "acc-w" });

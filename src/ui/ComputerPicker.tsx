@@ -9,6 +9,7 @@ import { Logo } from "./Logos";
 import { ModelPicker, type RemoteModels } from "./ModelPicker";
 import { FarAccountPicker, type FarAccount } from "./AccountPicker";
 import { t } from "../i18n";
+import { autoOf, fitsPick, isAutoPick } from "../state/autoPick";
 
 export interface Place { host: string; space?: string; account?: string; model?: string; thinking?: string }
 type HostAccount = HostInfo["accounts"][number];
@@ -41,8 +42,14 @@ export function hostAccount(p: Place, mine: string, own?: string): HostAccount |
   if (!info) return undefined;
   if (own) return info.accounts.find((a) => a.id === own);
   const sp = p.space ?? hostSpace(p.host, mine);
-  const pool = info.accounts.filter((a) => !sp || a.space === sp);
-  return pool.find((a) => a.id === p.account) ?? pool.find((a) => a.id === (sp ? info.pick[sp] : undefined)) ?? pool[0];
+  const all = info.accounts.filter((a) => !sp || a.space === sp);
+  const fit = all.filter((a) => fitsPick(a.services, p.account));
+  const pool = fit.length ? fit : all;
+  const found = pool.find((a) => a.id === p.account) ?? pool.find((a) => a.id === (sp ? info.pick[sp] : undefined));
+  if (found || !autoOf(p.account)) return found ?? pool[0];
+  const now = Date.now();
+  const load = (a: HostAccount) => Math.max(0, ...a.limits.map((l) => (l.resetsAt && l.resetsAt <= now ? 0 : l.used)));
+  return [...pool].sort((a, b) => load(a) - load(b))[0];
 }
 
 export const remoteModels = (a: HostAccount | undefined): RemoteModels | undefined =>
@@ -76,7 +83,7 @@ export function HostStatus(props: { place: Place; account?: string; space?: stri
   const info = () => infoOf(props.place.host);
   const sp = () => props.place.space ?? hostSpace(props.place.host, mine());
   const pool = () => (info()?.accounts ?? []).filter((a) => !sp() || a.space === sp());
-  const auto = () => !props.account && !props.place.account;
+  const auto = () => !props.account && isAutoPick(props.place.account);
   const acc = () => hostAccount(props.place, mine(), props.account);
   const usageText = (a: HostAccount) => {
     const now = Date.now();
@@ -104,6 +111,7 @@ export function HostStatus(props: { place: Place; account?: string; space?: stri
               accounts={pool().map(far)}
               current={far(a())}
               auto={auto()}
+              only={autoOf(props.place.account)}
               title={t("{name}의 계정", { name: hostName(props.place.host) })}
               onPick={(id) => setComputer(mine(), id ? { host: props.place.host, account: id } : { host: props.place.host })}
               onManage={() => setView({ name: "settings", tab: "remote" })}

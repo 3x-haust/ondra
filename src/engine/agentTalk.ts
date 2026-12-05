@@ -1,3 +1,4 @@
+import { autoOf } from "../state/autoPick";
 import type { CaptainMessage, SpaceId } from "../state/types";
 import { AGENT_CHAT, ownSpaces, state } from "../state/store";
 import { holding } from "./agentHub";
@@ -32,7 +33,7 @@ export function agentSay(o: unknown): string {
   const endNote = str(a.endNote, 20_000);
   if (discord && endNote) endNotes.set(discord.channel, endNote);
   const account = str(a.account, 64);
-  if (discord) setFarAccount(discord.channel, account && state.accounts.some((x) => x.id === account && x.space === space) ? account : undefined);
+  if (discord) setFarAccount(discord.channel, account && (autoOf(account) || state.accounts.some((x) => x.id === account && x.space === space)) ? account : undefined);
   const id = (x: unknown) => (typeof x === "string" && /^[\w-]{1,64}$/.test(x) && !state.captain.some((m) => m.id === x) ? x : undefined);
   return throwThought(text, space, { project: AGENT_CHAT, note: str(a.note), discord, ids: { me: id(a.me), reply: id(a.reply) } });
 }

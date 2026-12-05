@@ -1,3 +1,4 @@
+import { AUTO_PICKS, autoOf } from "../state/autoPick";
 import { agentHome, deviceAccounts } from "./agentPlaces";
 import { discordTokenFromSecret, discordTokenHas, discordTokenSet } from "../lib/native";
 import { setState, state } from "../state/store";
@@ -67,7 +68,7 @@ export const SETTINGS: Record<string, Entry> = {
   "agent.ownerId": { where: "에이전트 › 내 디스코드 ID (digits; empty = the bot's owner)", kind: { type: "text", max: 24 }, get: () => agent().ownerId ?? "", set: (v: string) => setAgent({ ownerId: v.replace(/\D/g, "") || undefined }) },
   "agent.space": { where: "에이전트 › 일하는 곳 › 모든 채널 (a workspace id, a connected device's h:<device>:<id>, or none: found by the project named, else asked)", kind: { type: "enum", of: [] }, get: () => agent().space ?? "none", set: (v: string) => setAgent({ space: v === "none" ? undefined : v }) },
   "agent.others": { where: "에이전트 › 다른 사람과 대화", kind: { type: "bool" }, missing: true, get: () => agent().others !== false, set: (v: boolean) => setAgent({ others: v }) },
-  "agent.account": { where: "에이전트 › AI 계정 (an account id of its workspace, or auto = the workspace's choice)", kind: { type: "enum", of: [] }, missing: "auto", get: () => agent().account ?? "auto", set: (v: string) => setAgent({ account: v === "auto" ? undefined : v }) },
+  "agent.account": { where: "에이전트 › AI 계정 (an account id of its workspace, auto = the workspace's choice, or auto:<service> = switch only among that service's accounts, e.g. auto:Claude)", kind: { type: "enum", of: [] }, missing: "auto", get: () => agent().account ?? "auto", set: (v: string) => setAgent({ account: v === "auto" ? undefined : v }) },
   "agent.channels": { where: "에이전트 › 대화할 채널 (channel ids; empty = wherever it's called)", kind: { type: "list", max: 20 }, get: () => agent().channels ?? [], set: (v: string[]) => setAgent({ channels: v }) },
   "agent.voice": { where: "에이전트 › 말투와 성격 (empty = the default voice)", kind: { type: "text", max: 4000 }, get: () => agent().voice ?? "", set: (v: string) => setAgent({ voice: v }) },
 };
@@ -148,14 +149,14 @@ export function checkedPlaces(v: unknown): AgentPlace[] {
     const space = (p.space as string | undefined) || undefined;
     const account = (p.account as string | undefined) || undefined;
     if (space && !state.spaces.some((s) => s.id === space)) throw new Error(`no workspace ${space}`);
-    if (account && !state.accounts.some((a) => a.id === account) && !deviceAccounts(space).some((a) => a.id === account)) throw new Error(`no account ${account}`);
+    if (account && !autoOf(account) && !state.accounts.some((a) => a.id === account) && !deviceAccounts(space).some((a) => a.id === account)) throw new Error(`no account ${account}`);
     const label = typeof p.label === "string" ? p.label.slice(0, 120) : undefined;
     return { channel, ...(label ? { label } : {}), ...(space ? { space } : {}), ...(account ? { account } : {}) } as AgentPlace;
   });
 }
 
 const spaceIds = () => ["none", ...state.spaces.map((s) => s.id)];
-const agentAccountIds = () => ["auto", ...state.accounts.filter((a) => a.space === agentHome(agent())).map((a) => a.id), ...deviceAccounts(agent().space).map((a) => a.id)];
+const agentAccountIds = () => ["auto", ...AUTO_PICKS, ...state.accounts.filter((a) => a.space === agentHome(agent())).map((a) => a.id), ...deviceAccounts(agent().space).map((a) => a.id)];
 const kindOf = (key: string, e: Entry): Kind => (key === "agent.space" ? { type: "enum", of: spaceIds() } : key === "agent.account" ? { type: "enum", of: agentAccountIds() } : e.kind);
 
 export async function readSettings(): Promise<Record<string, unknown>> {

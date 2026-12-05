@@ -6,7 +6,7 @@ import { toast } from "../state/ui";
 import { t } from "../i18n";
 import { eventText, newEvents, parseEvents, searchFilter } from "./routineEvents";
 import { dayTime, describeWhen, LATE_OK, nextRun } from "./routineTime";
-import { accountFull, agentAccount, archiveTask, autoRouted, chooseAccount, createTask, finished, lastReport, resetsAt, spareAccount } from "./tasks";
+import { accountFull, agentAccount, archiveTask, autoRouted, chooseAccount, createTask, finished, lastReport, pickFor, resetsAt, spareAccount } from "./tasks";
 import { relay } from "./jobs";
 import { splitProjectId } from "../state/mirror";
 import { viaHost } from "./hosts";
@@ -158,7 +158,8 @@ export function waitsForLimit(r: Routine): boolean {
   const last = r.lastTask ? taskById(r.lastTask) : undefined;
   const account = runAccount(r, last);
   if (!account || !accountFull(account)) return false;
-  const moves = autoRouted({ space: r.space, accountPinned: r.mode === "continue" ? last?.accountPinned : undefined }) && !!spareAccount(r.space, account);
+  const who = { space: r.space, accountPinned: r.mode === "continue" ? last?.accountPinned : undefined, agent: r.agent };
+  const moves = autoRouted(who) && !!spareAccount(r.space, account, pickFor(who));
   return !moves;
 }
 

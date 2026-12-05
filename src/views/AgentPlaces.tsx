@@ -2,6 +2,7 @@ import { createResource, createSignal, For, Show, type Accessor } from "solid-js
 import { discordChannels, discordGuilds } from "../lib/native";
 import { state } from "../state/store";
 import type { AgentPlace } from "../state/types";
+import { autoServices } from "../state/autoPick";
 import { ownerDmChannel } from "../engine/discord";
 import { APP, ownerDms, viaOf } from "../engine/messengers";
 import { Logo } from "../ui/Logos";
@@ -61,6 +62,7 @@ function Where(props: { src: AgentSource; space: string | undefined; account: st
       <Show when={props.src.pickAccount(props.space)}>
       <select class="select" aria-label={t("AI 계정")} value={props.account ?? "auto"} onChange={(e) => props.set({ space: props.space, account: e.currentTarget.value === "auto" ? undefined : e.currentTarget.value })}>
         <option value="auto">{t("자동")}</option>
+        <For each={autoServices(props.src.accounts(props.home).map((x) => x.services ?? []))}>{(s) => <option value={`auto:${s}`}>{t("{service}만 자동", { service: s })}</option>}</For>
         <For each={props.src.accounts(props.home)}>{(x) => <option value={x.id}>{x.label}</option>}</For>
       </select>
       </Show>
