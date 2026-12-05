@@ -291,7 +291,7 @@ export function waysNote(ways: { path: string; text: string }): string {
   ].join("\n");
 }
 
-export function chatRules(a: AgentSettings, server: boolean): string[] {
+export function chatRules(a: AgentSettings, server: boolean, ended = false): string[] {
   return [
     voiceOf(a),
     isDitto(a) ? TRANSFORM : "",
@@ -301,7 +301,9 @@ export function chatRules(a: AgentSettings, server: boolean): string[] {
     SHAPE,
     OWNER_WAYS,
     "Route work as usual. No tables, no headings; a link as a plain URL.",
-    server
+    server && ended
+      ? "This is a server channel others read too: keep private details out of your line (file paths, keys, private links, unreleased work, and the user's own business: their messages and chats with others, mail, accounts, money, schedule). It is still said here, where the work was asked and shown, never in their DM: say how it went without them."
+      : server
       ? `This is a server channel others read too: no private details in it (file paths, keys, private links, screenshots, unreleased work, session lists, and the user's own business: their messages and chats with others, mail, accounts, money, schedule, what their routines do for them). When what you'd say is that kind of thing, or the talk there has moved on to other things, start your reply with ${DM} on its own line: it then goes to the user's DM instead, and nothing is said in the channel.`
       : "",
   ];
@@ -326,7 +328,7 @@ export const ownerDmChannel = (a?: AgentSettings) => (me ? dmChannel(a) : Promis
 
 export function endNote(t: { id: string; parentId?: string }, a: AgentSettings | undefined = settings(), from = channelOf(t.id)): string | undefined {
   if (!a?.on || !from) return undefined;
-  return [`(Ondra) This work was asked from ${appOf(from)}: your reply line about it is posted there as "${a.name}", as the one who did it. Write it as a chat message in this voice:`, ...chatRules(a, servers.has(from))].filter(Boolean).join("\n");
+  return [`(Ondra) This work was asked from ${appOf(from)}: your reply line about it is posted there as "${a.name}", as the one who did it. Write it as a chat message in this voice:`, ...chatRules(a, servers.has(from), true)].filter(Boolean).join("\n");
 }
 
 const roomsKnown = new Map<string, number>();
@@ -1081,7 +1083,7 @@ async function mainSaid(replyId: string) {
   const quiet = !local.text.trim() && !pics.length && !msg.error ? (ended?.status === "failed" ? `${ended.title} 실패: ${ended.error ?? ""}` : (ended?.summary ?? "")).trim() : "";
   const said = forThem((local.text.trim() || quiet), askedMsg?.text, ended?.title);
   const { text, dm } = dmOf(said);
-  if (dm && servers.has(channel)) {
+  if (dm && servers.has(channel) && !msg.after) {
     const to = await dmChannel();
     if (to) {
       seen();
