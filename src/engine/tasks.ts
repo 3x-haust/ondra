@@ -1,5 +1,6 @@
 import { liveKey } from "./live";
 import { farAccount } from "./agentFarAccount";
+import { autoOf, fitsPick, isAutoPick, servicesOf } from "../state/autoPick";
 import { mcpArgs } from "./services";
 import { formAnswer, readFields, type FormValues } from "./form";
 import { noteSecrets } from "./secretMemory";
@@ -116,20 +117,29 @@ const MAX_SHELLS = 40;
 const TAIL = 3000;
 const zero = (): TokenStats => ({ input: 0, output: 0, cacheRead: 0, cacheWrite: 0 });
 
-export function agentAccount(space: Task["space"], channel?: string): string | undefined {
+export function agentPick(space: Task["space"], channel?: string): string | undefined {
   const a = state.settings.agent;
   const place = channel ? (a?.places?.find((p) => p.channel === channel) ?? a?.places?.find((p) => p.channel === channel.split("~")[0])) : undefined;
   const id = a?.on ? (place?.space ? place.account : (place?.account ?? a?.account)) : farAccount(channel);
-  return id && id !== "auto" && loggedIn(space).some((a) => a.id === id) ? id : undefined;
+  return autoOf(id) || (id && id !== "auto" && loggedIn(space).some((a) => a.id === id)) ? id : undefined;
 }
 
-export function chooseAccount(space: Task["space"], topic: string): string {
+export function agentAccount(space: Task["space"], channel?: string): string | undefined {
+  const id = agentPick(space, channel);
+  return autoOf(id) ? chooseAccount(space, "", id) || undefined : id;
+}
+
+export const pickFor = (t: { space: Task["space"]; agent?: { channel?: string } }) => {
+  const own = t.agent ? agentPick(t.space, t.agent.channel) : undefined;
+  return (autoOf(own) ? own : undefined) ?? state.accountPick?.[t.space] ?? "auto";
+};
+
+export function chooseAccount(space: Task["space"], topic: string, pick = state.accountPick?.[space]): string {
   const pool = loggedIn(space);
   if (!pool.length) return "";
-  const pick = state.accountPick?.[space];
-  if (pick && pick !== "auto" && pool.some((a) => a.id === pick)) return pick;
+  if (pick && !isAutoPick(pick) && pool.some((a) => a.id === pick)) return pick;
   if (pool.length === 1) return pool[0].id;
-  const auto = autoPool(space);
+  const auto = autoPool(space, pick);
   if (auto.length === 1) return auto[0].id;
   const open = auto.filter((a) => !accountFull(a.id));
   const roomy = open.filter((a) => load(a.id) < 85);
@@ -149,8 +159,10 @@ const loggedIn = (space: Task["space"]) => {
   const on = all.filter((a) => a.providers.length && !a.signedOut);
   return on.length ? on : all;
 };
-const autoPool = (space: Task["space"]) => {
-  const pool = loggedIn(space);
+const autoPool = (space: Task["space"], pick?: string) => {
+  const all = loggedIn(space);
+  const only = all.filter((a) => fitsPick(servicesOf(a), pick));
+  const pool = only.length ? only : all;
   const routed = pool.filter((a) => !isDirect(a));
   return routed.length ? routed : pool;
 };
@@ -173,18 +185,18 @@ function limitText(accountId: string, now = Date.now()): string {
 const FULL = 95;
 export const accountFull = (id: string) => limited(id) || load(id) >= FULL;
 
-export const autoRouted = (t: Pick<Task, "space" | "accountPinned">) => !t.accountPinned && (state.accountPick?.[t.space] ?? "auto") === "auto";
+export const autoRouted = (t: Pick<Task, "space" | "accountPinned"> & { agent?: { channel?: string } }) => !t.accountPinned && isAutoPick(pickFor(t));
 
-export function spareAccount(space: Task["space"], from: string): string | undefined {
+export function spareAccount(space: Task["space"], from: string, pick = state.accountPick?.[space]): string | undefined {
   const cur = accountById(from);
-  const free = autoPool(space).filter((a) => a.id !== from && !accountFull(a.id));
+  const free = autoPool(space, pick).filter((a) => a.id !== from && !accountFull(a.id));
   if (!free.length) return undefined;
   const same = free.filter((a) => a.providers.some((p) => cur?.providers.includes(p)));
   return [...(same.length ? same : free)].sort((a, b) => load(a.id) - load(b.id) || (b.lastUsedAt ?? 0) - (a.lastUsedAt ?? 0))[0].id;
 }
-export function movesAt(t: Pick<Task, "space" | "accountId" | "accountPinned">): string | undefined {
+export function movesAt(t: Pick<Task, "space" | "accountId" | "accountPinned" | "agent">): string | undefined {
   if (!autoRouted(t)) return undefined;
-  const spare = spareAccount(t.space, t.accountId);
+  const spare = spareAccount(t.space, t.accountId, pickFor(t));
   if (!spare) return undefined;
   return accountFull(t.accountId) || (load(t.accountId) >= 85 && load(spare) < 85) ? spare : undefined;
 }
@@ -1162,7 +1174,7 @@ export async function startTask(id: string, resume = false, rewind?: { from: str
   const t0 = taskById(id);
   if (!t0) return;
   const agent = agentOf(id);
-  const spare = !resume && autoRouted(t0) && accountFull(t0.accountId) ? spareAccount(t0.space, t0.accountId) : undefined;
+  const spare = !resume && autoRouted(t0) && accountFull(t0.accountId) ? spareAccount(t0.space, t0.accountId, pickFor(t0)) : undefined;
   const account = spaceAccount(t0.space, t0.topic, spare ?? t0.accountId);
   if (!account) return fail(id, tr(NO_ACCOUNT));
   if (account.id !== t0.accountId)
@@ -1406,7 +1418,7 @@ function handlers(id: string, run: Run) {
             void request(agentOf(id), { type: "steer", message: handoffSteer(level, prompt, win) }).catch(() => {});
           }
           if (job) void refreshLimits(job.accountId);
-          if (run.streaming && !run.limitAsked && !run.done && !run.handoff && !run.asked && job && autoRouted(job) && accountFull(job.accountId) && spareAccount(job.space, job.accountId)) {
+          if (run.streaming && !run.limitAsked && !run.done && !run.handoff && !run.asked && job && autoRouted(job) && accountFull(job.accountId) && spareAccount(job.space, job.accountId, pickFor(job))) {
             run.limitAsked = true;
             void request(agentOf(id), { type: "steer", message: LIMIT_STEER }).catch(() => {});
           }
@@ -1662,7 +1674,7 @@ async function settle(id: string, run: Run) {
   }
   if (run.error && hitLimit(run.error, t.accountId)) {
     markLimited(t.accountId);
-    const next = !run.done && !run.handoff && !run.asked && autoRouted(t) ? spareAccount(t.space, t.accountId) : undefined;
+    const next = !run.done && !run.handoff && !run.asked && autoRouted(t) ? spareAccount(t.space, t.accountId, pickFor(t)) : undefined;
     if (next) {
       logWarn("task", `${id} ${t.accountId} hit its limit (${run.error.slice(0, 120)}): a fresh session on ${next}`);
       run.error = undefined;

@@ -1,3 +1,4 @@
+import { isAutoPick } from "../state/autoPick";
 import { createSignal } from "solid-js";
 import { unwrap } from "solid-js/store";
 import { farPiece, farPut, farStat, fsFiles, pathsExist, spaceGitIdentity, spaceMoveClear, spaceMovesIn, spaceTools } from "../lib/native";
@@ -158,7 +159,7 @@ export function placeBundle(b: SpaceBundle, h: Here) {
     memoryNow: Object.fromEntries(Object.entries(b.memoryNow ?? {}).map(([k, v]) => [home(k)!, v])),
     prWatch: Object.fromEntries(Object.entries(b.prWatch ?? {}).filter(([k, w]) => taskIds.has(w.task) && !h.state.prWatch?.[k])),
     notes: Object.fromEntries(Object.entries(b.notes ?? {}).filter(([id]) => projects.some((p) => p.id === id))),
-    accountPick: b.accountPick && (b.accountPick === "auto" || accounts.some((a) => a.id === b.accountPick)) ? b.accountPick : undefined,
+    accountPick: b.accountPick && (isAutoPick(b.accountPick) || accounts.some((a) => a.id === b.accountPick)) ? b.accountPick : undefined,
     sent: b.sent,
     chatCleared: Object.fromEntries(Object.entries(b.chatCleared ?? {}).map(([k, v]) => [chat(k), v])),
     computer,

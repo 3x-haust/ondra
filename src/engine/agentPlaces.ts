@@ -7,11 +7,11 @@ export type WorkPlace =
   | { kind: "here"; space: SpaceId; account?: string }
   | { kind: "device"; host: string; space: SpaceId; label: string; account?: string };
 
-export function deviceAccounts(space: string | undefined): { id: string; label: string }[] {
+export function deviceAccounts(space: string | undefined): { id: string; label: string; services?: string[] }[] {
   const s = space ? state.spaces.find((x) => x.id === space) : undefined;
   const raw = splitSpaceId(space)?.id;
   if (!s?.host || !raw) return [];
-  return (mirror.hosts[s.host]?.info?.accounts ?? []).filter((a) => a.space === raw).map((a) => ({ id: a.id, label: a.name || a.email || a.id }));
+  return (mirror.hosts[s.host]?.info?.accounts ?? []).filter((a) => a.space === raw).map((a) => ({ id: a.id, label: a.name || a.email || a.id, services: a.services }));
 }
 
 export function placeOfSpace(space: string | undefined, account?: string): WorkPlace {

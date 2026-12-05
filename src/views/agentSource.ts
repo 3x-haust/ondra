@@ -16,7 +16,7 @@ export interface AgentSource {
   rooms: Accessor<Room[]>;
   choices: () => PlaceChoice[];
   home: (channel?: string) => string;
-  accounts: (space: string) => { id: string; label: string }[];
+  accounts: (space: string) => { id: string; label: string; services?: string[] }[];
   pickAccount: (space?: string) => boolean;
   set: (patch: Partial<AgentSettings>) => void;
   saveToken: (token: string) => Promise<void>;

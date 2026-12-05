@@ -30,7 +30,8 @@ import { digestJob } from "./digest";
 import { CAPTAIN_SYSTEM, forHost, instructions, notTheUser, projectRules, spaceRules } from "./prompts";
 import { engine, expand, explain, isAlive, isModelError, isRefusal, listen, markAlive, markDead, request, stderrOf } from "./rpc";
 import { canUseTools, isDirect } from "./connections";
-import { accountEnv, agentAccount, accountFull, collectStats, hitLimit, markLimited, NO_ACCOUNT, spaceAccount, spareAccount, createTask, finished, forkAt, handOn, onJobEnded, rawStats, stopTask, turnUsage, WORKER_TOOLS } from "./tasks";
+import { accountEnv, agentAccount, agentPick, accountFull, chooseAccount, collectStats, hitLimit, markLimited, NO_ACCOUNT, spaceAccount, spareAccount, createTask, finished, forkAt, handOn, onJobEnded, rawStats, stopTask, turnUsage, WORKER_TOOLS } from "./tasks";
+import { autoOf, fitsPick, isAutoPick, servicesOf } from "../state/autoPick";
 import { refreshLimits } from "../state/limits";
 import { onFarEnded } from "./hosts";
 import { mirror, splitSpaceId } from "../state/mirror";
@@ -447,7 +448,7 @@ async function routeWithRetry(space: string, text: string, cwd?: string, event?:
       const acc = accountOf.get(space);
       if (acc && hitLimit(msg, acc)) {
         markLimited(acc);
-        if (attempt < 3 && autoMain(space) && spareAccount(sp(space), acc)) {
+        if (attempt < 3 && autoMain(space) && spareAccount(sp(space), acc, mainPick(space))) {
           await moveMain(space);
           continue;
         }
@@ -509,12 +510,14 @@ export function mainModel(accountId: string | undefined): string | undefined {
 export async function mainToolArgs(accountId: string | undefined): Promise<string[]> {
   return canUseTools(accountId, mainModel(accountId)) ? mainTools() : ["--no-tools"];
 }
+const mainPick = (space: string) => (isAgentChat(space) ? agentPick(sp(space), agentChannel(space)) : undefined) ?? state.accountPick?.[sp(space)] ?? "auto";
 const wantedAccount = (space: string): string | undefined => {
-  const own = isAgentChat(space) ? agentAccount(sp(space), agentChannel(space)) : undefined;
-  if (own) return own;
-  const pick = state.accountPick?.[sp(space)];
-  if (pick && pick !== "auto" && accountById(pick)?.space === sp(space)) return pick;
-  return accountOf.get(space);
+  const pick = mainPick(space);
+  if (!isAutoPick(pick) && accountById(pick)?.space === sp(space)) return pick;
+  const cur = accountOf.get(space);
+  const a = cur ? accountById(cur) : undefined;
+  if (!autoOf(pick) || (a && fitsPick(servicesOf(a), pick))) return cur;
+  return chooseAccount(sp(space), projectOf(space)?.name ?? "", pick) || cur;
 };
 const startSig = async (dir: string, skills: string, space: string) => {
   const id = wantedAccount(space);
@@ -657,7 +660,7 @@ export function mainStep(tool: string, args: any, done: boolean): string | undef
   return undefined;
 }
 
-const autoMain = (space: string) => !(isAgentChat(space) && agentAccount(sp(space))) && (state.accountPick?.[sp(space)] ?? "auto") === "auto";
+const autoMain = (space: string) => isAutoPick(mainPick(space));
 const freshNext = new Set<string>();
 async function moveMain(space: string) {
   clearExtensionUi(`main:${space}`);
@@ -678,7 +681,7 @@ async function moveMain(space: string) {
 async function ensureCaptain(space: string) {
   const agent = agentOf(space);
   const cur = accountOf.get(space);
-  if (cur && isAlive(agent) && attached.has(space) && autoMain(space) && accountFull(cur) && spareAccount(sp(space), cur)) await moveMain(space);
+  if (cur && isAlive(agent) && attached.has(space) && autoMain(space) && accountFull(cur) && spareAccount(sp(space), cur, mainPick(space))) await moveMain(space);
   const skills = await skillScope(sp(space));
   if (isAlive(agent) && attached.has(space) && !(await restartStale(space, skills.signature))) return;
   if (!engine.checked || !engine.ready) throw new Error("엔진을 찾을 수 없습니다. 앱을 다시 설치하세요.");

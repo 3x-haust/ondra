@@ -4,6 +4,7 @@ import { mirror } from "../state/mirror";
 import type { AgentSettings } from "../state/types";
 import { inLang, t, type Lang } from "../i18n";
 import { accountName } from "../ui/AccountPicker";
+import { servicesOf } from "../state/autoPick";
 import { agentStatus, type AgentStatus } from "./discord";
 import { knownHub } from "./agentHub";
 import { agentHome, deviceAccounts, placeChoices } from "./agentPlaces";
@@ -18,7 +19,7 @@ export interface FarAgentPage {
   hub?: AgentHub;
   choices: PlaceChoice[];
   homes: Record<string, string>;
-  accounts: Record<string, { id: string; label: string }[]>;
+  accounts: Record<string, { id: string; label: string; services?: string[] }[]>;
   farSpaces: string[];
   messengers?: MessengersPage;
 }
@@ -33,8 +34,8 @@ export async function agentPage(l: Lang): Promise<FarAgentPage> {
     const s = agentStatus();
     const homes: Record<string, string> = { "": agentHome(cur) };
     for (const p of cur.places ?? []) homes[p.channel] = agentHome(cur, p.channel);
-    const accounts: Record<string, { id: string; label: string }[]> = {};
-    for (const x of state.accounts) (accounts[x.space] ??= []).push({ id: x.id, label: accountName(x, true) });
+    const accounts: Record<string, { id: string; label: string; services?: string[] }[]> = {};
+    for (const x of state.accounts) (accounts[x.space] ??= []).push({ id: x.id, label: accountName(x, true), services: servicesOf(x) });
     for (const sp of state.spaces.filter((x) => x.host)) accounts[sp.id] = deviceAccounts(sp.id);
     return {
       a: a as AgentSettings,

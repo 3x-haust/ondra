@@ -247,7 +247,7 @@ export default {
   "Finder에서 보기": "Show in Finder",
 
   "자동": "Auto",
-  "자동 선택": "Picked automatically",
+  "{service}만 자동": "Auto ({service} only)",
   "계정 관리": "Manage accounts",
   "기본 로그인": "Default sign-in",
   "크레딧": "Credits",
