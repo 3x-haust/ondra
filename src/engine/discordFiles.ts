@@ -58,6 +58,29 @@ export async function localLinks(text: string, kind: (p: string) => Promise<Kind
   return out;
 }
 
+export type Grab = (path: string) => Promise<string | undefined>;
+export const grabFrom = (host: string): Grab => async (p) => (await import("./far")).fetchFile(host, p.trim().replace(/^<|>$/g, "").replace(/^file:\/\/(localhost)?/i, ""), SEND_MAX).catch(() => undefined);
+
+export async function farLinks(text: string, grab: Grab): Promise<Local> {
+  const got = new Map<string, string>();
+  const out = await localLinks(text, async (p) => {
+    const f = await grab(p);
+    if (!f) return "none";
+    got.set(p, f);
+    return "file";
+  });
+  return { text: out.text, files: out.files.flatMap((p) => got.get(p) ?? []), open: [] };
+}
+
+export async function grabAll(paths: string[], grab: Grab): Promise<string[]> {
+  const out: string[] = [];
+  for (const p of paths) {
+    const f = await grab(p);
+    if (f) out.push(f);
+  }
+  return out;
+}
+
 const places = new Map<string, string>();
 
 export function openRow(open: Local["open"]): unknown[] {

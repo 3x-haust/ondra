@@ -1,4 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+const fetched = vi.hoisted(() => ({ asked: [] as [string, string][] }));
+vi.mock("./far", async (orig) => ({ ...(await orig<typeof import("./far")>()), fetchFile: async (host: string, p: string) => (fetched.asked.push([host, p]), p.endsWith(".pdf") || p.endsWith(".png") ? `/cache/${host}${p}` : undefined) }));
 import { reconcile } from "solid-js/store";
 import * as native from "../lib/native";
 import { freshState, setState, state } from "../state/store";
@@ -63,6 +65,19 @@ describe("the agent's work, in the open", () => {
     }
     await workTick(7000);
     expect(files).toEqual([["c1", "/tmp/after.png"]]);
+  });
+
+  it("a job on another Mac: the pictures and files it links are fetched from there and go up", async () => {
+    setState("tasks", [job({ host: "mb", agent: { channel: "c1" } })]);
+    await workTick(1000);
+    add("t1", entry({ kind: "text", text: "보고서 다 됐어 [보고서](/Users/lyu/w/report.pdf) ![](/Users/lyu/w/shot.png) [없는 것](/Users/lyu/w/gone.txt)" }));
+    add("t1", entry({ kind: "tool", tool: { name: "ls", kind: "search", target: "x" } }));
+    await workTick(4000);
+    expect(files.map(([c, f]) => [c, f.split("/").pop()])).toEqual([["c1", "shot.png"], ["c1", "report.pdf"]]);
+    expect(files.every(([, f]) => f.startsWith("/cache/mb/"))).toBe(true);
+    expect(sent[0][1]).toContain("보고서");
+    expect(sent[0][1]).not.toContain("report.pdf");
+    expect(fetched.asked.map((x) => x[0])).toEqual(["mb", "mb", "mb"]);
   });
 
   it("isn't typing while its turn is over and it only waits on its background commands", async () => {

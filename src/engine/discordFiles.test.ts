@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { localLinks, localPath, openClick, openRow } from "./discordFiles";
+import { farLinks, localLinks, localPath, openClick, openRow } from "./discordFiles";
 
 const kinds: Record<string, "file" | "big" | "folder" | "none"> = {
   "/var/folders/8r/T/ondra-scratch/build/Products/Debug/": "folder",
@@ -42,5 +42,14 @@ describe("this Mac's files and folders in what goes to Discord", () => {
     expect(openClick(row.components[0].custom_id)).toEqual({ path: "/a/Debug" });
     expect(openClick("ondra:open:gone")).toEqual({ path: undefined });
     expect(openClick("ondra:pick:x")).toBeUndefined();
+  });
+});
+
+describe("another Mac's files in what goes to Discord", () => {
+  it("a file it can fetch from there goes up as an attachment; one it can't keeps its name and path", async () => {
+    const out = await farLinks("PDF 여기 [리서치 PDF](/Users/lyu/r/report.pdf), 폴더는 [작업](/Users/lyu/r/)", async (p) => (p.endsWith(".pdf") ? "/cache/report.pdf" : undefined));
+    expect(out.files).toEqual(["/cache/report.pdf"]);
+    expect(out.open).toEqual([]);
+    expect(out.text).toBe("PDF 여기 리서치 PDF, 폴더는 작업 (`~/r/`)");
   });
 });

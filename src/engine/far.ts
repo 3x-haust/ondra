@@ -102,6 +102,15 @@ async function look(host: string, path: string, key: string) {
   }
 }
 
+export async function fetchFile(host: string, path: string, max = MAX_MEDIA): Promise<string | undefined> {
+  const st = await askHost<FarStat | null>(host, "far.stat", [there(path)]).catch(() => null);
+  if (!st || st.dir || st.size > max) return undefined;
+  const name = cacheName(host, path, st.modified);
+  let file = await farCached(name);
+  if (file && (await farStat(file))?.size !== st.size) file = null;
+  return file ?? (await fetchTo(host, path, name, st.size));
+}
+
 export function localCopy(path: string, host: Where): string {
   if (!host || !path) return path;
   const key = `${host}|${path}`;

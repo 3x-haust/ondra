@@ -36,7 +36,7 @@ import { DEFAULT_VOICE } from "./agentVoice";
 import { formNote, formNow, isDitto, back as popBack, keepTime, sayAsForm } from "./agentForm";
 import { forThem, nonLatin } from "./tongue";
 import { allowed, placeOf, roomName, seeChannels, seePeople, seeServers, tagged } from "./discordPeople";
-import { localLinks, openClick, openRow } from "./discordFiles";
+import { farLinks, grabAll, grabFrom, localLinks, openClick, openRow } from "./discordFiles";
 import { agentHome, placeFor, placeNote } from "./agentPlaces";
 import { agentTasks, decisionById, jobAgent, jobDecisions, setJobAgent } from "./agentJobs";
 import { hostName, onFarMainSaid } from "./hosts";
@@ -301,6 +301,7 @@ export function chatRules(a: AgentSettings, server: boolean, ended = false): str
     SHAPE,
     OWNER_WAYS,
     "Route work as usual. No tables, no headings; a link as a plain URL.",
+    FILES_UP,
     server && ended
       ? "This is a server channel others read too: keep private details out of your line (file paths, keys, private links, unreleased work, and the user's own business: their messages and chats with others, mail, accounts, money, schedule). It is still said here, where the work was asked and shown, never in their DM: say how it went without them."
       : server
@@ -308,6 +309,8 @@ export function chatRules(a: AgentSettings, server: boolean, ended = false): str
       : "",
   ];
 }
+
+export const FILES_UP = "To hand over a file (a PDF, a report, a picture), link it in your line as [its name](its absolute path), a picture as ![](its path): it goes up as an attachment (up to 9 MB) from whichever Mac it is on, the path not shown. No tool is needed for it; don't say you can't send it.";
 
 export const DM = "(dm)";
 export const dmOf = (text: string): { text: string; dm: boolean } => {
@@ -1075,8 +1078,11 @@ async function mainSaid(replyId: string) {
     if (d) asks[d.id] = await askedLine(d, settings(), undefined, sayOf({ ...msg, routes: msg.routes?.filter((x) => x.kind !== "ask") }), false, channel);
   }
   const pics: string[] = [];
-  const words = sayOf(msg, asks).replace(/!\[[^\]]*\]\(([^)]+)\)/g, (_, p: string) => (far ? "" : (pics.push(expand(p)), "")));
-  const local = far ? { text: words, files: [] as string[], open: [] } : await localLinks(words);
+  const farPics: string[] = [];
+  const words = sayOf(msg, asks).replace(/!\[[^\]]*\]\(([^)]+)\)/g, (_, p: string) => (far ? farPics.push(p) : pics.push(expand(p)), ""));
+  const grab = far ? grabFrom(far.host) : undefined;
+  const local = grab ? await farLinks(words, grab) : await localLinks(words);
+  if (grab) pics.push(...(await grabAll(farPics.slice(0, 6), grab)));
   pics.push(...local.files);
   const opens = openRow(local.open);
   const ended = msg.after ? taskById(msg.after) : undefined;

@@ -1,5 +1,5 @@
 import { discordApi, discordSend, discordSendFile, discordTyping } from "../lib/native";
-import { localLinks, openRow } from "./discordFiles";
+import { farLinks, grabAll, grabFrom, localLinks, openRow } from "./discordFiles";
 import { redact } from "../lib/log";
 import { expand } from "./rpc";
 import { taskById } from "../state/store";
@@ -62,7 +62,9 @@ async function relay(t: Task, w: Watch, now: number) {
     const line = lineOf(t, e, w);
     if (line) lines.push(line);
   }
-  const shots = jobAgent(t)?.shots !== false && !t.host ? (w.pictures ?? []) : [];
+  const grab = t.host ? grabFrom(t.host) : undefined;
+  const pics = jobAgent(t)?.shots !== false ? (w.pictures ?? []).slice(0, 4) : [];
+  const shots = grab ? await grabAll(pics, grab) : pics;
   w.pictures = [];
   const shared = [...watching.keys()].some((id) => id !== t.id && (() => { const o = taskById(id); return !!o && roomOf(o) === room && !ended(o); })());
   const key = planKey(t.plan);
@@ -72,10 +74,10 @@ async function relay(t: Task, w: Watch, now: number) {
   }
   const body = lines.join("\n").slice(0, MAX_LINE * 2);
   const text = body && shared ? `-# ${t.title}\n${body}` : body;
-  const local = text && !t.host ? await localLinks(text) : { text, files: [] as string[], open: [] };
+  const local = !text ? { text, files: [] as string[], open: [] } : grab ? await farLinks(text, grab) : await localLinks(text);
   if (local.text) await discordSend(room, local.text).catch(() => {});
   if (local.open.length) await discordApi("POST", `/channels/${room}/messages`, { content: "-# 📂", components: openRow(local.open) }).catch(() => {});
-  for (const p of [...shots.slice(0, 4), ...local.files]) await discordSendFile(room, p).catch(() => {});
+  for (const p of [...shots, ...local.files]) await discordSendFile(room, p).catch(() => {});
   if (text || shots.length) w.saidAt = now;
   if (ended(t)) return;
   const quiet = now - Math.max(w.saidAt ?? now, w.askedAt ?? 0);
