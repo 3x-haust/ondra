@@ -293,7 +293,7 @@ describe("the whole way round", () => {
     expect(native.discordSend).not.toHaveBeenCalledWith("c1", expect.anything());
   });
 
-  it("the user's own business, or talk that moved on, in a server channel goes to their DM instead", async () => {
+  it("a job's end line is said where the work was asked, never moved to their DM", async () => {
     await ready();
     vi.spyOn(native, "discordApi").mockImplementation(async (_m: string, path: string) => (path === "/users/@me/channels" ? { id: "dm1" } : { id: "x" }));
     emit({ kind: "message", message: msg({ id: "o1", content: "점심 뭐 먹지" }) });
@@ -301,11 +301,11 @@ describe("the whole way round", () => {
     setState("tasks", [{ id: "tk", title: "카톡 답장 끄기", entries: [], agent: { channel: "c1" } } as never]);
     setState("captain", (l) => [...l, { id: "endk", at: 5, space: "home", project: "@agent", from: "captain", after: "tk", reply: "(dm)\n카톡 대신 답 껐어" }]);
     said.hook?.("endk");
-    await vi.waitFor(() => expect(native.discordSend).toHaveBeenCalledWith("dm1", "카톡 대신 답 껐어", undefined));
-    expect(native.discordApi).toHaveBeenCalledWith("POST", "/users/@me/channels", { recipient_id: OWNER });
-    expect(native.discordSend).not.toHaveBeenCalledWith("c1", expect.anything(), undefined);
+    await vi.waitFor(() => expect(native.discordSend).toHaveBeenCalledWith("c1", "카톡 대신 답 껐어", undefined));
+    expect(native.discordSend).not.toHaveBeenCalledWith("dm1", expect.anything(), undefined);
     const { endNote } = await import("./discord");
-    expect(endNote({ id: "tk" })).toContain("(dm)");
+    expect(endNote({ id: "tk" })).not.toContain("(dm)");
+    expect(endNote({ id: "tk" })).toContain("never in their DM");
   });
 
   it("a job's security approval goes to the owner's DM word for word, with its buttons; gone from the app, they close", async () => {
