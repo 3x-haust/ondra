@@ -24,7 +24,7 @@ export function setJobAgent(id: string, patch: Partial<JobAgent>) {
   if (!t) return;
   if (!t.host) return void setState("tasks", (x) => x.id === id, "agent", (a) => ({ ...(a ?? {}), ...patch }));
   pending.set(id, { ...pending.get(id), ...patch });
-  void askHost(t.host, "agentJob", [id, patch]).catch(() => {});
+  void askHost(t.host, "agentJob", [id, Object.fromEntries(Object.entries(patch).map(([k, v]) => [k, v ?? null]))]).catch(() => {});
 }
 
 export const agentTasks = (): Task[] => allTasks().filter((t) => !!t.agent);

@@ -184,6 +184,17 @@ describe("its work runs on the device that has the workspace", () => {
     await wait(() => expect(a.m.mirror.mirroredTasks().find((t) => t.id === id)?.agent?.head).toBe("555555"));
   });
 
+  it("the channel it chose to work in stays when the hub opens its thread there", async () => {
+    const id = a.m.tasks.createTask({ space: `h:${B}:home`, title: "리서치", topic: "pomo", ask: "리서치 해 줘", project: `r:${B}:pomo`, agent: { channel: "222222", room: "777777" } });
+    await wait(() => expect(a.m.jobs.agentTasks().some((t) => t.id === id && t.host === B)).toBe(true));
+    a.m.jobs.setJobAgent(id, { thread: "888888", threadIn: "777777", threadClosed: false, head: "888888", folded: false });
+    await wait(() => expect(b.m.store.taskById(id)?.agent).toMatchObject({ thread: "888888", threadIn: "777777" }));
+    expect(b.m.store.taskById(id)?.agent?.room).toBe("777777");
+    a.m.jobs.setJobAgent(id, { head: undefined });
+    await wait(() => expect(b.m.store.taskById(id)?.agent?.head).toBeUndefined());
+    expect(b.m.store.taskById(id)?.agent).toMatchObject({ room: "777777", thread: "888888" });
+  });
+
   it("its question shows on the hub, answered there it is answered on that device", async () => {
     const id = b.m.store.state.tasks.find((t) => t.agent)!.id;
     b.m.store.setState("decisions", (l) => [...l, { id: "dq", taskId: id, at: 1, question: "어느 쪽?", options: [{ id: "x", label: "왼쪽" }, { id: "y", label: "오른쪽" }], context: [], kind: "ask" }]);
