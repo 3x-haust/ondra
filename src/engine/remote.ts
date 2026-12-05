@@ -486,8 +486,10 @@ function agentJob(c: Conn, id: unknown, patch: unknown) {
   const p = patch as Record<string, unknown>;
   const ok: Record<string, unknown> = {};
   for (const k of AGENT_JOB_KEYS) {
+    if (!(k in p)) continue;
     const v = p[k];
-    if (v === undefined || typeof v === "boolean" || (typeof v === "string" && v.length <= 32)) ok[k] = v;
+    if (v === null || v === undefined) ok[k] = undefined;
+    else if (typeof v === "boolean" || (typeof v === "string" && v.length <= 32)) ok[k] = v;
   }
   updateTask(tk.id, (x) => (x.agent = { ...x.agent, ...ok }));
 }
