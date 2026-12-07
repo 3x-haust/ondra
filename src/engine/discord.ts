@@ -275,11 +275,24 @@ export function ownerNote(m: DiscordMessage, a: AgentSettings, ways?: { path: st
     "Routines and alarms you make here are yours and on at once (no card to save them): they run on their own, and what a run finds is said back in this channel (a quiet one only when there is something). Make one when they ask for something on a schedule or on an event.",
     WORK_IN_OPEN,
     placeNote(a, m.channel, hostName),
+    channelNote(m.channel),
     "When they say something is there (a message, a person, a file), look properly before saying it isn't: search, read further back, other channels. Say it isn't there only after that, naming where you looked.",
     "The server itself is yours to act on with the discord tool (its servers and channels, making or removing one, posting in one, reading a channel's recent messages, deleting messages): a request about channels or where to work is done with it and your usual work, as you see fit.",
     ways ? waysNote(ways) : "",
     known ? `What you remember from your chats (your agent memory, not the work memory):\n${known}` : "",
     offerNote(a, m.channel),
+  ].filter(Boolean).join("\n");
+}
+
+export function channelNote(channel: string): string {
+  const here = (t: Task) => {
+    const g = jobAgent(t);
+    return !t.parentId && !!g && [g.channel, g.room, g.threadIn, g.thread].includes(channel);
+  };
+  const jobs = agentTasks().filter(here).sort((x, y) => y.createdAt - x.createdAt).slice(0, 6);
+  return [
+    `Each channel is its own talk. Words like "that video", "again" or "the one before" point at what was said and done in this channel (its recent talk, the jobs asked or shown here), never at another channel's talk or jobs, even when your chat holds them; another channel's work only when they name it. When this channel doesn't settle what they mean, ask.`,
+    jobs.length ? `Jobs asked or shown in this channel (newest first):\n${jobs.map((t) => `- ${t.id} "${t.title}" (${t.status})`).join("\n")}` : "",
   ].filter(Boolean).join("\n");
 }
 

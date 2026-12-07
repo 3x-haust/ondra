@@ -60,8 +60,13 @@ export const placeName = (space: string | undefined, hostName: (id: string) => s
 
 export function placeNote(a: AgentSettings, channel: string | undefined, hostName: (id: string) => string): string {
   const p = placeFor(a, channel);
-  if (p.kind === "here" || talkHost(a, channel)) return "";
-  if (p.kind === "device") return `Work asked here runs on the device "${hostName(p.host)}", in its workspace "${p.label}" (space id ${p.space}): new work from here goes there on its own; give another "space" on the new route only when they name another place.`;
+  if (talkHost(a, channel)) return "";
+  if (p.kind === "here") {
+    const label = state.spaces.find((s) => s.id === p.space)?.label ?? p.space;
+    const many = placeChoices("this device", hostName).flatMap((d) => d.spaces).length > 1;
+    return many ? `Work asked here belongs in this device's workspace "${label}" (space id ${p.space}): new work from here stays there, even when a job like it ran in another workspace; give another "space" on the new route only when they name another place or a project that lives only there.` : "";
+  }
+  if (p.kind === "device") return `Work asked here runs on the device "${hostName(p.host)}", in its workspace "${p.label}" (space id ${p.space}): new work from here goes there on its own, even when a job like it ran in another workspace; give another "space" on the new route only when they name another place.`;
   const places = placeChoices("this device", hostName).flatMap((d) =>
     d.spaces.map((s) => {
       const projects = projectsShown(s.id).map((x) => x.name);

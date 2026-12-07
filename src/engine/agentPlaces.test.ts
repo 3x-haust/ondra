@@ -50,9 +50,9 @@ describe("where the agent's work goes", () => {
     ]);
   });
 
-  it("tells main: nothing for this device's place, the device for another's, every place with its projects for none", () => {
+  it("tells main: this device's workspace for its place, the device for another's, every place with its projects for none", () => {
     const a = agent({ places: [{ channel: "c-side", space: "side" }, { channel: "c-work", space: `h:${MB}:work` }] });
-    expect(placeNote(a, "c-side", name)).toBe("");
+    expect(placeNote(a, "c-side", name)).toContain(`this device's workspace "사이드" (space id side): new work from here stays there`);
     expect(placeNote(a, "c-work", name)).toContain(`"MacBook", in its workspace "회사" (space id h:${MB}:work)`);
     const none = placeNote(a, "c-else", name);
     expect(none).toContain("- this device › 개인 (space id home): orbit");
