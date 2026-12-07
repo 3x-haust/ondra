@@ -10,6 +10,7 @@
     "build": "vite build",
     "typecheck": "tsc --noEmit",
     "test": "vitest run --environment node",
+    "prune": "node scripts/prune-target.mjs",
     "tauri": "tauri",
     "bundle": "node scripts/bundle.mjs",
     "dmg": "python3 scripts/dmg/build.py",

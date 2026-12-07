@@ -59,6 +59,9 @@ dirs = "6"
 tauri-plugin-single-instance = "2"
 notify-rust = { version = "~4.18", default-features = false, features = ["z"] }
 
+[profile.dev]
+debug = "line-tables-only"
+
 [profile.release]
 codegen-units = 16
 lto = "thin"

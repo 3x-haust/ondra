@@ -4,6 +4,7 @@ import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync,
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { assetName, cacheDir, REPO, releaseUrl, sha256File } from "./components.mjs";
+import { pruneBuilds } from "./prune-target.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const args = process.argv.slice(2);
@@ -51,6 +52,7 @@ writeFileSync(previousFile, `${JSON.stringify(previous)}\n`);
 say(previous ? `newest release has ${previous.components.map((c) => `${c.name} ${c.version}`).join(", ")}` : "newest release has no components yet: this update carries the full app once");
 
 if (!skipBuild) run("pnpm", ["tauri", "build", "--bundles", "app"], { env: { ...process.env, ONDRA_PREVIOUS_COMPONENTS: previousFile } });
+if (!skipBuild) say(`old builds removed: ${(pruneBuilds(root) / 1e9).toFixed(1)} GB freed`);
 const manifestFile = join(app, "Contents/Resources/components.json");
 if (!existsSync(manifestFile)) die(`${manifestFile} is missing`);
 const manifest = JSON.parse(readFileSync(manifestFile, "utf8"));
