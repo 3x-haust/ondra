@@ -73,6 +73,19 @@ describe("how it sounds", () => {
     expect(ownerNote(msg(), { ...agent, voice: "존댓말로 짧게" })).toContain("존댓말로 짧게");
   });
 
+  it("reads each channel as its own talk: the jobs it knows there are this channel's, not another's", () => {
+    setState("tasks", [
+      { id: "tw", title: "온보딩 영상 다시 찍기", status: "done", createdAt: 1, entries: [], agent: { channel: "work-room" } },
+      { id: "to", title: "omd 홍보 영상", status: "done", createdAt: 2, entries: [], agent: { channel: "general", room: "omd", thread: "th1", threadIn: "omd" } },
+      { id: "tg", title: "omd 예시 바꾸기", status: "running", createdAt: 3, entries: [], agent: { channel: "general" } },
+    ] as never);
+    const note = ownerNote(msg({ channel: "general" }), agent);
+    expect(note).toContain("Each channel is its own talk");
+    expect(note).toContain('- tg "omd 예시 바꾸기" (running)\n- to "omd 홍보 영상" (done)');
+    expect(note).not.toContain("온보딩");
+    expect(ownerNote(msg({ channel: "th1" }), agent)).toContain('- to "omd 홍보 영상"');
+  });
+
   it("sees what was said after their words, its own lines too, and lets an answered one pass", () => {
     const later = [msg({ id: "m2", author: { id: BOT, name: "메타몽", bot: true }, content: "역도" })];
     const p = talkPrompt(agent, "지수민", [], "아니 끝말잇기 계속 ㄱㄱ", BOT, "", undefined, "", Date.now(), later);
