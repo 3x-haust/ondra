@@ -525,6 +525,8 @@ export default {
   "훅 만들기": "Make a hook",
   "프로젝트 {n}개": "{n} project|{n} projects",
   "스킬 고치기 제안": "Suggest skill fixes",
+  "다른 도구의 메모 가져오기": "Bring in other tools' notes",
+  "Claude Code·Cursor 같은 도구가 남긴 메모를 메모리 정리 때 가져와요. 꺼도 메모리 화면에서 직접 가져올 수 있어요": "Turns notes left by tools like Claude Code or Cursor into memories when memory is tidied. When off, you can still bring them in from the Memory page",
   "스킬을 쓴 작업이 잘 안 풀리면 스킬을 어떻게 고칠지 제안해요": "When a job that used a skill goes badly, suggests how to change the skill",
   "다듬기 제안": "Suggested changes",
   "바뀌는 내용": "Changes",

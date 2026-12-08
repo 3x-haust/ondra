@@ -322,8 +322,10 @@ export async function tidyMemory(force = false, only?: SpaceId) {
   const touched: string[] = [];
   let failed = 0;
   try {
-    const notes = only ? (await findNotes()).filter((n) => n.space === only) : undefined;
-    if (!notes || notes.length) await absorbNotes(notes).catch(() => 0);
+    if (state.settings.absorbNotes !== false) {
+      const notes = only ? (await findNotes()).filter((n) => n.space === only) : undefined;
+      if (!notes || notes.length) await absorbNotes(notes).catch(() => 0);
+    }
     const mine = (m: Memory) => !only || placeOf(m) === only;
     for (const m of state.memory.filter((x) => isLive(x) && mine(x) && forgotten(x))) {
       retireMemory(m.id, undefined, "오래 안 써서 흐려졌어요");
