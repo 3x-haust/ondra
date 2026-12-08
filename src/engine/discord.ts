@@ -41,7 +41,7 @@ import { agentHome, placeFor, placeNote } from "./agentPlaces";
 import { agentTasks, decisionById, jobAgent, jobDecisions, setJobAgent } from "./agentJobs";
 import { hostName, onFarMainSaid } from "./hosts";
 import { farMessage, farOf, messagesIn, onFarSayFailed } from "../state/shared";
-import { anyMessengerOn, anyReady, appOf, buttonsIn, onMessengerStatus, SELF, startMessengers, stopMessengers } from "./messengers";
+import { anyMessengerOn, anyReady, appOf, buttonsIn, onMessengerStatus, SELF, startMessengers, stopMessengers, viaOf } from "./messengers";
 
 export const OTHERS_RULES = `너는 지금 주인이 아닌 사람과 얘기하고 있어. 지금 너는 말만 하고 있고, 주인의 일은 들고 있지 않아.
 - 뭔가 찾아보거나 봐야 답할 수 있는 부탁이면(디코 위쪽 대화, 주인 컴퓨터의 앱이나 채팅방, 웹) 정확히 (work) 한 단어만 써. 그럼 네가 직접 보고 와서 답해. 보는 건 되고, 뭘 보내거나 바꾸거나 지우는 건 주인 허락이 있어야 해
@@ -1189,7 +1189,8 @@ export async function openThreads() {
     const place = a?.room || a?.channel;
     if (!a || !place || t.parentId || !jobOpen(t) || (a.thread !== undefined && a.threadIn === place)) continue;
     if (a.thread && a.threadIn) await leaveThread(t, a.thread, a.threadIn, a.head, place);
-    const dm = !servers.has(place) && place === (await dmChannel().catch(() => undefined));
+    const flat = viaOf(place) === "telegram" || viaOf(place) === "imessage";
+    const dm = flat || (!servers.has(place) && place === (await dmChannel().catch(() => undefined)));
     if (dm) {
       setJobAgent(t.id, { thread: "", threadIn: place, threadClosed: false });
       continue;

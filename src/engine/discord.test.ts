@@ -846,6 +846,20 @@ describe("the whole way round", () => {
     expect(channelOf("t4")).toBe("dm1");
   });
 
+  it("a job asked in a Telegram group or an iMessage chat works there without a head line", async () => {
+    await ready();
+    const api = vi.spyOn(native, "discordApi").mockResolvedValue({ id: "x" });
+    setState("tasks", [
+      { id: "t10", title: "릴스 똑같이 만들기", status: "running", entries: [], agent: { channel: "tg:-1001234" } } as never,
+      { id: "t11", title: "사진 정리", status: "running", entries: [], agent: { channel: "im:chat42" } } as never,
+    ]);
+    await openThreads();
+    expect(api).not.toHaveBeenCalledWith("POST", expect.stringMatching(/^\/channels\/(tg|im):/), expect.anything());
+    expect(taskById("t10")?.agent).toMatchObject({ thread: "", threadIn: "tg:-1001234" });
+    expect(taskById("t11")?.agent).toMatchObject({ thread: "", threadIn: "im:chat42" });
+    expect(channelOf("t10")).toBe("tg:-1001234");
+  });
+
   it("a question already asked on Discord isn't asked again (after a restart too)", async () => {
     said.answer = "";
     setState("tasks", [{ id: "t1", title: "배포", entries: [], agent: { channel: "c1" } } as never]);
