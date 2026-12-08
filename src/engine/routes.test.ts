@@ -181,6 +181,11 @@ describe("the Discord agent's own chat", () => {
     expect(taskById((plain[0] as { taskId: string }).taskId)!.agent).toEqual({ channel: "c9" });
   });
 
+  it("works with no head line, thread or checklist when it says so", async () => {
+    const out = await applyRoutes("home~@agent", [{ kind: "new", title: "릴스", task: "reels", thread: false, checklist: false }], "릴스 만들어줘");
+    expect(taskById((out[0] as { taskId: string }).taskId)!.agent).toEqual({ channel: "c9", flat: true, checklist: false });
+  });
+
   it("what carries it on stays the agent's", async () => {
     const out = await applyRoutes("home~@agent", [{ kind: "new", title: "탭 고치기", task: "panel tabs" }], "ondra 탭 고쳐줘");
     const first = (out[0] as { taskId: string }).taskId;

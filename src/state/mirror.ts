@@ -90,7 +90,7 @@ export interface FarAsk {
   issue?: Task["issue"];
   by?: string;
   permission?: Task["permission"];
-  agent?: Pick<NonNullable<Task["agent"]>, "channel" | "room" | "quiet" | "shots">;
+  agent?: Pick<NonNullable<Task["agent"]>, "channel" | "room" | "quiet" | "shots" | "flat" | "checklist">;
 }
 
 export const [mirror, setMirror] = createStore<{ hosts: Record<string, HostMirror> }>({ hosts: {} });

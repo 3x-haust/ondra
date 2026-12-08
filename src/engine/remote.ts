@@ -499,7 +499,7 @@ function agentAsk(a: unknown): FarAsk["agent"] {
   const o = a as Record<string, unknown>;
   const id = chatChannel;
   if (!id(o.channel)) return undefined;
-  return { channel: id(o.channel), ...(id(o.room) ? { room: id(o.room) } : {}), ...(o.quiet === true ? { quiet: true } : {}), ...(o.shots === false ? { shots: false } : {}) };
+  return { channel: id(o.channel), ...(id(o.room) ? { room: id(o.room) } : {}), ...(o.quiet === true ? { quiet: true } : {}), ...(o.shots === false ? { shots: false } : {}), ...(o.flat === true ? { flat: true } : {}), ...(o.checklist === false ? { checklist: false } : {}) };
 }
 
 export interface FarSecrets { items: string[]; added?: number; notIgnored?: boolean }

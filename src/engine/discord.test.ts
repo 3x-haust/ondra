@@ -846,18 +846,44 @@ describe("the whole way round", () => {
     expect(channelOf("t4")).toBe("dm1");
   });
 
-  it("a job asked in a Telegram group or an iMessage chat works there without a head line", async () => {
+  it("a job routed with no thread works right where it was asked, with no head line, in any messenger", async () => {
     await ready();
     const api = vi.spyOn(native, "discordApi").mockResolvedValue({ id: "x" });
     setState("tasks", [
-      { id: "t10", title: "릴스 똑같이 만들기", status: "running", entries: [], agent: { channel: "tg:-1001234" } } as never,
-      { id: "t11", title: "사진 정리", status: "running", entries: [], agent: { channel: "im:chat42" } } as never,
+      { id: "t10", title: "릴스 똑같이 만들기", status: "running", entries: [], agent: { channel: "tg:-1001234", flat: true } } as never,
+      { id: "t11", title: "배포", status: "running", entries: [], agent: { channel: "c1", flat: true } } as never,
     ]);
     await openThreads();
-    expect(api).not.toHaveBeenCalledWith("POST", expect.stringMatching(/^\/channels\/(tg|im):/), expect.anything());
+    expect(api).not.toHaveBeenCalledWith("POST", expect.stringMatching(/^\/channels\/(tg:-1001234|c1)\//), expect.anything());
     expect(taskById("t10")?.agent).toMatchObject({ thread: "", threadIn: "tg:-1001234" });
-    expect(taskById("t11")?.agent).toMatchObject({ thread: "", threadIn: "im:chat42" });
+    expect(taskById("t11")?.agent).toMatchObject({ thread: "", threadIn: "c1" });
     expect(channelOf("t10")).toBe("tg:-1001234");
+  });
+
+  it("a group with no topics gets the head line by default and it still turns into how the job ended", async () => {
+    await ready();
+    const api = vi.spyOn(native, "discordApi").mockImplementation(async (_m: string, path: string) => {
+      if (path.endsWith("/threads")) throw new Error("주제(토픽)를 켠 그룹에서만 스레드를 만들 수 있어요");
+      return { id: "h12" };
+    });
+    setState("tasks", [{ id: "t12", title: "릴스 똑같이 만들기", status: "running", entries: [], agent: { channel: "tg:-1001234" } } as never]);
+    await openThreads();
+    expect(api).toHaveBeenCalledWith("POST", "/channels/tg:-1001234/messages", { content: "⏳ **릴스 똑같이 만들기**", allowed_mentions: { parse: [] } });
+    expect(taskById("t12")?.agent).toMatchObject({ thread: "", threadIn: "tg:-1001234", head: "h12" });
+    expect(channelOf("t12")).toBe("tg:-1001234");
+    setState("tasks", (x) => x.id === "t12", (x) => ({ ...x, status: "failed" as const, error: "영상을 못 받았어요", finishedAt: Date.now() }));
+    await foldThreads();
+    expect(api).toHaveBeenCalledWith("PATCH", "/channels/tg:-1001234/messages/h12", { content: "❌ **릴스 똑같이 만들기**\n영상을 못 받았어요", allowed_mentions: { parse: [] } });
+  });
+
+  it("a job asked in a one-to-one chat of any messenger works in that chat", async () => {
+    await ready();
+    const api = vi.spyOn(native, "discordApi").mockResolvedValue({ id: "x" });
+    emit({ kind: "message", message: msg({ id: "m20", channel: "tg:77", guild: null, author: { id: "tg:77", name: "민수", bot: false }, content: "안녕" }) });
+    setState("tasks", [{ id: "t13", title: "사진 정리", status: "running", entries: [], agent: { channel: "tg:77" } } as never]);
+    await openThreads();
+    expect(api).not.toHaveBeenCalledWith("POST", expect.stringMatching(/^\/channels\/tg:77\//), expect.anything());
+    expect(taskById("t13")?.agent).toMatchObject({ thread: "", threadIn: "tg:77" });
   });
 
   it("a question already asked on Discord isn't asked again (after a restart too)", async () => {

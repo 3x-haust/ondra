@@ -70,7 +70,7 @@ async function relay(t: Task, w: Watch, now: number) {
   const key = planKey(t.plan);
   if (key !== w.plan && !ended(t)) {
     w.plan = key;
-    if (t.plan?.length) lines.push(checklist(t));
+    if (t.plan?.length && jobAgent(t)?.checklist !== false) lines.push(checklist(t));
   }
   const body = lines.join("\n").slice(0, MAX_LINE * 2);
   const text = body && shared ? `-# ${t.title}\n${body}` : body;

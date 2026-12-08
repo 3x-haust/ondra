@@ -41,7 +41,7 @@ import { agentHome, placeFor, placeNote } from "./agentPlaces";
 import { agentTasks, decisionById, jobAgent, jobDecisions, setJobAgent } from "./agentJobs";
 import { hostName, onFarMainSaid } from "./hosts";
 import { farMessage, farOf, messagesIn, onFarSayFailed } from "../state/shared";
-import { anyMessengerOn, anyReady, appOf, buttonsIn, onMessengerStatus, SELF, startMessengers, stopMessengers, viaOf } from "./messengers";
+import { anyMessengerOn, anyReady, appOf, buttonsIn, onMessengerStatus, SELF, startMessengers, stopMessengers } from "./messengers";
 
 export const OTHERS_RULES = `너는 지금 주인이 아닌 사람과 얘기하고 있어. 지금 너는 말만 하고 있고, 주인의 일은 들고 있지 않아.
 - 뭔가 찾아보거나 봐야 답할 수 있는 부탁이면(디코 위쪽 대화, 주인 컴퓨터의 앱이나 채팅방, 웹) 정확히 (work) 한 단어만 써. 그럼 네가 직접 보고 와서 답해. 보는 건 되고, 뭘 보내거나 바꾸거나 지우는 건 주인 허락이 있어야 해
@@ -122,6 +122,7 @@ let me: { id: string; name: string } | undefined;
 export const botUserId = () => me?.id;
 export const botFor = (channel?: string | null) => (chatPrefix(channel) ? SELF : (me?.id ?? SELF));
 const servers = new Set<string>();
+const chats = new Set<string>();
 const heard = new Map<string, { lines: Heard[]; guild?: string; spoke: boolean; timer?: ReturnType<typeof setTimeout> }>();
 export const QUIET_MS = 10 * 60_000;
 
@@ -265,7 +266,7 @@ export const OWNER_WAYS = `How you work here (every user's; their own ways, belo
 - Speaking, reacting, replying, deleting and suggesting are your own calls from these ways, memory and the talk, done with the general tools (discord). Don't lean on automatic copies or set phrases, and don't build special settings or workflow features to do it for you.
 - People, servers and lessons go in your personal memory, not the work memory.`;
 
-export const WORK_IN_OPEN = `Work you start from here is done in the open: while it runs, what it says between steps (and the pictures it puts in its words) shows in that chat as it happens, typing on, secrets hidden; nothing about its steps is added for it, it says those itself. Where is yours to pick, on the new route: "room" (a channel id), else the channel they asked in. Before you pick, read your ways and the recent talk there: they say where the user wants work shown and whether a channel is for chatting or for work (a server often keeps one channel per project under a 프로젝트 category; a missing one can be made there with the discord tool). When the place it belongs in doesn't exist yet, make it first and give its id as "room" on the new route itself: a job started where they asked opens its thread there, and moving it after leaves that channel a thread for nothing. Each job gets its own thread in that place, named after it, hung from a head line Ondra posts there ("⏳ title", turned into how it ended and what came of it once it ends, its work folded in the thread under it; a DM has none, there it works in the DM): its words, its questions and your end line go in the thread, and the user's words in a thread are for its job. The head line already tells that place how it ended: don't say it there again. When the work goes elsewhere, your line here just says where; your end line is said there; whether to say anything back where they asked, and what, is yours (the discord tool posts anywhere). "quiet": true keeps it to your start and end lines; "shots": false leaves pictures out. The same fields on an "append" move a job that is already running (say, when the user asks you to take it elsewhere).`;
+export const WORK_IN_OPEN = `Work you start from here is done in the open: while it runs, what it says between steps (and the pictures it puts in its words) shows in that chat as it happens, typing on, secrets hidden; of its steps only its checklist is added for it (its plan, each time a step is done), the rest it says itself. Where is yours to pick, on the new route: "room" (a channel id), else the channel they asked in. Before you pick, read your ways and the recent talk there: they say where the user wants work shown and whether a channel is for chatting or for work (a server often keeps one channel per project under a 프로젝트 category; a missing one can be made there with the discord tool). When the place it belongs in doesn't exist yet, make it first and give its id as "room" on the new route itself: a job started where they asked opens its thread there, and moving it after leaves that channel a thread for nothing. Each job gets its own thread in that place, named after it, hung from a head line Ondra posts there ("⏳ title", turned into how it ended and what came of it once it ends, its work folded in the thread under it; a DM has none, there it works in the DM): its words, its questions and your end line go in the thread, and the user's words in a thread are for its job. The head line already tells that place how it ended: don't say it there again. When the work goes elsewhere, your line here just says where; your end line is said there; whether to say anything back where they asked, and what, is yours (the discord tool posts anywhere). "quiet": true keeps it to your start and end lines; "shots": false leaves pictures out; "thread": false keeps it right in that place with no head line and no thread; "checklist": false leaves its checklist out. Ondra posts nothing else there on its own: when your ways or memory say how work shows in that place (no ⏳ head line, no thread, no checklist, no pictures, only a start and an end line), set the fields that do it on the route, since nothing else holds it back. The same fields on an "append" move a job that is already running (say, when the user asks you to take it elsewhere).`;
 
 export function ownerNote(m: DiscordMessage, a: AgentSettings, ways?: { path: string; text: string }): string {
   const known = memoryLines({ people: [...m.mentions, ...(heard.get(m.channel)?.lines ?? []).filter((h) => !h.me && h.who !== m.author.id).map((h) => h.who)], channel: m.channel, dm: !m.guild });
@@ -366,6 +367,7 @@ async function onMessage(m: DiscordMessage) {
   if (!a?.on || !me || m.author.bot || m.author.id === botFor(m.channel)) return;
   const owner = !!a.ownerId && m.author.id === a.ownerId;
   if (m.guild) servers.add(m.channel);
+  else chats.add(m.channel);
   hear(m.channel, m.guild ?? undefined, { who: m.author.id, name: m.author.name, text: m.content, owner }, false);
   const bot = botFor(m.channel);
   const called = calledIn(m, a, bot) || (owner && pendingIn(m.channel));
@@ -1189,9 +1191,8 @@ export async function openThreads() {
     const place = a?.room || a?.channel;
     if (!a || !place || t.parentId || !jobOpen(t) || (a.thread !== undefined && a.threadIn === place)) continue;
     if (a.thread && a.threadIn) await leaveThread(t, a.thread, a.threadIn, a.head, place);
-    const flat = viaOf(place) === "telegram" || viaOf(place) === "imessage";
-    const dm = flat || (!servers.has(place) && place === (await dmChannel().catch(() => undefined)));
-    if (dm) {
+    const dm = !servers.has(place) && (chats.has(place) || place === (await dmChannel().catch(() => undefined)));
+    if (a.flat || dm) {
       setJobAgent(t.id, { thread: "", threadIn: place, threadClosed: false });
       continue;
     }
@@ -1202,7 +1203,7 @@ export async function openThreads() {
       ? discordApi("POST", `/channels/${place}/messages/${head.id}/threads`, { name, auto_archive_duration: 1440 })
       : discordApi("POST", `/channels/${place}/threads`, { name, type: 11, auto_archive_duration: 1440 })
     ).catch(fail)) as { id?: string } | undefined;
-    setJobAgent(t.id, { thread: made?.id ?? "", threadIn: place, threadClosed: false, head: made?.id && head?.id ? head.id : undefined, folded: false });
+    setJobAgent(t.id, { thread: made?.id ?? "", threadIn: place, threadClosed: false, head: head?.id, folded: false });
   }
 }
 

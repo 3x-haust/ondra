@@ -48,10 +48,12 @@ const pj = (key: string) => base(key).split("~")[1] as string | undefined;
 export { AGENT_CHAT, isAgentChat };
 const pid = (key: string) => (isAgentChat(key) ? undefined : pj(key));
 const agentRun = (t: Task): { project: string } | undefined => (t.routine && routineById(t.routine)?.agent && !(routineById(t.routine)?.quiet && saidNothing(t)) ? { project: AGENT_CHAT } : undefined);
-const inOpen = (r: any): { room?: string; quiet?: boolean; shots?: boolean } => ({
+const inOpen = (r: any): { room?: string; quiet?: boolean; shots?: boolean; flat?: boolean; checklist?: boolean } => ({
   ...(typeof r?.room === "string" && /^\d{5,}$/.test(r.room.replace(/^<#|>$/g, "")) ? { room: r.room.replace(/^<#|>$/g, "") } : {}),
   ...(r?.quiet === true ? { quiet: true } : {}),
   ...(r?.shots === false ? { shots: false } : {}),
+  ...(r?.thread === false ? { flat: true } : {}),
+  ...(r?.checklist === false ? { checklist: false } : {}),
 });
 const farAgentJobs = () => allTasks().filter((t) => !!t.host && !!t.agent);
 const agentChannel = (key: string) => [...state.captain].reverse().find((m) => inChat(m, key) && m.discord)?.discord?.channel;

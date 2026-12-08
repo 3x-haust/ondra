@@ -4,7 +4,7 @@ import type { Decision, Task } from "../state/types";
 import { askHost } from "./hosts";
 
 type JobAgent = NonNullable<Task["agent"]>;
-export const AGENT_JOB_KEYS = ["room", "quiet", "shots", "thread", "threadIn", "threadClosed", "head", "folded"] as const;
+export const AGENT_JOB_KEYS = ["room", "quiet", "shots", "flat", "checklist", "thread", "threadIn", "threadClosed", "head", "folded"] as const;
 
 const pending = new Map<string, Partial<JobAgent>>();
 
