@@ -127,6 +127,23 @@ describe("Telegram", () => {
     expect(await telegram.route.api("POST", "/users/@me/channels", { recipient_id: "111" })).toEqual({ id: "tg:77" });
   });
 
+  it("words with pictures and videos go as one album with the words as its caption, in the topic", async () => {
+    const album = vi.spyOn(native, "telegramSendAlbum").mockResolvedValue([{ message_id: 61 }, { message_id: 62 }]);
+    const api = vi.spyOn(native, "telegramApi").mockResolvedValue({ message_id: 60 });
+    expect(await telegram.route.sendFiles("tg:-100~3", ["/a.png", "/b.mp4"], "**끝났어요**\n시안 두 개예요")).toEqual(["61", "62"]);
+    expect(album).toHaveBeenCalledWith("-100", ["/a.png", "/b.mp4"], { caption: "끝났어요\n시안 두 개예요", thread: 3 });
+    expect(api).not.toHaveBeenCalled();
+    const one = vi.spyOn(native, "telegramSendFile").mockResolvedValue({ message_id: 63 });
+    expect(await telegram.route.sendFiles("tg:-100~3", ["/a.png"], "끝났어요")).toEqual(["63"]);
+    expect(one).toHaveBeenCalledWith("-100", "/a.png", { caption: "끝났어요", thread: 3 });
+    expect(await telegram.route.sendFiles("tg:-100~3", ["/a.png", "/b.mp4"], "가".repeat(1100))).toEqual(["60", "61", "62"]);
+    expect(last(album.mock.calls)[2]).toEqual({ caption: undefined, thread: 3 });
+    album.mockRejectedValueOnce(new Error("이 파일들은 한 묶음으로 보낼 수 없어요"));
+    one.mockClear();
+    await telegram.route.sendFiles("tg:5", ["/a.png", "/c.pdf"], "끝났어요");
+    expect(one.mock.calls).toEqual([["5", "/a.png", { caption: "끝났어요", thread: undefined }], ["5", "/c.pdf", { caption: undefined, thread: undefined }]]);
+  });
+
   it("a thread is a forum topic where topics are on, and refused elsewhere so the work stays in the chat", async () => {
     const api = vi.spyOn(native, "telegramApi").mockImplementation(async (method: string, body: any) => (method === "getChat" ? { id: body.chat_id, is_forum: body.chat_id === "-100" } : method === "createForumTopic" ? { message_thread_id: 9 } : true));
     expect(await telegram.route.api("POST", "/channels/tg:-100/messages/1/threads", { name: "배포" })).toEqual({ id: "tg:-100~9" });

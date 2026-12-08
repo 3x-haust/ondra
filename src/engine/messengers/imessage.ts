@@ -99,6 +99,10 @@ export const route: ChatRoute = {
     await imessageSendFile(chatOf(channel), path);
     return text ? send(channel, text) : [];
   },
+  sendFiles: async (channel, paths, text) => {
+    for (const p of paths) await imessageSendFile(chatOf(channel), p);
+    return text ? send(channel, text) : [];
+  },
   react: async () => {},
   unreact: async () => {},
   remove: () => cannot("imessage", "보낸 말을 지울 수 없어요"),

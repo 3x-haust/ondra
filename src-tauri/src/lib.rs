@@ -523,6 +523,7 @@ pub fn run() {
             messengers::telegram::telegram_stop,
             messengers::telegram::telegram_api,
             messengers::telegram::telegram_send_file,
+            messengers::telegram::telegram_send_album,
             messengers::telegram::telegram_save_file,
             messengers::telegram::telegram_token_set,
             messengers::telegram::telegram_token_has,
