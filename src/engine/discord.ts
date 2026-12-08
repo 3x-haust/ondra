@@ -23,7 +23,7 @@ import {
 } from "../lib/native";
 import { logError, logInfo } from "../lib/log";
 import { applyDigest, digestPrompt, memoryLines, type Heard } from "./agentMemory";
-import { readWays, waysPath } from "./agentWays";
+import { readWays, waysNow, waysPath } from "./agentWays";
 import { jobChannel, workTick } from "./workLog";
 import { expand, isRefusal } from "./rpc";
 import { maybeScout, offerNote } from "./agentScout";
@@ -41,6 +41,7 @@ import { agentHome, placeFor, placeNote } from "./agentPlaces";
 import { agentTasks, decisionById, jobAgent, jobDecisions, setJobAgent } from "./agentJobs";
 import { hostName, onFarMainSaid } from "./hosts";
 import { farMessage, farOf, messagesIn, onFarSayFailed } from "../state/shared";
+import { discordSendFiles } from "../lib/native";
 import { anyMessengerOn, anyReady, appOf, buttonsIn, onMessengerStatus, SELF, startMessengers, stopMessengers } from "./messengers";
 
 export const OTHERS_RULES = `너는 지금 주인이 아닌 사람과 얘기하고 있어. 지금 너는 말만 하고 있고, 주인의 일은 들고 있지 않아.
@@ -72,7 +73,9 @@ export const TRUE_ONLY = `사실처럼 말하는 건 네가 직접 보거나 확
 
 export const TRANSFORM = `넌 메타몽이라 누구로든 변신할 수 있어. 해 달라고 하거나 네가 하고 싶을 때, 그 사람이나 캐릭터를 찾아보고 얼굴 사진 웹 주소까지 찾은 다음 discord 도구 become으로 변신해서, 그 사람이 실제로 말하는 식대로 말해. 변신 중에 하는 말만 그 이름이랑 얼굴로 나가고 전에 한 말은 그대로야. 변신은 오래 못 가서 정한 시간이 지나면 알아서 풀리고, 누가 돌아오라고 하거나 그만하라고 하면(누가 말하든), 기술로 때리거나 세게 건드리면 그때도 펑 하고 풀려서 back으로 돌아와. 돌아오라는데 버티지 마. 채널이 허락 안 하는 데서는 얼굴은 그대로고 말투만 바뀐 반쪽 변신이 돼.`;
 
-export const SHAPE = `You write like a person chatting in a messenger, in your own way, not like an assistant: short messages, a thought often going out as a few in a row; one long, tidy, fully punctuated paragraph reads as a bot. Each line you write goes out as its own message, sent one after another as if you pressed enter after it, so a line is what you'd send at once. Lines that belong together stay one message only as a list (- items, under a line ending in ":") or a code block. A person doesn't open every message the same way: no stock opener or acknowledgement on each reply ("ㅇㅋ", "넵", "알겠어", "좋아"); look at how your last lines in this chat began and say it another way, or skip the acknowledgement and just say what you're doing or what you found.`;
+export const ONE = "(one)";
+
+export const SHAPE = `You write like a person chatting in a messenger, in your own way, not like an assistant: short messages, a thought often going out as a few in a row; one long, tidy, fully punctuated paragraph reads as a bot. Each line you write goes out as its own message, sent one after another as if you pressed enter after it, so a line is what you'd send at once. Lines that belong together stay one message only as a list (- items, under a line ending in ":") or a code block. Where your ways say to keep it to one message, start your reply with ${ONE} on its own line: then all of it goes there as one message, and the pictures and files in it go with it, your words as their caption, instead of one by one. A person doesn't open every message the same way: no stock opener or acknowledgement on each reply ("ㅇㅋ", "넵", "알겠어", "좋아"); look at how your last lines in this chat began and say it another way, or skip the acknowledgement and just say what you're doing or what you found.`;
 
 const MAX_MESSAGES = 8;
 
@@ -297,12 +300,15 @@ export function channelNote(channel: string): string {
   ].filter(Boolean).join("\n");
 }
 
+export const WAYS_KEPT = `Some ways lines hold only through what you write: one asking for a single message in a place (lines not split, pictures and videos sent with the words) holds only when your reply there starts with ${ONE} on its own line; one about how work shows there (no ⏳ head line, no thread, no checklist, no pictures, only a start and an end line) holds only through the route fields for it.`;
+
 export function waysNote(ways: { path: string; text: string }): string {
   return [
     `How you are in your chats (every messenger) beyond the usual (a DM, a mention, a reply to you, your name) is the user's to shape, in plain lines in your own ways file ${ways.path} (on this Mac only; not Ondra's code, not a setting, not a PR). With anything in it you also look on at talk that isn't for you (others' only where others are answered) and pick, by those lines: let it pass, react with an emoji, say a line, or take it as if called (the user's words as a request).`,
     `When they ask to change how, when or where you listen or speak (when to answer, where to stay quiet, how to talk to someone, how to be in a server, a channel or DMs: "아루에서는 …"), edit that file yourself: keep what is there, one short line per way in their words (a server, channel or person by name and id), drop one they take back. A line for a place holds there only: each message says where it is, so keep the lines for here and leave the rest. Then say in a line what you do now. While it has anything in it, every message there gets a quick look, so keep it to what they asked, and empty it when they want the usual way back.`,
     `Now:\n${ways.text || "(empty: only the usual way)"}`,
-  ].join("\n");
+    ways.text ? WAYS_KEPT : "",
+  ].filter(Boolean).join("\n");
 }
 
 export function chatRules(a: AgentSettings, server: boolean, ended = false): string[] {
@@ -326,6 +332,11 @@ export function chatRules(a: AgentSettings, server: boolean, ended = false): str
 
 export const FILES_UP = "To hand over a file (a PDF, a report, a picture), link it in your line as [its name](its absolute path), a picture as ![](its path): it goes up as an attachment (up to 9 MB) from whichever Mac it is on, the path not shown. No tool is needed for it; don't say you can't send it.";
 
+export const oneOf = (text: string): { text: string; one: boolean } => {
+  const m = /^\s*(\(dm\)[ \t]*\n?\s*)?\(one\)[ \t]*\n?/i.exec(text);
+  return m ? { text: `${m[1] ? `${DM}\n` : ""}${text.slice(m[0].length)}`.trim(), one: true } : { text, one: false };
+};
+
 export const DM = "(dm)";
 export const dmOf = (text: string): { text: string; dm: boolean } => {
   const m = /^\s*\(dm\)[ \t]*\n?/i.exec(text);
@@ -345,7 +356,12 @@ export const ownerDmChannel = (a?: AgentSettings) => (me ? dmChannel(a) : Promis
 
 export function endNote(t: { id: string; parentId?: string }, a: AgentSettings | undefined = settings(), from = channelOf(t.id)): string | undefined {
   if (!a?.on || !from) return undefined;
-  return [`(Ondra) This work was asked from ${appOf(from)}: your reply line about it is posted there as "${a.name}", as the one who did it. Write it as a chat message in this voice:`, ...chatRules(a, servers.has(from), true)].filter(Boolean).join("\n");
+  const ways = waysNow();
+  return [
+    `(Ondra) This work was asked from ${appOf(from)}: your reply line about it is posted there as "${a.name}", as the one who did it. Write it as a chat message in this voice:`,
+    ...chatRules(a, servers.has(from), true),
+    ways ? `Your ways (a line for a place holds there only):\n${ways}\n${WAYS_KEPT}` : "",
+  ].filter(Boolean).join("\n");
 }
 
 const roomsKnown = new Map<string, number>();
@@ -696,8 +712,10 @@ function inTurn<T>(channel: string, fn: () => Promise<T>): Promise<T> {
   return next;
 }
 
-function sayTo(channel: string, text: string, replyTo?: string, interaction?: string, components?: unknown[]): Promise<string[]> {
-  return inTurn(channel, () => sayNow(channel, text, replyTo, interaction, components));
+type Whole = { whole?: boolean; files?: string[] };
+
+function sayTo(channel: string, text: string, replyTo?: string, interaction?: string, components?: unknown[], o: Whole = {}): Promise<string[]> {
+  return inTurn(channel, () => sayNow(channel, text, replyTo, interaction, components, o));
 }
 
 const madeAt = (id: string) => (/^\d{15,}$/.test(id) ? Number(BigInt(id) >> 22n) + 1_420_070_400_000 : NaN);
@@ -741,7 +759,7 @@ export function decided(out: string): string {
   return lines.length > 1 && /^\((skip|take|work|react\s+[^()]{1,16})\)$/i.test(last) ? last : out;
 }
 
-function sayLooked(channel: string, text: string, since: number, a: AgentSettings, replyTo?: string, interaction?: string, components?: unknown[], added?: () => string[], heard?: { at: number; said: string }): Promise<{ ids: string[]; text: string; took: number; more: boolean }> {
+function sayLooked(channel: string, text: string, since: number, a: AgentSettings, replyTo?: string, interaction?: string, components?: unknown[], added?: () => string[], heard?: { at: number; said: string }, o: Whole = {}): Promise<{ ids: string[]; text: string; took: number; more: boolean }> {
   return inTurn(channel, async () => {
     const more = added?.() ?? [];
     const asIs = !!interaction || !!components?.length;
@@ -754,13 +772,14 @@ function sayLooked(channel: string, text: string, since: number, a: AgentSetting
         await wait(ms);
       }
     }
-    return { ids: r.text ? await sayNow(channel, r.text, to, interaction, components) : [], text: r.text, took: r.folded && !r.more ? more.length : 0, more: r.more };
+    return { ids: r.text ? await sayNow(channel, r.text, to, interaction, components, o) : o.files?.length ? await discordSendFiles(channel, o.files) : [], text: r.text, took: r.folded && !r.more ? more.length : 0, more: r.more };
   });
 }
 
-async function sayNow(channel: string, text0: string, replyTo?: string, interaction?: string, components?: unknown[]): Promise<string[]> {
+async function sayNow(channel: string, text0: string, replyTo?: string, interaction?: string, components?: unknown[], o: Whole = {}): Promise<string[]> {
   const { text, pings } = tagged(text0, me?.id);
-  const parts = components?.length ? [text] : messagesOf(text);
+  if (o.files?.length) return discordSendFiles(channel, o.files, text, pings);
+  const parts = components?.length || o.whole ? [text] : messagesOf(text);
   if (parts.length > 1) {
     const ids = await sayNow(channel, parts[0], replyTo, interaction);
     for (const p of parts.slice(1)) {
@@ -943,7 +962,7 @@ export function othersNote(m: DiscordMessage, a: AgentSettings, ways = ""): stri
     ...chatRules(a, !!m.guild),
     WORK_IN_OPEN,
     placeNote(a, m.channel, hostName),
-    ways ? `The user's own ways for you on ${appOf(m.channel)} (they hold for work anyone asks for; only the user changes them):\n${ways}` : "",
+    ways ? `The user's own ways for you on ${appOf(m.channel)} (they hold for work anyone asks for; only the user changes them):\n${ways}\n${WAYS_KEPT}` : "",
     known ? `What you remember from your chats (your agent memory, not the work memory):\n${known}` : "",
   ].filter(Boolean).join("\n");
 }
@@ -1094,7 +1113,8 @@ async function mainSaid(replyId: string) {
   }
   const pics: string[] = [];
   const farPics: string[] = [];
-  const words = sayOf(msg, asks).replace(/!\[[^\]]*\]\(([^)]+)\)/g, (_, p: string) => (far ? farPics.push(p) : pics.push(expand(p)), ""));
+  const shaped = oneOf(sayOf(msg, asks));
+  const words = shaped.text.replace(/!\[[^\]]*\]\(([^)]+)\)/g, (_, p: string) => (far ? farPics.push(p) : pics.push(expand(p)), ""));
   const grab = far ? grabFrom(far.host) : undefined;
   const local = grab ? await farLinks(words, grab) : await localLinks(words);
   if (grab) pics.push(...(await grabAll(farPics.slice(0, 6), grab)));
@@ -1108,10 +1128,11 @@ async function mainSaid(replyId: string) {
     const to = await dmChannel();
     if (to) {
       seen();
-      const ids = text ? await sayTo(to, text, undefined, undefined, opens.length ? opens : undefined).catch(() => [] as string[]) : [];
+      const along = shaped.one && !opens.length && pics.length ? pics.slice(0, 6) : undefined;
+      const ids = text || along ? await sayTo(to, text, undefined, undefined, opens.length ? opens : undefined, { whole: shaped.one, files: along }).catch(() => [] as string[]) : [];
       keepSaid(to, ids);
       if (ids.length) hearMine(to, text);
-      for (const p of pics.slice(0, 6)) keepSaid(to, await discordSendFile(to, p).catch(() => [] as string[]));
+      if (!along) for (const p of pics.slice(0, 6)) keepSaid(to, await discordSendFile(to, p).catch(() => [] as string[]));
       return;
     }
   }
@@ -1121,15 +1142,17 @@ async function mainSaid(replyId: string) {
   const asked1 = choices.length === 1 ? await controlsFor(choices[0], channel) : [];
   const buttons = asked1.length || opens.length ? [...asked1, ...opens].slice(0, 5) : undefined;
   const a = settings();
+  const along = shaped.one && !buttons && !asked?.interaction && pics.length ? pics.slice(0, 6) : undefined;
+  const whole = { whole: shaped.one, files: along };
   const sent = text
     ? await (askedMsg && a
         ? sayLooked(channel, text, askedMsg.at, a, under ? undefined : asked?.message, asked?.interaction, buttons, () => answering.get(channel)?.held?.texts.slice() ?? [], {
             at: [asked?.message, ...(asked?.also ?? [])].map((id) => madeAt(id ?? "")).filter(Number.isFinite).sort((x, y) => y - x)[0] ?? askedMsg.at,
             said: askedMsg.text ?? "",
-          })
-        : sayTo(channel, text, under ? undefined : asked?.message, asked?.interaction, buttons).then((ids) => ({ ids, text, took: 0 }))
+          }, whole)
+        : sayTo(channel, text, under ? undefined : asked?.message, asked?.interaction, buttons, whole).then((ids) => ({ ids, text, took: 0 }))
       ).catch((e) => (logError("agent", `send: ${e instanceof Error ? e.message : String(e)}`), { ids: [] as string[], text, took: 0 }))
-    : { ids: [] as string[], text, took: 0 };
+    : { ids: along ? await sayTo(channel, "", undefined, undefined, undefined, whole).catch(() => [] as string[]) : [], text, took: 0 };
   const held = answering.get(channel)?.held;
   if (held && sent.took) {
     held.ms.splice(0, sent.took);
@@ -1140,7 +1163,7 @@ async function mainSaid(replyId: string) {
   keepSaid(channel, sent.ids);
   if (sent.ids.length) hearMine(channel, sent.text);
   if (choices.length === 1) await pinAsk(choices[0], channel, sent.ids[0]);
-  for (const p of pics.slice(0, 6)) keepSaid(channel, await discordSendFile(channel, p).catch(() => [] as string[]));
+  if (!along) for (const p of pics.slice(0, 6)) keepSaid(channel, await discordSendFile(channel, p).catch(() => [] as string[]));
 }
 
 export function myState(space: string, now = Date.now()): string {
@@ -1370,7 +1393,7 @@ export function talkPrompt(a: AgentSettings, who: string, before: DiscordMessage
     watching?.owner ? "여기서 할 수 있는 건 대화뿐이고 주인의 일은 들고 있지 않아. 다른 사람도 읽는 채널이니 주인의 일(코드, 파일, 링크, 아직 안 나온 것)은 말하지 않아" : OTHERS_RULES,
     watching ? `\n# 보고 있을 때\n${WATCH_WAYS}` : NOT_FOR_ME,
     "",
-    ways ? `# 주인이 정한 네 방식 (위와 부딪히면 이게 먼저, 단 주인의 일을 남에게 말하지 않는 건 그대로. 서버·채널·DM을 정한 줄은 그곳에서만)\n${ways}` : "",
+    ways ? `# 주인이 정한 네 방식 (위와 부딪히면 이게 먼저, 단 주인의 일을 남에게 말하지 않는 건 그대로. 서버·채널·DM을 정한 줄은 그곳에서만)\n${ways}\n${WAYS_KEPT}` : "",
     "",
     memory ? `# 네가 기억하는 것 (사람, 이곳, 교훈)\n${memory}` : "",
     "",
@@ -1398,7 +1421,8 @@ async function talk(m: DiscordMessage, a: AgentSettings, text: string, ways = ""
   const memory = memoryLines({ speaker: m.author.id, people: before.filter((x) => x.author.id !== botFor(m.channel)).map((x) => x.author.id), channel: m.channel, dm: !m.guild });
   const say = (talkBefore: DiscordMessage[]) => askAgent(a, m.channel, talkPrompt(a, m.author.name, talkBefore, text, botFor(m.channel), memory, watching, ways, Date.now(), after, whereIs(m, true), appOf(m.channel, true)));
   let out = (await say(before).catch((e) => (before.length && isRefusal(e instanceof Error ? e.message : String(e)) ? say([]) : Promise.reject(e)))).trim();
-  out = decided(out);
+  const shaped = oneOf(decided(out));
+  out = shaped.text;
   const popped = /^\(back\)\s*/i.exec(out);
   if (popped) {
     popBack();
@@ -1418,7 +1442,7 @@ async function talk(m: DiscordMessage, a: AgentSettings, text: string, ways = ""
   }
   const heardAt = Date.parse(m.at);
   const theirs = `${m.channel}|${m.author.id}`;
-  const sent = await sayLooked(m.channel, out, since, a, watching || lastIn.get(m.channel) === m.id ? undefined : m.id, m.interaction, undefined, () => othersSaid.get(theirs)?.texts.slice() ?? [], { at: Number.isFinite(heardAt) ? heardAt : since, said: text });
+  const sent = await sayLooked(m.channel, out, since, a, watching || lastIn.get(m.channel) === m.id ? undefined : m.id, m.interaction, undefined, () => othersSaid.get(theirs)?.texts.slice() ?? [], { at: Number.isFinite(heardAt) ? heardAt : since, said: text }, { whole: shaped.one });
   const more = othersSaid.get(theirs);
   if (more && sent.took) {
     more.ms.splice(0, sent.took);

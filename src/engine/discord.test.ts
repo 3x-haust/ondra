@@ -371,6 +371,33 @@ describe("the whole way round", () => {
     expect(native.discordSend).toHaveBeenCalledWith("c1", "고친 화면", undefined);
   });
 
+  it("a reply marked to go as one: its lines stay one message and its pictures go with it as their caption", async () => {
+    await ready();
+    const files = vi.spyOn(native, "discordSendFiles").mockResolvedValue(["f2"]);
+    vi.spyOn(native, "discordSendFile").mockResolvedValue(["f1"]);
+    setState("tasks", [{ id: "tq", title: "시안", entries: [], agent: { channel: "c1" } } as never]);
+    setState("captain", (l) => [...l, { id: "endq", at: 5, space: "home", project: "@agent", from: "captain", after: "tq", reply: "(one)\n시안 나왔어요\n두 개 붙였어요 ![](/tmp/a.png) ![](/tmp/b.mp4)" }]);
+    said.hook?.("endq");
+    await vi.waitFor(() => expect(files).toHaveBeenCalled());
+    expect(files).toHaveBeenCalledWith("c1", ["/tmp/a.png", "/tmp/b.mp4"], "시안 나왔어요\n두 개 붙였어요", []);
+    expect(native.discordSendFile).not.toHaveBeenCalled();
+    expect(native.discordSend).not.toHaveBeenCalled();
+    said.answer = "(one)\n안녕하세요\n반가워요";
+    emit({ kind: "message", message: msg({ id: "q2", content: `<@${BOT}> 안녕`, mentions: [BOT] }) });
+    await vi.waitFor(() => expect(native.discordSend).toHaveBeenCalled());
+    expect(vi.mocked(native.discordSend).mock.calls).toEqual([["c1", "안녕하세요\n반가워요", undefined]]);
+  });
+
+  it("the end line of a job is written with the ways in view, so a line for that place can shape it", async () => {
+    ways.text = "- 텔레그램 LeviosaAI 그룹에서는 한 메시지로 묶어서 보내";
+    await ready();
+    emit({ kind: "message", message: msg({ id: "w1", guild: null, author: { id: OWNER, name: "성윤", bot: false }, content: "메타몽 안녕" }) });
+    await vi.waitFor(() => expect(said.thrown).toHaveLength(1));
+    setState("tasks", [{ id: "tw", title: "시안", entries: [], agent: { channel: "c1" } } as never]);
+    expect(said.endNote?.({ id: "tw" })).toContain("LeviosaAI 그룹에서는 한 메시지로 묶어서 보내");
+    expect(said.endNote?.({ id: "tw" })).toContain("(one)");
+  });
+
   it("lines said in a row are one request, answered once, at the last", async () => {
     BURST.ms = 60;
     await ready();
