@@ -1,4 +1,4 @@
-import { modalFor, telegramApi, telegramSaveFile, telegramSendFile, telegramStart, telegramStop, type ChatRoute, type DiscordChannel, type DiscordMessage } from "../../lib/native";
+import { modalFor, telegramApi, telegramSaveFile, telegramSendAlbum, telegramSendFile, telegramStart, telegramStop, type ChatRoute, type DiscordChannel, type DiscordMessage } from "../../lib/native";
 import { seeChannels, seePeople, seeServers } from "../discordPeople";
 import { logInfo } from "../../lib/log";
 import { agent, apiPath, bot, buttonRows, cannot, componentsOf, contentOf, ephemeral, give, Keys, personId, pieces, plain, rawPerson, Recent, replyOf, tryClaim, type Btn } from "./common";
@@ -261,6 +261,20 @@ async function sendFile(channel: string, path: string, text?: string): Promise<s
   return m?.message_id ? [String(m.message_id)] : [];
 }
 
+const CAPTION = 1024;
+
+async function sendFiles(channel: string, paths: string[], text = ""): Promise<string[]> {
+  const { chat, topic } = place(channel);
+  const long = say(text).length > CAPTION;
+  const ids = long ? await sendText(channel, text) : [];
+  const caption = long ? "" : text;
+  if (paths.length === 1) return [...ids, ...(await sendFile(channel, paths[0], caption || undefined))];
+  const album = await telegramSendAlbum(chat, paths.slice(0, 10), { caption: caption ? say(caption) : undefined, thread: topic }).catch(() => undefined);
+  if (album) return [...ids, ...album.flatMap((m) => (m.message_id ? [String(m.message_id)] : []))];
+  for (const [i, p] of paths.entries()) ids.push(...(await sendFile(channel, p, i === 0 && caption ? caption : undefined)));
+  return ids;
+}
+
 const pending = new Map<string, { chat: string; topic?: number; timer?: ReturnType<typeof setTimeout> }>();
 
 function answer(id: string, text?: string) {
@@ -381,6 +395,7 @@ export function setMe(x: Me | undefined) {
 export const route: ChatRoute = {
   send: (channel, text, replyTo) => sendText(channel, text, { reply: replyTo }),
   sendFile,
+  sendFiles,
   react: (channel, message, emoji) => telegramApi("setMessageReaction", { chat_id: place(channel).chat, message_id: Number(message), reaction: [{ type: "emoji", emoji }] }),
   unreact: (channel, message) => telegramApi("setMessageReaction", { chat_id: place(channel).chat, message_id: Number(message), reaction: [] }),
   remove: async (channel, message) => {

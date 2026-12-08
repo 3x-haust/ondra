@@ -362,6 +362,10 @@ export const sendAs = (channel: string, text: string, who: string, picture?: str
 export const route: ChatRoute = {
   send: (channel, text) => sendText(channel, text),
   sendFile,
+  sendFiles: async (channel, paths, text) => {
+    for (const [i, p] of paths.entries()) await sendFile(channel, p, i === 0 ? text : undefined);
+    return [];
+  },
   react: (channel, message, emoji) => react(channel, message, emoji, true),
   unreact: (channel, message, emoji) => react(channel, message, emoji, false),
   remove: async (channel, message) => {

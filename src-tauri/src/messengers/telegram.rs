@@ -107,6 +107,45 @@ pub async fn telegram_send_file(chat: String, path: String, caption: Option<Stri
     if let Some(r) = reply_to {
         form = form.text("reply_parameters", json!({ "message_id": r, "allow_sending_without_reply": true }).to_string());
     }
+    send_form(&token, method, form).await
+}
+
+pub fn album_ok(fields: &[&str]) -> bool {
+    (2..=10).contains(&fields.len()) && (fields.iter().all(|f| *f == "photo" || *f == "video") || fields.iter().all(|f| *f == "document"))
+}
+
+#[tauri::command]
+pub async fn telegram_send_album(chat: String, paths: Vec<String>, caption: Option<String>, thread: Option<i64>) -> Result<Value, String> {
+    let mut loaded = Vec::new();
+    for p in &paths {
+        loaded.push(crate::discord::load_file(p).await?);
+    }
+    let fields: Vec<&str> = loaded.iter().map(|(name, mime, bytes)| send_kind(name, mime, bytes.len()).1).collect();
+    if !album_ok(&fields) {
+        return Err("이 파일들은 한 묶음으로 보낼 수 없어요".into());
+    }
+    let token = crate::secrets::off_main(token).await??;
+    let caption = caption.filter(|c| !c.trim().is_empty()).map(|c| c.chars().take(1024).collect::<String>());
+    let media: Vec<Value> = fields
+        .iter()
+        .enumerate()
+        .map(|(i, f)| match (i, &caption) {
+            (0, Some(c)) => json!({ "type": f, "media": format!("attach://f{i}"), "caption": c }),
+            _ => json!({ "type": f, "media": format!("attach://f{i}") }),
+        })
+        .collect();
+    let mut form = reqwest::multipart::Form::new().text("chat_id", chat).text("media", Value::Array(media).to_string());
+    if let Some(t) = thread {
+        form = form.text("message_thread_id", t.to_string());
+    }
+    for (i, (name, mime, bytes)) in loaded.into_iter().enumerate() {
+        let part = reqwest::multipart::Part::bytes(bytes).file_name(name).mime_str(&mime).map_err(|e| e.to_string())?;
+        form = form.part(format!("f{i}"), part);
+    }
+    send_form(&token, "sendMediaGroup", form).await
+}
+
+async fn send_form(token: &str, method: &str, form: reqwest::multipart::Form) -> Result<Value, String> {
     let res = super::http(Duration::from_secs(120))?
         .post(format!("{API}/bot{token}/{method}"))
         .multipart(form)
@@ -214,5 +253,15 @@ mod tests {
         assert_eq!(super::send_kind("a.gif", "image/gif", 1000).0, "sendAnimation");
         assert_eq!(super::send_kind("a.mp4", "video/mp4", 1000).0, "sendVideo");
         assert_eq!(super::send_kind("a.pdf", "application/pdf", 1000).0, "sendDocument");
+    }
+
+    #[test]
+    fn pictures_and_videos_go_as_one_album_and_documents_only_with_documents() {
+        assert!(super::album_ok(&["photo", "video", "photo"]));
+        assert!(super::album_ok(&["document", "document"]));
+        assert!(!super::album_ok(&["photo"]));
+        assert!(!super::album_ok(&["photo", "document"]));
+        assert!(!super::album_ok(&["photo", "animation"]));
+        assert!(!super::album_ok(&["photo"; 11]));
     }
 }

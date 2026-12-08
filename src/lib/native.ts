@@ -579,6 +579,7 @@ export type DiscordEvent =
 export interface ChatRoute {
   send: (channel: string, text: string, replyTo?: string, pings?: string[]) => Promise<string[]>;
   sendFile: (channel: string, path: string, text?: string) => Promise<string[]>;
+  sendFiles: (channel: string, paths: string[], text?: string) => Promise<string[]>;
   react: (channel: string, message: string, emoji: string) => Promise<void>;
   unreact: (channel: string, message: string, emoji: string) => Promise<void>;
   remove: (channel: string, message: string) => Promise<void>;
@@ -612,6 +613,13 @@ export const discordStop = () => call<void>("discord_stop", undefined, undefined
 export const discordSend = (channel: string, text: string, replyTo?: string, pings?: string[]) =>
   routed(channel)?.send(channel, text, replyTo, pings) ?? call<string[]>("discord_send", { channel, text, replyTo, pings });
 export const discordSendFile = (channel: string, path: string, text?: string) => routed(channel)?.sendFile(channel, path, text) ?? call<string[]>("discord_send_file", { channel, path, text });
+export const discordSendFiles = async (channel: string, paths: string[], text = "", pings: string[] = []): Promise<string[]> => {
+  const r = routed(channel);
+  if (r) return r.sendFiles(channel, paths, text);
+  const before = text.length > 2000 ? await discordSend(channel, text, undefined, pings) : [];
+  const m = await discordApi("POST", `/channels/${channel}/messages`, { content: before.length ? "" : text, allowed_mentions: { parse: [], ...(pings.length ? { users: pings } : {}) } }, paths.slice(0, 10));
+  return [...before, ...(m?.id ? [String(m.id)] : [])];
+};
 export const discordOwner = () => call<string | null>("discord_owner", undefined, null);
 export const discordReact = (channel: string, message: string, emoji: string) => routed(channel)?.react(channel, message, emoji) ?? call<void>("discord_react", { channel, message, emoji });
 export const discordSaveFile = (url: string) => {
@@ -660,6 +668,7 @@ export const telegramStop = () => call<void>("telegram_stop", undefined, undefin
 export const telegramApi = (method: string, body?: unknown) => call<any>("telegram_api", { method, body });
 export const telegramSendFile = (chat: string, path: string, o: { caption?: string; thread?: number; replyTo?: number } = {}) =>
   call<any>("telegram_send_file", { chat, path, caption: o.caption, thread: o.thread, replyTo: o.replyTo });
+export const telegramSendAlbum = (chat: string, paths: string[], o: { caption?: string; thread?: number } = {}) => call<{ message_id?: number }[]>("telegram_send_album", { chat, paths, caption: o.caption, thread: o.thread });
 export const telegramSaveFile = (file: string, name?: string) => call<string>("telegram_save_file", { file, name });
 export const telegramTokenSet = (token: string) => call<void>("telegram_token_set", { token });
 export const telegramTokenHas = () => call<boolean>("telegram_token_has", undefined, false);

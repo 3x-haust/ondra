@@ -196,6 +196,8 @@ export interface Task {
     room?: string;
     quiet?: boolean;
     shots?: boolean;
+    flat?: boolean;
+    checklist?: boolean;
     thread?: string;
     threadIn?: string;
     threadClosed?: boolean;

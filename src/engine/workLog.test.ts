@@ -205,6 +205,16 @@ describe("the agent's work, in the open", () => {
     expect(sent).toHaveLength(2);
   });
 
+  it("no checklist goes up when it said to leave it out; its own words still do", async () => {
+    setState("tasks", [job({ agent: { channel: "c1", checklist: false }, plan: [] })]);
+    await workTick(1000);
+    setState("tasks", (t) => t.id === "t1", "plan", [{ text: "원인 찾기", state: "done" }, { text: "고치기", state: "now" }] as never);
+    add("t1", entry({ kind: "text", text: "원인은 캐시였어. 이제 고칠게" }));
+    add("t1", entry({ kind: "tool", tool: { name: "edit", kind: "edit", target: "a.ts" } }));
+    await workTick(2000);
+    expect(sent).toEqual([["c1", "원인은 캐시였어. 이제 고칠게"]]);
+  });
+
   it("the smaller steps show under theirs, and one of them getting done goes up too", async () => {
     setState("tasks", [job({ agent: { channel: "c1" }, plan: [] })]);
     await workTick(1000);
