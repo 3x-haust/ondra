@@ -36,6 +36,7 @@ import { readMemoryCheck, settleMemory } from "./memcheck";
 import { addMemory, KINDS, markUsed, memoryLines } from "./memory";
 import { recallNow, stepThings } from "./stepRecall";
 import { effortFor, failedModelIn, modelFor, nextModel } from "./models";
+import { ensureModel } from "./modelList";
 import { canUseTools, connModel, isDirect, toolsRefused } from "./connections";
 import { hostedToolEvents } from "./hostedSearch";
 import { handoffPrompt, playbookOf, relatedMemory, relatedQuery, taskPrompt, taskSystem } from "./prompts";
@@ -1208,7 +1209,7 @@ export async function startTask(id: string, resume = false, rewind?: { from: str
     env.push(["ONDRA_SKILL_PATHS", JSON.stringify(await skillPaths(t0.space))]);
     const secretProject = taskProject(t0);
     if (secretProject) env.push(["ONDRA_SECRETS", `p:${secretProject}`]);
-    const model = t.model || modelFor(account.id);
+    const model = t.model || modelFor(account.id) || (await ensureModel(account.id));
     const talkOnly = !canUseTools(account.id, model);
     if (talkOnly && !resume) updateTask(id, (x) => void push(x, { kind: "note", text: "이 모델은 도구를 못 써서 대화만 해요" }));
     await prepareQuery(relatedQuery(t));

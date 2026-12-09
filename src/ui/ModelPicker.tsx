@@ -1,8 +1,8 @@
-import { createResource, createSignal, For, onCleanup, Show } from "solid-js";
+import { createEffect, createResource, createSignal, For, onCleanup, Show } from "solid-js";
 import { accountById } from "../state/store";
 import { ignoredKey, noModifiers } from "../lib/shortcuts";
 import type { Permission } from "../state/types";
-import { modelsNow, rankModels, refreshModels } from "../engine/modelList";
+import { ensureModel, modelsNow, rankModels, refreshModels } from "../engine/modelList";
 import { Icon } from "./Icon";
 import { accountName } from "./AccountPicker";
 import { canUseTools, connectionOf, connModelLabel, effortLevels, effortShown } from "../engine/connections";
@@ -106,6 +106,7 @@ export function ModelPicker(props: {
   const label = () => (props.model ? nameOf(props.model) : auto() ? nameOf(auto()!) : t("모델 선택"));
   const noTools = (m: string) => (props.remote ? false : !canUseTools(props.accountId, m));
   const current = () => props.model || auto() || "";
+  createEffect(() => !props.remote && !current() && props.accountId && void ensureModel(props.accountId));
   const levels = () => (props.remote ? props.remote.levels?.[current()] : effortLevels(props.accountId, current()));
   const effort = () => {
     if (!props.remote) return effortShown(props.accountId, current(), effortOf(props.thinking));
