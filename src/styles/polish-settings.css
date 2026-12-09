@@ -47,6 +47,11 @@
   box-shadow: none;
   overflow: hidden;
 }
+.settings-inner .set-group:has(.pop) {
+  position: relative;
+  z-index: 5;
+  overflow: visible;
+}
 
 .settings-inner .set-row {
   display: flex;
