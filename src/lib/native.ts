@@ -244,7 +244,7 @@ export interface ToolStatus {
 export const toolStatus = () =>
   call<ToolStatus>("tool_status", undefined, { browserVersion: "1.0.0", chromeReady: true, desktopVersion: "0.4.7", accessibility: true, screenRecording: true });
 export const requestAccessibility = () => call<boolean>("request_accessibility", undefined, true);
-export const openPrivacySettings = (pane: "accessibility" | "screen" | "microphone" | "speech") => call<void>("open_privacy_settings", { pane });
+export const openPrivacySettings = (pane: "accessibility" | "screen" | "microphone") => call<void>("open_privacy_settings", { pane });
 export const remoteStart = () => call<void>("remote_start");
 export const remoteCmd = (cmd: Record<string, unknown>) => call<void>("remote_cmd", { cmd });
 export const remoteHostName = () => call<string>("remote_host_name", undefined, "Mac");

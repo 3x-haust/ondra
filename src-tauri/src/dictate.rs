@@ -5,7 +5,6 @@ use std::{
     sync::Mutex,
 };
 use tauri::{AppHandle, Emitter};
-#[cfg(not(target_os = "macos"))]
 use tauri::Manager;
 
 const MAX_SECONDS: u32 = 120;
@@ -30,7 +29,6 @@ fn helper() -> Result<PathBuf, String> {
         .ok_or_else(|| format!("받아쓰기 도우미가 없어요. {BUILD} 로 만들어 주세요."))
 }
 
-#[cfg(not(target_os = "macos"))]
 fn models(app: &AppHandle) -> PathBuf {
     app.path().app_local_data_dir().unwrap_or_else(|_| crate::engine::data_dir(app)).join("models")
 }
@@ -57,7 +55,6 @@ pub fn dictate_start(app: AppHandle, id: u64, lang: String) -> Result<(), String
     }
     let mut cmd = crate::engine::background_command(helper()?);
     cmd.args(["--lang", &lang, "--max", &MAX_SECONDS.to_string()]);
-    #[cfg(not(target_os = "macos"))]
     cmd.arg("--models").arg(models(&app));
     let mut child = cmd
         .stdin(Stdio::piped())

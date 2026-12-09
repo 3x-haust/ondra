@@ -97,7 +97,6 @@ pub fn open_privacy_settings(pane: String) -> Result<(), String> {
     let anchor = match pane.as_str() {
         "screen" => "Privacy_ScreenCapture",
         "microphone" => "Privacy_Microphone",
-        "speech" => "Privacy_SpeechRecognition",
         _ => "Privacy_Accessibility",
     };
     #[cfg(target_os = "macos")]

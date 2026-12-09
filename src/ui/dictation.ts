@@ -1,7 +1,7 @@
 import type { Lang } from "../i18n";
 
-export type DictateError = "mic-denied" | "speech-denied" | "no-mic" | "unavailable" | "no-on-device" | "no-model" | "failed";
-const ERRORS: DictateError[] = ["mic-denied", "speech-denied", "no-mic", "unavailable", "no-on-device", "no-model", "failed"];
+export type DictateError = "mic-denied" | "no-mic" | "no-model" | "failed";
+const ERRORS: DictateError[] = ["mic-denied", "no-mic", "no-model", "failed"];
 
 type DictateEvent =
   | { kind: "download"; progress: number }
