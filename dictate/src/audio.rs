@@ -75,6 +75,31 @@ fn mic_error(e: cpal::Error) -> MicError {
     (if denied { "mic-denied" } else { "no-mic" }, detail)
 }
 
+#[cfg(target_os = "macos")]
+pub fn authorize() -> Result<(), MicError> {
+    use objc2::runtime::Bool;
+    use objc2_av_foundation::{AVAuthorizationStatus, AVCaptureDevice, AVMediaTypeAudio};
+    let Some(audio) = (unsafe { AVMediaTypeAudio }) else { return Ok(()) };
+    let denied = || ("mic-denied", "the microphone is not allowed for Ondra".to_string());
+    match unsafe { AVCaptureDevice::authorizationStatusForMediaType(audio) } {
+        AVAuthorizationStatus::Authorized => Ok(()),
+        AVAuthorizationStatus::NotDetermined => {
+            let (tx, rx) = std::sync::mpsc::channel();
+            let answer = block2::RcBlock::new(move |ok: Bool| {
+                let _ = tx.send(ok.as_bool());
+            });
+            unsafe { AVCaptureDevice::requestAccessForMediaType_completionHandler(audio, &answer) };
+            if rx.recv().unwrap_or(false) { Ok(()) } else { Err(denied()) }
+        }
+        _ => Err(denied()),
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn authorize() -> Result<(), MicError> {
+    Ok(())
+}
+
 pub struct Mic {
     _stream: cpal::Stream,
 }

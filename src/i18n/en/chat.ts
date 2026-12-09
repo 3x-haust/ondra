@@ -94,8 +94,6 @@ export default {
   "들린 말이 없어요.": "Didn't hear anything.",
   "마이크 권한이 꺼져 있어요. 시스템 설정 › 개인정보 보호 및 보안 › 마이크에서 Ondra를 켜 주세요.":
     "Ondra can't use the microphone. Turn on Ondra in System Settings › Privacy & Security › Microphone.",
-  "음성 인식 권한이 꺼져 있어요. 시스템 설정 › 개인정보 보호 및 보안 › 음성 인식에서 Ondra를 켜 주세요.":
-    "Ondra can't use speech recognition. Turn on Ondra in System Settings › Privacy & Security › Speech Recognition.",
   "마이크 권한이 꺼져 있어요. Windows 설정 › 개인 정보 및 보안 › 마이크에서 데스크톱 앱의 마이크 사용을 켜 주세요.":
     "Ondra can't use the microphone. Turn on microphone access for desktop apps in Windows Settings › Privacy & security › Microphone.",
   "마이크를 쓸 수 없어요. 시스템의 소리 설정에서 입력 장치를 확인해 주세요.":
@@ -104,9 +102,6 @@ export default {
   "음성 인식 모델을 받지 못했어요. 인터넷 연결을 확인한 뒤 다시 해 보세요.":
     "Couldn't download the speech model. Check your internet connection and try again.",
   "쓸 수 있는 마이크가 없어요.": "No microphone is available.",
-  "지금은 이 기기에서 음성 인식을 쓸 수 없어요.": "Speech recognition isn't available on this device right now.",
-  "이 언어는 Mac 안에서 받아쓸 수 없어요. 시스템 설정 › 키보드에서 받아쓰기를 켠 뒤 다시 해 보세요.":
-    "This language can't be dictated on this Mac. Turn on Dictation in System Settings › Keyboard, then try again.",
   "받아쓰기에 실패했어요.": "Dictation failed.",
   "응답 중지": "Stop reply",
   "작업 일시정지": "Pause task",
