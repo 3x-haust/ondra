@@ -14,6 +14,8 @@ const DITHER: f32 = 1e-5;
 const PREEMPHASIS: f32 = 0.97;
 const EOS: i64 = 3;
 const MAX_LENGTH: usize = 512;
+const TOKENS_PER_SECOND: usize = 12;
+const REPEATS: usize = 4;
 const PROMPT: [i64; 5] = [13764, 7, 4, 5, 222];
 
 pub fn language_token(tag: &str) -> i64 {
@@ -114,6 +116,18 @@ fn empty_cache(ty: &ValueType) -> Result<DynValue, String> {
     let dims: Vec<i64> = ty.tensor_shape().map(|s| s.to_vec()).unwrap_or_default();
     let dim = |i: usize, or: usize| dims.get(i).copied().filter(|&d| d > 0).map_or(or, |d| d as usize);
     Tensor::<f32>::new(&Allocator::default(), [1usize, dim(1, 4), 0, dim(3, 128)]).map(|t| t.into_dyn()).map_err(|e| e.to_string())
+}
+
+fn budget(samples: usize, prompt: usize) -> usize {
+    (16 + TOKENS_PER_SECOND * samples / 16_000).min(MAX_LENGTH - prompt)
+}
+
+fn looping(ids: &[i64]) -> Option<usize> {
+    (1..=12).find_map(|span| {
+        let need = span * REPEATS;
+        let tail = ids.len().checked_sub(need).map(|at| &ids[at..])?;
+        tail.chunks(span).all(|c| c == &tail[..span]).then(|| ids.len() - need + span)
+    })
 }
 
 struct Rng(u64);
@@ -235,7 +249,7 @@ impl Nano {
         let mut tokens = self.prompt.clone();
         let mut position = 0i64;
         let mut out = Vec::new();
-        for _ in 0..MAX_LENGTH - self.prompt.len() {
+        for _ in 0..budget(samples.len(), self.prompt.len()) {
             let len = tokens.len();
             let ids = Tensor::from_array(([1usize, len], tokens.clone())).map_err(|e| e.to_string())?.into_dyn();
             let pos = Tensor::from_array(([1usize, len], (position..position + len as i64).collect::<Vec<_>>())).map_err(|e| e.to_string())?.into_dyn();
@@ -260,6 +274,10 @@ impl Nano {
                 break;
             }
             out.push(next);
+            if let Some(keep) = looping(&out) {
+                out.truncate(keep);
+                break;
+            }
             position += len as i64;
             tokens = vec![next];
             for (name, value) in result.drain() {
@@ -307,6 +325,22 @@ mod tests {
         assert!(p[0].is_none());
         let bytes: Vec<u8> = [0usize, 1, 2, 3, 4, 5].iter().filter_map(|&i| p[i].as_ref()).flatten().copied().collect();
         assert_eq!(String::from_utf8(bytes).unwrap(), " 안녕요!");
+    }
+
+    #[test]
+    fn a_loop_is_cut_back_to_its_first_turn() {
+        assert_eq!(looping(&[1, 2, 3]), None);
+        assert_eq!(looping(&[9, 5, 5, 5, 5]), Some(2));
+        assert_eq!(looping(&[9, 1, 2, 1, 2, 1, 2]), None);
+        assert_eq!(looping(&[9, 1, 2, 1, 2, 1, 2, 1, 2]), Some(3));
+        assert_eq!(looping(&[1, 2, 3, 4, 5, 6, 7, 1, 2, 3, 4, 5, 6, 7]), None);
+    }
+
+    #[test]
+    fn a_short_stretch_gets_a_short_budget() {
+        assert_eq!(budget(16_000, 6), 28);
+        assert_eq!(budget(20 * 16_000, 6), 256);
+        assert_eq!(budget(60 * 16_000, 6), 506);
     }
 
     #[test]
