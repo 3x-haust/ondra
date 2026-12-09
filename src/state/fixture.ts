@@ -1,9 +1,28 @@
-import type { AppState } from "./types";
+import type { Limit } from "../lib/native";
+import type { Account, AppState, Task } from "./types";
 
 const svg = (body: string) => `data:image/svg+xml;utf8,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 360" font-family="-apple-system,sans-serif">${body}</svg>`)}`;
 const LOGIN = svg(`<rect width="640" height="360" fill="#f4f6f9"/><rect width="640" height="34" fill="#fff"/><circle cx="18" cy="17" r="5" fill="#e06c6c"/><circle cx="34" cy="17" r="5" fill="#e5b45a"/><circle cx="50" cy="17" r="5" fill="#5fbf7f"/><rect x="180" y="9" width="280" height="16" rx="8" fill="#eef1f4"/><text x="320" y="21" font-size="10" text-anchor="middle" fill="#8a94a3">localhost:5173/dashboard</text><rect x="0" y="34" width="150" height="326" fill="#fff"/><rect x="18" y="58" width="90" height="10" rx="5" fill="#2a7bc0"/><rect x="18" y="84" width="110" height="8" rx="4" fill="#dfe3e8"/><rect x="18" y="104" width="96" height="8" rx="4" fill="#dfe3e8"/><rect x="18" y="124" width="104" height="8" rx="4" fill="#dfe3e8"/><text x="176" y="72" font-size="18" font-weight="600" fill="#1b2129">대시보드</text><text x="176" y="92" font-size="11" fill="#8590a0">다시 오셨네요, 로그인 상태가 유지됐어요</text><rect x="176" y="110" width="140" height="80" rx="10" fill="#fff"/><rect x="330" y="110" width="140" height="80" rx="10" fill="#fff"/><rect x="484" y="110" width="140" height="80" rx="10" fill="#fff"/><rect x="190" y="126" width="60" height="8" rx="4" fill="#dfe3e8"/><text x="190" y="170" font-size="22" font-weight="700" fill="#1b2129">128</text><rect x="344" y="126" width="60" height="8" rx="4" fill="#dfe3e8"/><text x="344" y="170" font-size="22" font-weight="700" fill="#1b2129">94%</text><rect x="498" y="126" width="60" height="8" rx="4" fill="#dfe3e8"/><text x="498" y="170" font-size="22" font-weight="700" fill="#2a7bc0">+12</text><rect x="176" y="206" width="448" height="136" rx="10" fill="#fff"/><polyline points="196,320 250,290 300,300 360,250 420,262 480,220 540,232 604,196" fill="none" stroke="#2a7bc0" stroke-width="3"/>`);
 const PRICING = svg(`<rect width="640" height="360" fill="#fff"/><rect width="640" height="34" fill="#f2f3f5"/><rect x="180" y="9" width="280" height="16" rx="8" fill="#fff"/><text x="320" y="21" font-size="10" text-anchor="middle" fill="#8a94a3">acme.dev/pricing</text><text x="320" y="84" font-size="22" font-weight="700" text-anchor="middle" fill="#1b2129">요금제</text><g><rect x="70" y="112" width="150" height="210" rx="12" fill="#f6f7f9"/><rect x="245" y="104" width="150" height="226" rx="12" fill="#1b2129"/><rect x="420" y="112" width="150" height="210" rx="12" fill="#f6f7f9"/></g><text x="145" y="150" font-size="13" text-anchor="middle" fill="#4d5765">무료</text><text x="145" y="186" font-size="24" font-weight="700" text-anchor="middle" fill="#1b2129">₩0</text><text x="320" y="144" font-size="13" text-anchor="middle" fill="#b8c4d2">프로</text><text x="320" y="182" font-size="24" font-weight="700" text-anchor="middle" fill="#fff">₩19,000</text><rect x="268" y="282" width="104" height="30" rx="8" fill="#2a7bc0"/><text x="495" y="150" font-size="13" text-anchor="middle" fill="#4d5765">팀</text><text x="495" y="186" font-size="24" font-weight="700" text-anchor="middle" fill="#1b2129">문의</text><circle cx="320" cy="297" r="16" fill="none" stroke="#e06c6c" stroke-width="3"/>`);
 
+
+const HOUR = 3_600_000;
+const NOW = Date.now();
+export const FIXTURE_USAGE: Record<string, { email: string; limits: Limit[] }> = {
+  "fx-claude-1": { email: "dev1@example.com", limits: [{ provider: "anthropic", window: 300, used: 22, resetsAt: NOW + 2.6 * HOUR }, { provider: "anthropic", window: 10_080, used: 64, resetsAt: NOW + 55 * HOUR }] },
+  "fx-claude-2": { email: "dev2@example.com", limits: [{ provider: "anthropic", window: 300, used: 4, resetsAt: NOW + 4.1 * HOUR }, { provider: "anthropic", window: 10_080, used: 91, resetsAt: NOW + 110 * HOUR }] },
+  "fx-claude-3": { email: "dev3@example.com", limits: [{ provider: "anthropic", window: 300, used: 0 }, { provider: "anthropic", window: 10_080, used: 37, resetsAt: NOW + 146 * HOUR }] },
+};
+const fxAccount = (id: string, space: string, label: string): Account => ({ id, space, label, providers: ["anthropic"], model: "anthropic/claude-sonnet-4-5", badModels: [], stats: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } });
+const usageTask = (id: string, accountId: string, from: number, to: number): Task => {
+  const weekly = FIXTURE_USAGE[accountId].limits[1].used;
+  const entries: Task["entries"] = Array.from({ length: 24 }, (_, i) => {
+    const at = NOW - from * HOUR + ((from - to) * HOUR * i) / 23;
+    const used = Math.round(weekly - 26 + (26 * i) / 23);
+    return { id: `${id}-${i}`, at, kind: "turn", ms: 0, usage: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0, limits: [{ window: 10_080, used }] } };
+  });
+  return { id, space: "work", topic: "ondra", title: "사용량 기록", ask: "", cwd: "~", status: "done", priority: 3, weight: "light", accountId, createdAt: NOW - from * HOUR, startedAt: NOW - from * HOUR, finishedAt: NOW - to * HOUR, now: "", plan: [], legs: [], shells: [], inbox: [], entries };
+};
 
 export function fixture(base: AppState): AppState {
   const t = Date.now();
@@ -19,8 +38,15 @@ export function fixture(base: AppState): AppState {
     onboarded: true,
     space: "work",
     spaces: [{ id: "work", label: "회사", folder: "~", rules: "" }, ...base.spaces],
-    accounts: [{ ...base.accounts[0], space: "work", label: "회사", providers: ["openai-codex"], model: "openai-codex/gpt-5.6-terra", stats: { input: 120000, output: 30000, cacheRead: 880000, cacheWrite: 40000 } }],
+    accounts: [
+      { ...base.accounts[0], id: "default", badModels: [], space: "work", label: "회사", providers: ["openai-codex"], model: "openai-codex/gpt-5.6-terra", stats: { input: 120000, output: 30000, cacheRead: 880000, cacheWrite: 40000 } },
+      fxAccount("fx-claude-1", "work", "회사 2"),
+      fxAccount("fx-claude-2", "work", "회사 3"),
+      fxAccount("fx-claude-3", "home", "개인 1"),
+    ],
     tasks: [
+      { ...usageTask("fx-u1", "fx-claude-1", 60, 0.5), archived: true },
+      { ...usageTask("fx-u2", "fx-claude-2", 40, 2), archived: true },
       {
         id: "t1", space: "work", topic: "ondra", title: "로그인 리다이렉트 수정", ask: "로그인 후 대시보드로 안 가고 홈으로 튕기는 문제 고쳐 줘. 테스트까지.",
         cwd: "~/01_Project/01_Projects/ondra", status: "running", priority: 1, weight: "light", accountId: "default", createdAt: m(14), startedAt: m(13),
