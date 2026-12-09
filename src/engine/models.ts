@@ -1,15 +1,5 @@
 import { accountById, updateAccount } from "../state/store";
-import { modelsOf } from "./modelList";
-import { canUseTools } from "./connections";
-
-const RANK = [/opus/i, /sonnet/i, /gpt-6/i, /gpt-5\.6/i, /gpt-5/i, /gemini.*pro/i, /claude/i, /gpt/i];
-const WEAK = /mini|nano|haiku|flash|lite/i;
-const score = (m: string) => {
-  const i = RANK.findIndex((r) => r.test(m));
-  return (i < 0 ? RANK.length : i) + (WEAK.test(m) ? 20 : 0);
-};
-
-const idOf = (m: string) => m.split("/").pop() ?? m;
+import { bestModel, idOf, modelsOf } from "./modelList";
 
 export function effortFor(accountId: string, model?: string): string | undefined {
   const a = accountById(accountId);
@@ -34,13 +24,7 @@ export async function nextModel(accountId: string, failed: string | undefined): 
   const bad = new Set(a.badModels.map(idOf));
   if (failed) bad.add(idOf(failed));
   if (a.model) bad.add(idOf(a.model));
-  const all = await modelsOf(accountId);
-  const logged = a.providers;
-  const pool = all
-    .filter((m) => !bad.has(idOf(m)))
-    .filter((m) => !logged.length || logged.some((p) => m.startsWith(`${p}/`)))
-    .sort((x, y) => Number(!canUseTools(accountId, x)) - Number(!canUseTools(accountId, y)) || score(x) - score(y));
-  const pick = pool[0] ?? null;
+  const pick = bestModel(accountId, await modelsOf(accountId), bad);
   updateAccount(accountId, (x) => {
     x.badModels = [...bad];
     x.model = pick ?? "";

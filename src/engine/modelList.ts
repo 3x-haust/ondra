@@ -1,6 +1,7 @@
 import { createStore } from "solid-js/store";
 import { engineModels } from "../lib/native";
-import { state } from "../state/store";
+import { accountById, state, updateAccount } from "../state/store";
+import { canUseTools } from "./connections";
 
 const KEY = "ondra.models.v1";
 const read = (): Record<string, string[]> => {
@@ -14,11 +15,45 @@ const [lists, setLists] = createStore<Record<string, string[]>>(read());
 const inflight = new Map<string, Promise<string[]>>();
 const fresh = new Set<string>();
 
+const RANK = [/opus/i, /sonnet/i, /gpt-6/i, /gpt-5\.6/i, /gpt-5/i, /gemini.*pro/i, /claude/i, /gpt/i];
+const WEAK = /mini|nano|haiku|flash|lite/i;
+const score = (m: string) => {
+  const i = RANK.findIndex((r) => r.test(m));
+  return (i < 0 ? RANK.length : i) + (WEAK.test(m) ? 20 : 0);
+};
+export const idOf = (m: string) => m.split("/").pop() ?? m;
+const ofProviders = (providers: string[], m: string) => !providers.length || providers.some((p) => m.startsWith(`${p}/`));
+
+export function bestModel(accountId: string, list: string[], bad: Set<string> = new Set()): string | null {
+  const logged = accountById(accountId)?.providers ?? [];
+  const pool = list
+    .filter((m) => !bad.has(idOf(m)))
+    .filter((m) => ofProviders(logged, m))
+    .sort((x, y) => Number(!canUseTools(accountId, x)) - Number(!canUseTools(accountId, y)) || score(x) - score(y));
+  return pool[0] ?? null;
+}
+
+function fillModel(accountId: string, list: string[]) {
+  const a = accountById(accountId);
+  if (!a || !a.providers.length || !list.length) return;
+  if (a.model) return;
+  const pick = bestModel(accountId, list, new Set(a.badModels.map(idOf))) ?? bestModel(accountId, list);
+  if (pick) updateAccount(accountId, (x) => (x.model = pick));
+}
+
+export async function ensureModel(accountId: string): Promise<string | undefined> {
+  const a = accountById(accountId);
+  if (!a) return undefined;
+  if (!a.model) fillModel(accountId, await modelsOf(accountId).catch(() => [] as string[]));
+  return accountById(accountId)?.model || undefined;
+}
+
 export function refreshModels(accountId: string, force = false): Promise<string[]> {
   const conn = state.accounts.find((a) => a.id === accountId)?.connection;
   if (conn) {
     const l = conn.models.map((m) => `${conn.provider}/${m.id}`);
     setLists(accountId, l);
+    fillModel(accountId, l);
     return Promise.resolve(l);
   }
   if (!force && fresh.has(accountId)) return Promise.resolve(lists[accountId] ?? []);
@@ -34,7 +69,9 @@ export function refreshModels(accountId: string, force = false): Promise<string[
         } catch {
         }
       }
-      return l.length ? l : (lists[accountId] ?? []);
+      const got = l.length ? l : (lists[accountId] ?? []);
+      fillModel(accountId, got);
+      return got;
     })
     .catch(() => lists[accountId] ?? [])
     .finally(() => inflight.delete(accountId));
@@ -54,7 +91,12 @@ export async function modelsOf(accountId: string): Promise<string[]> {
 }
 
 export function warmModels() {
-  for (const a of state.accounts) if (a.providers.length) void refreshModels(a.id);
+  for (const a of state.accounts) {
+    if (!a.providers.length) continue;
+    const have = lists[a.id];
+    if (have?.length) fillModel(a.id, have);
+    void refreshModels(a.id);
+  }
 }
 
 type Parsed = { m: string; provider: string; family: string; version: number[]; dated: boolean };
