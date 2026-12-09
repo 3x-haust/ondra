@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { draftAnswer, prose, readFences } from "./fences";
+import { draftAnswer, liftBlocks, prose, readFences } from "./fences";
 
 describe("draftAnswer", () => {
   it("reads an answer's text as it is written, board and all", () => {
@@ -42,6 +42,20 @@ describe("fences", () => {
       expect(readFences(code, "blocks").items, code).toEqual([]);
       expect(prose(code), code).toBe(code);
     }
+  });
+
+  it("reads a picture block put in a json fence, and keeps it out of the words", () => {
+    const list = '{"type":"checklist","label":"남은 것","items":[{"label":"로고","done":false}]}';
+    const raw = `남은 건 이래요.\n\`\`\`json\n${list}\n\`\`\``;
+    expect(readFences(raw, "blocks").items).toEqual([JSON.parse(list)]);
+    expect(prose(raw)).toBe("남은 건 이래요.");
+    expect(prose(`남은 건 이래요.\n\`\`\`json\n{"type":"checklist","ite`)).toBe("남은 건 이래요.");
+    expect(liftBlocks(raw)).toEqual({ text: "남은 건 이래요.", blocks: [JSON.parse(list)] });
+  });
+
+  it("the answer shown while it streams leaves the blocks out", () => {
+    const raw = '```route\n{"reply":"","routes":[{"kind":"answer","text":"두 개 남았어요.\\n```blocks\\n{\\"type\\":\\"checklist\\",\\"ite';
+    expect(draftAnswer(raw)).toBe("두 개 남았어요.");
   });
 
   it("leaves a half-written fence for later", () => {

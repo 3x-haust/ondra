@@ -1,4 +1,12 @@
+import { FAMILY_KINDS } from "../ui/viz/kinds";
+
 const JSON_FENCES = new Set(["route", "blocks", "tidy", "pieces", "suggest"]);
+
+const PICTURES = new Set([
+  "arch", "bars", "beforeAfter", "checklist", "classes", "compare", "deps", "diagram", "diff", "er", "evidence", "files", "flow", "git", "groups", "link",
+  "metric", "options", "page", "progress", "scope", "sequence", "shot", "states", "steps", "table", "tests", "timeline", "trace", "tree",
+  ...Object.values(FAMILY_KINDS).flat(),
+]);
 
 type Span = { lang: string; start: number; body: string; end: number; closed: boolean };
 
@@ -85,6 +93,13 @@ function selfNamed(s: Span): boolean {
   return items.length > 0 && items.every((x) => x && typeof x === "object" && x.type === s.lang);
 }
 
+function drawnJson(s: Span): boolean {
+  if (s.lang !== "json") return false;
+  if (!s.closed) return PICTURES.has(/^\s*\{\s*"type"\s*:\s*"([^"]+)"/.exec(s.body)?.[1] ?? "");
+  const items = parseBody(s.body);
+  return items.length > 0 && items.every((x) => x && typeof x === "object" && PICTURES.has(x.type) && Object.keys(x).length > 1);
+}
+
 const isRoute = (x: any) => !!x && typeof x === "object" && !Array.isArray(x) && (Array.isArray(x.routes) || (typeof x.reply === "string" && Object.keys(x).every((k) => k === "reply" || k === "routes")));
 
 function routeLike(s: Span): boolean {
@@ -131,7 +146,7 @@ export function readFences(text: string, lang: string, from = 0): { items: any[]
   let end = from;
   const all = spans(text, from);
   for (const s of all) {
-    if (!s.closed || !(s.lang.startsWith(lang) || (lang === "blocks" && selfNamed(s)) || (lang === "route" && routeLike(s)))) continue;
+    if (!s.closed || !(s.lang.startsWith(lang) || (lang === "blocks" && (selfNamed(s) || drawnJson(s))) || (lang === "route" && routeLike(s)))) continue;
     items.push(...parseBody(s.body));
     end = s.end;
   }
@@ -173,12 +188,20 @@ export function draftAnswer(text: string): string {
   if (open < 0) return "";
   const body = text.slice(open);
   const m = /"(?:kind|type)"\s*:\s*"answer"[^{}]*?"text"\s*:\s*"/.exec(body);
-  return m ? partialString(body, m.index + m[0].length) : "";
+  if (!m) return "";
+  const said = partialString(body, m.index + m[0].length);
+  const shown = prose(said);
+  return shown === said.trim() ? said : shown;
+}
+
+export function liftBlocks(text: string): { text: string; blocks: any[] } {
+  const blocks = readFences(text, "blocks").items.filter((b) => b && typeof b === "object" && typeof b.type === "string");
+  return { text: prose(text), blocks };
 }
 
 export function prose(text: string): string {
   const all = spans(text);
-  const cut: { start: number; end: number }[] = all.filter((s) => JSON_FENCES.has(s.lang) || selfNamed(s) || routeLike(s) || (!s.closed && !text.includes("\n", s.start)));
+  const cut: { start: number; end: number }[] = all.filter((s) => JSON_FENCES.has(s.lang) || selfNamed(s) || drawnJson(s) || routeLike(s) || (!s.closed && !text.includes("\n", s.start)));
   for (let from = 0, bare = bareRoute(text, all); bare; bare = bareRoute(text, all, from)) {
     cut.push(bare);
     from = bare.end;

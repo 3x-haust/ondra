@@ -7,6 +7,7 @@ import { freshState, setState, state, taskById } from "../state/store";
 import type { Task } from "../state/types";
 import { applyRoutes, elsewhere, endChat, userParked } from "./captain";
 import { trimEntries } from "./tasks";
+import { readFences } from "./fences";
 
 const job = (id: string, space: Task["space"], status: Task["status"]): Task => ({
   id, space, topic: "Example", title: id, ask: `Do ${id}`, cwd: "/repo", status,
@@ -222,6 +223,30 @@ describe("main's card that keeps changing", () => {
     const a = state.captain.find((m) => m.id === "a")!.routes![0] as { blocks: { type: string }[] };
     expect(a.blocks.map((b) => b.type)).toEqual(["text"]);
     expect((state.captain.find((m) => m.id === "b")!.routes![0] as { blocks: unknown[] }).blocks).toHaveLength(1);
+  });
+});
+
+describe("blocks main writes inside its answer's text", () => {
+  const checklist = { type: "checklist", label: "디자인 결정 2개 남음", items: [{ label: "로고", done: false }, { label: "색", done: false }] };
+
+  it("a blocks fence in an answer's text is drawn as blocks, not shown as JSON", async () => {
+    const text = "정할 디자인은 2개 남았어요.\n\n```blocks\n" + JSON.stringify(checklist) + "\n```";
+    const raw = "```route\n" + JSON.stringify({ reply: "", routes: [{ kind: "answer", text }] }) + "\n```";
+    const out = await applyRoutes("home", readFences(raw, "route").items[0].routes, "");
+    expect(out).toEqual([{ kind: "answer", text: "정할 디자인은 2개 남았어요.", blocks: [checklist] }]);
+  });
+
+  it("a json fence holding a picture block is drawn too, and the blocks field keeps its own first", async () => {
+    const table = { type: "table", columns: ["a"], rows: [["1"]] };
+    const text = "표예요\n```json\n" + JSON.stringify(checklist) + "\n```";
+    const out = await applyRoutes("home", [{ kind: "answer", text, blocks: [table] }], "");
+    expect(out).toEqual([{ kind: "answer", text: "표예요", blocks: [table, checklist] }]);
+  });
+
+  it("plain json that is no block stays as code", async () => {
+    const text = "설정이에요\n```json\n{\"type\":\"module\"}\n```";
+    const out = await applyRoutes("home", [{ kind: "answer", text }], "");
+    expect(out).toEqual([{ kind: "answer", text, blocks: [] }]);
   });
 });
 

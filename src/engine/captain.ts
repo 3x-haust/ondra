@@ -20,7 +20,7 @@ import type { Block, CaptainMessage, Decision, Memory, Priority, Route, Space, S
 import { setLive } from "../state/ui";
 import { mcpArgs, mcpSig } from "./services";
 import { agentKill, agentSpawn, agentStopCommand, bridgeEnv, ensureDir, fsFiles, fsRead, fsRepos, sessionsPrune, spaceEnv, workerExtensions } from "../lib/native";
-import { draftAnswer, prose, readFences } from "./fences";
+import { draftAnswer, liftBlocks, prose, readFences } from "./fences";
 import { shellArg } from "./commandKind";
 import { readNotes } from "./notes";
 import { addMemory, applying, inSpace, isLive, KINDS, memoryLines, namedSpaces, recall } from "./memory";
@@ -1015,8 +1015,9 @@ async function route(space: string, text: string, cwd?: string, event?: Event, n
   if (!isSim(space)) void tidy(space, Date.now() - t0);
 
   const objs = readFences(raw, "route").items;
-  const reply = dropOffers(String(objs.find((x: any) => typeof x?.reply === "string")?.reply ?? "").trim());
-  const parsed = objs
+  const top = liftBlocks(String(objs.find((x: any) => typeof x?.reply === "string")?.reply ?? ""));
+  const reply = dropOffers(top.text);
+  const parsed = [...(top.blocks.length ? [{ kind: "answer", text: "", blocks: top.blocks }] : []), ...objs]
     .flatMap((x: any) => (Array.isArray(x?.routes) ? x.routes : x?.kind || x?.type ? [x] : []))
     .map((r: any) => (r && !r.kind && typeof r.type === "string" ? { ...r, kind: r.type } : r))
     .map((r: any) => (r?.kind === "answer" && typeof r.text === "string" ? { ...r, text: dropOffers(r.text) } : r));
@@ -1027,7 +1028,7 @@ async function route(space: string, text: string, cwd?: string, event?: Event, n
   if (!routes.length) {
     const loose = parsed.map((r: any) => (typeof r?.text === "string" ? r.text : "")).filter(Boolean).join("\n\n");
     const p = strayProse(prose(raw), reply) || loose;
-    if (p) return { reply, routes: [{ kind: "answer", text: p, blocks: [] }] };
+    if (p) return { reply, routes: [{ kind: "answer", ...liftBlocks(p) }] };
     if (reply) return { reply, routes: [] };
     if (event) return { reply: "", routes: [] };
     throw new Error("응답이 비어 있어요");
@@ -1140,8 +1141,9 @@ export async function applyRoutes(space: string, raw: any[], original: string, c
     const r = placed?.kind === "device" && raw1?.kind === "new" && !raw1.space && (!from1 || from1.host) ? { ...raw1, space: placed.space } : raw1;
     if (!fromUser && (r?.kind === "append" || r?.kind === "new") && userParked(job(r.kind === "new" ? r.from : (r.taskId ?? r.workerId)))) continue;
     if (r?.kind === "answer") {
-      const text = String(r.text ?? "");
-      const blocks = Array.isArray(r.blocks) ? (r.blocks as Block[]) : [];
+      const lifted = liftBlocks(String(r.text ?? ""));
+      const text = lifted.text;
+      const blocks = [...(Array.isArray(r.blocks) ? (r.blocks as Block[]) : []), ...(lifted.blocks as Block[])];
       const live = liveKeys(blocks);
       if (live.size)
         setState("captain", (m) => inChat(m, space) && !!m.routes?.some((x) => x.kind === "answer" && x.blocks.some((b) => b.live && live.has(b.live))), "routes", (rs) =>
