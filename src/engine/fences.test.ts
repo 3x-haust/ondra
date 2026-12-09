@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { draftAnswer, prose, readFences } from "./fences";
+import { draftAnswer, liftBlocks, prose, readFences } from "./fences";
 
 describe("draftAnswer", () => {
   it("reads an answer's text as it is written, board and all", () => {
@@ -50,6 +50,7 @@ describe("fences", () => {
     expect(readFences(raw, "blocks").items).toEqual([JSON.parse(list)]);
     expect(prose(raw)).toBe("남은 건 이래요.");
     expect(prose(`남은 건 이래요.\n\`\`\`json\n{"type":"checklist","ite`)).toBe("남은 건 이래요.");
+    expect(liftBlocks(raw)).toEqual({ text: "남은 건 이래요.", blocks: [JSON.parse(list)] });
   });
 
   it("the answer shown while it streams leaves the blocks out", () => {
