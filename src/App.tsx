@@ -103,6 +103,7 @@ export default function App() {
     if (!location.search.includes("fixture")) void import("./engine/discord").then((m) => m.startAgent());
     if (!location.search.includes("fixture")) void import("./engine/remote").then((m) => m.initRemote());
     void import("./state/limits").then((m) => m.watchLimits(() => state.accounts.map((a) => a.id)));
+    void import("./state/usageTrail").then((m) => m.tidyTrails(state.accounts, state.tasks));
     if (!location.search.includes("fixture")) void import("./engine/captain").then((m) => m.startRelaySweep());
     void import("./engine/results").then((m) => m.backfillResults());
     warmModels();

@@ -18,6 +18,7 @@ import { prepareQuery } from "./vectors";
 import { batch, createEffect, createRoot, on } from "solid-js";
 import { accountById, accountsIn, appQuitting, homeDir, loaded, projectById, projectFor, setState, spaceById, kidsOf, state, taskById, taskProject, uid, updateAccount, updateTask } from "../state/store";
 import { refreshLimits, snapshot, usageOf } from "../state/limits";
+import { FULL } from "../state/usageTrail";
 import { ctx, noteCall, noteCtx, reuse, setCtx, setReuse } from "../state/ctx";
 import { handoffAt, handoffSteer, windowFor } from "./handoff";
 import { closePlan, moveTo, nextPlan, openAsked, planText, unexplained } from "./plan";
@@ -183,7 +184,6 @@ function limitText(accountId: string, now = Date.now()): string {
   const at = resetsAt(accountId, now);
   return at ? tr("사용 한도 도달 · {time}에 다시 쓸 수 있어요", { time: dayTime(at, now) }) : tr("사용 한도 도달 · 한도가 풀리면 다시 시도해 주세요");
 }
-const FULL = 95;
 export const accountFull = (id: string) => limited(id) || load(id) >= FULL;
 
 export const autoRouted = (t: Pick<Task, "space" | "accountPinned"> & { agent?: { channel?: string } }) => !t.accountPinned && isAutoPick(pickFor(t));
