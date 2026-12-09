@@ -1,0 +1,127 @@
+.ub {
+  display: grid;
+  gap: var(--s-12);
+  padding: var(--s-14) var(--s-16) var(--s-12);
+  font-variant-numeric: tabular-nums;
+}
+.ub-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-12);
+}
+.ub-head h3 {
+  margin: 0;
+  color: var(--ink);
+  font-size: var(--fs-md);
+  font-weight: 500;
+}
+.ub-pool {
+  display: grid;
+  grid-template-columns: minmax(10rem, 1.2fr) minmax(0, 3fr);
+  align-items: end;
+  gap: var(--s-8) var(--s-24);
+  padding: var(--s-8) 0;
+}
+.ub-pool + .ub-pool {
+  border-top: 1px solid var(--line-soft);
+}
+.ub-total {
+  display: grid;
+  gap: var(--s-4);
+}
+.ub-svc {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-6);
+  color: var(--ink-2);
+  font-size: var(--fs-sm);
+}
+.ub-n {
+  color: var(--ink-3);
+  font-size: var(--fs-xs);
+}
+.ub-big {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--s-6);
+  color: var(--ink-3);
+  font-size: var(--fs-sm);
+  white-space: nowrap;
+}
+.ub-big b {
+  color: var(--ink);
+  font-size: 26px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+.ub-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--s-12);
+  margin: 0;
+}
+.ub-stats div {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.ub-stats dt {
+  color: var(--ink-3);
+  font-size: var(--fs-xs);
+}
+.ub-stats dd {
+  margin: 0;
+  overflow: hidden;
+  color: var(--ink);
+  font-size: var(--fs-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ub .blk.ub-chart {
+  padding: var(--s-4) 0 0;
+  border: 0;
+  background: none;
+}
+.ub-chart .viz-head {
+  order: 2;
+  justify-content: flex-start;
+}
+.ub-chart .viz-legend i:not(.dash) {
+  height: 2px;
+  border-radius: 1px;
+}
+.ub-past,
+.ub-ahead {
+  fill: none;
+  stroke: var(--c);
+  stroke-width: 1.75px;
+  stroke-linejoin: round;
+}
+.ub-ahead {
+  stroke-dasharray: 4 4;
+  opacity: 0.75;
+}
+.ub-now {
+  stroke: var(--ink-3);
+  stroke-width: 1;
+}
+.viz-svg .ub-now-label,
+.viz-svg .ub-mark {
+  fill: var(--ink-3);
+  font-size: 11px;
+}
+.settings-inner .acc-next {
+  flex: none;
+  padding: 1px 6px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  color: var(--ink-2);
+  font-size: var(--fs-2xs);
+  line-height: 16px;
+}
+@media (max-width: 760px) {
+  .ub-pool {
+    grid-template-columns: 1fr;
+  }
+}

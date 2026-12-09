@@ -15,6 +15,9 @@ import { presetOf } from "../engine/connections";
 import { installCommand, removeCommand } from "../engine/spaceCli";
 import { accountName } from "../ui/AccountPicker";
 import { LimitCards } from "../ui/LimitBars";
+import { UsageBoard } from "../ui/UsageBoard";
+import { trails, type Trails } from "../state/usageTrail";
+import { chooseAccount } from "../engine/tasks";
 import { ignoredKey, noModifiers } from "../lib/shortcuts";
 import { Icon } from "../ui/Icon";
 import { Logo, logoFor } from "../ui/Logos";
@@ -68,6 +71,9 @@ export interface AccountView {
   windows: ReturnType<typeof usageOf>;
   service?: string;
   credits?: string;
+  email?: string;
+  trails?: Trails;
+  next?: boolean;
 }
 export interface SpaceView {
   id: string;
@@ -89,7 +95,7 @@ export interface AccountsView {
   home: string;
 }
 
-export function accountView(a: Account, at = Date.now()): AccountView {
+export function accountView(a: Account, at = Date.now(), next = false): AccountView {
   const own = ownLabel(a);
   const auto = autoName(a);
   const shown = own || auto;
@@ -110,11 +116,23 @@ export function accountView(a: Account, at = Date.now()): AccountView {
     windows: plan ? usageOf(a.id, at) : [],
     service: servicesOf(a)[0],
     ...(plan && creditsOf(a.id) ? { credits: creditsOf(a.id) } : {}),
+    ...(emails[a.id] ? { email: emails[a.id] } : {}),
+    ...(plan && trails[a.id] ? { trails: trails[a.id] } : {}),
+    ...(next ? { next } : {}),
   };
 }
 
+const nextAccounts = () =>
+  new Set(
+    ownSpaces().flatMap((s) => {
+      const plan = state.accounts.filter((a) => a.space === s.id && signedIn(a) && !a.connection);
+      return plan.length > 1 ? [chooseAccount(s.id, "")] : [];
+    }),
+  );
+
 export function accountsView(): AccountsView {
   const m = moving();
+  const next = nextAccounts();
   return {
     spaces: ownSpaces().map((s) => ({
       id: s.id,
@@ -128,7 +146,7 @@ export function accountsView(): AccountsView {
       held: tasksShown(s.id).length + projectsShown(s.id).length,
       busy: busyIn(state, s.id).length,
     })),
-    accounts: state.accounts.filter((a) => ownSpaces().some((s) => s.id === a.space)).map((a) => accountView(a)),
+    accounts: state.accounts.filter((a) => ownSpaces().some((s) => s.id === a.space)).map((a) => accountView(a, Date.now(), next.has(a.id))),
     hosts: (state.settings.hosts ?? []).filter((h) => mirror.hosts[h.id]?.status === "ok").map((h) => ({ id: h.id, name: hostName(h.id) })),
     ...(m ? { moving: { space: m.space, done: m.done, total: m.total } } : {}),
     home: t(state.spaces.find((s) => s.id === "home")?.label ?? "개인"),
@@ -367,6 +385,7 @@ function AccountsPage(props: { src: AccountsSource; beforeEdit?: (id: string) =>
       <PageHead tab="accounts">
         <button class="btn sm" onClick={() => setEditing("new")}><Icon name="plus" size={14} />{t("워크스페이스 추가")}</button>
       </PageHead>
+      <UsageBoard members={(v()?.accounts ?? []).filter((a) => a.windows.length)} now={now()} />
       <For each={v()?.spaces ?? []}>
         {(s) => (
           <>
@@ -449,6 +468,7 @@ function AccountRow(props: { a: AccountView; src: AccountsSource; spaces: SpaceV
         </span>
         <span class="prov-sub">{a().sub}</span>
       </div>
+      <Show when={a().next}><span class="acc-next" title={t("다음 작업이 쓸 계정")}>{t("다음")}</span></Show>
       <span class="spacer" />
       <Show when={!a().signedIn}>
         <button class="btn sm primary" onClick={props.onLogin}>{t("로그인")}</button>

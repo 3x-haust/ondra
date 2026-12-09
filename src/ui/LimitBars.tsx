@@ -5,7 +5,7 @@ import { Icon } from "./Icon";
 import { t } from "../i18n";
 import "./limitBars.css";
 
-const COLOR: Record<string, string> = { Claude: "#d97757", Gemini: "#8e75b2" };
+export const COLOR: Record<string, string> = { Claude: "#d97757", Gemini: "#8e75b2" };
 
 const LOW = 20;
 

@@ -2,6 +2,7 @@ import { Channel, convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { t } from "../i18n";
 import { logWarn } from "./log";
+import { FIXTURE_USAGE } from "../state/fixture";
 
 export const inTauri = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 
@@ -284,12 +285,12 @@ export interface Limit {
   credits?: string;
 }
 export const accountLimits = (accountId: string) =>
-  call<Limit[]>("account_limits", { accountId }, [
+  call<Limit[]>("account_limits", { accountId }, FIXTURE_USAGE[accountId]?.limits ?? [
     { provider: "openai-codex", window: 300, used: 41, resetsAt: Date.now() + 2.4 * 3_600_000 },
     { provider: "openai-codex", window: 10080, used: 100, resetsAt: Date.now() + 5.1 * 86_400_000 },
     { provider: "openai-codex", window: 0, used: 0, credits: "12.5" },
   ]);
-export const accountEmail = (accountId: string) => call<string | null>("account_email", { accountId }, "me@example.com");
+export const accountEmail = (accountId: string) => call<string | null>("account_email", { accountId }, FIXTURE_USAGE[accountId]?.email ?? "me@example.com");
 export const gitCommit = (cwd: string, message: string, env: Env = []) => call<string>("git_commit", { cwd, message, env }, "abc1234");
 export const gitPush = (cwd: string, env: Env = []) => call<string>("git_push", { cwd, env }, "task/demo");
 export const ghPrState = (url: string, env: Env = []) => call<string>("gh_pr_state", { url, env }, "");

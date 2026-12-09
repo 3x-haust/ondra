@@ -1,6 +1,7 @@
 import { createStore } from "solid-js/store";
 import { accountEmail, accountLimits, type Limit } from "../lib/native";
 import { t } from "../i18n";
+import { recordLimits } from "./usageTrail";
 
 const [limits, setLimits] = createStore<Record<string, Limit[]>>({});
 const asked = new Map<string, number>();
@@ -32,7 +33,10 @@ export async function refreshLimits(accountId: string, force = false) {
   asked.set(accountId, Date.now());
   try {
     const l = await accountLimits(accountId);
-    if (l.length) setLimits(accountId, l);
+    if (l.length) {
+      setLimits(accountId, l);
+      recordLimits(accountId, l);
+    }
   } catch {
   }
 }
