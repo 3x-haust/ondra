@@ -13,7 +13,7 @@
   <a href="https://github.com/3x-haust/ondra/releases"><b>macOS · Windows · Linux용 다운로드 ↗</b></a> · <a href="#설치">설치 안내</a> · <a href="README.md">English</a>
 </p>
 
-<p align="center"><sub>macOS 13 이상 · Apple silicon</sub></p>
+<p align="center"><sub>macOS 13 이상(Apple silicon) · Windows 10/11 · Linux(x64)</sub></p>
 
 <p align="center">
   <a href="https://axolotl.zip/ondra"><img src="docs/assets/readme/hero-ko.webp" width="880" alt="Ondra 소개 영상의 도입부: 잔뜩 열린 에이전트 탭 대신 채팅 하나에 할 일을 적으면 Ondra가 작업 세 개로 나눠요. 누르면 전체 영상을 볼 수 있어요."></a>
@@ -90,13 +90,13 @@
 
 ## 작업마다 자기 브라우저
 
-작업마다 자기 탭에서 웹을 살펴보고 조작해요. 같은 워크스페이스에서는 로그인 상태를 함께 쓰고, 비밀번호는 macOS 키체인이 넣어서 모델에는 보이지 않아요. 다른 일을 하면서 작업의 브라우저를 구석 작은 창으로 지켜볼 수 있어요.
+작업마다 자기 탭에서 웹을 살펴보고 조작해요. 같은 워크스페이스에서는 로그인 상태를 함께 쓰고, 비밀번호는 운영체제의 키체인(macOS 키체인, Windows 자격 증명 관리자, Linux Secret Service)이 넣어서 모델에는 보이지 않아요. 다른 일을 하면서 작업의 브라우저를 구석 작은 창으로 지켜볼 수 있어요.
 
 <p align="center"><img src="docs/assets/readme/browser-ko.jpg" width="880" alt="자기 브라우저 탭에서 요금제 페이지를 연 경쟁사 가격 조사 작업"></p>
 
 ## 컴퓨터 사용
 
-권한을 허용하면 작업이 Mac 앱을 뒤에서 써요. 앱에 직접 동작을 보내기 때문에 내 커서와 앞에 띄운 앱은 그대로예요. 결과는 그 앱의 창을 캡처해서 확인해요.
+권한을 허용하면 작업이 Mac·Windows 앱을 뒤에서 써요. 앱에 직접 동작을 보내기 때문에 내 커서와 앞에 띄운 앱은 그대로예요. 결과는 그 앱의 창을 캡처해서 확인해요.
 
 <p align="center"><img src="docs/assets/readme/computer-ko.jpg" width="880" alt="영상의 한 장면: Ondra의 포인터가 슬라이드 앱에 차트를 넣고, Ondra 창에는 작업이 '차트'를 클릭하는 중이라고 떠요. 슬라이드 앱은 영상용으로 그린 것이고 Ondra 창은 실제 앱이에요."></p>
 
@@ -188,16 +188,15 @@ GitHub 계정을 연결하면 PR 상태, 검사, 리뷰와 바뀐 파일을 작�
 
 ## 설치
 
-**macOS 13 이상 · Apple silicon**
+Ondra는 macOS, Windows, Linux에서 돌아가요. [최신 릴리스](https://github.com/3x-haust/ondra/releases)에서 내 운영체제에 맞는 파일을 받아요.
 
-1. [최신 릴리스](https://github.com/3x-haust/ondra/releases)에서 `Ondra_<버전>_aarch64.dmg`를 받아 Ondra를 Applications로 옮겨요.
-2. Ondra를 열고 설정에서 사용할 모델 계정(ChatGPT/Codex, Claude 등)을 연결해요.
-3. 프로젝트를 선택하고 원하는 일을 말해요.
+- **macOS 13 이상(Apple silicon):** `Ondra_<버전>_aarch64.dmg`를 열고 Ondra를 Applications로 옮겨요.
+- **Windows 10/11(x64):** `Ondra_<버전>_x64-setup.exe`를 실행해요. 설치 파일에 아직 코드 서명이 없어서 SmartScreen이 막으면 **추가 정보 → 실행**을 눌러요.
+- **Linux(x64):** `Ondra_<버전>_amd64.deb`(`sudo apt install ./Ondra_*.deb`)나 `Ondra-<버전>-1.x86_64.rpm`(`sudo dnf install ./Ondra-*.rpm`)을 설치해요.
 
-**Windows 10/11 x64:** 같은 릴리스의 `Ondra_<버전>_x64-setup.exe`를 실행해요. 설치 파일에 아직 코드 서명이 없어서 SmartScreen이 막으면 **추가 정보 → 실행**을 눌러요.
-**Linux x64:** `Ondra_<버전>_amd64.deb`(`sudo apt install ./Ondra_*.deb`)나 `Ondra-<버전>-1.x86_64.rpm`(`sudo dnf install ./Ondra-*.rpm`)을 설치해요.
+설치한 뒤 Ondra를 열고 설정에서 모델 계정(ChatGPT/Codex, Claude 등)을 연결한 다음, 프로젝트를 골라 원하는 일을 말해요.
 
-Ondra는 어느 운영체제에서나 GitHub Releases를 확인해 앱 안에서 업데이트를 안내해요. Mac 앱 조작과 캡처에는 **손쉬운 사용·화면 기록** 권한이 필요해요. 모바일 기기에서 확인하려면 **Xcode의 iOS 시뮬레이터** 또는 **Android SDK의 에뮬레이터**를 준비해요.
+채팅, 작업, 브라우저, 기억, 루틴, 연결은 세 운영체제에서 똑같이 돼요. 컴퓨터 사용은 macOS와 Windows에서 되고, iOS 시뮬레이터는 Mac이 있어야 해요. Ondra는 어느 운영체제에서나 GitHub Releases를 확인해 앱 안에서 업데이트를 안내해요. Mac 앱 조작과 캡처에는 **손쉬운 사용·화면 기록** 권한이 필요해요. 모바일 기기에서 확인하려면 **Xcode의 iOS 시뮬레이터** 또는 **Android SDK의 에뮬레이터**를 준비해요.
 
 <details>
 <summary>macOS가 처음 실행을 막는 경우</summary>
