@@ -1,0 +1,36 @@
+{
+  "id": "ondra",
+  "name": "Ondra",
+  "mount": "/ondra",
+  "order": 1,
+  "color": { "light": "#ffffff", "dark": "#0a0b0d" },
+  "icon": { "svg": "icon.svg", "png32": "icon-32.png", "touch": "icon-180.png" },
+  "card": {
+    "line": ["에이전트 탭은 이제 닫아도 돼요.", "Stop babysitting your agents."],
+    "rest": ["할 일을 채팅 하나에 적으면 작업으로 나눠 동시에 하고, 내가 정할 것만 물어봐요.", "Say it once in one chat. It splits the work, runs it side by side and asks only when the call is yours."],
+    "status": ["무료 · 오픈소스", "Free · Open source"],
+    "shot": { "light": "card-light.webp", "dark": "card-dark.webp", "width": 1080, "height": 700 }
+  },
+  "links": [],
+  "pages": [
+    {
+      "path": "",
+      "title": ["Ondra: 에이전트 탭은 이제 닫아도 돼요", "Ondra: Stop babysitting your agents"],
+      "description": [
+        "할 일을 채팅 하나에 적으면 Ondra가 작업으로 나눠 동시에 돌려요. 내가 정할 일만 묻고, 끝났다고 하기 전에 앱에서 직접 확인해요. 무료 오픈소스.",
+        "Say it once in one chat. Ondra splits the work into tasks that run side by side, asks only when the call is yours, and checks in the real app before it says done. Free and open source."
+      ],
+      "image": "og/home.png",
+      "imageAlt": ["Ondra: 채팅 하나로 여러 작업을 동시에", "Ondra: one chat, many tasks at once"],
+      "schema": {
+        "@type": "SoftwareApplication",
+        "name": "Ondra",
+        "applicationCategory": "DeveloperApplication",
+        "operatingSystem": "macOS, Windows, Linux",
+        "offers": { "@type": "Offer", "price": "0", "priceCurrency": "KRW" },
+        "license": "https://opensource.org/license/mit",
+        "codeRepository": "https://github.com/3x-haust/ondra"
+      }
+    }
+  ]
+}
