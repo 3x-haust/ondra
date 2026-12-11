@@ -55,6 +55,6 @@ The log is a file on your Mac (`logs/ondra-YYYY-MM-DD.log` in the app's data fol
 
 ## The website
 
-The landing page ([3x-haust.github.io/ondra](https://3x-haust.github.io/ondra/), `site/stats.js`) counts visits in the same PostHog project, with no cookies and no person: a random visit id lives in the tab's `sessionStorage` and is gone when the tab closes, and IP addresses are dropped by the project. Do Not Track or Global Privacy Control sends nothing.
+The web page ([axolotl.zip/ondra](https://axolotl.zip/ondra)) is part of the Axolotl site and uses its analytics: nothing is stored in the browser until you allow it, and without consent only visits, downloads and link clicks are counted, with no cookies.
 
 It counts the visit (page, language, referring site, campaign tags, screen width), how far down you scrolled (25/50/75/100%), which sections you saw, clicks on download, GitHub, releases and the language switch, FAQ answers you opened, and the intro film: started, sound turned on, 25/50/75% and finished. No text you type (there is none to type), no mouse movement, no recordings.
