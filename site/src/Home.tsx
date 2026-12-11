@@ -2,7 +2,7 @@ import { motion } from "motion/react";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import styled from "styled-components";
 
-import { Link, ease, motionPresets } from "@axolotl/kit";
+import { Link, ease, motionPresets, trackFilm } from "@axolotl/kit";
 
 import { Branch, Node, StageProvider, Status, nodeCss, statusCss, useStage } from "./canvas";
 import { AskDemo, CheckDemo, RemoteDemo, SplitDemo } from "./demos";
@@ -108,6 +108,7 @@ function HeroSection() {
     v.controls = true;
     void v.play();
     setSound(true);
+    trackFilm("play");
   };
   useEffect(() => {
     const v = video.current;
@@ -161,6 +162,7 @@ function HeroSection() {
               playsInline
               preload="metadata"
               aria-label={L("Ondra 소개 영상", "Ondra intro film")}
+              onEnded={() => trackFilm("complete")}
             />
             {!sound && (
               <button type="button" className="watch" onClick={watch}>
@@ -565,7 +567,7 @@ function DownloadBranch() {
                 <strong>{name}</strong>
                 <span>{req}</span>
               </span>
-              <a className={i === 0 ? "btn btn-dark btn-sm" : "btn btn-line btn-sm"} href={href} data-download={ext.slice(1)}>
+              <a className={i === 0 ? "btn btn-dark btn-sm" : "btn btn-line btn-sm"} href={href} data-download={name.toLowerCase()}>
                 <DownIcon />
                 {ext}
               </a>
