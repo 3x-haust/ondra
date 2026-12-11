@@ -147,6 +147,14 @@ export function splitPane(dir: L.Dir, p?: Partial<PaneState>, target = layout().
   setLayout(L.split(l, target, dir, id, pane));
   return id;
 }
+export function swapPane(dir: L.Dir, id = layout().focus) {
+  const other = L.neighbour(layout().root, id, dir, false);
+  if (!other) return false;
+  focusPane(id);
+  setLayout(L.swap(layout(), id, other));
+  return true;
+}
+export const canSwapPane = (dir: L.Dir, id = layout().focus) => !!L.neighbour(layout().root, id, dir, false);
 export function closePane(id = layout().focus) {
   const l = layout();
   if (L.leaves(l.root).length < 2) return false;
