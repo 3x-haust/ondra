@@ -48,7 +48,10 @@
         "할 일을 채팅 하나에 적으면 Ondra가 작업으로 나눠 동시에 돌려요. 내가 정할 일만 묻고, 끝났다고 하기 전에 앱에서 직접 확인해요. 무료 오픈소스.",
         "Say it once in one chat. Ondra splits the work into tasks that run side by side, asks only when the call is yours, and checks in the real app before it says done. Free and open source."
       ],
-      "image": "og/home.png",
+      "image": [
+        "og/home.png",
+        "og/home-en.png"
+      ],
       "imageAlt": [
         "Ondra: 채팅 하나로 여러 작업을 동시에",
         "Ondra: one chat, many tasks at once"
