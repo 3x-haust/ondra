@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import * as L from "./layout";
-import { blankPane, canStep, closePane, equalizePanes, focusPane, gotoPane, layout, newTaskOpen, paneCount, resizePane, setLayout, setPaneRoom, setView, shownIn, splitPane, stepView, toggleZoom, view } from "./ui";
+import { blankPane, canStep, canSwapPane, closePane, equalizePanes, focusPane, gotoPane, layout, newTaskOpen, paneCount, resizePane, setLayout, setPaneRoom, setView, shownIn, splitPane, stepView, swapPane, toggleZoom, view } from "./ui";
 import { keepLayout, layoutOf } from "./panes";
 
 const room: L.Room = { w: 1200, h: 800, gap: 8, minW: 360, minH: 220 };
@@ -8,6 +8,17 @@ const base = () => L.single("a", "A");
 const three = () => L.split(L.split(base(), "a", "right", "b", "B"), "b", "down", "c", "C");
 
 describe("layout tree", () => {
+  it("swaps two panes in place and leaves the tree's shape alone", () => {
+    const l = three();
+    const s = L.swap(l, "a", "c");
+    expect(L.leaves(s.root)).toEqual(["c", "b", "a"]);
+    expect(L.rects(s.root).get("a")).toEqual(L.rects(l.root).get("c"));
+    expect(s.panes).toBe(l.panes);
+    expect(L.swap(l, "a", "a")).toBe(l);
+    expect(L.swap(l, "a", "zz")).toBe(l);
+    expect(L.neighbour(l.root, "b", "right", false)).toBeNull();
+    expect(L.neighbour(l.root, "a", "right", false)).toBe("b");
+  });
   it("splits beside the target in each direction and focuses the new pane", () => {
     const r = L.split(base(), "a", "right", "b", "B");
     expect(L.leaves(r.root)).toEqual(["a", "b"]);
@@ -150,6 +161,24 @@ describe("panes in the app", () => {
     expect(closePane()).toBe(true);
     expect(closePane()).toBe(false);
     expect(view()).toEqual({ name: "board" });
+  });
+
+  it("swaps a pane with its neighbour and keeps focus on it", () => {
+    reset();
+    const right = splitPane("right", { view: { name: "board" } })!;
+    const ratio = 0.3;
+    setLayout({ ...layout(), root: { ...(layout().root as L.Split), ratio } });
+    expect(canSwapPane("right")).toBe(false);
+    expect(swapPane("right")).toBe(false);
+    expect(swapPane("left")).toBe(true);
+    expect(L.leaves(layout().root)).toEqual([right, "p1"]);
+    expect(layout().focus).toBe(right);
+    expect((layout().root as L.Split).ratio).toBe(ratio);
+    expect(view()).toEqual({ name: "board" });
+    expect(swapPane("right", "p1")).toBe(false);
+    expect(swapPane("left", "p1")).toBe(true);
+    expect(L.leaves(layout().root)).toEqual(["p1", right]);
+    expect(layout().focus).toBe("p1");
   });
 
   it("refuses a split without room", () => {

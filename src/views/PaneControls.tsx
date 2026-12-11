@@ -1,6 +1,6 @@
 import { createSignal, onCleanup, Show } from "solid-js";
 import * as L from "../state/layout";
-import { closePane, equalizePanes, focusPane, layout, paneCount, paneRoom, panelOpen, setPaneView, splitPane, togglePanel, toggleZoom, view, type View } from "../state/ui";
+import { canSwapPane, closePane, equalizePanes, focusPane, layout, paneCount, paneRoom, panelOpen, setPaneView, splitPane, swapPane, togglePanel, toggleZoom, view, type View } from "../state/ui";
 import { withHint } from "../lib/shortcuts";
 import { usePane } from "../state/panes";
 import { projectById, state, taskById } from "../state/store";
@@ -91,6 +91,8 @@ export function PanelButton(props: { on: boolean }) {
   );
 }
 
+const SWAPS = [["Left", "left", "왼쪽 창과 자리 바꾸기"], ["Right", "right", "오른쪽 창과 자리 바꾸기"], ["Up", "up", "위 창과 자리 바꾸기"], ["Down", "down", "아래 창과 자리 바꾸기"]] as const;
+
 export function PaneControls() {
   const pane = usePane();
   if (!pane) return null;
@@ -104,6 +106,7 @@ export function PaneControls() {
           "sep",
           { id: "zoom", label: zoomed() ? t("확대 해제") : t("창 확대"), icon: "zoom", kbd: shortcutHint("zoomPane"), run: () => (focusPane(pane.id), toggleZoom()) },
           { id: "equal", label: t("창 크기 맞추기"), icon: "equal", kbd: shortcutHint("equalizePanes"), run: () => equalizePanes() },
+          ...SWAPS.filter(([, dir]) => canSwapPane(dir, pane.id)).map(([k, dir, label]) => ({ id: `swap-${dir}`, label: t(label), icon: "swap", kbd: shortcutHint(`swapPane${k}`), run: () => swapPane(dir, pane.id) })),
           "sep",
           { id: "close", label: t("창 닫기"), icon: "x", kbd: shortcutHint("closePane"), run: () => closePane(pane.id) },
         ] as MenuEntry[])

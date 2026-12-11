@@ -60,6 +60,10 @@ export const shortcuts = {
   resizePaneRight: { code: "ArrowRight", meta: true, ctrl: true },
   resizePaneUp: { code: "ArrowUp", meta: true, ctrl: true },
   resizePaneDown: { code: "ArrowDown", meta: true, ctrl: true },
+  swapPaneLeft: { code: "ArrowLeft", meta: true, alt: true, shift: true },
+  swapPaneRight: { code: "ArrowRight", meta: true, alt: true, shift: true },
+  swapPaneUp: { code: "ArrowUp", meta: true, alt: true, shift: true },
+  swapPaneDown: { code: "ArrowDown", meta: true, alt: true, shift: true },
   equalizePanes: { code: "Equal", meta: true, ctrl: true },
   closePane: cmd("KeyW"),
   attentionPane: cmd("KeyU", true),
@@ -81,6 +85,8 @@ const WINDOWS: Partial<Record<ShortcutId, Shortcut>> = {
   mac4: { code: "Digit4", alt: true }, mac5: { code: "Digit5", alt: true }, mac6: { code: "Digit6", alt: true },
   mac7: { code: "Digit7", alt: true }, mac8: { code: "Digit8", alt: true }, mac9: { code: "Digit9", alt: true },
   capture: { code: "Space", ctrl: true, alt: true },
+  swapPaneLeft: { code: "ArrowLeft", alt: true, shift: true }, swapPaneRight: { code: "ArrowRight", alt: true, shift: true },
+  swapPaneUp: { code: "ArrowUp", alt: true, shift: true }, swapPaneDown: { code: "ArrowDown", alt: true, shift: true },
 };
 const ctrlFor = (s: Shortcut): Shortcut => {
   if (!s.meta) return s;

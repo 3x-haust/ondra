@@ -51,6 +51,12 @@ export function split<P>(l: Layout<P>, target: string, dir: Dir, id: string, p: 
   return { root, panes: { ...l.panes, [id]: p }, focus: id, zoom: null };
 }
 
+export function swap<P>(l: Layout<P>, a: string, b: string): Layout<P> {
+  if (a === b || !l.panes[a] || !l.panes[b]) return l;
+  const root = map(l.root, (n) => (isLeaf(n) && (n.pane === a || n.pane === b) ? { ...n, pane: n.pane === a ? b : a } : n))!;
+  return { ...l, root };
+}
+
 export function remove<P>(l: Layout<P>, id: string): Layout<P> {
   if (!l.panes[id] || leaves(l.root).length < 2) return l;
   const path = pathTo(l.root, id)!;
@@ -124,7 +130,7 @@ export function canSplit<P>(l: Layout<P>, target: string, dir: Dir, room: Room):
 
 const overlap = (a0: number, a1: number, b0: number, b1: number) => Math.min(a1, b1) - Math.max(a0, b0);
 
-export function neighbour(root: Node, from: string, dir: Dir): string | null {
+export function neighbour(root: Node, from: string, dir: Dir, wrap = true): string | null {
   const all = rects(root);
   const ids = leaves(root);
   const f = all.get(from);
@@ -151,7 +157,7 @@ export function neighbour(root: Node, from: string, dir: Dir): string | null {
     return best?.id ?? null;
   };
   const near = find(f);
-  if (near) return near;
+  if (near || !wrap) return near;
   const shift = { left: { x: f.x + 1 }, right: { x: f.x - 1 }, up: { y: f.y + 1 }, down: { y: f.y - 1 } }[dir];
   return find({ ...f, ...shift });
 }

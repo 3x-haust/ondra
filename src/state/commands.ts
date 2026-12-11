@@ -8,7 +8,7 @@ import { canClosePane, closeFocused, hasAttention, nextAttention, splitNew } fro
 import { stepZoom } from "./zoom";
 import { t } from "../i18n";
 import { openExternal } from "../lib/native";
-import { activeTab, browserPage, canStep, equalizePanes, gotoPane, inPane, paneCount, resizePane, toggleZoom, closePanel, closePanelTab, goMain, newPanelTab, openBrowser, openChanges, openPanel, openTask, panelOpen, panelTab, ptabs, setActiveTab, setPaletteMode, setPaletteOpen, setView, stepView, togglePanel, toggleSidebar, view, type View } from "./ui";
+import { activeTab, browserPage, canStep, canSwapPane, equalizePanes, gotoPane, inPane, paneCount, resizePane, toggleZoom, closePanel, closePanelTab, goMain, newPanelTab, openBrowser, openChanges, openPanel, openTask, panelOpen, panelTab, ptabs, setActiveTab, setPaletteMode, setPaletteOpen, setView, stepView, swapPane, togglePanel, toggleSidebar, view, type View } from "./ui";
 
 const exists = (v: View) => (v.name !== "task" && v.name !== "changes") || !!taskById(v.id);
 const job = () => { const v = view(); return v.name === "task" ? taskById(v.id) : undefined; };
@@ -109,6 +109,8 @@ export function appCommands(): ShortcutCommand[] {
     command("zoomPane", "창 확대", "창", "zoom", toggleZoom, many, true),
     ...([["Left", "left", "왼쪽으로 크기 조절"], ["Right", "right", "오른쪽으로 크기 조절"], ["Up", "up", "위로 크기 조절"], ["Down", "down", "아래로 크기 조절"]] as const).map(([k, dir, label]) =>
       command(`resizePane${k}`, label, "창", "splitRight", () => resizePane(dir), many, true)),
+    ...([["Left", "left", "왼쪽 창과 자리 바꾸기"], ["Right", "right", "오른쪽 창과 자리 바꾸기"], ["Up", "up", "위 창과 자리 바꾸기"], ["Down", "down", "아래 창과 자리 바꾸기"]] as const).map(([k, dir, label]) =>
+      command(`swapPane${k}`, label, "창", "swap", () => swapPane(dir), () => many() && canSwapPane(dir), true)),
     command("equalizePanes", "창 크기 맞추기", "창", "equal", () => equalizePanes(), many, true),
     command("closePane", "창 닫기", "창", "x", closeFocused, canClosePane, true),
     command("attentionPane", "다음 내 차례 창으로", "창", "hand", nextAttention, hasAttention, true),
