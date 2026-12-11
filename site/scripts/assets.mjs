@@ -27,7 +27,7 @@ async function shoot(scheme, locale, size, out) {
 for (const scheme of ["light", "dark"]) {
   const card = join(work, `card-${scheme}.png`);
   await shoot(scheme, "ko-KR", { width: 1080, height: 700 }, card);
-  webp(card, join(site, "public", `card-${scheme}.webp`), 1080);
+  webp(card, join(site, "public", `card-${scheme}.webp`));
   for (const lang of ["ko", "en"]) {
     const shot = join(work, `app-${scheme}-${lang}.png`);
     await shoot(scheme, lang === "ko" ? "ko-KR" : "en-US", { width: 1440, height: 900 }, shot);
