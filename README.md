@@ -13,7 +13,7 @@
   <a href="https://github.com/3x-haust/ondra/releases"><b>Download for macOS · Windows · Linux ↗</b></a> · <a href="#install">Install</a> · <a href="README.ko.md">한국어</a>
 </p>
 
-<p align="center"><sub>macOS 13+ · Apple silicon</sub></p>
+<p align="center"><sub>macOS 13+ (Apple silicon) · Windows 10/11 · Linux (x64)</sub></p>
 
 <p align="center">
   <a href="https://axolotl.zip/ondra"><img src="docs/assets/readme/hero-en.webp" width="880" alt="The opening of Ondra's intro film: one chat replaces a wall of agent tabs, and Ondra splits the request into three tasks. Click to watch the full film."></a>
@@ -90,13 +90,13 @@ A task that changes an app starts its own copy and uses the change. What it saw 
 
 ## Each task gets its own browser
 
-Each task reads and works the web in its own tab. Logins are shared within a workspace; passwords are filled in from the macOS Keychain and never reach the model. Keep working elsewhere and watch a task's browser in the corner.
+Each task reads and works the web in its own tab. Logins are shared within a workspace; passwords are filled in from the system's keychain (Keychain on macOS, Credential Manager on Windows, Secret Service on Linux) and never reach the model. Keep working elsewhere and watch a task's browser in the corner.
 
 <p align="center"><img src="docs/assets/readme/browser-en.jpg" width="880" alt="A research task with its own Browser tab open on a pricing page"></p>
 
 ## Computer use
 
-With your permission, a task uses a Mac app in the background. It acts on that app directly, so your cursor and the app in front stay yours, and it captures the app's window to check the result.
+With your permission, a task uses a Mac or Windows app in the background. It acts on that app directly, so your cursor and the app in front stay yours, and it captures the app's window to check the result.
 
 <p align="center"><img src="docs/assets/readme/computer-en.jpg" width="880" alt="From the film: Ondra's pointer adds a chart in a slide app while Ondra's window shows the task clicking 'Chart'. The slide app is drawn for the film; Ondra's window is the real app."></p>
 
@@ -188,16 +188,15 @@ Connect another Mac once with a link, and its projects show up in your sidebar. 
 
 ## Install
 
-**macOS 13+ · Apple silicon**
+Ondra runs on macOS, Windows and Linux. Get the file for your system from the [latest release](https://github.com/3x-haust/ondra/releases):
 
-1. Download `Ondra_<version>_aarch64.dmg` from the [latest release](https://github.com/3x-haust/ondra/releases) and drag Ondra into Applications.
-2. Open Ondra and connect a model account, such as ChatGPT/Codex or Claude, in Settings.
-3. Choose a project and say what you want done.
+- **macOS 13+ (Apple silicon):** open `Ondra_<version>_aarch64.dmg` and drag Ondra into Applications.
+- **Windows 10/11 (x64):** run `Ondra_<version>_x64-setup.exe`. The installer isn't code-signed yet, so SmartScreen may ask first: **More info → Run anyway**.
+- **Linux (x64):** install `Ondra_<version>_amd64.deb` (`sudo apt install ./Ondra_*.deb`) or `Ondra-<version>-1.x86_64.rpm` (`sudo dnf install ./Ondra-*.rpm`).
 
-**Windows 10/11 x64:** run `Ondra_<version>_x64-setup.exe` from the same release. The installer isn't code-signed yet, so SmartScreen may ask first: **More info → Run anyway**.
-**Linux x64:** install `Ondra_<version>_amd64.deb` (`sudo apt install ./Ondra_*.deb`) or `Ondra-<version>-1.x86_64.rpm` (`sudo dnf install ./Ondra-*.rpm`).
+Then open Ondra, connect a model account such as ChatGPT/Codex or Claude in Settings, choose a project and say what you want done.
 
-Ondra checks GitHub Releases and offers updates in the app, on every system. Mac app actions and capture need **Accessibility and Screen Recording** permissions. To work with mobile devices, install **Xcode's iOS Simulator** or the **Android SDK emulator**.
+Chat, tasks, the browser, memory, routines and connections work the same on all three. Computer use works on macOS and Windows; iOS simulators need a Mac. Ondra checks GitHub Releases and offers updates in the app, on every system. Mac app actions and capture need **Accessibility and Screen Recording** permissions. To work with mobile devices, install **Xcode's iOS Simulator** or the **Android SDK emulator**.
 
 <details>
 <summary>If macOS blocks the first launch</summary>
