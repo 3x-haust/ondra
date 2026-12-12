@@ -23,7 +23,7 @@ import { agentKill, agentSpawn, agentStopCommand, bridgeEnv, ensureDir, fsFiles,
 import { draftAnswer, liftBlocks, prose, readFences } from "./fences";
 import { shellArg } from "./commandKind";
 import { readNotes } from "./notes";
-import { addMemory, applying, inSpace, isLive, KINDS, memoryLines, namedSpaces, recall } from "./memory";
+import { addMemory, chatMemories, isLive, KINDS, memoryLines, namedSpaces, recall } from "./memory";
 import { skillScope } from "./skillPick";
 import { effortFor, failedModelIn, modelFor, nextModel } from "./models";
 import { digestJob } from "./digest";
@@ -484,10 +484,10 @@ const sigOf = new Map<string, string>();
 export async function mainTools(): Promise<string[]> {
   const all = await workerExtensions();
   const lazy = all.find((e) => leaf(e) === "lazy-core.ts");
-  const names = new Set(["web.ts", "skills.ts", "jobs.ts", "secrets.ts", "ondra.ts", "discord.ts", "use.ts", "codemode.ts"]);
+  const names = new Set(["web.ts", "skills.ts", "memory.ts", "jobs.ts", "secrets.ts", "ondra.ts", "discord.ts", "use.ts", "codemode.ts"]);
   const direct = all.filter((e) => names.has(leaf(e))).flatMap((e) => ["--extension", e]);
-  if (!lazy) return ["--exclude-tools", "edit,write", ...direct];
-  return ["--no-builtin-tools", "--extension", lazy, ...direct, ...WORKER_TOOLS, ...(direct.some((e) => leaf(e) === "codemode.ts") ? ["--tools", "+codemode"] : [])];
+  if (!lazy) return ["--exclude-tools", "edit,write,memory_save,memory_forget", ...direct];
+  return ["--no-builtin-tools", "--exclude-tools", "memory_save,memory_forget", "--extension", lazy, ...direct, ...WORKER_TOOLS, ...(direct.some((e) => leaf(e) === "codemode.ts") ? ["--tools", "+codemode"] : [])];
 }
 async function instructionSig(dir: string): Promise<string> {
   const dirs = instructionFolders(dir);
@@ -648,6 +648,7 @@ export function mainStep(tool: string, args: any, done: boolean): string | undef
     return done ? `작업 살펴봄 · ${name}` : `작업 살펴보는 중 · ${name}`;
   }
   const pick = (busy: string, did: string, what: string) => (what ? `${done ? did : busy} · ${what}` : undefined);
+  if (tool === "memory_search") return pick("기억 찾는 중", "기억 찾음", stepName(args?.query, 30));
   if (tool === "web_search" || tool === "web_lookup") return pick("웹에서 찾는 중", "웹에서 찾음", stepName(args?.query, 30));
   if (tool === "web_fetch") {
     let site = String(args?.url ?? "");
@@ -926,10 +927,9 @@ function context(space: string, text: string, cwd?: string, event?: Event, note?
   const projects = projs.map((p) => `- ${p.name}: ${p.folder}${"hostName" in p && p.hostName ? ` (on ${p.hostName}, another device: its jobs run there)` : ""}`).join("\n") || "(none)";
   const taken = new Set(projs.map((p) => expand(p.folder).replace(/\/+$/, "")));
   const repos = ((w?.repos ?? reposOf.get(sp(space))?.list) ?? []).filter((r) => !taken.has(r)).map((r) => `- ${r}`).join("\n");
-  const folder = projectOf(space)?.folder;
-  const here = applying(sp(space), folder ? expand(folder) : "", expand);
-  const others = (w?.memory ?? state.memory).filter((m) => isLive(m) && inSpace(m, sp(space)) && (m.scope !== "project" || !folder || here.includes(m)));
-  const related = recall(others, text, { max: 6, budget: 1200, folder: (m) => m.scope === "project" && here.includes(m) });
+  const folder = proj?.folder;
+  const others = chatMemories(sp(space), folder, w?.memory);
+  const related = recall(others, text, { max: 6, budget: 1200, folder: (m) => !!folder && m.scope === "project" });
   const out: string[] = [];
   if (rules !== sent.rules) out.push(`# This chat${sent.rules ? " (updated)" : ""}\n${rules}`, "");
   if (projects !== sent.projects) out.push(`# Projects in this space${sent.projects ? " (updated)" : ""} (name: folder)\n${projects}`, "");

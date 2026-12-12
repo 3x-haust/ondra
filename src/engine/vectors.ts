@@ -113,3 +113,12 @@ export async function textSimilarity(query: string, items: { id: string; text: s
   }
   return out;
 }
+
+if (import.meta.env.DEV && typeof window !== "undefined")
+  (window as unknown as { __vectors: unknown }).__vectors = {
+    put: (rows: [string, string, number[]][]) => {
+      load();
+      for (const [id, text, v] of rows) vecs.set(id, { h: hash(text), v: Float32Array.from(v) });
+    },
+    get: (ids: string[]) => ids.map((id) => (vecs.has(id) ? Array.from(vecs.get(id)!.v) : null)),
+  };

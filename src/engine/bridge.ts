@@ -1,7 +1,7 @@
 import { androidSdkGet, androidSdkStatus, bridgeReply, onEvent, pathsExist } from "../lib/native";
-import { homeDir, state, taskById } from "../state/store";
+import { homeDir, isAgentChat, projectById, state, taskById } from "../state/store";
 import type { Memory, MemoryKind, Task } from "../state/types";
-import { addMemory, isLive, KINDS, kindLabel, kindOf, markUsed, pathMatches, recall, retireMemory, userOwned } from "./memory";
+import { addMemory, chatMemories, isLive, KINDS, kindLabel, kindOf, markUsed, memorySearchTerms, pathMatches, recall, retireMemory, userOwned } from "./memory";
 import { searchJournal } from "./journal";
 import { memoriesFor } from "./prompts";
 import { expand } from "./rpc";
@@ -31,14 +31,22 @@ function pool(t: Task | undefined): Memory[] {
   return t ? memoriesFor(t.space, homeDir(t), t.reach) : [];
 }
 
-async function dropStale(list: Memory[]): Promise<Memory[]> {
+function mainPool(worker: string | undefined): Memory[] {
+  const who = callerOf(worker);
+  if (!who?.chat) return [];
+  if (!who.project || isAgentChat(who.chat)) return chatMemories(who.space);
+  const folder = projectById(who.project, who.space)?.folder;
+  return folder ? chatMemories(who.space, folder) : [];
+}
+
+async function dropStale(list: Memory[], retire: boolean): Promise<Memory[]> {
   const cited = list.filter((m) => m.cites?.length);
   if (!cited.length) return list;
   const all = [...new Set(cited.flatMap((m) => m.cites!))];
   const ok = await pathsExist(all.map((p) => expand(p)));
   const exists = new Map(all.map((p, i) => [p, ok[i]]));
   const stale = new Set(cited.filter((m) => m.cites!.every((p) => !exists.get(p))).map((m) => m.id));
-  for (const id of stale) retireMemory(id, undefined, "가리키던 코드가 사라졌어요");
+  if (retire) for (const id of stale) retireMemory(id, undefined, "가리키던 코드가 사라졌어요");
   return list.filter((m) => !stale.has(m.id));
 }
 
@@ -69,17 +77,21 @@ export async function handle(c: Call): Promise<unknown> {
     const changes = a.changes && typeof a.changes === "object" ? (a.changes as Record<string, unknown>) : null;
     return changes ? { results: await writeSettings(changes) } : { error: "changes is empty" };
   }
-  if (!t && c.op?.startsWith("memory_")) return c.op === "memory_search" ? { results: [], total: 0 } : c.op === "memory_paths" ? { rules: [] } : { error: "only a job can change memory" };
+  if (!t && c.op?.startsWith("memory_") && c.op !== "memory_search") return c.op === "memory_paths" ? { rules: [] } : { error: "only a job can change memory" };
   switch (c.op) {
     case "memory_search": {
       const query = String(a.query ?? "").trim();
       if (!query) return { error: "query is empty" };
       const limit = Math.min(20, Math.max(1, Number(a.limit) || 8));
-      await prepareQuery(query);
-      const list = pool(t);
-      const hits = await dropStale(recall(list, query, { max: limit, budget: 6000, links: true }));
+      const list = t ? pool(t) : mainPool(c.worker);
+      if (!t && !list.length) return { results: [], total: 0 };
+      const { text, ...phrases } = t ? { text: query } : memorySearchTerms(query);
+      if (!text) return { error: "Include a search term along with the phrases to exclude." };
+      await prepareQuery(text);
+      const hits = await dropStale(recall(list, text, { max: limit, budget: 6000, links: !!t, ...phrases }), !!t);
+      if (!t) return { results: hits.map(view), total: list.length };
       markUsed(hits.map((m) => m.id));
-      const journal = (state.journal ?? []).filter((j) => j.space === t!.space && j.taskId !== t!.id);
+      const journal = (state.journal ?? []).filter((j) => j.space === t.space && j.taskId !== t.id);
       const jobs = searchJournal(journal, query, 3).map((j) => ({
         job: j.title,
         date: new Date(j.at).toISOString().slice(0, 10),
