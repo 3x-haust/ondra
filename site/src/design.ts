@@ -73,3 +73,16 @@ ${cssVars({ ...ondraLight, font: fonts.text, display: fonts.display, mono: fonts
 ${cssVars(ondraDark)}
 }
 `;
+
+export const hit = (x = 0, place = true) => `
+  ${place ? "position: relative;" : ""}
+  &::after {
+    content: "";
+    position: absolute;
+    top: 50%;
+    left: ${-x}px;
+    right: ${-x}px;
+    height: 44px;
+    transform: translateY(-50%);
+  }
+`;

@@ -176,4 +176,10 @@ const BranchBox = styled.section`
     .b-project .node-head { min-height: 34px; }
     .b-project-meta { margin: 0; padding: 0 12px 0 0; }
   }
+  @media (max-width: 640px) {
+    .b-node > .node-head { flex-wrap: wrap; align-items: flex-start; row-gap: 4px; padding: 15px 16px; line-height: 1.4; }
+    .b-node > .node-head .st { margin-top: 2px; }
+    .b-node > .node-head .node-title { flex: 1 1 55%; white-space: normal; }
+    .b-node > .node-head .node-meta { margin: 1px 0 0 auto; }
+  }
 `;

@@ -262,6 +262,12 @@ const Ask = styled.div`
   .mini > i { position: relative; height: 3px; border-radius: 2px; background: var(--line-2); overflow: hidden; }
   .mini > i > i { position: absolute; inset: 0 auto 0 0; background: var(--accent); }
   .side-note { margin-top: 2px; text-align: center; color: var(--ink-3); font-size: 12.5px; }
+  @media (max-width: 640px) {
+    .card { padding: 16px 14px 14px; }
+    .keys { font-size: 12.5px; }
+    .keys kbd { min-width: 20px; height: 20px; font-size: 12px; }
+    .mini { grid-template-columns: auto 1fr 64px; padding: 10px 12px; }
+  }
 `;
 
 export function CheckDemo() {
@@ -380,6 +386,15 @@ const Check = styled.div`
     grid-template-columns: 1fr;
     .page { height: 260px; }
   }
+  @media (max-width: 640px) {
+    .copy { font-size: 12px; }
+    .dash { padding: 16px; gap: 12px; }
+    .dash b { font-size: 17px; }
+    .kpis span { padding: 9px 10px; font-size: 15px; white-space: nowrap; }
+    .kpis i { font-size: 12px; }
+    .chart { height: 96px; }
+    .report { padding: 16px 14px; }
+  }
 `;
 
 export function RemoteDemo() {
@@ -476,7 +491,17 @@ const Remote = styled.div`
   .lock .ico { width: 13px; height: 13px; }
   @media (max-width: 760px) {
     grid-template-columns: 1fr;
-    .wire { height: 70px; margin: 0; transform: rotate(90deg); width: 70px; justify-self: center; }
-    .lock { transform: rotate(-90deg); bottom: auto; }
+    gap: 0;
+    .screen { width: 88%; }
+    .base { width: 96%; }
+    .wire { height: 120px; margin: 4px 0; }
+    .wire > svg { position: absolute; left: 50%; top: 50%; width: 120px; height: 40px; transform: translate(-50%, -50%) rotate(90deg); }
+    .lock { bottom: auto; }
+  }
+  @media (max-width: 640px) {
+    .side { font-size: 13px; }
+    .s-h { font-size: 12px; }
+    pre { font-size: 12.5px; }
+    .lock { padding: 4px 12px; font-size: 12.5px; }
   }
 `;

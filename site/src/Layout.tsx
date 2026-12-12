@@ -4,7 +4,7 @@ import styled, { createGlobalStyle } from "styled-components";
 
 import { fonts, Link, SiteFooter, useRoute, usePrefs } from "@axolotl/kit";
 
-import { ondra, ondraCss } from "./design";
+import { hit, ondra, ondraCss } from "./design";
 import { GITHUB, Wordmark, useL, useLang, useScheme } from "./graphics";
 
 function useInitialHash() {
@@ -199,7 +199,10 @@ const Root = styled.div`
     .chips { display: none; }
     .top-in { grid-template-columns: auto 1fr; }
     .nav .lang { display: none; }
+    .top-in { padding: 0 max(14px, env(safe-area-inset-right)) 0 max(14px, env(safe-area-inset-left)); }
     .wordmark { height: 21px; }
+    .brand { ${hit(4)} }
+    .nav .btn { ${hit(0)} }
     .block { padding: 72px 16px; }
     .lede { font-size: 17px; }
   }
