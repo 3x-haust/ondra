@@ -280,6 +280,9 @@ function General(props: { host?: string }) {
         <Row title={t("메모리 자동 저장")} desc={t("작업에서 알게 된 것을 기억에 남겨요")}>
           <Switch_ label={t("메모리 자동 저장")} on={cfg<boolean>("learn")} set={(v) => setCfg("learn", v)} />
         </Row>
+        <Row title={t("다른 도구의 메모 가져오기")} desc={t("Claude Code·Cursor 같은 도구가 남긴 메모를 메모리 정리 때 가져와요. 꺼도 메모리 화면에서 직접 가져올 수 있어요")}>
+          <Switch_ label={t("다른 도구의 메모 가져오기")} on={cfg<boolean>("absorbNotes")} set={(v) => setCfg("absorbNotes", v)} />
+        </Row>
         <Row title={t("두 번 말한 규칙은 자동 검사로")} desc={t("프로젝트 규칙을 두 번 말하면, 작업이 린트·테스트 같은 자동 검사로 만들어요")}>
           <Switch_ label={t("두 번 말한 규칙은 자동 검사로")} on={cfg<boolean>("ruleChecks")} set={(v) => setCfg("ruleChecks", v)} />
         </Row>
