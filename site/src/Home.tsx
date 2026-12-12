@@ -6,6 +6,7 @@ import { Link, ease, motionPresets, trackFilm } from "@axolotl/kit";
 
 import { Branch, Node, StageProvider, Status, nodeCss, statusCss, useStage } from "./canvas";
 import { AskDemo, CheckDemo, RemoteDemo, SplitDemo } from "./demos";
+import { hit } from "./design";
 import { Apple, AppIcon, GITHUB, GitHubLogo, Icon, Linux, Mark, RELEASES, Windows, Wordmark, useL, useLang, useScheme, type GlyphName } from "./graphics";
 import { OndraLayout, type Counts } from "./Layout";
 import { app, shots, type ShotName } from "./shots";
@@ -207,7 +208,8 @@ const Hero = styled.section`
   @media (max-width: 640px) {
     padding-top: 32px;
     .sub { font-size: 16.5px; }
-    .watch { left: 10px; bottom: 10px; height: 32px; font-size: 12.5px; }
+    .meta a { ${hit(6)} }
+    .watch { left: 10px; bottom: 10px; height: 32px; font-size: 12.5px; ${hit(6, false)} }
   }
 `;
 
@@ -298,6 +300,7 @@ const Body = styled.div<{ $flip?: boolean }>`
   }
   @media (max-width: 640px) {
     padding: 20px 16px;
+    .points { font-size: 15px; }
     .demo { padding: 14px 10px; margin: 0 -6px; }
   }
 `;
@@ -458,7 +461,9 @@ function ResultsBranch() {
     <Branch stage={5} project={L("결과물", "Results")} projectIcon="memory" projectMeta={L("12개", "12 items")} projectState="done" state="done" title={L("일을 끝까지 하는 데 필요한 건 다 있어요", "Everything a task needs to finish the job")} meta={<><b>{L("앱 화면 그대로", "Straight from the app")}</b></>}>
       <Results>
         <figure className="canvas-shot">
-          <img src={app[scheme][lang]} width={1440} height={900} alt={L("Ondra 캔버스: 메인, 프로젝트, 작업이 이어진 모습과 각 작업의 진행 상황", "The Ondra canvas: Main, projects and tasks, with each task's progress")} loading="lazy" decoding="async" />
+          <div className="canvas-frame">
+            <img src={app[scheme][lang]} width={1440} height={900} alt={L("Ondra 캔버스: 메인, 프로젝트, 작업이 이어진 모습과 각 작업의 진행 상황", "The Ondra canvas: Main, projects and tasks, with each task's progress")} loading="lazy" decoding="async" />
+          </div>
           <figcaption>{L("앱의 캔버스. 이 페이지가 이 화면을 닮았어요.", "The canvas in the app. This page is modelled on it.")}</figcaption>
         </figure>
         <ul className="cards">
@@ -518,7 +523,12 @@ const Results = styled.div`
   }
   @media (max-width: 640px) {
     padding: 16px;
+    gap: 32px;
+    .canvas-frame { aspect-ratio: 1; overflow: hidden; border-radius: 10px; box-shadow: 0 0 0 1px var(--line); }
+    .canvas-shot img { width: 243%; max-width: none; margin: -14% 0 0 -60.8%; border-radius: 0; box-shadow: none; }
     .cards, .more { grid-template-columns: 1fr; }
+    .cards { gap: 28px; }
+    .cards li > span { font-size: 15px; }
   }
 `;
 
@@ -610,6 +620,11 @@ const Get = styled.div`
   }
   @media (max-width: 640px) {
     padding: 20px 16px;
+    .free { font-size: 15px; }
+    .free a { ${hit(4)} }
+    .plats li { gap: 12px; padding: 14px; }
+    .plats .btn { ${hit(0)} }
+    .all a { display: block; margin: -12px -14px; padding: 12px 14px; }
   }
 `;
 
@@ -659,6 +674,12 @@ const Faq = styled(motion.section)`
   details[open] summary::after { transform: rotate(0deg); }
   details p { padding: 0 36px 20px 0; color: var(--ink-2); font-size: 15.5px; line-height: 1.7; }
   code { font-size: 13px; padding: 1px 6px; border-radius: 5px; background: var(--sunk); overflow-wrap: anywhere; }
+  @media (max-width: 640px) {
+    margin-top: 72px;
+    .faq-list { padding: 4px 16px; }
+    summary { padding: 16px 32px 16px 0; }
+    details p { padding: 0 0 18px; }
+  }
 `;
 
 function EndingSection() {
@@ -702,7 +723,10 @@ const Ending = styled(motion.section)`
   p { font-size: 20px; color: var(--ink-2); }
   .cta { justify-content: center; margin-top: 8px; }
   @media (max-width: 640px) {
+    padding: 88px 16px 72px;
     .ending-mark { height: 44px; }
     .x i { width: 34px; height: 22px; }
+    .cta { flex-direction: column; align-items: stretch; width: 100%; max-width: 320px; }
+    .cta .btn { justify-content: center; }
   }
 `;
