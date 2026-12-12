@@ -5,9 +5,10 @@ import { mainTools } from "./captain";
 afterEach(() => vi.restoreAllMocks());
 
 it.each([true, false])("loads the allowed Windows extensions and their secret filter (lazy: %s)", async lazy => {
-  const allowed = [...(lazy ? ["lazy-core.ts"] : []), "web.ts", "skills.ts", "secrets.ts", "jobs.ts", "use.ts"].map(name => `C:\\Program Files\\Ondra\\${name}`);
+  const allowed = [...(lazy ? ["lazy-core.ts"] : []), "web.ts", "skills.ts", "secrets.ts", "jobs.ts", "memory.ts", "use.ts"].map(name => `C:\\Program Files\\Ondra\\${name}`);
   vi.spyOn(native, "workerExtensions").mockResolvedValue([...allowed, "C:\\x\\not-secrets.ts", "/ext/disguised\\secrets.ts"]);
   const args = await mainTools();
-  expect(args.slice(0, lazy ? 1 : 2)).toEqual(lazy ? ["--no-builtin-tools"] : ["--exclude-tools", "edit,write"]);
+  expect(args[args.indexOf("--exclude-tools") + 1].split(",")).toEqual(lazy ? ["memory_save", "memory_forget"] : ["edit", "write", "memory_save", "memory_forget"]);
+  expect(args.includes("--no-builtin-tools")).toBe(lazy);
   expect(args.filter((_, i) => args[i - 1] === "--extension")).toEqual(allowed);
 });

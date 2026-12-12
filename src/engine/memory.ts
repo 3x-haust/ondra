@@ -335,13 +335,17 @@ const sameRepo = (dir: string, folder: string) => {
   return !!repo && folder.replace(/\/+$/, "").split("/").pop() === repo;
 };
 
-export function applying(space: SpaceId, dir: string, expand: (p: string) => string, reach: SpaceId[] = []): Memory[] {
-  return state.memory.filter(
+export function applying(space: SpaceId, dir: string, expand: (p: string) => string, reach: SpaceId[] = [], list = state.memory): Memory[] {
+  return list.filter(
     (m) =>
       isLive(m) &&
       inSpace(m, space, reach) &&
       (m.scope !== "project" || (!!dir && !!m.project && (under(dir, expand(m.project)) || sameRepo(dir, expand(m.project))))),
   );
+}
+
+export function chatMemories(space: SpaceId, folder?: string, list = state.memory): Memory[] {
+  return folder ? applying(space, expand(folder), expand, [], list) : list.filter((m) => isLive(m) && inSpace(m, space));
 }
 
 export const core = (list: Memory[]): Memory[] =>
@@ -358,12 +362,29 @@ export function siteWords(text: string): string[] {
   return [...out];
 }
 
+const literalText = (s: string) => s.normalize().toLowerCase().replace(/\s+/g, " ").trim();
+
+export function memorySearchTerms(query: string) {
+  const required: string[] = [];
+  const excluded: string[] = [];
+  const text = query.replace(/((?<!\S)-)?(?:"([^"]*)"|“([^”]*)”)/g, (match, minus, straight, curly) => {
+    const phrase = literalText(straight ?? curly);
+    if (phrase) (minus ? excluded : required).push(phrase);
+    return minus ? "" : match;
+  });
+  return { text: text === query ? query : text.replace(/\s+/g, " ").trim(), required, excluded };
+}
+
 export function recall(
   list: Memory[],
   query: string,
-  opts: { budget?: number; max?: number; folder?: (m: Memory) => boolean; links?: boolean;  strict?: boolean;  about?: string;  need?: number } = {},
+  opts: { budget?: number; max?: number; folder?: (m: Memory) => boolean; links?: boolean; strict?: boolean; about?: string; need?: number; required?: string[]; excluded?: string[] } = {},
 ): Memory[] {
-  const pool = list;
+  const { required = [], excluded = [] } = opts;
+  const pool = required.length || excluded.length ? list.filter((m) => {
+    const text = literalText(m.text);
+    return required.every((phrase) => text.includes(phrase)) && !excluded.some((phrase) => text.includes(phrase));
+  }) : list;
   if (!pool.length) return [];
   const q = [...new Set(tokens(query))];
   const aboutWords = new Set(tokens(opts.about ?? ""));
@@ -393,7 +414,7 @@ export function recall(
     const fresh = strength(m, now);
     const sim = sims[i];
     const sem = sim === undefined || got.length < 4 ? 0 : Math.min(3, Math.max(0, (sim - mu) / sd - 1.2) * 1.5);
-    const hit = opts.strict ? onTopic && (rare >= (opts.need ?? 2) || sem > 0.8) : bm > 0 || sem > 0 || local;
+    const hit = opts.strict ? onTopic && (rare >= (opts.need ?? 2) || sem > 0.8) : bm > 0 || sem > 0 || local || required.length > 0;
     const seen = Math.min(0.3, 0.1 * ((m.seen ?? 1) - 1));
     const score = (bm + sem + (hit ? 0.35 * ((m.importance ?? 3) / 5) + 0.25 * fresh + seen + (local ? 0.6 : 0) : 0)) * (0.45 + 0.55 * fresh);
     return { m, score: opts.strict && !hit ? 0 : score };
