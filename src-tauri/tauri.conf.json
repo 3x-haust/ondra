@@ -87,7 +87,8 @@
     ],
     "macOS": {
       "minimumSystemVersion": "13.0",
-      "entitlements": "Entitlements.plist"
+      "entitlements": "Entitlements.plist",
+      "files": { "Resources/Assets.car": "icons/Assets.car" }
     },
     "resources": {
       "binaries/ondra-bgguard.dylib": "ondra-bgguard.dylib",
