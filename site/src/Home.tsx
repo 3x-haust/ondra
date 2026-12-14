@@ -1,4 +1,4 @@
-import { motion, useInView } from "motion/react";
+import { motion, useInView, useReducedMotion } from "motion/react";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import styled from "styled-components";
 
@@ -7,7 +7,7 @@ import { Link, ease, motionPresets, trackFilm } from "@axolotl/kit";
 import { Branch, Node, StageProvider, Status, nodeCss, statusCss, useStage } from "./canvas";
 import { AskDemo, CheckDemo, RemoteDemo, SplitDemo } from "./demos";
 import { hit } from "./design";
-import { Apple, AppIcon, GITHUB, GitHubLogo, Icon, Linux, Mark, RELEASES, Windows, Wordmark, useL, useLang, useScheme, type GlyphName } from "./graphics";
+import { Apple, GITHUB, GitHubLogo, Icon, Linux, Mark, RELEASES, Windows, Wordmark, useL, useLang, useScheme, type GlyphName } from "./graphics";
 import { OndraLayout, type Counts } from "./Layout";
 import { app, shots, type ShotName } from "./shots";
 
@@ -100,6 +100,8 @@ function HeroSection() {
   const dl = useDownloads();
   const ref = useStage(0);
   const video = useRef<HTMLVideoElement>(null);
+  const visible = useInView(video);
+  const reduced = useReducedMotion();
   const [sound, setSound] = useState(false);
   const watch = () => {
     const v = video.current;
@@ -119,22 +121,23 @@ function HeroSection() {
     v.loop = true;
     v.controls = false;
     setSound(false);
-    void v.play().catch(() => {});
   }, [lang]);
+  useEffect(() => {
+    const v = video.current;
+    if (!v || sound) return;
+    if (visible && !reduced) void v.play().catch(() => {});
+    else v.pause();
+  }, [lang, visible, reduced, sound]);
 
   return (
     <Hero ref={ref as React.RefObject<HTMLElement>} aria-labelledby="hero-title">
       <motion.div className="hero-copy" {...enter(0)}>
-        <p className="kicker">
-          <AppIcon className="kicker-icon" />
-          {L("에이전트에게 일을 맡기는 앱", "The app you hand agent work to")}
-        </p>
         <h1 id="hero-title">
-          {L("에이전트 탭은", "Stop babysitting")}
+          {L("여러 에이전트를", "One chat for")}
           <br />
-          {L("이제 닫아도 돼요.", "your agents.")}
+          {L("채팅 하나로.", "all your agents.")}<span className="cursor" aria-hidden="true" />
         </h1>
-        <p className="sub">{L("할 일을 채팅 하나에 적으면 Ondra가 작업으로 나눠 동시에 해요. 내가 정할 것만 묻고, 끝났다고 하기 전에 직접 확인해요.", "Say it once in one chat. Ondra splits it into tasks that run side by side, asks only when the call is yours, and checks before it says done.")}</p>
+        <p className="sub">{L("할 일을 한 번만 적어 주세요. Ondra가 일을 나눠 동시에 진행하고, 내가 결정할 때만 물어봐요.", "Describe the job once. Ondra splits it into tasks, runs them in parallel and asks when it needs a decision.")}</p>
         <div className="cta">
           <a className="btn btn-dark btn-lg" href={dl.mac} data-download="mac">
             <Apple />
@@ -160,9 +163,8 @@ function HeroSection() {
               poster={`${FILM}/ondra-film-${lang}-poster.jpg`}
               muted
               loop
-              autoPlay
               playsInline
-              preload="metadata"
+              preload="none"
               aria-label={L("Ondra 소개 영상", "Ondra intro film")}
               onEnded={() => trackFilm("complete")}
             />
@@ -180,20 +182,19 @@ function HeroSection() {
 }
 
 const Hero = styled.section`
-  display: grid;
-  grid-template-columns: minmax(0, 0.82fr) minmax(0, 1.18fr);
-  gap: clamp(32px, 4.5vw, 72px);
-  align-items: center;
-  min-height: min(calc(100vh - 60px), 860px);
-  padding: 56px 0 40px;
-  .kicker { display: inline-flex; align-items: center; gap: 10px; padding: 5px 12px 5px 5px; border-radius: 10px; background: var(--win); box-shadow: 0 0 0 1px var(--line), var(--node-shadow); color: var(--ink-2); font-size: 13.5px; font-weight: 500; }
-  .kicker-icon { width: 26px; height: 26px; border-radius: 7px; box-shadow: none; }
-  h1 { margin-top: 28px; font-family: var(--display); font-size: clamp(42px, 4.6vw, 72px); line-height: 1.04; letter-spacing: -0.045em; font-weight: 700; }
-  [data-lang="ko"] & h1 { line-height: 1.16; letter-spacing: -0.035em; }
-  .sub { margin-top: 22px; max-width: 26em; color: var(--ink-2); font-size: 18px; line-height: 1.6; }
-  .cta { margin-top: 32px; }
-  .meta { margin-top: 18px; color: var(--ink-3); font-size: 14px; }
-  .meta a { color: var(--ink-2); text-underline-offset: 3px; }
+  padding: clamp(56px,6vw,104px) 0 clamp(56px,7vw,112px);
+  .hero-copy {
+    display: grid; grid-template-columns: minmax(0,1.25fr) 1fr; align-items: center;
+    column-gap: 4vw; margin-bottom: clamp(38px,4vw,68px);
+  }
+  h1 { grid-row: span 3; font: 660 clamp(52px,5.4vw,82px)/1.02 var(--display); letter-spacing: -.06em; }
+  [data-lang="ko"] & h1 { line-height: 1.15; }
+  .cursor { display: inline-block; vertical-align: -.08em; height: 1em; width: .055em; margin-left: .09em; background: var(--accent); }
+  .sub { max-width: 30em; color: var(--ink-2); font-size: clamp(17px,1.32vw,20px); line-height: 1.55; text-wrap: pretty; }
+  .cta { margin-top: 22px; }
+  .meta { margin-top: 12px; color: var(--ink-2); font-size: 14px; }
+  .meta a { text-underline-offset: 3px; }
+  .hero-film { max-width: 1100px; margin: auto; }
   .film-node { overflow: hidden; }
   .film-node .node-body { border-top: 1px solid var(--line); }
   .film { position: relative; aspect-ratio: 16 / 9; background: #000; }
@@ -201,13 +202,13 @@ const Hero = styled.section`
   .watch { position: absolute; left: 14px; bottom: 14px; display: inline-flex; align-items: center; gap: 8px; height: 36px; padding: 0 14px 0 11px; border: 0; border-radius: 9px; background: rgb(255 255 255 / 0.9); color: #18181b; font-size: 13.5px; font-weight: 600; cursor: pointer; -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); box-shadow: 0 4px 16px -6px rgb(0 0 0 / 0.4); transition: background 0.15s, transform 0.15s; }
   .watch:hover { background: #fff; transform: translateY(-1px); }
   .watch-ico { width: 17px; height: 17px; }
-  @media (max-width: 1100px) {
-    grid-template-columns: 1fr;
-    min-height: 0;
-    padding-top: 48px;
+  @media (max-width: 960px) {
+    .hero-copy { grid-template-columns: 1fr; padding-inline: 1vw; }
+    h1 { grid-row: auto; font-size: clamp(35px,8.6vw,64px); margin-bottom: 20px; }
+    .sub { max-width: 38em; }
   }
   @media (max-width: 640px) {
-    padding-top: 32px;
+    padding-top: 46px;
     .sub { font-size: 16.5px; }
     .meta a { ${hit(6)} }
     .watch { left: 10px; bottom: 10px; height: 32px; font-size: 12.5px; ${hit(6, false)} }
@@ -292,9 +293,9 @@ const Body = styled.div<{ $flip?: boolean }>`
   .lede { margin-top: 18px; font-size: 16.5px; }
   .points { display: grid; gap: 10px; margin-top: 24px; color: var(--ink-2); font-size: 14.5px; }
   .points li { display: grid; grid-template-columns: 20px 1fr; gap: 8px; align-items: start; }
-  .points .ico { width: 17px; height: 17px; margin-top: 2px; color: var(--ink-3); }
+  .points .ico { width: 17px; height: 17px; margin-top: 2px; color: var(--ink-2); }
   .points b { color: var(--ink); font-weight: 600; }
-  .demo { min-width: 0; padding: clamp(16px, 2.4vw, 32px); border-radius: 12px; background: var(--sunk); background-image: radial-gradient(var(--dot) 1px, transparent 1.2px); background-size: 18px 18px; }
+  .demo { min-width: 0; padding: clamp(12px, 1.5vw, 24px); }
   @media (max-width: 1100px) {
     grid-template-columns: 1fr;
     .copy { order: 0; }

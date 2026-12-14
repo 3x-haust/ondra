@@ -10,7 +10,7 @@ import { GITHUB, Wordmark, useL, useLang, useScheme } from "./graphics";
 function useInitialHash() {
   useEffect(() => {
     const hash = useRoute.getState().hash;
-    if (hash.length > 1 && !history.state?.y) requestAnimationFrame(() => document.getElementById(decodeURIComponent(hash.slice(1)))?.scrollIntoView());
+    if (hash.length > 1 && history.state?.y == null) requestAnimationFrame(() => document.getElementById(decodeURIComponent(hash.slice(1)))?.scrollIntoView());
   }, []);
 }
 
