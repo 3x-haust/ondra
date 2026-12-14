@@ -1,4 +1,4 @@
-import { motion } from "motion/react";
+import { motion, useInView } from "motion/react";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import styled from "styled-components";
 
@@ -39,6 +39,7 @@ export function OndraHome() {
             <CheckBranch />
             <RemoteBranch />
             <ResultsBranch />
+            <BenchBranch />
             <DownloadBranch />
           </Tree>
           <FaqSection />
@@ -529,6 +530,85 @@ const Results = styled.div`
     .cards, .more { grid-template-columns: 1fr; }
     .cards { gap: 28px; }
     .cards li > span { font-size: 15px; }
+  }
+`;
+
+const BENCH = { right: 486, total: 500 };
+
+function BenchBranch() {
+  const L = useL();
+  const grid = useRef<HTMLDivElement>(null);
+  const seen = useInView(grid, { once: true, margin: "-20% 0px" });
+  const pct = ((100 * BENCH.right) / BENCH.total).toFixed(1);
+  return (
+    <Branch stage={5} id="memory" project={L("메모리", "Memory")} projectIcon="memory" projectMeta="LongMemEval" projectState="done" state="done" title={L("긴 대화도 기억해요", "It remembers long conversations")} meta={<><b>{pct}%</b> · {L(`${BENCH.total}문항`, `${BENCH.total} questions`)}</>}>
+      <Body>
+        <Copy
+          title={
+            <>
+              {L("긴 대화도", "It remembers")}
+              <br />
+              {L("기억해요.", "long conversations.")}
+            </>
+          }
+          body={L(
+            `LongMemEval은 긴 대화 기록을 주고 ${BENCH.total}문항을 물어요. 기록을 Ondra 메모리에 넣고 채팅으로 물었더니 Claude Opus 5.5가 ${BENCH.right}문항을 맞혔어요.`,
+            `LongMemEval hands over a long chat history and asks ${BENCH.total} questions about it. With the history in Ondra's memory and the questions asked in the chat, Claude Opus 5.5 got ${BENCH.right} right.`,
+          )}
+        >
+          <Points
+            items={[
+              ["search", L("필요하면 더 찾아요", "It looks further when it needs to"), L("여러 대화에 흩어진 일은 메모리를 다시 찾아서 모아요.", "When the answer is spread over many chats, it searches memory again and gathers it.")],
+              ["check", L("바뀐 건 최신으로", "The latest wins"), L("나중에 바뀐 사실은 바뀐 쪽으로 답해요.", "When something changed later, it answers with the change.")],
+            ]}
+          />
+        </Copy>
+        <Bench className="demo">
+          <p className="big" aria-hidden="true">
+            {pct}
+            <small>%</small>
+          </p>
+          <div className="legend">
+            <span><i className="on" /><b>{BENCH.right}</b> {L("정답", "right")}</span>
+            <span><i /><b>{BENCH.total - BENCH.right}</b> {L("오답", "wrong")}</span>
+          </div>
+          <div ref={grid} className={seen ? "grid seen" : "grid"} role="img" aria-label={L(`${BENCH.total}문항 중 ${BENCH.right}문항 정답, ${pct}%`, `${BENCH.right} of ${BENCH.total} questions right, ${pct}%`)}>
+            {Array.from({ length: BENCH.total }, (_, i) => (
+              <i key={i} className={i < BENCH.right ? "on" : undefined} style={{ "--n": i } as React.CSSProperties} />
+            ))}
+          </div>
+          <p className="note">
+            {L(
+              "LongMemEval-S 전체 500문항. 대화 기록을 그대로 Ondra 메모리에 넣고, 질문은 Ondra 채팅에 물었어요. 벤치마크 공식 프롬프트로 GPT-6.2 Astra가 채점. 자체 측정, 2026년 12월 12일.",
+              "All 500 questions of LongMemEval-S. The chat history went into Ondra's memory as is, and each question was asked in Ondra's chat. Graded by GPT-6.2 Astra with the benchmark's official prompts. Measured by us, December 12, 2026.",
+            )}
+          </p>
+        </Bench>
+      </Body>
+    </Branch>
+  );
+}
+
+const Bench = styled.div`
+  display: grid;
+  gap: 18px;
+  .big { font-family: var(--display); font-size: clamp(64px, 7.5vw, 104px); line-height: 0.9; letter-spacing: -0.045em; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--ink); }
+  .big small { font-size: 0.38em; letter-spacing: 0; margin-left: 4px; color: var(--ink-3); font-weight: 600; }
+  .legend { display: flex; gap: 18px; color: var(--ink-2); font-size: 13.5px; }
+  .legend span { display: inline-flex; align-items: center; gap: 6px; }
+  .legend b { color: var(--ink); font-weight: 600; font-variant-numeric: tabular-nums; }
+  .legend i { width: 9px; height: 9px; border-radius: 2px; background: var(--line-2); }
+  .legend i.on { background: var(--ok); }
+  .grid { display: grid; grid-template-columns: repeat(50, 1fr); gap: 2px; padding: 14px; border-radius: 10px; background: var(--surface); box-shadow: 0 0 0 1px var(--line); }
+  .grid i { aspect-ratio: 1; border-radius: 1.5px; background: var(--line); }
+  .grid i.on { transition: background-color 0.3s ease calc(var(--n) * 1.6ms); }
+  .grid.seen i.on { background: var(--ok); }
+  .note { color: var(--ink-3); font-size: 12.5px; line-height: 1.55; }
+  @media (prefers-reduced-motion: reduce) {
+    .grid i.on { transition: none; background: var(--ok); }
+  }
+  @media (max-width: 640px) {
+    .grid { grid-template-columns: repeat(25, 1fr); gap: 2.5px; padding: 10px; }
   }
 `;
 
