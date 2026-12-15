@@ -226,6 +226,7 @@ describe("the whole way round", () => {
     said.thrown = [];
     said.prompts = [];
     vi.spyOn(native, "onEvent").mockImplementation(async (_name, fn) => ((emit = fn as never), () => {}));
+    vi.spyOn(native, "discordTokenHas").mockResolvedValue(true);
     vi.spyOn(native, "discordStart").mockResolvedValue();
     vi.spyOn(native, "discordStop").mockResolvedValue();
     vi.spyOn(native, "discordTyping").mockResolvedValue();

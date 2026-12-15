@@ -1,4 +1,4 @@
-import { onEvent, setChatRoute, setOwnerDmRoute, slackApi, slackTokenHas, slackTokenSet, telegramTokenHas, telegramTokenSet, type ChatRoute, type DiscordEvent, type IMessageRow } from "../../lib/native";
+import { discordTokenHas, onEvent, setChatRoute, setOwnerDmRoute, slackApi, slackTokenHas, slackTokenSet, telegramTokenHas, telegramTokenSet, type ChatRoute, type DiscordEvent, type IMessageRow } from "../../lib/native";
 import { setState } from "../../state/store";
 import type { Messenger } from "../../state/types";
 import { logError, logInfo } from "../../lib/log";
@@ -31,16 +31,20 @@ export function onMessengerStatus(fn: (via: Via, s: MessengerStatus) => void): (
 
 export const onMac = () => typeof navigator !== "undefined" && /Macintosh/.test(navigator.userAgent);
 
-export async function ready(via: Via): Promise<boolean> {
-  const a = agent();
-  if (via === "imessage") return a?.messengers?.imessage === true && onMac();
-  if (a?.messengers?.[via] === false) return false;
+export const enabled = (via: Messenger, a = agent()) => a?.messengers?.[via] ?? via !== "imessage";
+
+export async function available(via: Messenger): Promise<boolean> {
+  if (via === "imessage") return onMac();
+  if (via === "discord") return discordTokenHas().catch(() => false);
   if (via === "telegram") return telegramTokenHas().catch(() => false);
   const has = await slackTokenHas().catch(() => ({ bot: false, app: false }));
   return has.bot && has.app;
 }
 
-export const anyReady = async () => (await Promise.all(VIAS.map((v) => ready(v)))).some(Boolean);
+export const ready = async (via: Messenger) => enabled(via) && await available(via);
+
+export const ALL_MESSENGERS: Messenger[] = ["discord", ...VIAS];
+export const anyReady = async () => (await Promise.all(ALL_MESSENGERS.map((v) => ready(v)))).some(Boolean);
 
 const slackDm = new Map<string, string>();
 function ownerDm(to?: string): string | undefined {
@@ -144,11 +148,25 @@ export async function stopMessengers(): Promise<void> {
 export { appOf, buttonsIn, claimCode, claimOpen, APP, SELF, VIAS, viaOf, type Via } from "./common";
 
 export type TokenSlot = "telegram" | "slackBot" | "slackApp";
-export type MessengersPage = { status: Record<Via, MessengerStatus>; tokens: Record<TokenSlot, boolean>; mac: boolean };
+export type MessengersPage = {
+  status: Record<Messenger, MessengerStatus>;
+  tokens: Record<TokenSlot | "discord", boolean>;
+  mac: boolean;
+};
 
-export async function messengersPage(): Promise<MessengersPage> {
-  const [tg, sl] = await Promise.all([telegramTokenHas().catch(() => false), slackTokenHas().catch(() => ({ bot: false, app: false }))]);
-  return { status: { ...statuses }, tokens: { telegram: tg, slackBot: sl.bot, slackApp: sl.app }, mac: onMac() };
+export function configured(page: MessengersPage | undefined, via: Messenger) {
+  if (!page) return false;
+  if (via === "imessage") return page.mac;
+  if (via === "slack") return page.tokens.slackBot && page.tokens.slackApp;
+  return !!page.tokens[via];
+}
+
+export const canRun = (page: MessengersPage | undefined, a = agent()) =>
+  ALL_MESSENGERS.some((v) => configured(page, v) && enabled(v, a));
+
+export async function messengersPage(discord: () => MessengerStatus): Promise<MessengersPage> {
+  const [dc, tg, sl] = await Promise.all([available("discord"), available("telegram"), slackTokenHas().catch(() => ({ bot: false, app: false }))]);
+  return { status: { discord: discord(), ...statuses }, tokens: { discord: dc, telegram: tg, slackBot: sl.bot, slackApp: sl.app }, mac: onMac() };
 }
 
 const slotVia: Record<TokenSlot, Via> = { telegram: "telegram", slackBot: "slack", slackApp: "slack" };
@@ -164,10 +182,17 @@ export async function setMessengerToken(slot: TokenSlot, value: string): Promise
   await restart(slotVia[slot]);
 }
 
-export async function setMessengerOn(via: Via, on: boolean): Promise<void> {
+export async function setMessengerOn(via: Messenger, on: boolean): Promise<void> {
+  if (on && !(await available(via))) throw new Error("bad request");
   const a = agent() ?? { on: false, name: "메타몽" };
   setState("settings", "agent", { ...a, messengers: { ...a.messengers, [via]: on }, v: 2 });
   if (!agent()?.on) return;
+  if (!on && !(await anyReady())) {
+    const { setAgent, stopAgent } = await import("../discord");
+    setAgent({ on: false });
+    return stopAgent();
+  }
+  if (via === "discord") return (await import("../discord")).syncDiscord();
   await (on ? startOne(via) : stopOne(via));
 }
 

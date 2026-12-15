@@ -1,38 +1,31 @@
-import { createEffect, createResource, createSignal, on, onCleanup, Show } from "solid-js";
-import { discordTokenHas, discordTokenSet } from "../lib/native";
+import { createSignal, onCleanup, Show } from "solid-js";
+import { discordTokenSet } from "../lib/native";
 import { state } from "../state/store";
 import { toast } from "../state/ui";
-import { DEFAULT_VOICE, onAgentStatus, setAgent, startAgent, stopAgent, type AgentStatus } from "../engine/discord";
+import { DEFAULT_VOICE, onAgentStatus, setAgent, syncDiscord, stopAgent, type AgentStatus } from "../engine/discord";
 import { knownHub, takeHere } from "../engine/agentHub";
 import { agentHome, deviceAccounts, placeChoices } from "../engine/agentPlaces";
 import { hostName } from "../engine/hosts";
 import { mirror } from "../state/mirror";
 import { accountName } from "../ui/AccountPicker";
 import { servicesOf } from "../state/autoPick";
-import { GroupTitle, PageHead, Row, Switch_ } from "./Settings";
+import { GroupTitle, PageHead, Row, setSettingsOf, sharingDevices, Switch_ } from "./Settings";
 import { TalkRooms, useRooms, WorkPlaces } from "./AgentPlaces";
-import { AgentMessengers, farMessengers, localMessengers, type MessengerSource } from "./AgentMessengers";
-import { askHost } from "../engine/hosts";
-import type { FarAgentPage } from "../engine/agentPage";
-import { lang } from "../i18n";
-import { createStore, reconcile } from "solid-js/store";
-import { anyReady } from "../engine/messengers";
+import { AgentMessengers, localMessengers, type MessengerSource } from "./AgentMessengers";
+import { canRun } from "../engine/messengers";
 import type { JSX } from "solid-js";
 import type { AgentSource } from "./agentSource";
 import { t } from "../i18n";
 
 export const thisName = () => state.settings.thisMac?.name || t("이 기기");
 
-const canRun = async () => (await discordTokenHas().catch(() => false)) || (await anyReady());
-
-function localAgent(): AgentSource & { recheck: () => void } {
-  const [hasToken, { refetch }] = createResource(canRun, { initialValue: false });
+function localAgent(local: MessengerSource): AgentSource {
   const [status, setStatus] = createSignal<AgentStatus>({ state: "off" });
   onCleanup(onAgentStatus(setStatus));
   const rooms = useRooms();
   return {
-    a: () => state.settings.agent ?? { on: false, name: "메타몽" },
-    hasToken: () => !!hasToken(),
+    a: local.a,
+    canRun: () => canRun(local.page(), local.a()),
     status,
     hub: () => {
       const h = knownHub();
@@ -46,63 +39,25 @@ function localAgent(): AgentSource & { recheck: () => void } {
     set: (patch) => setAgent(patch),
     saveToken: async (v) => {
       await discordTokenSet(v);
-      await refetch();
-      if (state.settings.agent?.on) void startAgent();
+      local.reload();
+      if (state.settings.agent?.on) await syncDiscord();
     },
     take: () => takeHere(),
     turnOff: () => (setAgent({ on: false }), void stopAgent()),
-    recheck: () => void refetch(),
   };
 }
 
-function hubMessengers(host: string): MessengerSource {
-  const [st, setSt] = createStore<{ page?: FarAgentPage; loaded?: boolean }>({});
-  const load = () =>
-    askHost<FarAgentPage>(host, "agentPage", [lang()], 60_000).then(
-      (p) => (setSt("page", reconcile(p, { merge: true })), setSt("loaded", true)),
-      () => setSt("loaded", true),
-    );
-  createEffect(on(() => JSON.stringify(mirror.hosts[host]?.agent?.messengers ?? null), () => void load()));
-  const timer = setInterval(() => !document.hidden && void load(), 10_000);
-  onCleanup(() => clearInterval(timer));
-  return farMessengers({ host, a: () => st.page?.a ?? { on: false, name: "메타몽" }, page: () => st.page?.messengers, loaded: () => !!st.loaded, reload: () => void load() });
-}
-
 export function AgentSettings() {
-  const src = localAgent();
-  const local = localMessengers(src.recheck);
-  return (
-    <AgentSettingsPage
-      src={src}
-      messengers={
-        <Show when={knownHub()} keyed fallback={<AgentMessengers src={local} />}>
-          {(h) => <AgentMessengers src={hubMessengers(h)} />}
-        </Show>
-      }
-    />
-  );
+  const local = localMessengers();
+  const src = localAgent(local);
+  return <AgentSettingsPage src={src} messengers={<AgentMessengers src={local} agent={src} />} />;
 }
 
 export function AgentSettingsPage(props: { src: AgentSource; place?: string; messengers?: JSX.Element }) {
   const src = props.src;
   const a = () => src.a();
-  const hasToken = () => src.hasToken();
   const status = () => src.status();
-  const [token, setToken] = createSignal("");
-  const [editing, setEditing] = createSignal(false);
-
-  const saveToken = async () => {
-    const v = token().trim();
-    if (!v) return;
-    try {
-      await src.saveToken(v);
-      setToken("");
-      setEditing(false);
-      toast(t("봇 토큰을 키체인에 넣었어요"));
-    } catch (e) {
-      toast(e instanceof Error ? e.message : String(e));
-    }
-  };
+  const setup = () => t("아래에서 메신저를 하나 이상 켜 주세요");
   const hub = () => src.hub();
   const [taking, setTaking] = createSignal(false);
   const take = async () => {
@@ -131,7 +86,7 @@ export function AgentSettingsPage(props: { src: AgentSource; place?: string; mes
     if (s.state === "on") return t("{name}(으)로 연결돼 있어요", { name: s.name ?? a().name });
     if (s.state === "connecting") return t("연결하는 중이에요");
     if (s.state === "stopped") return s.why ?? t("연결이 멈췄어요");
-    return hasToken() ? t("꺼져 있어요") : t("봇 토큰을 넣으면 켤 수 있어요");
+    return !src.canRun() ? setup() : a().on ? t("연결을 기다리고 있어요") : t("꺼져 있어요");
   };
   const dot = () => {
     const h = hub();
@@ -142,7 +97,6 @@ export function AgentSettingsPage(props: { src: AgentSource; place?: string; mes
   return (
     <>
       <PageHead tab="agent" />
-      <GroupTitle title={t("에이전트")} />
       <div class="set-group prov-list">
         <div class="prov-row ag-head">
           <div class="prov-text">
@@ -155,14 +109,14 @@ export function AgentSettingsPage(props: { src: AgentSource; place?: string; mes
           <span class="spacer" />
           <Show
             when={hub()}
-            fallback={<Switch_ on={a().on} set={(on) => (hasToken() || !on ? turn(on) : toast(t("먼저 봇 토큰을 넣어 주세요")))} label={t("에이전트 켜기")} />}
+            fallback={<Switch_ on={a().on} disabled={taking() || (!a().on && !src.canRun())} set={turn} label={t("에이전트 켜기")} />}
           >
             {(h) => (
               <button
                 class="btn sm"
                 disabled={taking() || !h().connected}
                 title={!h().connected ? t("{name}이(가) 연결돼 있어야 넘겨받을 수 있어요", { name: h().name }) : props.place ? t("연결과 기억을 {name}(으)로 옮겨요", { name: props.place }) : t("연결과 기억을 이 기기로 옮겨요")}
-                onClick={() => (hasToken() ? void take() : toast(t("먼저 봇 토큰을 넣어 주세요")))}
+                onClick={() => (src.canRun() ? void take() : toast(setup()))}
               >
                 {taking() ? t("넘겨받는 중…") : props.place ? t("{name}에서 맡기", { name: props.place }) : t("여기서 맡기")}
               </button>
@@ -174,36 +128,13 @@ export function AgentSettingsPage(props: { src: AgentSource; place?: string; mes
         </Row>
       </div>
 
-      <GroupTitle title={t("디스코드")} />
-      <div class="set-group prov-list">
-        <Row title={t("봇 토큰")} desc={t("Discord 개발자 포털 › Bot에서 복사해요. MESSAGE CONTENT INTENT를 켜 주세요")}>
-          <Show
-            when={!hasToken() || editing()}
-            fallback={
-              <div class="set-inline">
-                <span class="set-quiet">{t("키체인에 있어요")}</span>
-                <button class="btn ghost sm" onClick={() => setEditing(true)}>{t("바꾸기")}</button>
-              </div>
-            }
-          >
-            <form
-              class="set-inline"
-              onSubmit={(e) => {
-                e.preventDefault();
-                void saveToken();
-              }}
-            >
-              <input class="input" type="password" autocomplete="off" placeholder={t("토큰")} aria-label={t("봇 토큰")} value={token()} onInput={(e) => setToken(e.currentTarget.value)} />
-              <Show when={token().trim()}>
-                <button class="btn sm" type="submit">{t("저장")}</button>
-              </Show>
-            </form>
+      <Show when={!props.place && knownHub()} keyed>
+        {(host) => (
+          <Show when={sharingDevices().includes(host)}>
+            <button class="btn ghost sm ag-hub-link" onClick={() => setSettingsOf(host)}>{t("{name} 설정 열기", { name: hostName(host) })}</button>
           </Show>
-        </Row>
-        <Row title={t("내 디스코드 ID")} desc={t("이 계정의 말만 일로 받아요. 비우면 봇을 만든 계정이에요")}>
-          <input class="input" inputmode="numeric" aria-label={t("내 디스코드 ID")} placeholder={t("봇을 만든 계정")} value={/^\d+$/.test(a().ownerId ?? "") ? a().ownerId : ""} onChange={(e) => src.set({ ownerId: e.currentTarget.value.replace(/\D/g, "") || undefined })} />
-        </Row>
-      </div>
+        )}
+      </Show>
 
       {props.messengers}
 

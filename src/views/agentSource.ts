@@ -10,7 +10,7 @@ export type PlaceChoice = { name: string; spaces: { id: string; label: string }[
 
 export interface AgentSource {
   a: () => AgentSettings;
-  hasToken: () => boolean;
+  canRun: () => boolean;
   status: () => AgentStatus;
   hub: () => AgentHub | undefined;
   rooms: Accessor<Room[]>;

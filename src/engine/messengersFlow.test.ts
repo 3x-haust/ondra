@@ -23,7 +23,7 @@ vi.mock("./captain", async () => {
 vi.mock("./aside", () => ({ oneShot: async () => "" }));
 
 import { agentStatus, BURST, discordStatus, PACE, startAgent, stopAgent, TYPING } from "./discord";
-import { claimCode } from "./messengers";
+import { anyReady, canRun, claimCode, configured, messengersPage, setMessengerOn } from "./messengers";
 
 describe("the agent on Telegram", () => {
   const handlers = new Map<string, (ev: any) => void>();
@@ -54,6 +54,40 @@ describe("the agent on Telegram", () => {
   });
 
   const owner = { id: 77, first_name: "성윤", username: "lyu" };
+
+  it("separates stored tokens from enabled messengers, including both Slack tokens", async () => {
+    vi.spyOn(native, "slackTokenHas").mockResolvedValue({ bot: true, app: false });
+    const page = await messengersPage(discordStatus);
+    expect(configured(page, "discord")).toBe(false);
+    expect(configured(page, "telegram")).toBe(true);
+    expect(configured(page, "slack")).toBe(false);
+    expect(canRun(page)).toBe(true);
+    await setMessengerOn("telegram", false);
+    expect(canRun(page)).toBe(false);
+    expect(state.settings.agent?.on).toBe(false);
+    expect(await anyReady()).toBe(false);
+    await expect(setMessengerOn("slack", true)).rejects.toThrow();
+    expect(canRun({ ...page, mac: true })).toBe(false);
+    expect(canRun({ ...page, mac: true }, { name: "test", on: false, messengers: { telegram: false, imessage: true } })).toBe(true);
+  });
+
+  it("can stop Discord independently and keeps it off on restart", async () => {
+    vi.mocked(native.discordTokenHas).mockResolvedValue(true);
+    await startAgent();
+    tell({ kind: "ready", id: 999, name: "메타몽" });
+    handlers.get("discord")?.({ kind: "ready", id: "555", name: "bot" });
+    expect(discordStatus().state).toBe("on");
+    const { setAgentShared } = await import("./appSettings");
+    await setAgentShared("agent.messengerOn", { via: "discord", on: false });
+    expect(native.discordStop).toHaveBeenCalledOnce();
+    expect(discordStatus().state).toBe("off");
+    expect(agentStatus().state).toBe("on");
+    await expect(native.discordSend("123", "test")).rejects.toThrow();
+    await startAgent();
+    expect(native.discordStart).toHaveBeenCalledOnce();
+    await setAgentShared("agent.messengerOn", { via: "discord", on: true });
+    expect(native.discordStart).toHaveBeenCalledTimes(2);
+  });
 
   it("runs without Discord: Discord stays off, the agent is on", async () => {
     await startAgent();

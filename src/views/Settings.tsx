@@ -52,8 +52,8 @@ import { isBeta } from "../lib/beta";
 import appIcon from "../../src-tauri/icons/128x128@2x.png";
 
 
-export function Switch_(props: { on: boolean; set: (on: boolean) => void; label?: string }) {
-  return <button class="switch" classList={{ on: props.on }} role="switch" aria-checked={props.on} aria-label={props.label} onClick={() => props.set(!props.on)}><i /></button>;
+export function Switch_(props: { on: boolean; set: (on: boolean) => void; label?: string; disabled?: boolean }) {
+  return <button class="switch" disabled={props.disabled} classList={{ on: props.on }} role="switch" aria-checked={props.on} aria-label={props.label} onClick={() => props.set(!props.on)}><i /></button>;
 }
 
 export function Row(props: { title: string; desc?: string; children?: any }) {
@@ -944,7 +944,7 @@ const SETTINGS_TABS: { id: SettingsTab; label: string; icon: string; desc: strin
   { id: "general", label: "일반", icon: "gear", desc: "화면, 새 작업, 작업 방식을 정해요", group: "" },
   { id: "accounts", label: "계정과 워크스페이스", icon: "key", desc: "워크스페이스마다 쓸 AI 계정과 모델을 연결해요", group: "" },
   { id: "remote", label: "연결", icon: "monitor", desc: "기기를 연결해 서로의 프로젝트를 써요. 오가는 내용은 끝까지 암호화돼요.", group: "" },
-  { id: "agent", label: "에이전트", icon: "message", desc: "디스코드에서 내 말로 일을 받고, 다른 사람과는 대화해요", group: "" },
+  { id: "agent", label: "에이전트", icon: "message", desc: "메신저에서 내 요청을 받고, 다른 사람과는 대화해요", group: "" },
   { id: "pet", label: "펫", icon: "pet", desc: "화면을 돌아다니며 작업 소식을 알려 주는 펫을 고르고 만들어요", group: "" },
   { id: "agent-tools", label: "도구", icon: "tools", desc: "작업이 쓸 수 있는 도구를 켜고 꺼요", group: "에이전트|group" },
   { id: "services", label: "서비스", icon: "link", desc: "Gmail·Slack·Notion 같은 서비스를 워크스페이스마다 연결해요", group: "에이전트|group" },
@@ -966,7 +966,7 @@ const FINDABLE: [SettingsTab, string][] = [
   ["general", "익명 사용 통계 보내기"],
   ["pet", "화면에 펫 띄우기"], ["pet", "펫 고르기"], ["pet", "펫 크기"], ["pet", "새 펫 만들기"],
   ["tools", "손쉬운 사용"], ["tools", "화면 기록"],
-  ["agent", "디스코드에서 쓰기"], ["agent", "봇 토큰"], ["agent", "말투와 성격"],
+  ["agent", "디스코드"], ["agent", "텔레그램"], ["agent", "슬랙"], ["agent", "아이메시지"], ["agent", "봇 토큰"], ["agent", "말투와 성격"],
   ["remote", "기기 추가"], ["remote", "잠자기 방지"],
 ];
 
@@ -1104,6 +1104,9 @@ export function SettingsPage(props: { onBack: () => void }) {
     if (!row) return;
     setTimeout(() => {
       setJump(null);
+      if (settingsTab() === "agent" && row === t("봇 토큰") && !body.querySelector('input[type="password"]')) {
+        body.querySelector<HTMLButtonElement>(".ag-expand[aria-expanded=false]")?.click();
+      }
       const el = [...body.querySelectorAll<HTMLElement>("[data-set]")].find((x) => x.dataset.set!.startsWith(row));
       if (!el) return;
       el.scrollIntoView({ block: "center", behavior: "smooth" });

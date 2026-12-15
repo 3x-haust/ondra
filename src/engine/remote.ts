@@ -2,7 +2,7 @@ import type { FormValues } from "./form";
 import { chatChannel } from "./agentFarAccount";
 import { createEffect, createMemo, createRoot, createSignal, on } from "solid-js";
 import { produce, unwrap } from "solid-js/store";
-import { discordTokenHas, ghWatch, inTauri, onRemote, remoteAwake, remoteCmd, remoteDevices, remoteForget, remoteHostName, secretDelete, secretList, secretSet, secretSync, spaceEnv, type SavedSecrets } from "../lib/native";
+import { ghWatch, inTauri, onRemote, remoteAwake, remoteCmd, remoteDevices, remoteForget, remoteHostName, secretDelete, secretList, secretSet, secretSync, spaceEnv, type SavedSecrets } from "../lib/native";
 import { forgetSecret, noteSecrets } from "./secretMemory";
 import { isAgentChat, onWrite, ownSpaces, projectById, setState, spaceById, state, taskById, updateTask } from "../state/store";
 import { applyUi, sharedUi, uiSpace } from "../state/shared";
@@ -29,11 +29,11 @@ import { moveCancel, moveImport, movePut } from "./spaceMove";
 import { mirrorReplacer } from "./farMirror";
 import { mirrorPath, normPath } from "./farPaths";
 import { engine } from "./rpc";
-import { agentStatus, onAgentStatus } from "./discord";
-import { messengerStatus, onMessengerStatus, VIAS } from "./messengers";
+import { agentStatus, discordStatus, onAgentStatus } from "./discord";
+import { ALL_MESSENGERS, anyReady, messengerStatus, onMessengerStatus } from "./messengers";
 
-const messengerStates = () => Object.fromEntries(VIAS.map((v) => {
-  const s = messengerStatus(v);
+const messengerStates = () => Object.fromEntries(ALL_MESSENGERS.map((v) => {
+  const s = v === "discord" ? discordStatus() : messengerStatus(v);
   return [v, { state: s.state, ...(s.why ? { why: s.why } : {}) }];
 }));
 import { readWays } from "./agentWays";
@@ -235,7 +235,7 @@ function sendShared(conn: number, c: Conn) {
 let ways = "";
 let token = false;
 async function readAgentWays() {
-  const [now, has] = await Promise.all([readWays().catch(() => ways), discordTokenHas().then(async (d) => d || (await (await import("./messengers")).anyReady())).catch(() => token)]);
+  const [now, has] = await Promise.all([readWays().catch(() => ways), anyReady().catch(() => token)]);
   if (now !== ways || has !== token) (ways = now), (token = has), (sharedDirty = true), soon();
 }
 
