@@ -19,19 +19,24 @@ const tree = v => ({ id: "w", role: "AXWindow", children: [
   { id: "w/AXTextField#entry", role: "AXTextField", value: v, settable: true },
   { id: "w/AXButton#go", role: "AXButton", title: "Go", actions: ["AXPress"] } ] });
 let buf = "";
+let visual = 0;
 process.stdin.setEncoding("utf8");
 process.stdin.on("data", c => { buf += c; let nl;
   while ((nl = buf.indexOf("\\n")) >= 0) { const line = buf.slice(0, nl); buf = buf.slice(nl + 1); if (!line.trim()) continue;
     const r = JSON.parse(line); let res;
+    if (r.visual && (r.op === "prepare" || r.op === "act")) visual++;
+    if (r.op === "end-feed") visual = 0;
     if (r.op === "launch" && r.app === "Nope") { process.stdout.write(JSON.stringify({ version: 1, id: r.id, ok: false, error: { code: "LAUNCH_FAILED", message: "app not found" } }) + "\\n"); continue; }
     if (r.op === "launch") res = { pid: 4242, ...(r.app === "Installed" ? { path: "/Applications/Installed.app" } : {}), ...(r.app === "Remote" ? { mode: "background:sandboxed" } : r.app === "Guarded" ? { mode: "background:native+guard" } : {}), env: ENV, backgroundPreserved: true };
+    else if (r.op === "launch-live") res = { pid: 4242, liveOnly: true, backgroundPreserved: true, env: ENV };
+    else if (r.op === "live-frame") res = { ticket: "ok", revision: 2, received: 3, tree: tree("a") };
     else if (r.op === "observe") res = { tree: tree("a"), env: ENV };
-    else if (r.op === "act") res = { actionMs: 5, env: ENV, backgroundPreserved: true, tree: tree(r.action.kind === "set-value" ? r.action.value : r.action.kind === "type" && r.action.text !== "lost" ? r.action.text : "a"),
+    else if (r.op === "act") res = { actionMs: 5, ...(r.action.liveTicket === "ok" ? { dispatchMs: 28 } : {}), env: ENV, backgroundPreserved: true, tree: tree(r.action.kind === "set-value" ? r.action.value : r.action.kind === "type" && r.action.text !== "lost" ? r.action.text : "a"),
       ...(r.action.kind === "type" ? (r.action.paste ? { via: "paste", typed: "complete", clipboardRestored: false } : r.action.text.includes("\\n") ? { via: "keys", keys: ["return"] } : { via: "ax-insert", typed: r.action.text === "lost" ? "unchanged" : "complete" }) : {}),
       ...(r.action.kind === "set-value" && r.action.value === "7" ? { via: "ax", verified: false, valueNow: "17" } : {}),
       ...(r.action.kind === "press" && r.action.modifiers.includes("cmd") ? { via: "menu-shortcut", menuItem: "Save" } : {}),
       ...(r.action.kind === "press-action" && r.action.count === 2 ? { via: "ax", openedWindows: [{ kind: "dialog", title: "Delete?", buttons: ["Delete", "Cancel"] }] } : {}) };
-    else if (r.op === "look") res = { matchedTree: ${JSON.stringify(matchedTree)}, image: { mimeType: "image/png", data: ${JSON.stringify(png)}, width: 1, height: 1 }, env: ENV };
+    else if (r.op === "look") { res = { liveFrames: visual, matchedTree: ${JSON.stringify(matchedTree)}, image: { mimeType: "image/png", data: ${JSON.stringify(png)}, width: 1, height: 1 }, env: ENV }; visual = 0; }
     else res = { env: ENV };
     process.stdout.write(JSON.stringify({ version: 1, id: r.id, ok: true, result: res }) + "\\n");
   }
@@ -70,6 +75,98 @@ describe("computer tool — host background mode", () => {
     expect(look.content[1].type).toBe("image");
     const stopped = data(await call({ action: "stop" }));
     expect(stopped.stopped).toBe(true);
+  });
+
+  it("returns the target image with the action and elides unchanged frames", async () => {
+    const { call, hooks } = load();
+    const first = await call({ action: "start", app: "TextEdit", snapshot: true });
+    expect(first.content.map((c: any) => c.type)).toEqual(["text", "text", "image"]);
+    expect(first.details.imageIncluded).toBe(true);
+    expect(first.details.liveFrames).toBeUndefined();
+    const second = await call({ action: "act", input: { kind: "click", ref: 3 }, snapshot: true });
+    expect(second.details).toMatchObject({ liveFrames: 2, label: "Go", kind: "unchanged", imageIncluded: false });
+    expect(text(second)).toContain("click [3]");
+    hooks.get("session_compact")!();
+    const batch = await call({ action: "act", steps: [{ kind: "click", ref: 3 }, { kind: "type", ref: 2, text: "new" }], snapshot: true });
+    expect(text(batch)).toContain("2. type");
+    expect(batch.details.liveFrames).toBe(4);
+    expect(batch.content.filter((c: any) => c.type === "image")).toHaveLength(1);
+    await call({ action: "stop" });
+  });
+
+  it("opens a live-only session, rejects general input and reports events and timing", async () => {
+    const { call } = load();
+    for (const field of ["liveOnly", "warm"]) {
+      await expect(call({ action: "start", app: "Fixture", [field]: 1 })).rejects.toThrow(field + " must be boolean");
+    }
+    const opened = await call({ action: "start", app: "Fixture", liveOnly: true });
+    expect(text(opened)).toContain("private display");
+    await expect(call({ action: "act", input: { kind: "click", ref: 3 } })).rejects.toThrow("isolated session");
+    const acted = await call({ action: "live", live: { buttons: ["Go"] } });
+    const report = JSON.parse(text(acted).split("\n")[0]);
+    expect(report).toMatchObject({ actions: ["Go"], dispatchMs: [28], frames: 1, receivedFrames: 3 });
+    expect(report.elapsedMs).toBeGreaterThanOrEqual(report.firstFrameMs);
+    await call({ action: "stop" });
+  });
+
+  it("starts and reacts in one call, validating the rule before any launch", async () => {
+    const { call } = load();
+    const start = { action: "start", app: "Fixture", live: { buttons: ["Go"] } };
+    await expect(call({ ...start, liveOnly: false })).rejects.toThrow("private display");
+    await expect(call({ ...start, live: { buttons: ["Send"] } })).rejects.toThrow("send or pay");
+    await expect(call({ ...start, live: { ...start.live, engine: "codex", goal: "Go" } })).rejects.toThrow("Request Codex separately");
+    const report = JSON.parse(text(await call(start)).split("\n")[0]);
+    expect(report).toMatchObject({ started: "Fixture", liveOnly: true, actions: ["Go"], frames: 1, launchMs: expect.any(Number) });
+    await expect(call({ action: "act", input: { kind: "press", key: "return" } })).rejects.toThrow("isolated session");
+    await call({ action: "stop" });
+  });
+
+  it("never starts Codex on an incompatible model or without explicit confirmation", async () => {
+    const { call } = load();
+    await call({ action: "start", app: "Fixture", liveOnly: true });
+    const query = { action: "live", live: { engine: "codex", goal: "Find Go", buttons: ["Go"] } };
+    await expect(call(query)).rejects.toThrow("Codex image model");
+    const model = { provider: "openai-codex", input: ["image"] };
+    await expect(call(query, undefined, { model })).rejects.toThrow("denied");
+    const confirm = vi.fn(async () => false);
+    await expect(call(query, undefined, { model, hasUI: true, ui: { confirm } })).rejects.toThrow("denied");
+    expect(confirm).toHaveBeenCalledOnce();
+    await call({ action: "stop" });
+  });
+
+  it("preserves an executed action when the resulting window cannot be captured", async () => {
+    vi.stubEnv("ONDRA_COMPUTER_HOST_BIN", fakeHelperBin(false));
+    const { call } = load();
+    await call({ action: "start", app: "TextEdit" });
+    const r = await call({ action: "act", input: { kind: "click", ref: 3 }, snapshot: true });
+    expect(text(r)).toContain("done");
+    expect(r.isError).toBeFalsy();
+    expect(r.content[1].text).toContain("SECURE_CAPTURE_REFUSED");
+    expect(r.content.some((c: any) => c.type === "image")).toBe(false);
+    expect(readdirSync(process.env.APP_ARTIFACTS_DIR!)).toEqual([]);
+    await call({ action: "stop" });
+  });
+
+  it("skips capture for text-only models, errors, and requests without snapshot", async () => {
+    const { call } = load();
+    await call({ action: "start", app: "TextEdit" });
+    await expect(call({ action: "act", input: { kind: "click", ref: 3 }, snapshot: 1 })).rejects.toThrow("snapshot must be boolean");
+    await expect(call({ action: "observe", snapshot: true })).rejects.toThrow("Invalid computer action fields");
+    const r = await call({ action: "act", input: { kind: "click", ref: 3 }, snapshot: true }, undefined, { model: { input: ["text"] } });
+    expect(r.content[1].text).toContain("text only");
+    await call({ action: "act", input: { kind: "click", ref: 3 } });
+    expect((await call({ action: "look" })).details.liveFrames).toBeUndefined();
+    await call({ action: "stop" });
+  });
+
+  it("clears pending video on a partial batch failure", async () => {
+    const { call } = load();
+    await call({ action: "start", app: "TextEdit" });
+    const failed = await call({ action: "act", steps: [{ kind: "click", ref: 3 }, { kind: "click", ref: 77 }], snapshot: true });
+    expect(failed.isError).toBe(true);
+    expect(readdirSync(process.env.APP_ARTIFACTS_DIR!)).toEqual([]);
+    expect((await call({ action: "look" })).details.liveFrames).toBeUndefined();
+    await call({ action: "stop" });
   });
 
   it("says what the field holds after typing or a value write, not only that it was sent", async () => {
@@ -179,7 +276,7 @@ describe("computer tool — host background mode", () => {
   it("registers a deferred sequential tool without spawning the helper", () => {
     const { tool } = load();
     expect(tool).toMatchObject({ name: "computer", exposure: "deferred", executionMode: "sequential" });
-    expect(tool.parameters.properties.action.enum).toEqual(["start", "observe", "look", "act", "targets", "target", "resume", "stop", "save", "run"]);
+    expect(tool.parameters.properties.action.enum).toEqual(["start", "live", "observe", "look", "act", "targets", "target", "resume", "stop", "save", "run"]);
     expect(tool.description).not.toMatch(/guest|isolated/i);
   });
 

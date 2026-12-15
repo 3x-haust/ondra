@@ -129,6 +129,20 @@ process.stdin.on("data", c => {
     helper.stop();
   });
 
+  it("releases request listeners when a batch shares one stop signal", async () => {
+    const helper = new ComputerHostHelper(process.execPath, [fakeHelper()]);
+    const { signal } = new AbortController();
+    const remove = vi.spyOn(signal, "removeEventListener");
+    helper.start();
+    try {
+      for (let i = 0; i < 20; i++) await helper.request("frontmost", {}, signal);
+      await expect(helper.request("boom", {}, signal)).rejects.toBeInstanceOf(HostHelperError);
+      expect(remove).toHaveBeenCalledTimes(21);
+    } finally {
+      helper.stop();
+    }
+  });
+
   it("does not let a cancelled request's late reply consume the next approval response", async () => {
     const helper = new ComputerHostHelper(process.execPath, [fakeHelper()]);
     helper.start();
@@ -141,6 +155,56 @@ process.stdin.on("data", c => {
       expect((await helper.request("frontmost")).echoed).toBe("frontmost");
     });
     helper.stop();
+  });
+});
+
+describe("rapid input", () => {
+  it.each([false, true])("stops between preparation and input, including held approvals (%s)", async required => {
+    const stop = new AbortController();
+    const calls: string[] = [];
+    const session = new ComputerHostSession({
+      start() {}, stop() {}, async takeSecret() {},
+      async request(op) {
+        calls.push(op);
+        if (op === "launch") return { pid: 42 };
+        if (op === "prepare") {
+          stop.abort();
+          return { required, approval: "held", summary: "OK" };
+        }
+        return { tree: tree("ready") };
+      },
+    });
+    await session.start("Fixture");
+    const approve = vi.fn(async () => true);
+    await expect(session.steps([{ kind: "click", ref: 3 }, { kind: "click", ref: 3 }], stop.signal, approve)).rejects.toThrow("cancelled");
+    expect(approve).not.toHaveBeenCalled();
+    expect(calls).toEqual(["launch", "observe", "prepare", ...(required ? ["cancel-approval"] : [])]);
+    await session.stop();
+  });
+
+  it("resolves changing buttons locally, including updates without a notification", async () => {
+    const intervals: number[] = [];
+    const sent: string[] = [];
+    let available = false;
+    const screen = () => ({ id: "w", role: "AXWindow", children: available ? [{ id: "fresh", role: "AXButton", title: "Continue" }] : [] });
+    const session = new ComputerHostSession({
+      start() {}, stop() {}, async takeSecret() {},
+      async request(op, params) {
+        if (op === "launch") return { pid: 42 };
+        if (op === "changes") {
+          intervals.push(Number(params?.ms));
+          available = true;
+          return { changed: false };
+        }
+        if (op === "act") sent.push((params?.action as { ref: string }).ref);
+        return { tree: screen() };
+      },
+    });
+    await session.start("Fixture");
+    await session.steps([{ kind: "click", find: "Continue" }]);
+    expect(intervals).toEqual([120]);
+    expect(sent).toEqual(["fresh"]);
+    await session.stop();
   });
 });
 
@@ -168,6 +232,7 @@ process.stdin.on("data", c => { buf += c; let nl;
     const waiting = helper.request("changes", { pid: 1, ms: 2000 }, controller.signal);
     setTimeout(() => controller.abort(), 50);
     await expect(waiting).rejects.toThrow("Aborted");
+    expect(await helper.request("end-feed")).toMatchObject({ echoed: "end-feed" });
     await vi.waitFor(async () => { expect((await helper.request("frontmost")).echoed).toBe("frontmost"); }, { timeout: 2000, interval: 20 });
     expect(Date.now() - t0).toBeLessThan(2000);
     helper.stop();
