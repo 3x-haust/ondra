@@ -294,9 +294,26 @@ class Draft:
         self.closed = False
 
     @staticmethod
+    def forecast(text):
+        stem = text.strip().rstrip(".…!?。？~ ")
+        if re.search(r"(?:나랑|우리|같이|함께|너랑)\s*(?:놀|가|보|하|먹|걷|듣|쉬|웃|시작하|얘기하|공부하|연습하|산책하)$", stem):
+            return stem + "자"
+        if re.search(r"(?:추천|정리|번역|설명|요약|비교|소개|선택|확인)(?:해)?$", stem):
+            return stem + (" 줘" if stem.endswith("해") else "해 줘")
+        if re.search(r"(?:알려|골라|말해|읽어|맞혀|찾아|가르쳐)$", stem):
+            return stem + " 줘"
+        if re.search(r"(?:뭐|어디|어떻게|누가|언제|왜).*했$", stem):
+            return stem + "지?"
+        return text
+
+    @staticmethod
     def key(text):
         key = re.sub(r"\s+", " ", text).strip().rstrip(".。!~ ")
+        key = re.sub(r"뭐\s*하기로", "뭐 하기로", key)
+        key = re.sub(r"무슨\s*색", "무슨 색", key)
+        key = re.sub(r"([해려라어혀아])\s+줘(?=[.。?？!~]*$)", r"\1줘", key)
         key = re.sub(r"무슨\s*색(?:이야|깔이야|인가요|이에요)?[?？]?$", "무슨 색?", key)
+        key = re.sub(r"(?<=[니냐지까자줘])[?？]$", "", key)
         return re.sub(r"(추천|설명|정리|번역|시작)(?:해\s*줘|해\s*주세요)$", r"\1해줘", key)
 
     def matches(self, person, room, text):
@@ -482,6 +499,8 @@ class Lab(discord.Client):
             sample = pictures[-1]
             def fresh():
                 if not active():
+                    return False
+                if screen != self.want_screen(uid, question):
                     return False
                 if screen:
                     return rev == self.screen.revision and not scene_changed(sample, self.screen.picture)
@@ -814,8 +833,10 @@ class Lab(discord.Client):
             self.draft = None
 
     def consider(self, person, segment, text, ending):
-        if segment != person.segment or not person.voiced or self.people.get(person.uid) is not person:
+        if segment != person.segment or not person.voiced or self.people.get(person.uid) is not person or self.is_closed():
             return
+        if text and (not ending or text.rstrip(".。?？!~ ").endswith("했")):
+            text = Draft.forecast(text)
         if self.draft:
             if self.draft.person is not person or self.draft.matches(person, self.room, text):
                 return
@@ -836,7 +857,9 @@ class Lab(discord.Client):
             return
         if not ending and not stable and not re.search(r"(?:줘|해|자|야|어|지|봐|까|니|요|래|돼|다|네|뭐|색|왜|얼마)[.。?？!~]*$", text):
             return
-        if not ending and person.attempts and not stable:
+        if not ending and person.attempts and not stable and not re.search(r"(?:줘|지|니|까|야|요)[.。?？!~]*$", text):
+            return
+        if not ending and not stable and re.search(r"(?:을지|할지|는지|인지|그리고|지만|서|근데|라고|는데|니까|해도)$", compact):
             return
         if self.motion(text) and self.visual(text) and not ending:
             return
@@ -860,8 +883,8 @@ class Lab(discord.Client):
         if ending:
             if gap >= person.pause():
                 return
-        elif (self.active or self.pending or self.recognizing or person.voiced < 17
-              or person.voiced - person.partial_at < min(40, 10 + person.voiced // 15)):
+        elif (self.active or self.pending or self.recognizing or person.voiced < 18
+              or person.voiced - person.partial_at < min(40, 8 + person.voiced // 16)):
             return
         segment = person.segment
         person.partial_at = person.voiced
@@ -895,7 +918,9 @@ class Lab(discord.Client):
                 return None
             self.valid = draft.valid
             self.metrics["reused"] += 1
-            self.metrics["early_ms"] = round((at - draft.began) * 1000)
+            self.metrics["early_ms"] = max(0, round((at - draft.began) * 1000))
+            if self.metrics["early_ms"]:
+                self.metrics["anticipated"] = self.metrics.get("anticipated", 0) + 1
             result = await self.say(person.uid, (person.name,), draft, at)
             self.metrics["provider"] = draft.provider
             return result or ""

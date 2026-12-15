@@ -640,6 +640,55 @@ class Routing(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(draft.task.cancelled())
         app.say.assert_not_awaited()
 
+    async def test_korean_transcript_endings(self):
+        self.assertEqual(Draft.key("방금 뭐 하기로 했지?"), Draft.key("방금 뭐 하기로 했지."))
+        self.assertEqual(Draft.key("이거 무슨색?"), Draft.key("이거 무슨 색이야?"))
+        self.assertEqual(Draft.key("이거 무슨색인지 알려줘."), Draft.key("이거 무슨 색인지 알려 줘."))
+        self.assertNotEqual(Draft.key("이거 무슨색?"), Draft.key("이거 무슨 색인지 말하지 마."))
+        self.assertNotEqual(Draft.key("그거 해줘."), Draft.key("그거 하지 마."))
+        self.assertNotEqual(Draft.key("괜찮아?"), Draft.key("괜찮아."))
+
+    async def test_correction_while_preparing(self):
+        app = self.app
+        draft = await self.start_partial()
+        p = draft.person
+        app.consider(p, p.segment, "아니 그건 됐고", False)
+        self.assertTrue(draft.closed)
+        self.assertTrue(draft.source.cancelled)
+        app.say.assert_not_awaited()
+        self.assertFalse(app.history)
+        app.discard()
+
+    async def test_prediction_requires_confirmed_ending(self):
+        app = self.app
+        draft = await self.start_partial("주말에 갈 곳 추천.")
+        self.assertEqual(draft.text, "주말에 갈 곳 추천해 줘")
+        await self.finish_partial(draft, "주말에 갈 곳 추천은 됐어.")
+        self.assertTrue(draft.closed)
+        self.assertFalse(app.history)
+        app.say.assert_not_awaited()
+
+    async def test_prediction_is_never_written_as_heard(self):
+        app = self.app
+        draft = await self.start_partial("우리 같이 놀.")
+        self.assertEqual(draft.text, "우리 같이 놀자")
+        await self.finish_partial(draft, "우리 같이 놀자!")
+        await app.reply(*app.pending.popleft())
+        self.assertIs(app.say.await_args.args[2], draft)
+        self.assertEqual(app.history[-1][2][1], "우리 같이 놀자!")
+        app.agent.assert_not_awaited()
+
+    async def test_declined_or_crossed_speech_is_not_prefetched(self):
+        app = self.app
+        p = app.people[1]
+        p.voiced = 25
+        app.consider(p, p.segment, "이거 무슨 색이야?", False)
+        self.assertIsNone(app.draft)
+        app.dialogue.profiles = lambda: [("test", "test")]
+        app.people[2] = User(voiced=12)
+        app.consider(p, p.segment, "이거 무슨 색이야?", False)
+        self.assertIsNone(app.draft)
+
     async def test_packet(self):
         key = os.urandom(32)
         head = struct.pack(">BBHIIHH", 0x90, 120, 3, 9, 7, 0xbede, 1)
