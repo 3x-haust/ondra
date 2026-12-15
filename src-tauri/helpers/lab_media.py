@@ -209,16 +209,23 @@ class Models:
 
 class Phrases:
     def __init__(self, first):
-        self.first = first
+        self.first = self.sent = first
         self.rest = queue.SimpleQueue()
 
+    def extend(self, reply):
+        if reply.startswith(self.sent):
+            tail = reply[len(self.sent):].strip()
+            if tail:
+                self.rest.put(tail)
+            self.sent = reply
+
     def finish(self, reply):
-        self.rest.put(reply[len(self.first):].strip() if reply.startswith(self.first) else "")
+        self.extend(reply)
+        self.rest.put(None)
 
     def __iter__(self):
         yield self.first
-        tail = self.rest.get(timeout=7)
-        if tail:
+        while (tail := self.rest.get(timeout=24)) is not None:
             yield tail
 
 

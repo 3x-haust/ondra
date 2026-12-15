@@ -689,6 +689,91 @@ class Routing(unittest.IsolatedAsyncioTestCase):
         app.consider(p, p.segment, "이거 무슨 색이야?", False)
         self.assertIsNone(app.draft)
 
+    async def test_reading_mode_follows_the_request(self):
+        for text in ("소설 하나 읽어줘", "아무 소설이나 읽어줘봐", "아 그거 말고 다른 책 읽어줘"):
+            prompt = Dialogue.prompt(text, [], "", "", "", True)
+            self.assertTrue(Dialogue.long_form(prompt))
+        self.assertEqual(Dialogue.delivery("아무거나", [("친구", "소설 읽어줘", "어떤 거?")]), "낭독")
+        self.assertEqual(Dialogue.delivery("아무거나", [("친구2", "소설 읽어줘", "어떤 거?")]), "대화")
+        self.assertEqual(Dialogue.delivery("길게 말해봐", []), "긴 설명")
+        self.assertEqual(Dialogue.delivery("이제 읽지 마", []), "대화")
+        self.assertEqual(Dialogue.delivery("소설 좋아해?", []), "대화")
+
+    async def test_story_stream_adds_only_new_words(self):
+        first = "마당에 낯선 우산이 하나 있었다."
+        second = first + " 비는 한 달째 내리지 않았다."
+        end = second + " 우산 안에서 빗소리가 났다."
+        phrases = Phrases(first)
+        phrases.extend(second)
+        phrases.extend(second)
+        phrases.finish(end)
+        self.assertEqual(" ".join(phrases), end)
+
+    async def test_chat_redirects_an_active_reading(self):
+        app = self.app
+        p = app.people[1]
+        origin = self.text("소설 하나 읽어줘")
+        app.following = (p, origin.content, origin, [], time.monotonic())
+        app.current = 1
+        app.phase = "speaking"
+        app.active = asyncio.create_task(asyncio.sleep(5))
+        stops = []
+        app.voice.stop = lambda: stops.append(True)
+        await app.on_message(self.text("응"))
+        self.assertFalse(stops)
+        await app.on_message(self.text("아 그거 말고 다른 이야기 해줘"))
+        await asyncio.sleep(0)
+        self.assertTrue(app.active.cancelled())
+        self.assertEqual(len(stops), 1)
+        self.assertEqual([job[1] for job in app.pending], ["아 그거 말고 다른 이야기 해줘"])
+        self.assertIn("끊김", app.history[-1][2][-1])
+
+    async def test_chat_stop_does_not_start_another_reply(self):
+        app = self.app
+        p = app.people[1]
+        app.current = 1
+        app.phase = "speaking"
+        app.following = (p, "길게 말해봐", None, [], time.monotonic())
+        app.active = asyncio.create_task(asyncio.sleep(5))
+        await app.on_message(self.text("멈춰"))
+        await asyncio.sleep(0)
+        self.assertTrue(app.active.cancelled())
+        self.assertFalse(app.pending)
+
+    async def test_private_chat_cannot_interrupt_room(self):
+        app = self.app
+        app.current = 1
+        app.phase = "speaking"
+        app.following = (app.people[1], "길게 말해봐", None, [], time.monotonic())
+        app.active = asyncio.create_task(asyncio.sleep(5))
+        try:
+            message = self.text("아 그거 말고 다른 이야기 해줘")
+            message.guild = None
+            await app.on_message(message)
+            self.assertFalse(app.active.cancelling())
+            self.assertEqual(app.metrics["interrupted"], 0)
+        finally:
+            app.active.cancel()
+
+    async def test_retry_only_when_nothing_was_played(self):
+        app = self.app
+        app.voice._connection = User(dave_protocol_version=0)
+        app.voice.source = None
+        app.voice.ws = User(speak=AsyncMock())
+        played, calls = [], []
+        def stream(source, args, line):
+            calls.append(line)
+            if len(calls) == 2:
+                source.put(bytes([1, 8]) * 1920)
+            source.finish()
+            return line
+        app.models.stream = stream
+        app.voice.play = lambda source, after, **kw: (played.append(source), after(None))
+        result = await Lab.say(app, 1, ("친구",), "빨간색.", time.monotonic())
+        self.assertEqual(result, "빨간색.")
+        self.assertEqual(len(played), 1)
+        self.assertEqual(calls, ["빨간색."] * 2)
+
     async def test_packet(self):
         key = os.urandom(32)
         head = struct.pack(">BBHIIHH", 0x90, 120, 3, 9, 7, 0xbede, 1)

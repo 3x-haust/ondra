@@ -329,7 +329,9 @@ class Draft:
 
     async def run(self, lab):
         def begin(line):
-            if not self.closed:
+            if self.phrases:
+                self.phrases.extend(line)
+            elif not self.closed:
                 self.phrases = Phrases(line)
                 self.synthesize(lab, self.phrases)
         try:
@@ -807,6 +809,22 @@ class Lab(discord.Client):
             return
         if text.startswith("/"):
             return
+        if together and self.following and self.active and not self.active.done():
+            prior, _, origin, _, _ = self.following
+            in_call = origin is None or origin.guild is not None
+            stop = bool(re.fullmatch(r"(?:아니|야)?(?:멈춰|잠깐만?|그만말해|그만읽어|조용히해|그만해)(?:봐|줘)?", command))
+            replace = bool(re.match(r"^(?:아|어|야|아니)?(?:그거말고|그게아니라|잠깐|아니말고|됐고|멈추고|그만하고|다른거)", command))
+            if in_call and (prior.uid == uid or (owner and stop)):
+                if self.phase == "speaking" and self.dialogue.backchannel(text):
+                    return
+                if stop or replace or self.phase == "speaking":
+                    self.pending = deque((job for job in self.pending if job[0].uid != uid or
+                                          (job[2] is not None and job[2].guild is None)), maxlen=10)
+                    if uid in self.people:
+                        self.people[uid].turn = time.monotonic()
+                    self.interrupt(uid, stop=stop)
+                    if stop:
+                        return
         self.metrics["chat"] += 1
         self.enqueue(self.personal(member), text[:400], message)
 
@@ -917,11 +935,12 @@ class Lab(discord.Client):
             if not draft.synthesis:
                 return None
             self.valid = draft.valid
-            self.metrics["reused"] += 1
-            self.metrics["early_ms"] = max(0, round((at - draft.began) * 1000))
-            if self.metrics["early_ms"]:
-                self.metrics["anticipated"] = self.metrics.get("anticipated", 0) + 1
             result = await self.say(person.uid, (person.name,), draft, at)
+            if result:
+                self.metrics["reused"] += 1
+                self.metrics["early_ms"] = max(0, round((at - draft.began) * 1000))
+                if self.metrics["early_ms"]:
+                    self.metrics["anticipated"] = self.metrics.get("anticipated", 0) + 1
             self.metrics["provider"] = draft.provider
             return result or ""
         finally:
@@ -1004,7 +1023,12 @@ class Lab(discord.Client):
         player = phrases = None
         def begin(first):
             nonlocal player, phrases
-            if not voice or not self.together(uid) or player is not None or not self.latest() or not self.valid():
+            if not voice or not self.together(uid) or not self.latest() or not self.valid():
+                return
+            if phrases:
+                phrases.extend(first)
+                return
+            if player is not None:
                 return
             phrases = Phrases(first)
             player = asyncio.create_task(self.say(uid, args, phrases, at))
@@ -1074,9 +1098,19 @@ class Lab(discord.Client):
             while not speech.primed and not synthesis.done():
                 await asyncio.sleep(0.005)
             if synthesis.done():
-                await synthesis
+                line = await synthesis
                 if not speech.started:
-                    return False
+                    if not line or speech.cancelled or not self.together(uid) or not self.valid() or not self.latest():
+                        return False
+                    speech = Speech()
+                    self.metrics["synthesis_retries"] = self.metrics.get("synthesis_retries", 0) + 1
+                    synthesis = self.inference(self.models.stream, speech, args, line)
+                    while not speech.primed and not synthesis.done():
+                        await asyncio.sleep(0.005)
+                    if synthesis.done():
+                        await synthesis
+                        if not speech.started:
+                            return False
             if not self.together(uid):
                 return False
             state = self.voice._connection
@@ -1104,7 +1138,7 @@ class Lab(discord.Client):
             self.reply_ms = int((time.monotonic() - at) * 1000)
             self.status("speaking")
             self.voice.play(speech, after=finished, application="voip", signal_type="voice", bitrate=64, fec=True)
-            await asyncio.wait_for(done.wait(), timeout=85)
+            await asyncio.wait_for(done.wait(), timeout=240)
             result = await synthesis
             if failures:
                 raise failures[0]
@@ -1116,7 +1150,7 @@ class Lab(discord.Client):
                 self.voice.stop()
 
     def interrupt(self, uid, stop=False):
-        if not self.active or self.active.done() or not self.voice:
+        if not self.active or self.active.done() or self.active.cancelling() or not self.voice:
             return
         if self.current != uid and not (stop and uid == self.owner):
             return
