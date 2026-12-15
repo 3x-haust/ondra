@@ -510,6 +510,7 @@ export interface Settings {
   language?: "system" | "ko" | "en";
   instructions: string;
   learn: boolean;
+  absorbNotes?: boolean;
   skillReflect?: boolean;
   isolate: boolean;
   focusGuard: boolean;

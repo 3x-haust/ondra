@@ -62,6 +62,7 @@ export const SETTINGS: Record<string, Entry> = {
   },
   focusGuard: { where: "macOS 권한 › 창 보호", kind: { type: "bool" }, get: () => state.settings.focusGuard, set: (v: boolean) => setState("settings", "focusGuard", v) },
   telemetry: { where: "일반 › 익명 사용 통계 보내기", kind: { type: "bool" }, missing: true, get: () => state.settings.telemetry !== false, set: (v: boolean) => setState("settings", "telemetry", v) },
+  absorbNotes: { where: "일반 › 확인과 메모리 › 다른 도구의 메모 가져오기 (Claude Code, Cursor … notes in project folders, read on each memory tidy)", kind: { type: "bool" }, missing: true, get: () => state.settings.absorbNotes !== false, set: (v: boolean) => setState("settings", "absorbNotes", v) },
   skillReflect: { where: "일반 › 확인과 메모리 › 스킬 고치기 제안", kind: { type: "bool" }, get: () => !!state.settings.skillReflect, set: (v: boolean) => setState("settings", "skillReflect", v) },
   "agent.on": { where: "에이전트 › 에이전트 켜기 (needs a bot token: Discord, Telegram or Slack, or iMessage on a Mac)", kind: { type: "bool" }, get: () => agent().on, set: (v: boolean) => setAgent({ on: v }) },
   "agent.name": { where: "에이전트 › 이름", kind: { type: "text", max: 32 }, get: () => agent().name, set: (v: string) => setAgent({ name: v }) },
@@ -73,7 +74,7 @@ export const SETTINGS: Record<string, Entry> = {
   "agent.voice": { where: "에이전트 › 말투와 성격 (empty = the default voice)", kind: { type: "text", max: 4000 }, get: () => agent().voice ?? "", set: (v: string) => setAgent({ voice: v }) },
 };
 
-export const SHARED_SETTINGS = ["theme", "language", "links", "permission", "isolate", "githubWrite", "autoMergeFixes", "appCheck", "learn", "ruleChecks", "skillReflect", "browserPip", "jobSound", "jobSoundVolume", "instructions", "telemetry"] as const;
+export const SHARED_SETTINGS = ["theme", "language", "links", "permission", "isolate", "githubWrite", "autoMergeFixes", "appCheck", "learn", "absorbNotes", "ruleChecks", "skillReflect", "browserPip", "jobSound", "jobSoundVolume", "instructions", "telemetry"] as const;
 export type SharedSetting = (typeof SHARED_SETTINGS)[number];
 export const sharedSettings = (): Record<string, unknown> => Object.fromEntries(SHARED_SETTINGS.map((k) => [k, SETTINGS[k].get()]));
 export async function setShared(key: string, v: unknown): Promise<unknown> {
