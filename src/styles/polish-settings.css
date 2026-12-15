@@ -1168,6 +1168,20 @@
   line-height: var(--lh-sm);
   color: var(--ink-3);
 }
+.settings-inner .lab-call-row .set-sub {
+  overflow-wrap: anywhere;
+  word-break: keep-all;
+}
+.settings-inner .lab-call-row .connected::before {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-right: var(--s-6);
+  border-radius: 50%;
+  vertical-align: 0.14em;
+  background: var(--green, #38ac76);
+  content: "";
+}
 .settings-inner .found {
   animation: set-found 1.8s var(--ease);
 }

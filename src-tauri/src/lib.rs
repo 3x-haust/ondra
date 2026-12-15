@@ -32,6 +32,7 @@ mod store;
 mod tools;
 mod remote;
 mod dictate;
+mod lab_call;
 mod worktree;
 mod fs;
 mod farfs;
@@ -273,7 +274,9 @@ pub fn run() {
             browser::clear_holds(app.handle());
             secrets::watch_new(app.handle().clone());
             #[cfg(target_os = "macos")]
-            chrome::launch(app.handle());
+            if option_env!("ONDRA_LAB_BUILD") != Some("1") {
+                chrome::launch(app.handle());
+            }
             let bound = keys::load(app.handle());
             #[cfg(debug_assertions)]
             devbridge::start(app.handle().clone());
@@ -494,6 +497,9 @@ pub fn run() {
             remote::remote_awake,
             remote::remote_devices,
             remote::remote_forget,
+            lab_call::lab_call,
+            lab_call::lab_restore,
+            lab_call::lab_reply,
             dictate::dictate_start,
             dictate::dictate_stop,
             dictate::dictate_cancel,

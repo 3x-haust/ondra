@@ -8,7 +8,7 @@ use tokio_tungstenite::tungstenite::Message;
 
 const API: &str = "https://discord.com/api/v10";
 const GATEWAY: &str = "wss://gateway.discord.gg/?v=10&encoding=json";
-pub const TOKEN_ITEM: &str = "@discord/bot";
+pub const TOKEN_ITEM: &str = if option_env!("ONDRA_LAB_BUILD").is_some() { "@discord/metamong-lab" } else { "@discord/bot" };
 const INTENTS: u64 = (1 << 0) | (1 << 9) | (1 << 11) | (1 << 12) | (1 << 14) | (1 << 15);
 const MAX_LEN: usize = 2000;
 
@@ -551,15 +551,19 @@ pub async fn discord_history(channel: String, before: Option<String>, limit: Opt
 
 #[tauri::command]
 pub fn discord_stop() {
+    crate::lab_call::stop();
     if let Some(h) = RUN.lock().unwrap().take() {
         h.abort();
     }
 }
 
 #[tauri::command]
-pub async fn discord_start(app: AppHandle) -> Result<(), String> {
+pub async fn discord_start(app: AppHandle, live: Option<bool>) -> Result<(), String> {
     let token = crate::secrets::off_main(token).await??;
     discord_stop();
+    if live == Some(true) && option_env!("ONDRA_LAB_BUILD") == Some("1") && app.config().identifier == "dev.3xhaust.ondralab" {
+        return crate::lab_call::start(app, token);
+    }
     let handle = tauri::async_runtime::spawn(async move { hold(app, token).await });
     *RUN.lock().unwrap() = Some(handle);
     Ok(())

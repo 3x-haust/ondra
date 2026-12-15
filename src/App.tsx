@@ -5,7 +5,8 @@ import { startPet, tellPet } from "./engine/pet";
 import { createMemo, createRoot, createSignal, createEffect, For, on, onCleanup, onMount, Show } from "solid-js";
 import { keepSpaces, switchSpace } from "./state/workspace";
 import { costShort, jobCost } from "./ui/cost";
-import { agentWork, loaded, loadState, seedProjects, state } from "./state/store";
+import { labBuild } from "./ui/LabVoice";
+import { setState, agentWork, loaded, loadState, seedProjects, state } from "./state/store";
 import type { SpaceId, Task } from "./state/types";
 import type { View } from "./state/ui";
 import { closePanel, panelTab, panelWide, setPanelWide, layout, paletteOpen, paneCount, paneEl, panelShown, setJumpMsg, setView, sidebarAway, toast, toasts, dropToast, holdToast, releaseToast, view } from "./state/ui";
@@ -90,16 +91,21 @@ export default function App() {
   onCleanup(() => (unCapture?.(), unClick?.()));
   onMount(async () => {
     await loadState();
+    if (labBuild && !state.onboarded) {
+      setState("settings", { voiceLab: true, telemetry: false, agent: { name: "메타몽 실험", on: false, v: 2 } });
+      setState("onboarded", true);
+    }
     createRoot(() => keepPanes(() => state.space, (v) => (v.name !== "task" && v.name !== "changes") || !!taskById(v.id)));
+    if (labBuild) setView({ name: "settings", tab: "labs" });
     setLive({ space: (id) => state.spaces.some((s) => s.id === id), job: (id) => !!taskById(id) });
-    if (!location.search.includes("fixture")) seedProjects();
+    if (!labBuild && !location.search.includes("fixture")) seedProjects();
     migrateMemory();
     await startRpc();
     void startComponents((name) => name === "engine" && void refreshEngine());
     if (!location.search.includes("fixture")) await import("./engine/tasks").then((m) => m.reattachJobs().then(() => m.sweepWorktrees(true))).catch(() => {});
     startScheduler();
     startRoutines();
-    if (!location.search.includes("fixture")) void import("./engine/spaceCli").then((m) => m.ensureCommands());
+    if (!labBuild && !location.search.includes("fixture")) void import("./engine/spaceCli").then((m) => m.ensureCommands());
     if (!location.search.includes("fixture")) void import("./engine/discord").then((m) => m.startAgent());
     if (!location.search.includes("fixture")) void import("./engine/remote").then((m) => m.initRemote());
     void import("./state/limits").then((m) => m.watchLimits(() => state.accounts.map((a) => a.id)));
@@ -115,7 +121,7 @@ export default function App() {
     });
     if (!location.search.includes("fixture")) (startTidy(), startSkillReflect());
     if (!location.search.includes("fixture")) {
-      startUpdates();
+      if (!labBuild) startUpdates();
       void getVersion().then((v) => { setAppVersion(v); installLog(v); setFeedbackVersion(v); void afterLaunch(v); void countLaunch(v); }).catch(() => {});
     }
     void scan();
@@ -231,7 +237,7 @@ export default function App() {
     return loaded() ? JSON.stringify({ capture: text("capture"), quit: text("quit"), closePane: text("closePane") }) : "";
   });
   createEffect(on(nativeKeys, (json, before) => {
-    if (!json) return;
+    if (labBuild || !json) return;
     const keys = JSON.parse(json) as Parameters<typeof applyKeys>[0];
     void applyKeys(keys, !recordingKeys()).then((failed) => {
       if (before && keys.capture && failed.includes("capture")) toast(tr("{keys}는 다른 앱이 쓰고 있어요", { keys: shortcutLabel("capture") }), "bad");

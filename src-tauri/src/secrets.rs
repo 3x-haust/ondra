@@ -6,6 +6,9 @@ use tauri::AppHandle;
 
 #[cfg(not(windows))]
 fn service() -> String {
+    if option_env!("ONDRA_LAB_BUILD") == Some("1") {
+        return "ai.ondra.lab.signed".into();
+    }
     service_for(if cfg!(debug_assertions) { std::env::var_os("ONDRA_DATA_DIR") } else { None })
 }
 #[cfg(not(windows))]
@@ -134,6 +137,11 @@ mod store {
         if let Some(v) = cache.as_ref() {
             return Ok(v.clone());
         }
+        let _quiet = if option_env!("ONDRA_LAB_BUILD") == Some("1") {
+            Some(security_framework::os::macos::keychain::SecKeychain::disable_user_interaction().map_err(|e| e.to_string())?)
+        } else {
+            None
+        };
         let vault = match get_generic_password(&super::service(), VAULT) {
             Ok(bytes) => serde_json::from_slice(&bytes).map_err(|_| "키체인의 시크릿을 읽지 못했어요".to_string())?,
             Err(e) if e.code() == NOT_FOUND => BTreeMap::new(),

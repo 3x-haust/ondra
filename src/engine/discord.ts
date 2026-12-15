@@ -165,6 +165,24 @@ export function onAgentStatus(fn: (s: AgentStatus) => void): () => void {
 }
 let unwatch: (() => void) | undefined;
 
+type VoiceTurn = {
+  id: string; channel: string; uid: string; name: string; text: string; visual: boolean; dm: boolean; recent: string;
+};
+let offTurn: (() => void) | undefined;
+
+async function voiceTurn(turn: VoiceTurn) {
+  const a = settings();
+  if (!a?.on || !state.settings.voiceLab) return;
+  const { invoke } = await import("@tauri-apps/api/core");
+  const style = voiceOf(a).slice(0, 650);
+  const memory = memoryLines({ speaker: turn.uid, channel: turn.channel, dm: turn.dm }).slice(0, 1100);
+  const finish = (reply?: string) => invoke("lab_reply", { id: turn.id, style, memory, reply });
+  if (!state.accounts.length || turn.visual) return finish();
+  const rules = [style, OTHERS_RULES, "디스코드에서 지금 말할 내용만 한두 문장으로 답해. 작업은 실행하지 마.", memory, turn.recent, turn.name + " " + turn.text];
+  const answer = await askAgent(a, turn.channel, rules.filter(Boolean).join("\n")).catch(() => "");
+  return finish(answer && !/^\(.*\)$/.test(answer.trim()) ? answer.trim().slice(0, 300) : undefined);
+}
+
 export async function startAgent() {
   const a = settings();
   if (!a?.on) return stopAgent();
@@ -174,6 +192,9 @@ export async function startAgent() {
   });
   await startMessengers((ev) => void onDiscord(ev));
   if (!unlisten) unlisten = await onEvent<DiscordEvent>("discord", (ev) => { if (settings()?.messengers?.discord !== false) void onDiscord(ev); });
+  if (import.meta.env.VITE_ONDRA_LAB === "1" && !offTurn) {
+    offTurn = await onEvent<VoiceTurn>("lab-turn", (turn) => void voiceTurn(turn).catch(() => {}));
+  }
   if (!unhook) {
     const { onMainSaid, onJobEndNote } = await import("./captain");
     const off = [
@@ -198,6 +219,11 @@ export async function startAgent() {
 }
 
 export async function syncDiscord() {
+  if (!settings()?.on) return;
+  if (import.meta.env.VITE_ONDRA_LAB === "1" && settings()?.messengers?.discord !== false) {
+    const { invoke } = await import("@tauri-apps/api/core");
+    await invoke("lab_restore", { interactive: false }).catch(() => false);
+  }
   const run = await ready("discord");
   if (!settings()?.on) return;
   if (!run) {
@@ -207,7 +233,7 @@ export async function syncDiscord() {
   }
   setStatus({ state: "connecting" });
   try {
-    await discordStart();
+    await discordStart(import.meta.env.VITE_ONDRA_LAB === "1" && !!state.settings.voiceLab);
   } catch (e) {
     setStatus({ state: "stopped", why: e instanceof Error ? e.message : String(e) });
   }
@@ -217,6 +243,8 @@ export function stopAgent(): Promise<void> {
   const closed = Promise.all([discordStop(), stopMessengers()]).then(() => {});
   unwatch?.();
   unwatch = undefined;
+  offTurn?.();
+  offTurn = undefined;
   unlisten?.();
   unlisten = undefined;
   unhook?.();

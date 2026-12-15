@@ -14,7 +14,7 @@ export type View =
   | { name: "changes"; id: string; path?: string }
   | { name: "settings"; tab?: SettingsTab };
 
-export type SettingsTab = "general" | "shortcuts" | "accounts" | "import" | "skills" | "agent-tools" | "hooks" | "tools" | "remote" | "secrets" | "routines" | "pet" | "agent" | "services";
+export type SettingsTab = "labs" | "general" | "shortcuts" | "accounts" | "import" | "skills" | "agent-tools" | "hooks" | "tools" | "remote" | "secrets" | "routines" | "pet" | "agent" | "services";
 export type PanelTab = "new" | "flow" | "side" | "artifacts" | "changes" | "pr" | "files" | "terminal" | "browser" | "overview" | "preview" | "reverse" | "issues";
 
 export interface Draft {

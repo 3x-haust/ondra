@@ -1,3 +1,4 @@
+import { VoiceLab, labBuild } from "../ui/LabVoice";
 import { effortFor, setModelEffort } from "../engine/models";
 import { ring } from "../engine/sound";
 import { SETTINGS, type SharedSetting } from "../engine/appSettings";
@@ -955,6 +956,7 @@ const SETTINGS_TABS: { id: SettingsTab; label: string; icon: string; desc: strin
   { id: "tools", label: "macOS 권한", icon: "shield", desc: "작업이 화면을 보고 앱을 다루려면 필요해요", group: "이 Mac" },
   { id: "import", label: "가져오기", icon: "download", desc: "다른 AI 도구에서 쓰던 지침·스킬·세션을 가져와요", group: "이 Mac" },
   { id: "shortcuts", label: "단축키", icon: "keyboard", desc: "키를 눌러 바로 바꿔요", group: "이 Mac" },
+  ...(labBuild ? [{ id: "labs" as const, label: "기능 실험실", icon: "spark", desc: "디스코드 음성 채팅", group: "이 Mac" }] : []),
 ];
 
 const FINDABLE: [SettingsTab, string][] = [
@@ -1123,6 +1125,7 @@ export function SettingsPage(props: { onBack: () => void }) {
         <div class="settings-inner">
           <Show when={farPage()} keyed fallback={
           <Switch>
+            <Match when={labBuild && settingsTab() === "labs"}><VoiceLab /></Match>
             <Match when={settingsTab() === "general"}>
               <Show when={farNow()} keyed fallback={<General />}>{(h) => <General host={h} />}</Show>
             </Match>

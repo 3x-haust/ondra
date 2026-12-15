@@ -513,6 +513,7 @@ export interface Settings {
   skillReflect?: boolean;
   isolate: boolean;
   focusGuard: boolean;
+  voiceLab?: boolean;
   jobSound?: boolean;
   jobSoundVolume?: number;
   browserPip?: boolean;
