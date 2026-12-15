@@ -42,7 +42,7 @@ If `CARGO_TARGET_DIR` is set, look under that directory instead of `src-tauri/ta
 - **Notifications** go to the desktop's notification service over D-Bus. Sounds use `paplay`.
 - **One copy runs at a time.** Starting Ondra again brings the open window to the front.
 - **Keep awake** (Settings › 연결) holds a `systemd-inhibit` lock while Ondra is open.
-- **Dictation** (the composer's mic) records the default input through ALSA (`libasound2`, `alsa-lib`; PulseAudio and PipeWire serve it). Speech is recognized on the computer by SenseVoiceSmall, which `ondra-dictate` downloads once (about 240 MB) into `~/.local/share/dev.3xhaust.ondra/models` the first time someone dictates.
+- **Dictation** (the composer's mic) records the default input through ALSA (`libasound2`, `alsa-lib`; PulseAudio and PipeWire serve it). Speech is recognized on the computer by Cohere Transcribe 2.0 Nano, which `ondra-dictate` downloads once (about 280 MB, 470 MB unpacked) into `~/.local/share/dev.3xhaust.ondra/models` the first time someone dictates.
 
 The browser tool, app control and the iOS simulator need macOS helpers and are not part of the Linux build. Android emulators use the SDK in `$ANDROID_HOME` or `~/Android/Sdk`.
 

@@ -43,7 +43,6 @@ function onEsc(e: KeyboardEvent) {
   cancelDictation();
 }
 
-const pane = { "mic-denied": "microphone", "speech-denied": "speech" } as const;
 const onMac = () => /Macintosh/.test(navigator.userAgent);
 
 function micDenied() {
@@ -56,15 +55,12 @@ function explain(code: DictateError, detail?: string) {
   logWarn("dictate", detail ? `${code}: ${detail}` : code);
   const text = {
     "mic-denied": micDenied(),
-    "speech-denied": t("음성 인식 권한이 꺼져 있어요. 시스템 설정 › 개인정보 보호 및 보안 › 음성 인식에서 Ondra를 켜 주세요."),
     "no-mic": t("쓸 수 있는 마이크가 없어요."),
-    unavailable: t("지금은 이 기기에서 음성 인식을 쓸 수 없어요."),
-    "no-on-device": t("이 언어는 Mac 안에서 받아쓸 수 없어요. 시스템 설정 › 키보드에서 받아쓰기를 켠 뒤 다시 해 보세요."),
     "no-model": t("음성 인식 모델을 받지 못했어요. 인터넷 연결을 확인한 뒤 다시 해 보세요."),
     failed: t("받아쓰기에 실패했어요."),
   }[code];
   const settings = onMac() || (onWindows() && code === "mic-denied");
-  const where = settings && (code === "mic-denied" || code === "speech-denied") ? pane[code] : null;
+  const where = settings && code === "mic-denied" ? "microphone" : null;
   toast(text, "bad", where ? { label: t("설정 열기"), run: () => void openPrivacySettings(where).catch(() => {}) } : undefined);
 }
 

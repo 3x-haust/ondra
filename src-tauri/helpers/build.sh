@@ -62,9 +62,22 @@ build_remote() {
   echo "ondra-remote: built $out"
 }
 
+build_dictate() {
+  out="$here/../binaries/ondra-dictate-$triple"
+  crate="$here/../../dictate"
+  newest=$(find "$crate/src" "$crate/build.rs" "$crate/Info.plist" "$crate/Cargo.toml" "$crate/Cargo.lock" "$here/dictate.entitlements" -type f -newer "$out" 2>/dev/null | head -1)
+  if [ -f "$out" ] && [ -z "$newest" ]; then echo "ondra-dictate: up to date"; return 0; fi
+  (cd "$crate" && RUSTUP_TOOLCHAIN="${RUSTUP_TOOLCHAIN_DICTATE:-1.91.0}" cargo build -q --locked --release --target "$triple")
+  cp "$crate/target/$triple/release/ondra-dictate" "$out"
+  /usr/bin/codesign --force --sign "${CODE_SIGN_IDENTITY:--}" --entitlements "$here/dictate.entitlements" "$out"
+  /usr/bin/codesign --verify --strict "$out"
+  chmod 755 "$out"
+  echo "ondra-dictate: built $out"
+}
+
 build ondra-simhelper simhelper.swift ""
 build ondra-cuhost cuhost.swift cuhost.entitlements
-build ondra-dictate dictate.swift dictate.entitlements dictate.plist
+build_dictate
 build_browser
 build_guard
 build_remote

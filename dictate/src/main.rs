@@ -1,13 +1,12 @@
 mod audio;
 mod model;
+mod nano;
 
 use serde_json::{json, Value};
 use std::io::BufRead;
 use std::path::PathBuf;
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::time::{Duration, Instant};
-use transcribe_rs::onnx::sense_voice::{SenseVoiceModel, SenseVoiceParams};
-use transcribe_rs::onnx::Quantization;
 
 const CUT_AFTER: usize = 20 * audio::RATE;
 const CUT_FROM: usize = 15 * audio::RATE;
@@ -25,17 +24,6 @@ fn fail(code: &str, detail: impl ToString) -> ! {
 fn finish(words: &str) -> ! {
     emit(json!({ "final": words }));
     std::process::exit(0);
-}
-
-fn model_lang(tag: &str) -> &'static str {
-    match tag.split(['-', '_']).next().unwrap_or("").to_ascii_lowercase().as_str() {
-        "ko" => "ko",
-        "en" => "en",
-        "ja" => "ja",
-        "zh" => "zh",
-        "yue" => "yue",
-        _ => "auto",
-    }
 }
 
 fn cut_point(open: &[f32]) -> usize {
@@ -59,8 +47,7 @@ fn joined(done: &[String], open: &str) -> String {
 }
 
 struct Recognizer {
-    model: SenseVoiceModel,
-    params: SenseVoiceParams,
+    model: nano::Nano,
 }
 
 impl Recognizer {
@@ -68,8 +55,8 @@ impl Recognizer {
         if silent(samples) {
             return String::new();
         }
-        match self.model.transcribe_with(samples, &self.params) {
-            Ok(r) if r.text.chars().any(char::is_alphanumeric) => r.text.trim().to_string(),
+        match self.model.text(samples) {
+            Ok(t) if t.chars().any(char::is_alphanumeric) => t,
             Ok(_) => String::new(),
             Err(e) => fail("failed", e),
         }
@@ -142,9 +129,9 @@ fn main() {
         finish("");
     }
 
-    let params = SenseVoiceParams { language: Some(model_lang(&lang).to_string()), use_itn: Some(true) };
-    let loader = std::thread::spawn(move || SenseVoiceModel::load(&dir, &Quantization::Int8).map(|model| Recognizer { model, params }).map_err(|e| e.to_string()));
+    let loader = std::thread::spawn(move || nano::Nano::load(&dir, &lang).map(|model| Recognizer { model }));
     let (audio_tx, audio_rx) = mpsc::channel::<Vec<f32>>();
+    audio::authorize().unwrap_or_else(|(code, detail)| fail(code, detail));
     let mic = audio::open(audio_tx, |level| emit(json!({ "level": level }))).unwrap_or_else(|(code, detail)| fail(code, detail));
     emit(json!({ "ready": true }));
     let started = Instant::now();
@@ -197,15 +184,6 @@ fn join(loader: Option<std::thread::JoinHandle<Result<Recognizer, String>>>) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn languages_map_to_the_models() {
-        assert_eq!(model_lang("ko-KR"), "ko");
-        assert_eq!(model_lang("en-US"), "en");
-        assert_eq!(model_lang("EN_gb"), "en");
-        assert_eq!(model_lang("de-DE"), "auto");
-        assert_eq!(model_lang(""), "auto");
-    }
 
     #[test]
     fn a_long_stretch_is_cut_at_its_quietest_spot() {

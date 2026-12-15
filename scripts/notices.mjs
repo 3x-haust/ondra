@@ -134,7 +134,7 @@ export function writeAppNotices(outDir = join(root, "src-tauri", "resources", "n
           { heading: "ondra-dictate (Rust crates)", pkgs: cargoCrates(join(root, "dictate", "Cargo.toml")) },
           {
             heading: "ondra-dictate: speech model, downloaded on first use",
-            pkgs: [{ name: "SenseVoiceSmall (FunAudioLLM, Alibaba Group), sherpa-onnx int8 export", version: "2024-07-17", license: "FunASR Model Open Source License 1.1", source: "https://huggingface.co/FunAudioLLM/SenseVoiceSmall" }],
+            pkgs: [{ name: "Cohere Transcribe 2.0 Nano (Cohere Labs), ONNX export by whisperian", version: "0f160e8", license: "Apache-2.0", source: "https://huggingface.co/whisperian/cohere-transcribe-2.0-nano-onnx" }],
           },
         ]
       : []),

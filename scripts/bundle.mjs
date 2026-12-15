@@ -94,7 +94,7 @@ await ensureCef(nodeArch, log);
 assemble({ out: cefRes, helper: buildHelper(releasing, nodeArch), arch: nodeArch, link: !releasing });
 log(`cef → resources/cef (${CEF_VERSION})`);
 
-writeAppNotices();
+writeAppNotices(undefined, { dictate: true });
 log("third-party notices");
 
 const manifestFile = join(resDir, "components.json");
