@@ -3,7 +3,7 @@ import { CUHOST, decl } from "./cuhost-swift";
 
 describe("the helper's settle", () => {
   it("waits on notifications and on what the user would see, longer after Return or a menu", () => {
-    const settle = decl("func settle(pid: pid_t, long: Bool = false)");
+    const settle = decl("func settle(pid: pid_t, long: Bool = false, control:");
     expect(settle).toContain("settleFingerprint(pid)");
     expect(settle).toContain("now - looksAt >= 60");
     expect(settle).toContain("long ? 2000 : 800");
@@ -19,7 +19,9 @@ describe("the helper's settle", () => {
     const act = decl("func handle(");
     expect(act).toContain("let windowsBefore = windowsAndSheets(pid_t(pidN))");
     expect(act).toContain('info["openedWindows"] = opened');
-    expect(act.indexOf("settle(pid: pid_t(pidN), long: long)")).toBeLessThan(act.indexOf("openedWindows(pid_t(pidN), before: windowsBefore)"));
+    const at = act.indexOf("settle(pid: pid_t(pidN), long: long, control: control)");
+    expect(at).toBeGreaterThan(-1);
+    expect(at).toBeLessThan(act.indexOf("openedWindows(pid_t(pidN), before: windowsBefore)"));
     expect(decl("func buttonNames(")).toContain('"AXCloseButton", "AXMinimizeButton", "AXZoomButton"');
   });
 });

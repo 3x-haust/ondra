@@ -21,7 +21,7 @@ describe("the helper never waits on a hung app or a caller that left", () => {
     expect(main).toContain("callerClosed = true");
     expect(main).toContain("emit(handle(obj))");
     expect(main.indexOf("shutdown()")).toBeGreaterThan(main.indexOf("let worker = Thread {"));
-    for (const fn of ["func settle(pid: pid_t, long: Bool = false)", "func awaitChange(", "func awaitTyped(", "func awaitChoice("]) {
+    for (const fn of ["func settle(pid: pid_t, long: Bool = false, control:", "func awaitChange(", "func awaitTyped(", "func awaitChoice("]) {
       expect(decl(fn), fn).toContain("callerGone()");
     }
   });
