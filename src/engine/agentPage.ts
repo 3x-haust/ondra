@@ -1,16 +1,15 @@
-import { discordTokenHas } from "../lib/native";
 import { state } from "../state/store";
 import { mirror } from "../state/mirror";
 import type { AgentSettings } from "../state/types";
 import { inLang, t, type Lang } from "../i18n";
 import { accountName } from "../ui/AccountPicker";
 import { servicesOf } from "../state/autoPick";
-import { agentStatus, type AgentStatus } from "./discord";
+import { agentStatus, discordStatus, type AgentStatus } from "./discord";
 import { knownHub } from "./agentHub";
 import { agentHome, deviceAccounts, placeChoices } from "./agentPlaces";
 import { hostName } from "./hosts";
 import type { AgentHub, PlaceChoice } from "../views/agentSource";
-import { anyReady, messengersPage, type MessengersPage } from "./messengers";
+import { canRun, messengersPage, type MessengersPage } from "./messengers";
 
 export interface FarAgentPage {
   a: AgentSettings;
@@ -25,8 +24,8 @@ export interface FarAgentPage {
 }
 
 export async function agentPage(l: Lang): Promise<FarAgentPage> {
-  const [discordToken, otherToken, messengers] = await Promise.all([discordTokenHas().catch(() => false), anyReady().catch(() => false), messengersPage()]);
-  const token = discordToken || otherToken;
+  const messengers = await messengersPage(discordStatus);
+  const token = canRun(messengers);
   return inLang(l, () => {
     const cur = state.settings.agent ?? { on: false, name: "메타몽" };
     const { hub: _h, claimAt: _c, ...a } = cur as AgentSettings & { hub?: unknown; claimAt?: unknown };

@@ -93,7 +93,7 @@ export async function setAgentShared(key: string, v: unknown): Promise<unknown> 
     const token = typeof v === "string" ? v.trim() : "";
     if (!token || token.length > 200) throw new Error("bad request");
     await discordTokenSet(token);
-    if (state.settings.agent?.on) void import("./discord").then((m) => m.startAgent());
+    if (state.settings.agent?.on) void import("./discord").then((m) => m.syncDiscord());
     return true;
   }
   if (["agent.messengerToken", "agent.messengerOn", "agent.unlink", "agent.dmOn", "agent.claim"].includes(key)) return setMessengerShared(key, v);
@@ -129,7 +129,7 @@ async function setMessengerShared(key: string, v: unknown): Promise<unknown> {
   }
   if (key === "agent.messengerOn") {
     if (typeof o.on !== "boolean") throw new Error("bad request");
-    await m.setMessengerOn(via(o.via), o.on);
+    await m.setMessengerOn(o.via === "discord" ? "discord" : via(o.via), o.on);
     return true;
   }
   if (key === "agent.unlink") return m.unlinkOwner(via(v)), true;
@@ -200,7 +200,7 @@ export async function writeSettings(changes: Record<string, unknown>): Promise<R
       try {
         await discordTokenFromSecret(name);
         out[key] = { changed: true, now: `the bot token from secret ${name}` };
-        if (state.settings.agent?.on) void import("./discord").then((m) => m.startAgent());
+        if (state.settings.agent?.on) void import("./discord").then((m) => m.syncDiscord());
       } catch (e) {
         out[key] = { changed: false, why: e instanceof Error ? e.message : String(e) };
       }

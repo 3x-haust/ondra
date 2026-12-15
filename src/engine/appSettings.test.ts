@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const native = vi.hoisted(() => ({ fromSecret: vi.fn(async (_n: string) => {}), has: vi.fn(async () => false) }));
-vi.mock("../lib/native", () => ({ discordTokenFromSecret: native.fromSecret, discordTokenHas: native.has }));
+vi.mock("../lib/native", async (orig) => ({ ...(await orig<object>()), discordTokenFromSecret: native.fromSecret, discordTokenHas: native.has }));
 const discord = vi.hoisted(() => ({ setAgent: vi.fn(), startAgent: vi.fn(async () => {}), stopAgent: vi.fn() }));
 vi.mock("./discord", () => discord);
 
@@ -45,7 +45,15 @@ describe("ondra_settings (appSettings)", () => {
     expect(r["agent.token"].changed).toBe(true);
   });
 
+  it("does not claim the agent without a configured messenger", async () => {
+    native.has.mockResolvedValueOnce(false);
+    const result = await writeSettings({ "agent.on": true });
+    expect(result["agent.on"]).toMatchObject({ changed: false });
+    expect(discord.startAgent).not.toHaveBeenCalled();
+  });
+
   it("turning the agent on starts it", async () => {
+    native.has.mockResolvedValueOnce(true);
     await writeSettings({ "agent.on": true, "agent.channels": "1, 2" });
     expect(discord.setAgent).toHaveBeenCalledWith(expect.objectContaining({ on: true, claimAt: expect.any(Number) }));
     expect(discord.startAgent).toHaveBeenCalled();

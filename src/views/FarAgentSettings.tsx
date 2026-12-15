@@ -86,7 +86,7 @@ function FarAgentSettings(props: { host: string }) {
 
   const src: AgentSource = {
     a: () => st.page?.a ?? { on: false, name: "메타몽" },
-    hasToken: () => !!st.page?.token,
+    canRun: () => !!st.page?.token,
     status: () => st.page?.status ?? { state: "off" },
     hub: () => st.page?.hub,
     rooms: () => rooms() ?? [],
@@ -119,7 +119,7 @@ function FarAgentSettings(props: { host: string }) {
 
   return (
     <Show when={st.page} fallback={<Note host={props.host} loading={!st.older} />}>
-      <AgentSettingsPage src={src} place={name()} messengers={<AgentMessengers src={messengers} />} />
+      <AgentSettingsPage src={src} place={name()} messengers={<AgentMessengers src={messengers} agent={src} />} />
     </Show>
   );
 }

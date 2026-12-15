@@ -577,7 +577,7 @@ export interface AgentSettings {
   claimAt?: number;
   hub?: string;
   owners?: Partial<Record<Exclude<Messenger, "discord">, string>>;
-  messengers?: Partial<Record<Exclude<Messenger, "discord">, boolean>>;
+  messengers?: Partial<Record<Messenger, boolean>>;
   dmOn?: Messenger;
 }
 

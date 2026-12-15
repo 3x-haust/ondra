@@ -14,7 +14,6 @@ import {
   discordStart,
   discordStop,
   discordTyping,
-  discordTokenHas,
   chatPrefix,
   onEvent,
   type DiscordEvent,
@@ -42,7 +41,7 @@ import { agentTasks, decisionById, jobAgent, jobDecisions, setJobAgent } from ".
 import { hostName, onFarMainSaid } from "./hosts";
 import { farMessage, farOf, messagesIn, onFarSayFailed } from "../state/shared";
 import { discordSendFiles } from "../lib/native";
-import { anyMessengerOn, anyReady, appOf, buttonsIn, onMessengerStatus, SELF, startMessengers, stopMessengers } from "./messengers";
+import { anyMessengerOn, ready, appOf, buttonsIn, onMessengerStatus, SELF, startMessengers, stopMessengers } from "./messengers";
 
 export const OTHERS_RULES = `너는 지금 주인이 아닌 사람과 얘기하고 있어. 지금 너는 말만 하고 있고, 주인의 일은 들고 있지 않아.
 - 뭔가 찾아보거나 봐야 답할 수 있는 부탁이면(디코 위쪽 대화, 주인 컴퓨터의 앱이나 채팅방, 웹) 정확히 (work) 한 단어만 써. 그럼 네가 직접 보고 와서 답해. 보는 건 되고, 뭘 보내거나 바꾸거나 지우는 건 주인 허락이 있어야 해
@@ -174,7 +173,7 @@ export async function startAgent() {
     for (const fn of statusFns) fn(agentStatus());
   });
   await startMessengers((ev) => void onDiscord(ev));
-  if (!unlisten) unlisten = await onEvent<DiscordEvent>("discord", (ev) => void onDiscord(ev));
+  if (!unlisten) unlisten = await onEvent<DiscordEvent>("discord", (ev) => { if (settings()?.messengers?.discord !== false) void onDiscord(ev); });
   if (!unhook) {
     const { onMainSaid, onJobEndNote } = await import("./captain");
     const off = [
@@ -195,7 +194,17 @@ export async function startAgent() {
       .finally(() => (sweeping = false));
   }, 3000);
   keepTime();
-  if (!(await discordTokenHas().catch(() => false)) && (await anyReady())) return setStatus({ state: "off" });
+  await syncDiscord();
+}
+
+export async function syncDiscord() {
+  const run = await ready("discord");
+  if (!settings()?.on) return;
+  if (!run) {
+    if (status.state !== "off") await discordStop();
+    me = anyMessengerOn() ? { id: SELF, name: settings()?.name ?? "" } : undefined;
+    return setStatus({ state: "off" });
+  }
   setStatus({ state: "connecting" });
   try {
     await discordStart();

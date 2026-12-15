@@ -6,6 +6,7 @@ import { fsWrite } from "../lib/native";
 import { askHost, hostName, onPeerKind } from "./hosts";
 import { setAgent, startAgent, stopAgent } from "./discord";
 import { readWays, waysPath } from "./agentWays";
+import { anyReady } from "./messengers";
 import { t } from "../i18n";
 
 export interface Handover {
@@ -70,10 +71,11 @@ export async function adopt(h: Handover) {
   if (routines.length) setState("routines", (l) => [...(l ?? []), ...routines]);
   const cur = state.settings.agent ?? { on: false, name: "메타몽" };
   const kept = (p: AgentPlace) => cur.places?.find((x) => x.channel === p.channel && x.space === p.space)?.account;
-  setAgent({ ...h.settings, account: cur.account, places: (h.settings.places ?? []).map((p) => (kept(p) ? { ...p, account: kept(p) } : p)) });
+  setAgent({ ...h.settings, messengers: cur.messengers, account: cur.account, places: (h.settings.places ?? []).map((p) => (kept(p) ? { ...p, account: kept(p) } : p)) });
 }
 
 export async function takeHere() {
+  if (!(await anyReady())) throw new Error(t("아래에서 메신저를 하나 이상 켜 주세요"));
   const from = knownHub();
   if (from) {
     if (mirror.hosts[from]?.status !== "ok") throw new Error(t("{name}이(가) 연결돼 있어야 넘겨받을 수 있어요", { name: hostName(from) }));
