@@ -60,10 +60,10 @@ function Where(props: { src: AgentSource; space: string | undefined; account: st
         </For>
       </select>
       <Show when={props.src.pickAccount(props.space)}>
-      <select class="select" aria-label={t("AI 계정")} value={props.account ?? "auto"} onChange={(e) => props.set({ space: props.space, account: e.currentTarget.value === "auto" ? undefined : e.currentTarget.value })}>
-        <option value="auto">{t("자동")}</option>
-        <For each={autoServices(props.src.accounts(props.home).map((x) => x.services ?? []))}>{(s) => <option value={`auto:${s}`}>{t("{service}만 자동", { service: s })}</option>}</For>
-        <For each={props.src.accounts(props.home)}>{(x) => <option value={x.id}>{x.label}</option>}</For>
+      <select class="select" aria-label={t("AI 계정")} onChange={(e) => props.set({ space: props.space, account: e.currentTarget.value === "auto" ? undefined : e.currentTarget.value })}>
+        <option value="auto" selected={!props.account || props.account === "auto"}>{t("자동")}</option>
+        <For each={autoServices(props.src.accounts(props.home).map((x) => x.services ?? []))}>{(s) => <option value={`auto:${s}`} selected={props.account === `auto:${s}`}>{t("{service}만 자동", { service: s })}</option>}</For>
+        <For each={props.src.accounts(props.home)}>{(x) => <option value={x.id} selected={props.account === x.id}>{x.label}</option>}</For>
       </select>
       </Show>
     </div>
