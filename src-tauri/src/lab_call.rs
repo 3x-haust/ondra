@@ -7,7 +7,7 @@ use tauri::{AppHandle, Emitter, Manager};
 struct Bridge {
     child: Child,
     status: Value,
-    pending: std::collections::HashMap<String, tokio::sync::oneshot::Sender<bool>>,
+    pending: std::collections::HashMap<String, tokio::sync::oneshot::Sender<Option<bool>>>,
 }
 
 static LIVE: Mutex<Option<Bridge>> = Mutex::new(None);
@@ -82,7 +82,7 @@ pub fn start(app: AppHandle, token: String) -> Result<(), String> {
                 }
                 Some("spoken") => {
                     if let Some(tx) = event["id"].as_str().and_then(|key| bridge.pending.remove(key)) {
-                        let _ = tx.send(event["ok"] == true);
+                        let _ = tx.send(event["ok"].as_bool());
                     }
                 }
                 Some("turn") => {
@@ -147,20 +147,20 @@ pub fn lab_reply(id: String, style: String, memory: String, skip: bool) -> Resul
 }
 
 #[tauri::command]
-pub async fn lab_speak(id: String, uid: String, room: String, reply: String) -> Result<bool, String> {
+pub async fn lab_speak(id: String, uid: String, room: String, reply: String, origin: String) -> Result<Option<bool>, String> {
     let (tx, rx) = tokio::sync::oneshot::channel();
     {
         let mut guard = LIVE.lock().unwrap();
         let bridge = guard.as_mut().ok_or("closed")?;
         let input = bridge.child.stdin.as_mut().ok_or("closed")?;
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_err(|_| "clock")?;
-        let data = json!({"id":id,"uid":uid,"room":room,"reply":reply,"expires":now.as_secs_f64()+9.0});
+        let data = json!({"id":id,"uid":uid,"room":room,"reply":reply,"origin":origin,"expires":now.as_secs_f64()+29.0});
         writeln!(input, "{data}").map_err(|_| "closed")?;
         bridge.pending.insert(id.clone(), tx);
     }
-    let started = tokio::time::timeout(std::time::Duration::from_secs(10), rx).await;
+    let started = tokio::time::timeout(std::time::Duration::from_secs(30), rx).await;
     if let Some(bridge) = LIVE.lock().unwrap().as_mut() {
         bridge.pending.remove(&id);
     }
-    Ok(matches!(started, Ok(Ok(true))))
+    Ok(started.ok().and_then(Result::ok).unwrap_or(Some(false)))
 }

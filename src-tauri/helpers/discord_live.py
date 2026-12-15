@@ -10,6 +10,7 @@ import threading
 import time
 import uuid
 from collections import deque
+from dataclasses import dataclass
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -290,7 +291,7 @@ class Draft:
         self.source = Speech()
         self.task = self.synthesis = self.phrases = None
         self.provider = ""
-        self.work = False
+        self.work = ""
         self.silent = False
         self.closed = False
 
@@ -347,7 +348,7 @@ class Draft:
             if not answer or self.closed:
                 return
             if Dialogue.work(answer):
-                self.work = True
+                self.work = answer
                 return
             reply = lab.dialogue.natural(answer, self.text, self.context)
             self.silent = not reply
@@ -375,6 +376,25 @@ class Draft:
         self.ready.set()
 
 
+@dataclass
+class Request:
+    uid: int
+    room: str
+    key: str
+    created: float
+    dismissed: bool = False
+    received: bool = False
+    reminded: bool = False
+
+    @staticmethod
+    def normalize(question):
+        text = re.sub(r"[\s,.?!~。…]+", "", question).casefold()
+        text = re.sub(r"[ㅋㅎㄱ]+$", "", text)
+        if re.fullmatch(r"(?:(?:네가|너가|직접|좀|그거|그러면|그럼|니가)*(?:검색해|찾아|알아)(?:봐|봐줘|줘|보고|보자|보라고|봐봐)){1,3}", text):
+            return "검색해봐"
+        return text
+
+
 class Lab(discord.Client):
     def __init__(self, enabled):
         intents = discord.Intents(guilds=True, voice_states=True, messages=True)
@@ -388,6 +408,7 @@ class Lab(discord.Client):
         self.current = None
         self.turns = {}
         self.results = deque()
+        self.requests = {}
         self.recognizing = set()
         self.reply_ms = 0
         self.ready_models = False
@@ -750,6 +771,10 @@ class Lab(discord.Client):
 
     def erase(self, uid):
         self.discard(uid)
+        for item in self.requests.values():
+            if item.uid == uid:
+                item.key = ""
+                item.dismissed = True
         self.history = deque((turn for turn in self.history if turn[0] != uid), maxlen=48)
         self.pending = deque((job for job in self.pending if job[0].uid != uid), maxlen=10)
         if self.active and self.current == uid:
@@ -767,6 +792,28 @@ class Lab(discord.Client):
                guild_id=str(interaction.guild_id) if interaction.guild_id else None, data=interaction.data,
                message={"id": str(interaction.message.id)} if interaction.message else None,
                user=dict(id=str(interaction.user.id), username=interaction.user.name)))
+
+    def waiting(self, uid, question):
+        if uid != self.owner or not self.room:
+            return None
+        key = Request.normalize(question)
+        return next((item for item in reversed(self.requests.values())
+                     if item.uid == uid and item.room == str(self.room.id) and item.key == key
+                     and not item.dismissed and not item.received and time.monotonic() - item.created < 120), None)
+
+    def redirect(self, uid, command):
+        stop = bool(re.fullmatch(r"(?:메타몽아?|아니|야)?(?:멈춰|말그만|그만|잠깐만?|그만말해|그만읽어|조용히해|그만해|내말좀들어|말하지마|읽지마)(?:봐|줘)?", command))
+        replace = bool(re.match(r"^(?:메타몽아?)?(?:아니|아|어|야)?(?:그거말고|그게아니라|잠깐|아니말고|됐고|멈추고|그만하고|다른거)", command))
+        if stop or replace:
+            for item in self.requests.values():
+                if item.uid == uid and self.room and item.room == str(self.room.id):
+                    item.dismissed = True
+            self.discard(uid)
+            self.pending = deque((job for job in self.pending if job[0].uid != uid or
+                                  (job[2] is not None and job[2].guild is None)), maxlen=10)
+            if not self.following or self.following[2] is None or self.following[2].guild is not None:
+                self.interrupt(uid, stop=stop)
+        return stop, replace
 
     async def on_message(self, message):
         if not self.enabled or message.author.bot:
@@ -812,7 +859,9 @@ class Lab(discord.Client):
         together = self.together(uid) and not direct
         if together and self.screen_command(uid, command):
             return
-        if together and command in ("참여", "그만", "참여할게", "참여종료"):
+        busy = self.active or any(x.uid == uid and not x.received and not x.dismissed and time.monotonic() - x.created < 120
+                                  for x in self.requests.values())
+        if together and (command in ("참여", "참여할게", "참여종료") or (command == "그만" and not busy)):
             if command in ("참여", "참여할게"):
                 self.opted.add(uid)
                 self.opted_out.discard(uid)
@@ -831,22 +880,23 @@ class Lab(discord.Client):
             return
         if text.startswith("/"):
             return
-        if together and self.following and self.active and not self.active.done():
-            prior, _, origin, _, _ = self.following
-            in_call = origin is None or origin.guild is not None
-            stop = bool(re.fullmatch(r"(?:아니|야)?(?:멈춰|잠깐만?|그만말해|그만읽어|조용히해|그만해)(?:봐|줘)?", command))
-            replace = bool(re.match(r"^(?:아|어|야|아니)?(?:그거말고|그게아니라|잠깐|아니말고|됐고|멈추고|그만하고|다른거)", command))
-            if in_call and (prior.uid == uid or (owner and stop)):
-                if self.phase == "speaking" and self.dialogue.backchannel(text):
+        if together:
+            stop, replace = self.redirect(uid, command)
+            if stop or replace:
+                if uid in self.people:
+                    self.people[uid].turn = time.monotonic()
+                if stop:
                     return
-                if stop or replace or self.phase == "speaking":
-                    self.pending = deque((job for job in self.pending if job[0].uid != uid or
-                                          (job[2] is not None and job[2].guild is None)), maxlen=10)
+            if self.waiting(uid, text) and self.phase == "speaking":
+                return
+            if not replace and self.following and self.active and not self.active.done():
+                prior, _, origin, _, _ = self.following
+                if prior.uid == uid and (origin is None or origin.guild is not None) and self.phase == "speaking":
+                    if self.dialogue.backchannel(text):
+                        return
                     if uid in self.people:
                         self.people[uid].turn = time.monotonic()
-                    self.interrupt(uid, stop=stop)
-                    if stop:
-                        return
+                    self.interrupt(uid)
         self.metrics["chat"] += 1
         if owner and (getattr(message, "attachments", None) or len(text) > 400):
             self.dispatch_request(self.personal(member), text, message, [])
@@ -862,11 +912,13 @@ class Lab(discord.Client):
             last, words, origin, _, when = self.following
             if origin and origin.channel == message.channel and person.uid == last.uid and now - when < 1.5:
                 self.active.cancel()
-                question = (words + " " + question)[-400:]
+                if Request.normalize(words) != Request.normalize(question):
+                    question = (words + " " + question)[-400:]
         if message and self.pending:
             last, words, previous, images, when = self.pending[-1]
             if previous and previous.channel == message.channel and person.uid == last.uid and now - when < 1:
-                question = (words + " " + question)[-400:]
+                if Request.normalize(words) != Request.normalize(question):
+                    question = (words + " " + question)[-400:]
                 self.pending.pop()
         self.pending.append((person, question, message, frames, at or now))
 
@@ -884,7 +936,7 @@ class Lab(discord.Client):
             if self.draft.person is not person or self.draft.matches(person, self.room, text):
                 return
             self.discard()
-        if not text or self.active or self.pending or self.recognizing or not self.together(person.uid):
+        if not text or self.active or self.pending or self.recognizing or not self.together(person.uid) or Request.normalize(text) == "검색해봐":
             return
         if any(p is not person and p.voiced >= 6 for p in self.people.values()):
             return
@@ -956,7 +1008,7 @@ class Lab(discord.Client):
             if not draft.matches(person, self.room, question):
                 return None
             if draft.work:
-                line = self.dispatch_request(person, question, None, context)
+                line = self.dispatch_request(person, question, None, context, draft.work)
                 return await self.say(person.uid, (person.name,), line, at) if line else ""
             if draft.silent:
                 return ""
@@ -974,7 +1026,7 @@ class Lab(discord.Client):
         finally:
             draft.close()
 
-    def dispatch_request(self, person, question, message, context):
+    def dispatch_request(self, person, question, message, context, decision=""):
         uid = person.uid
         if uid != self.owner:
             return "일을 맡기려면 봇 주인이 직접 부탁해야 해."
@@ -990,18 +1042,35 @@ class Lab(discord.Client):
         mid = str(message.id) if message else "voice-" + uuid.uuid4().hex
         files = [file.url for file in getattr(message, "attachments", [])]
         mentions = [str(u.id) for u in getattr(message, "mentions", [])]
+        if room and not files:
+            earlier = self.waiting(uid, question)
+            if earlier:
+                self.metrics["repeats"] = self.metrics.get("repeats", 0) + 1
+                if not earlier.reminded and time.monotonic() - earlier.created >= 4:
+                    earlier.reminded = True
+                    return "아직 찾는 중이야." if re.search("검색|찾아", question) else "응, 아직 보고 있어."
+                return ""
+        if room:
+            self.requests[mid] = Request(uid, room, Request.normalize(question), time.monotonic())
+            if len(self.requests) > 128:
+                self.requests.pop(next(iter(self.requests)))
         notify("turn", work=True, owner=str(self.owner), room=room, recent=recent, thread=isinstance(channel, discord.Thread),
                message=dict(id=mid, channel=str(channel.id), guild=guild, content=question, files=files,
                             author=dict(id=str(uid), name=person.name, bot=False), mentions=mentions,
                             at=message.created_at.isoformat() if message else discord.utils.utcnow().isoformat()))
         self.metrics["requests"] = self.metrics.get("requests", 0) + 1
         if room:
+            ack = Dialogue.acknowledgement(decision, question) if decision else ""
+            if ack:
+                return ack
             self.history.append((uid, ("room", self.room.id), (person.name, question, "[작업 요청]")))
         return ""
 
     async def agent(self, person, question, message, pictures, context, start=None):
         channel = message.channel if message else self.room
         dm = bool(message and message.guild is None)
+        if not dm and self.together(person.uid) and self.waiting(person.uid, question):
+            return {"reply": self.dispatch_request(person, question, message, context)}
         if person.uid == self.owner and (dm or not self.together(person.uid)):
             return {"reply": self.dispatch_request(person, question, message, context)}
         if not self.dialogue.profiles() and person.uid == self.owner:
@@ -1026,7 +1095,7 @@ class Lab(discord.Client):
         reply, provider = await self.dialogue.answer(prompt, start if spoken else None)
         self.metrics["provider"] = provider
         if Dialogue.work(reply) or (not reply and uid == self.owner):
-            return {"reply": self.dispatch_request(person, question, message, context)}
+            return {"reply": self.dispatch_request(person, question, message, context, reply)}
         if not reply:
             self.status(error="대화 모델 연결을 확인해 주세요.")
             reply = "지금 답변 연결이 끊겼어. 잠시 뒤에 다시 불러 줘."
@@ -1034,17 +1103,27 @@ class Lab(discord.Client):
             reply = self.dialogue.natural(reply, question, context)
         return {"reply": "" if reply.strip().lower() == "[pass]" else reply}
 
+    def dismissed(self, data):
+        item = self.requests.get(data.get("origin"))
+        return bool(item and item.dismissed)
+
+    def decline(self, data):
+        notify("spoken", id=data["id"], ok=None if self.dismissed(data) else False)
+
     def in_call(self, data):
-        return (self.enabled and str(self.owner) == data["uid"] and self.together(self.owner)
+        return (self.enabled and not self.dismissed(data) and str(self.owner) == data["uid"] and self.together(self.owner)
                 and str(self.room.id) == data["room"] and self.owner not in self.opted_out
                 and time.time() < data["expires"])
 
     def resolve(self, data):
         if "room" in data:
+            item = self.requests.get(data.get("origin"))
+            if item:
+                item.received = True
             if self.in_call(data) and len(self.results) < 6:
                 self.results.append(data)
             else:
-                notify("spoken", id=data["id"], ok=False)
+                self.decline(data)
             return
         future = self.turns.get(data.get("id"))
         if future and not future.done():
@@ -1115,6 +1194,9 @@ class Lab(discord.Client):
                     reply = "켠 건 보이는데 아직 화면이 안 와."
                 else:
                     reply = "내 쪽에선 아직 꺼져 있어."
+            elif (voice and uid == self.owner and Request.normalize(question) == "검색해봐"
+                  and any(who == "친구" for who, _, _ in context)):
+                reply = self.dispatch_request(person, question, message, context, "(work) 잠깐, 내가 찾아볼게.")
             elif voice and message is None and re.fullmatch(r"(?:메타몽아?)?(?:내말|내목소리|목소리|소리)?(?:잘)?(?:들려|들리니|들리냐|들려요)", compact):
                 reply = "응, 잘 들려!"
             else:
@@ -1158,7 +1240,7 @@ class Lab(discord.Client):
                     self.history.append((person.uid, ("room", self.room.id), (person.name, "[작업 결과]", line)))
         finally:
             if not data.get("started"):
-                notify("spoken", id=data["id"], ok=False)
+                self.decline(data)
 
     async def say(self, uid, args, reply, at, result_info=None):
         if isinstance(reply, Draft):
@@ -1274,16 +1356,15 @@ class Lab(discord.Client):
             if command in ("기억지워", "내기억지워", "메타몽기억지워"):
                 self.erase(uid)
                 return
-            if re.fullmatch(r"(?:메타몽아?|아니|야)?(?:멈춰|말그만|그만|잠깐만?|그만말해|조용히해|그만해|내말좀들어)(?:봐|줘)?", command):
-                self.pending = deque((job for job in self.pending if job[0].uid != uid or job[2] is not None), maxlen=10)
-                self.interrupt(uid, stop=True)
+            stop, replace = self.redirect(uid, command)
+            if stop or (self.waiting(uid, text) and self.phase == "speaking"):
                 return
-            if self.phase == "speaking" and self.active and self.voice:
+            if not replace and self.phase == "speaking" and self.active and self.voice:
                 if self.current == uid and (len(command) >= 3 or command in ("아니", "왜", "뭐", "잠깐")):
                     self.interrupt(uid)
             if self.pending and self.pending[-1][0] is person and self.pending[-1][2] is None and at >= self.pending[-1][4]:
                 text = (self.pending.pop()[1] + " " + text)[-400:]
-            if self.active and not self.active.done() and self.phase == "thinking" and self.following:
+            if not replace and self.active and not self.active.done() and self.phase == "thinking" and self.following:
                 previous, words, origin, _, when = self.following
                 if previous is person and origin is None and words != "[작업 결과]" and at > when and not self.active.cancelling():
                     self.active.cancel()
@@ -1345,7 +1426,7 @@ class Lab(discord.Client):
                     self.status("ready" if self.voice else "left", "응답 오류 " + name)
                     continue
             while self.results and not self.in_call(self.results[0]):
-                notify("spoken", id=self.results.popleft()["id"], ok=False)
+                self.decline(self.results.popleft())
             if not self.active and self.results and not self.pending:
                 result = self.results.popleft()
                 who = self.people.get(self.owner)
@@ -1354,7 +1435,7 @@ class Lab(discord.Client):
                     self.following = (who, "[작업 결과]", None, [], time.monotonic())
                     self.active = asyncio.create_task(self.result(who, result))
                 else:
-                    notify("spoken", id=result["id"], ok=False)
+                    self.decline(result)
             if not self.active and self.pending:
                 self.current = self.pending[0][0].uid
                 self.following = self.pending.popleft()

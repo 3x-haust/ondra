@@ -95,7 +95,7 @@ class Models:
         from mlx_audio.tts.utils import load_model
         if self.tts is None:
             self.tts = load_model(str(root / "model"))
-        for line in ("응, 잘 들려!", "응, 보여."):
+        for line in ("응, 잘 들려!", "응, 보여.", "잠깐, 내가 찾아볼게."):
             if line not in self.checks:
                 source = Speech()
                 self.speak(line, source)

@@ -797,6 +797,66 @@ class Routing(unittest.IsolatedAsyncioTestCase):
         phrases.finish(end)
         self.assertEqual(" ".join(phrases), end)
 
+    async def test_search_follows_interrupted_reading_without_a_second_model_roundtrip(self):
+        app = self.app
+        app.history.append((1, ("room", 99), ("친구", "마법학교 소설 읽어줘", "[답변 도중 끊김]")))
+        with patch("discord_live.notify") as notify:
+            await app.on_message(self.text("검색해봐 너가 검색해보고 ㄱㄱ"))
+            await app.reply(*app.pending.popleft())
+            app.agent.assert_not_awaited()
+            self.assertIn("찾아볼게", app.say.await_args.args[2])
+            turn = next(c.kwargs for c in notify.call_args_list if c.args[0] == "turn")
+            self.assertIn("마법학교", turn["recent"][0][0])
+            self.assertTrue(app.waiting(1, "직접 찾아봐"))
+            self.assertFalse(app.waiting(1, "검색해봐 아니 하지마"))
+            await app.on_message(self.text("직접 찾아봐"))
+            await app.reply(*app.pending.popleft())
+            self.assertEqual(app.metrics["requests"], 1)
+
+    async def test_one_search_for_typed_and_spoken_repeats(self):
+        app = self.app
+        p = app.people[1]
+        text = "검색해봐 너가 검색해보고 ㄱㄱ"
+        with patch("discord_live.notify") as notify:
+            first = app.dispatch_request(p, text, self.text(text), [], "(work) 잠깐, 찾아볼게.")
+            self.assertEqual(first, "잠깐, 찾아볼게.")
+            self.assertEqual(app.dispatch_request(p, text, None, [], "(work)"), "")
+            app.requests["777"].created -= 6
+            self.assertIn("찾는 중", app.dispatch_request(p, "검색해봐 너가 검색해보고", None, [], "(work)"))
+            self.assertEqual(app.metrics["requests"], 1)
+            self.assertEqual(sum(c.args[0] == "turn" for c in notify.call_args_list), 1)
+            app.resolve(dict(id="r", origin="777", uid="1", room="99", reply="찾았어.", expires=time.time() + 10))
+            self.assertFalse(app.waiting(1, text))
+            self.assertEqual(len(app.results), 1)
+
+    async def test_stop_while_waiting_dismisses_only_old_results(self):
+        app = self.app
+        p = app.people[1]
+        with patch("discord_live.notify") as notify:
+            app.dispatch_request(p, "책 찾아줘", self.text("책 찾아줘"), [], "(work)")
+            await app.on_message(self.text("멈춰"))
+            self.assertFalse(app.pending)
+            data = dict(id="old", origin="777", uid="1", room="99", reply="찾았어", expires=time.time() + 10)
+            app.resolve(data)
+            notify.assert_called_with("spoken", id="old", ok=None)
+            self.assertFalse(app.results)
+            app.dispatch_request(p, "다른 책 찾아줘", None, [], "(work)")
+            origin = list(app.requests)[-1]
+            app.resolve({**data, "origin": origin, "id": "new"})
+            self.assertEqual(len(app.results), 1)
+            app.models.transcribe = lambda pcm: "그거 말고 끝말잇기 하자"
+            await app.recognize(p, b"", time.monotonic(), [])
+            await app.result(p, app.results.popleft())
+            notify.assert_called_with("spoken", id="new", ok=None)
+            app.say.assert_not_awaited()
+            self.assertEqual(app.pending[-1][1], "그거 말고 끝말잇기 하자")
+
+    async def test_two_fast_identical_messages_keep_one_question(self):
+        app = self.app
+        await app.on_message(self.text("검색해봐"))
+        await app.on_message(self.text("검색해봐 ㄱㄱ"))
+        self.assertEqual([item[1] for item in app.pending], ["검색해봐 ㄱㄱ"])
+
     async def test_chat_redirects_an_active_reading(self):
         app = self.app
         p = app.people[1]

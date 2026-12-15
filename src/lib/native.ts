@@ -610,7 +610,7 @@ const pathChannel = (path: string) => /^\/channels\/([^/?]+)/.exec(path)?.[1];
 const fileRoutes: [RegExp, string][] = [[/^tg-file:/, "tg"], [/^https:\/\/files\.slack\.com\//, "sl"], [/^im-file:/, "im"]];
 const modalStore = new Map<string, unknown>();
 export const modalFor = (customId: string) => modalStore.get(customId);
-export const labSpeak = (id: string, uid: string, room: string, reply: string) => call<boolean>("lab_speak", { id, uid, room, reply });
+export const labSpeak = (id: string, uid: string, room: string, reply: string, origin: string) => call<boolean | null>("lab_speak", { id, uid, room, reply, origin });
 export const discordStart = (live?: boolean) => call<void>("discord_start", { live });
 export const discordStop = () => call<void>("discord_stop", undefined, undefined);
 const discordCall = <T>(cmd: string, args?: Record<string, unknown>, fallback?: T): Promise<T> =>

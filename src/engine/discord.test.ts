@@ -279,10 +279,36 @@ describe("the whole way round", () => {
     setState("captain", (m) => m.id === "reply1", { pending: false, reply: "로그인 쪽 볼게", routes: [{ kind: "new", taskId: "t7" }] });
     setState("tasks", [{ id: "t7", title: "로그인 버그", entries: [], agent: { channel: "c1" } } as never]);
     said.hook?.("reply1");
-    await vi.waitFor(() => expect(speak).toHaveBeenCalledWith("reply1", OWNER, "c1", "로그인 쪽 볼게"));
+    await vi.waitFor(() => expect(speak).toHaveBeenCalledWith("reply1", OWNER, "c1", "로그인 쪽 볼게", "voice-1"));
     setState("captain", (l) => [...l, { id: "result", at: 4, space: "home", project: "@agent", from: "captain", after: "t7", reply: "로그인 문제 고쳤어" }]);
     said.hook?.("result");
-    await vi.waitFor(() => expect(speak).toHaveBeenCalledWith("result", OWNER, "c1", "로그인 문제 고쳤어"));
+    await vi.waitFor(() => expect(speak).toHaveBeenCalledWith("result", OWNER, "c1", "로그인 문제 고쳤어", "voice-1"));
+    expect(native.discordSend).not.toHaveBeenCalled();
+  });
+
+  it("speaks a result with a source without copying a whole story into chat", async () => {
+    await ready();
+    setState("settings", "voiceLab", true);
+    const speak = vi.spyOn(native, "labSpeak").mockResolvedValue(true);
+    await voiceTurn(call());
+    await vi.waitFor(() => expect(said.thrown).toHaveLength(1));
+    setState("captain", (m) => m.id === "reply1", { pending: false, routes: [{ kind: "answer", blocks: [], text: "첫 문단.\n다음 문단.\n[자료](https://example.org/book/)" }] });
+    said.hook?.("reply1");
+    await vi.waitFor(() => expect(speak).toHaveBeenCalledWith("reply1", OWNER, "c1", "첫 문단.\n다음 문단.", "voice-1"));
+    expect(native.discordSend).not.toHaveBeenCalled();
+  });
+
+  it("a dismissed answer stays silent in both places and leaves the next request free", async () => {
+    await ready();
+    setState("settings", "voiceLab", true);
+    const speak = vi.spyOn(native, "labSpeak").mockResolvedValue(null);
+    await voiceTurn(call());
+    await vi.waitFor(() => expect(said.thrown).toHaveLength(1));
+    setState("captain", (m) => m.id === "reply1", { pending: false, reply: "이미 지나간 얘기야" });
+    said.hook?.("reply1");
+    await vi.waitFor(() => expect(speak).toHaveBeenCalled());
+    await voiceTurn({ ...call(), message: { ...call().message, id: "voice-2", content: "다른 일" } });
+    await vi.waitFor(() => expect(said.thrown).toHaveLength(2));
     expect(native.discordSend).not.toHaveBeenCalled();
   });
 
