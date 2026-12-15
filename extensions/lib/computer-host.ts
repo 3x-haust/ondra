@@ -1,3 +1,4 @@
+import { directions, meterFromGoal, runLive, type LiveHost, type LiveModel, type LocalModel, type LiveOptions } from "./computer-live";
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { finalKind, messengerApp, searchLike, sendKey } from "./computer-final";
 import { renderTree, screenDelta, screenQuery, screenText, type ScreenLine } from "./computer-screen";
@@ -48,6 +49,7 @@ export type HostImage = {
   mimeType: "image/png"; data: string; width: number; height: number;
   frame?: HostFrame;
   staged?: boolean;
+  liveFrames?: number;
 };
 
 type Point = { x: number; y: number };
@@ -110,6 +112,10 @@ export class HostObservation {
     const raw = JSON.stringify(tree);
     const changed = raw !== this.raw;
     this.tree = tree;
+    if (!changed && o.show === false && o.query === undefined && this.ids.size > 0) {
+      this.epoch = `h${++this.revision}`;
+      return { epoch: this.epoch, kind: "unchanged", base_epoch: this.shown?.epoch, text: "", changed };
+    }
     this.raw = raw;
     const ids = new Set<string>();
     const looks = new Map<string, string>();
@@ -236,6 +242,18 @@ export class HostObservation {
 
   isButton(ref: string): boolean { return this.find(ref)?.role === "AXButton"; }
 
+  liveButton(label: string): number | undefined {
+    const hits: HostNode[] = [];
+    const walk = (node: HostNode) => {
+      if (node.enabled === false || node.offscreen === true) return;
+      if ((node.role === "AXButton" || node.role === "AXRadioButton") && nodeName(node) === label && Array.isArray(node.actions) && node.actions.includes("AXPress")) hits.push(node);
+      for (const child of node.children ?? []) walk(child);
+    };
+    if (this.tree) walk(this.tree);
+    if (hits.length > 1) throw new Error("Ambiguous live button");
+    return hits.length ? this.number(hits[0].id) : undefined;
+  }
+
   hasButton(name: string): boolean {
     const walk = (n: HostNode): boolean =>
       (n.role === "AXButton" && [n.title, n.desc].some((v) => typeof v === "string" && v.replace(/\s+/g, " ").trim() === name)) ||
@@ -316,6 +334,7 @@ export class ComputerHostHelper implements HostHelper {
   private child?: ChildProcessWithoutNullStreams;
   private buffer = "";
   private pending?: Pending;
+  private draining?: Promise<void>;
   private seq = 0;
   private closed = false;
   private readonly secrets = new Map<string, string>();
@@ -327,6 +346,12 @@ export class ComputerHostHelper implements HostHelper {
     for (const n of savedNames()) if (process.env[n]) this.secrets.set(n, process.env[n]!);
     const child = spawn(this.command, this.args, { stdio: ["pipe", "pipe", "pipe"] });
     this.child = child;
+    child.stderr.resume();
+    child.stdin.on("error", () => {
+      this.closed = true;
+      this.pending?.reject(new Error("Host helper input closed"));
+      this.pending = undefined;
+    });
     child.stdout.setEncoding("utf8");
     child.stdout.on("data", (chunk: string) => this.onData(chunk));
     child.on("close", () => { this.closed = true; this.pending?.reject(new Error("Host helper exited")); this.pending = undefined; });
@@ -353,15 +378,30 @@ export class ComputerHostHelper implements HostHelper {
 
   request(op: string, params: Record<string, unknown> = {}, signal?: AbortSignal): Promise<HostResult> {
     if (!this.child || this.closed) return Promise.reject(new Error("Host helper not running"));
+    if (this.draining && op === "end-feed") return this.draining.then(() => this.request(op, params, signal));
     if (this.pending) return Promise.reject(new Error("Host helper busy"));
     if (signal?.aborted) return Promise.reject(new Error("Aborted"));
     const id = String(++this.seq);
     return new Promise<HostResult>((resolve, reject) => {
-      this.pending = { id, resolve, reject };
+      let drained: (() => void) | undefined;
       const onAbort = () => {
         if (this.pending?.id !== id) return;
+        this.draining = new Promise<void>(done => {
+          const limit = setTimeout(() => { this.draining = undefined; done(); }, 500);
+          drained = () => { clearTimeout(limit); done(); };
+        });
         reject(new Error("Aborted"));
         try { this.child?.stdin.write(JSON.stringify({ op: "cancel", target: id }) + "\n"); } catch {  }
+      };
+      const clean = () => {
+        signal?.removeEventListener("abort", onAbort);
+        this.draining = undefined;
+        drained?.();
+      };
+      this.pending = {
+        id,
+        resolve: r => { clean(); resolve(r); },
+        reject: e => { clean(); reject(e); },
       };
       signal?.addEventListener("abort", onAbort, { once: true });
       this.child!.stdin.write(JSON.stringify({ id, op, ...params }) + "\n");
@@ -393,6 +433,7 @@ export class ComputerHostSession {
   private started = false;
   private stopped = false;
   private busy = false;
+  private liveOnly = false;
   private pressedAway?: string;
   private apps: string[] = [];
   private box?: { id?: string; text: string };
@@ -404,14 +445,16 @@ export class ComputerHostSession {
     return isRecord(e) ? (e as unknown as HostEnv) : undefined;
   }
 
-  async start(app: string, signal?: AbortSignal): Promise<HostResult> {
+  async start(app: string, signal?: AbortSignal, liveOnly = false): Promise<HostResult> {
     if (this.started) throw new Error("Host session already started; use another session for another app");
     this.started = true;
-    const launched = await this.helper.request("launch", { app }, signal);
+    const launched = await this.helper.request(liveOnly ? "launch-live" : "launch", { app }, signal);
+    if (liveOnly && launched.liveOnly !== true) throw new Error("Cannot verify an isolated live session");
     if (launched.backgroundPreserved === false && launched.userInput !== true) throw new Error("Launch changed the foreground: the app came to the front as it started, so it cannot be used in the background. Start it once more at most; if it does this again, report it as not verifiable here");
     const pid = launched.pid;
     if (typeof pid !== "number") throw new Error("Host launch returned no pid");
     this.target = { kind: "app", pid };
+    this.liveOnly = liveOnly;
     this.apps = [app, ...(typeof launched.path === "string" ? [launched.path] : [])];
     const observed = await this.observe(true, signal).catch(e => ({ observationError: (e as Error).message }));
     const menus = Array.isArray(launched.menus) ? launched.menus.filter((m): m is string => typeof m === "string").slice(0, 14) : [];
@@ -419,11 +462,17 @@ export class ComputerHostSession {
       ...("kind" in (observed as object) ? { observation: observed } : observed) };
   }
 
+  private requireStandard() {
+    if (this.liveOnly) throw new Error("This isolated session only allows live, observe, look and stop");
+  }
+
   async targets(app: string, signal?: AbortSignal): Promise<HostResult> {
+    this.requireStandard();
     return this.guard(() => this.helper.request("targets", { app }, signal));
   }
 
   async selectTarget(ref: string, signal?: AbortSignal): Promise<HostResult> {
+    this.requireStandard();
     return this.guard(async () => {
       const home = this.target?.kind === "approval" ? this.target.home : this.requirePid();
       const r = await this.helper.request("target", { ref }, signal);
@@ -438,6 +487,7 @@ export class ComputerHostSession {
   }
 
   async resume(signal?: AbortSignal): Promise<HostResult> {
+    this.requireStandard();
     return this.guard(async () => {
       const home = this.target?.kind === "approval" ? this.target.home : this.requirePid();
       await this.helper.request("resume", {}, signal);
@@ -461,6 +511,58 @@ export class ComputerHostSession {
     });
   }
 
+  async live(input: LiveOptions, signal?: AbortSignal, selector?: LiveModel | LocalModel) {
+    return this.guard(async () => {
+      const thresholds = selector && "start" in selector ? undefined : meterFromGoal(input);
+      const options = thresholds?.options ?? input;
+      const model = thresholds ? undefined : selector;
+      const meter = thresholds ? { ...options.meter, equalBelow: thresholds.equalBelow } : options.meter;
+      if (this.target?.kind !== "app") throw new Error("Live control requires an ordinary app window");
+      const pid = this.requirePid();
+      const dispatchMs: number[] = [];
+      let received = 0;
+      const allowed = options.buttons ?? [];
+      const local = model && "predict" in model ? model : undefined;
+      const detail = local?.detail?.(options);
+      const row = options.row ? { ...options.row, labels: allowed } : undefined;
+      const sample: LiveHost["sample"] = async (previous, pixels, stop, wait) => {
+        for (;;) {
+          if (this.stopped) throw new Error("Computer operation cancelled");
+          stop.throwIfAborted();
+          const r = await this.helper.request("live-frame", { pid, pixels, previous, wait, row, cues: options.cues, meter, region: options.region, compact: !!local, ...(detail && { detail }) }, stop);
+          if (typeof r.received === "number" && Number.isSafeInteger(r.received)) received = Math.max(received, r.received);
+          if (r.retry === true) continue;
+          if (r.unchanged === true && previous) return;
+          if (typeof r.ticket !== "string" || !r.ticket || typeof r.revision !== "number" || !Number.isSafeInteger(r.revision) || r.revision < 1 || r.tree === undefined) {
+            throw new Error("Missing live frame. Update the Mac helper or observe manually.");
+          }
+          this.obs.accept(r.tree, { show: false });
+          const available = (options.arrows ? directions : allowed).filter((label, index) =>
+            (!(options.cues || options.meter || row) || r.cue === index) && (options.arrows || this.obs.liveButton(label) !== undefined));
+          return { ticket: r.ticket, revision: r.revision, available, data: typeof r.data === "string" ? r.data : undefined };
+        }
+      };
+      const act: LiveHost["act"] = async (frame, choice, arrows, stop) => {
+        const ref = arrows ? undefined : this.obs.liveButton(choice);
+        if ((!arrows && !ref) || this.stopped) throw new Error("Live target disappeared");
+        const action = arrows ? { kind: "press", key: choice } : { kind: "action", ref, name: "Press", located: true };
+        const r = await this.once(action, false, stop, undefined, false, frame.ticket);
+        if (typeof r.dispatchMs === "number") dispatchMs.push(r.dispatchMs);
+        return r.liveFocusChanged === true || !!r.observationError || (isRecord(r.action) && Array.isArray(r.action.opened) && r.action.opened.length > 0);
+      };
+      const warm = options.cues || options.meter || row ? async (stop: AbortSignal) => {
+        const korean = /[가-힣]/.test(row ? JSON.stringify(row) : options.cues?.join("") ?? options.meter?.unit ?? "");
+        await this.helper.request("warm-reading", { korean }, stop);
+      } : undefined;
+      const report = await runLive(options, { warm, sample, waitOnFrame: true, act, end: () => this.endFeed() }, model, signal);
+      return { ...report, ...(thresholds && { rule: "thresholds" }), ...(dispatchMs.length ? { dispatchMs } : {}), ...(received ? { receivedFrames: received } : {}) };
+    });
+  }
+
+  async endFeed(): Promise<void> {
+    if (!this.stopped) await this.helper.request("end-feed").catch(() => undefined);
+  }
+
   async look(signal?: AbortSignal): Promise<HostImage> {
     return this.guard(async () => {
       const r = await this.helper.request("look", { pid: this.requirePid() }, signal);
@@ -470,19 +572,23 @@ export class ComputerHostSession {
       const frame = isRecord(r.frame) && ["x", "y", "width", "height"].every(k => typeof (r.frame as Record<string, unknown>)[k] === "number")
         ? r.frame as HostFrame : undefined;
       return { mimeType: "image/png", data: image.data, width: Number(image.width) || 0, height: Number(image.height) || 0,
+        ...(typeof r.liveFrames === "number" && r.liveFrames > 0 ? { liveFrames: r.liveFrames } : {}),
         ...(frame ? { frame } : {}), ...(r.staged === true ? { staged: true } : {}) };
     });
   }
 
-  async act(action: HostAction, signal?: AbortSignal, confirm?: HostConfirm): Promise<HostResult> {
-    return this.guard(() => this.once(action, true, signal, confirm));
+  async act(action: HostAction, signal?: AbortSignal, confirm?: HostConfirm, visual = false): Promise<HostResult> {
+    this.requireStandard();
+    return this.guard(() => this.once(action, true, signal, confirm, visual));
   }
 
-  async steps(actions: HostAction[], signal?: AbortSignal, confirm?: HostConfirm): Promise<HostResult> {
+  async steps(actions: HostAction[], signal?: AbortSignal, confirm?: HostConfirm, visual = false): Promise<HostResult> {
+    this.requireStandard();
     return this.guard(async () => {
       const done: Record<string, unknown>[] = [];
       let granted = false;
       for (let i = 0; i < actions.length; i++) {
+        if (signal?.aborted || this.stopped) throw new Error("Computer operation cancelled");
         const ask: HostConfirm | undefined = confirm && (async (summary, sig, title) => {
           if (granted) return true;
           const later = actions.slice(i + 1).map((a) => this.describe(a));
@@ -496,7 +602,7 @@ export class ComputerHostSession {
             if (last) return { steps: done, observation: await this.showNow(signal) };
             continue;
           }
-          const r = await this.once(await this.locate(actions[i], signal), last, signal, ask);
+          const r = await this.once(await this.locate(actions[i], signal), last, signal, ask, visual);
           const { observation, observationError, ...step } = r;
           done.push(step);
           if (i === actions.length - 1) return { steps: done, ...(observation ? { observation } : { observationError }) };
@@ -507,6 +613,7 @@ export class ComputerHostSession {
               skipped: actions.length - i - 1, observation: await this.showNow(signal) };
           }
         } catch (e) {
+          if (signal?.aborted || this.stopped) throw e;
           const error = (e as Error).message;
           const r = await this.helper.request("observe", { pid: this.requirePid(), full: false }, signal).catch(() => undefined);
           const observation = r?.tree !== undefined ? (({ changed: _, ...snap }) => snap)(this.obs.accept(r.tree, {})) : undefined;
@@ -535,10 +642,13 @@ export class ComputerHostSession {
 
   private async until<T>(test: () => T | undefined, ms: number, signal?: AbortSignal): Promise<T | undefined> {
     const end = Date.now() + ms;
+    let interval = POLL_MS;
     for (;;) {
+      if (signal?.aborted || this.stopped) throw new Error("Computer operation cancelled");
       const v = test();
       if (v !== undefined || Date.now() >= end) return v;
-      await this.nextChange(Math.min(CHANGE_MS, end - Date.now()), signal);
+      await this.nextChange(Math.min(interval, end - Date.now()), signal);
+      interval = Math.min(CHANGE_MS, interval * 2);
       await this.refresh(signal);
     }
   }
@@ -549,12 +659,14 @@ export class ComputerHostSession {
     if (signal?.aborted) throw new Error("Computer operation cancelled");
     if (!this.noChanges) {
       const r = await this.helper.request("changes", { pid: this.requirePid(), ms: Math.max(10, Math.round(ms)) }, signal).catch(() => undefined);
+      if (signal?.aborted || this.stopped) throw new Error("Computer operation cancelled");
       if (typeof r?.changed === "boolean") return;
       this.noChanges = true;
     }
     await new Promise<void>((done, fail) => {
-      const t = setTimeout(done, POLL_MS);
-      signal?.addEventListener("abort", () => (clearTimeout(t), fail(new Error("Computer operation cancelled"))), { once: true });
+      const onAbort = () => { clearTimeout(t); fail(new Error("Computer operation cancelled")); };
+      const t = setTimeout(() => { signal?.removeEventListener("abort", onAbort); done(); }, Math.min(ms, POLL_MS));
+      signal?.addEventListener("abort", onAbort, { once: true });
     });
   }
 
@@ -587,23 +699,26 @@ export class ComputerHostSession {
     return { kind: "wait", wait: { for: phrase, gone, after: Math.round((Date.now() - t0) / 100) / 10 } };
   }
 
-  private async once(action: HostAction, show: boolean, signal?: AbortSignal, confirm?: HostConfirm): Promise<HostResult> {
+  private async once(action: HostAction, show: boolean, signal?: AbortSignal, confirm?: HostConfirm, visual = false, liveTicket?: string): Promise<HostResult> {
     const translated = this.translate(action);
+    if (liveTicket) translated.liveTicket = liveTicket;
     const ref = action.ref ?? (isRecord(action.from) ? action.from.ref : undefined);
     const label = ref !== undefined ? this.obs.label(String(ref)) : undefined;
     const button = action.kind === "click" && ref !== undefined && this.obs.isButton(String(ref)) ? label : undefined;
     const final = this.finalStep(action);
     if (final) {
+      if (visual) await this.endFeed();
       if (!confirm) throw new Error("APPROVAL_UNAVAILABLE: this step sends or pays, and only the user's yes on a card lets it; no card can be shown here, so nothing was sent. Ask the user to do this step");
       if (await confirm(final, signal, FINAL_TITLE) !== true) throw new Error("APPROVAL_DENIED: the user did not allow this send or payment; nothing was sent. Don't send it another way: tell the user, or ask what to change");
       if (signal?.aborted || this.stopped) throw new Error("Computer operation cancelled");
     }
     const typedInto = this.typedInto(action);
     if (action.kind === "fill-secret") await this.helper.takeSecret(String(action.secret), signal);
-    const prepared = await this.helper.request("prepare", { pid: this.requirePid(), action: translated }, signal);
+    const prepared = await this.helper.request("prepare", { pid: this.requirePid(), action: translated, ...(visual ? { visual: true } : {}) }, signal);
     let r: HostResult;
     if (prepared.required === true || action.kind === "fill-secret") {
       try {
+        if (signal?.aborted || this.stopped) throw new Error("Computer operation cancelled");
         if (typeof prepared.approval !== "string" || typeof prepared.summary !== "string") throw new Error("Missing secure confirmation target");
         if (!confirm) throw new Error("APPROVAL_UNAVAILABLE: confirm this action in the app; nothing was sent");
         if (await confirm(prepared.summary, signal) !== true) throw new Error("APPROVAL_DENIED: nothing was sent");
@@ -613,9 +728,10 @@ export class ComputerHostSession {
         await this.helper.request("cancel-approval").catch(() => undefined);
       }
     } else {
-      r = await this.helper.request("act", { pid: this.requirePid(), action: translated }, signal);
+      if (signal?.aborted || this.stopped) throw new Error("Computer operation cancelled");
+      r = await this.helper.request("act", { pid: this.requirePid(), action: translated, ...(visual ? { visual: true } : {}) }, signal);
     }
-    if (r.backgroundPreserved === false && r.userInput !== true) {
+    if (!liveTicket && r.backgroundPreserved === false && r.userInput !== true) {
       this.obs.invalidate();
       throw new Error(r.selfActivated
         ? "The app brought itself to the front and the user's app could not be put back in front; observe, and tell the user if they need to switch back"
@@ -654,6 +770,8 @@ export class ComputerHostSession {
         ...(r.dropInApp === false ? { dropOutside: true } : {}),
         ...(r.raisedOverUser === true ? { raisedOverUser: true, orderRestored: r.orderRestored === true } : {}),
         ...(pressAgain ? { pressAgain } : {}) },
+      ...(typeof r.dispatchMs === "number" ? { dispatchMs: r.dispatchMs } : {}),
+      ...(r.liveFocusChanged === true || (liveTicket && r.backgroundPreserved === false && r.userInput !== true) ? { liveFocusChanged: true } : {}),
       ...(typeof r.dragMs === "number" ? { dragMs: r.dragMs } : {}), ...(label ? { label } : {}),
       ...(observation ? { observation } : seen ? {} : { observationError: "NO_WINDOW" }),
     };

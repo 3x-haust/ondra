@@ -100,6 +100,76 @@ instructions.
 
 ## Observe, act, verify
 
+On Mac, group predictable steps in one call. Use `find` for a control that
+appears after an earlier step. Pause when you need to make a new decision, a
+dialog changes the target, or an action requires approval.
+
+### Fast decisions on the private Mac display
+
+If the local rule is known, start and react immediately in one call.
+`{"action":"start","app":"Example","live":{"buttons":["Red","Blue"],"goal":"Which tab is highlighted?"}}`
+requires the private display and prepares the model during launch.
+To inspect first on a live task or when asked to preserve focus, use
+`{"action":"start","app":"Example","liveOnly":true}`. Both require a closed
+app, a private Ondra display, Accessibility and Screen Recording on macOS 14+.
+This is the user's Mac and the app can still access its usual files. If the
+display check fails, stop. Never retry with an ordinary launch or activate the
+window. In this session use only `live`, `observe`, `look` and `stop`.
+For simple visual goals add `"warm":true` at start if local vision is installed.
+
+Use live for reversible choices only. Avoid sending, deleting, purchasing,
+signing in or changing permissions. A button must be a unique, enabled AX
+button or radio button with the exact specified label. Directions are plain
+left, right, up, down in that order. Default to one action. Increase `limit`
+only when every allowed choice remains safe after each transition.
+
+- `{"action":"live","live":{"buttons":["Circle","Square"],"limit":4}}`
+  reacts locally when exactly one allowed button is available.
+- `{"action":"live","live":{"buttons":["Lime","Pear"],"cues":["Choose Lime","Choose Pear"]}}`
+  uses local text recognition. Each exact line selects the button at the same index.
+- `{"action":"live","live":{"buttons":["Low","Normal","High"],"region":{"x":0.3,"y":0.1,"width":0.4,"height":0.2},"meter":{"cuts":[30,71],"unit":"%"}}}`
+  handles a single visible percentage. Use ordered cuts for numeric comparisons.
+- `{"action":"live","live":{"buttons":["Willow","Cedar","Hazel","Ash"],"region":{"x":0.15,"y":0.1,"width":0.8,"height":0.7},"row":{"match":"Free","others":["Busy"]}}}`
+  chooses a unique status in a table. Include all visible row names and all
+  possible statuses. For a unique colored row use `"row":{"highlight":"blue"}`
+  (blue, green, red or yellow). Prefer these rules for tables. A visual goal
+  can guess even when there is no unique answer.
+- `{"action":"live","live":{"buttons":["7","34","81"],"goal":"Find Review and choose its leading number."}}`
+  pairs unique visible captions with exact numeric AX button names. Include
+  all numbered options in the crop. Use one positive literal caption. If
+  the app exposes the whole caption as a button name, pass that exact name.
+- `{"action":"live","live":{"buttons":["Red","Blue"],"goal":"Which color circle appeared?","compare":true}}`
+  compares two distinct frames locally. Omit `compare` for a single view.
+- `{"action":"live","live":{"arrows":true,"motion":"follow","region":{"x":0.1,"y":0.1,"width":0.8,"height":0.6}}}`
+  follows one clear movement between consecutive frames. Use `opposite` to reverse it.
+- `{"action":"live","live":{"arrows":true,"tiles":4,"region":{"x":0.25,"y":0,"width":0.5,"height":1}}}`
+  is for sliding pairs of equal powers of two only. Set the side count
+  from 3 to 6 and tightly bound the square of cells inside the window.
+  Verify the arrow keys are safe and the region excludes scores and overlays.
+  Start with one move. Inspect again after any interruption.
+
+Choose a region using fractions of the window from its upper left. Keep the
+whole cue in view and exclude unrelated animation. The model runs locally by
+default. Explicit `engine:"codex"` needs separate consent to send changed
+images to the Mac's signed-in Codex CLI account. It consumes subscription
+quota. Keep local requests local. Never switch engines after a refusal.
+
+After warmup, each live call watches for up to 12 seconds. Read the returned
+actions, stop reason and observed screen. Delivery alone cannot confirm a
+result. Observe after interruption before any further input. Never replay a
+live request blindly or move a window into focus. Finish with `stop`.
+
+### Ordinary Mac sessions
+
+When the next decision needs pixels, add `snapshot: true` to `start` or `act`.
+For example, `{"action":"act","steps":[{"kind":"press","key":"right"},{"kind":"press","key":"down"}],"snapshot":true}`
+returns the resulting window once. On Mac, visual actions can sample the
+target window while steps run. Only the final checked image is returned.
+Use short batches and reassess moving targets before choosing coordinates.
+Prefer a single action when its outcome determines the next one. If capture fails, the action may already have taken
+effect. Read the result and observe before doing anything else.
+
+
 1. `start {app}` returns the first screen: one line per element, `[12] button
    "Save"`, indented under its parent. The number is the element's ref for the
    whole session while it stays on screen. Prefer this text; it is enough for most
