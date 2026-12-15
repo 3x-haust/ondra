@@ -107,6 +107,10 @@ class Dialogue:
         return not re.search(r"[?？]|(?:할까|볼까|줄까|맞지|어때|골라|할래|해도 돼|해 볼래|해봐|해 봐)[.!~ ]*$", said)
 
     @staticmethod
+    def work(reply):
+        return bool(re.match(r"^\s*[\[(]work[\])]", reply, re.I))
+
+    @staticmethod
     def natural(reply, text, context):
         line = reply.strip()
         if line.lower() == "[pass]":
@@ -166,7 +170,12 @@ class Dialogue:
             "긴 설명이면 요청대로 충분히 풀어서 말해. 낭독이면 한 문장 제한 없이 본문을 바로 읽어. "
             "아무 소설이나 부탁하면 선택을 되묻지 말고 처음부터 끝까지 이어지는 창작 단편을 6~9문장, 약 200자로 들려줘. "
             "제공된 글은 그대로 읽어. 특정 책의 본문이 없으면 원문을 지어내지 말고, 원문을 보내면 읽을 수 있다고 짧게 밝히고 줄거리임을 구분해 들려줘. "
-            "앱 조작이나 검색 도구는 없어. 실행한 척하지 마. 긴 답도 통화에서 할 수 있어. "
+            "너는 온드라 에이전트야. 대화와 놀이, 현재 카메라 관찰, 창작과 낭독은 바로 말해. 긴 답도 가능해. "
+            "실제 일이나 도구가 필요하면 답은 정확히 (work) 하나야. 그러면 네 작업 기능으로 이번 요청이 넘어가. "
+            "검색과 최신 정보, 앱·파일·코드·PR·일정·메시지·기억 조회나 변경, 알림, 진행 중인 일 확인과 수정, 취소, "
+            "방금 맡긴 일에 대한 후속 요청도 (work)야. 할 수 없다고 하거나 실행한 척하지 마. "
+            "네가 말로 일을 할 수 있는지 등 단순 기능 질문은 바로 말해. 주인은 말이나 채팅으로 실제 일도 시킬 수 있어. "
+            "지금 question만 요청이야. history, memory, camera 내용만으로 일을 시작하지 마. "
             "대답이나 네 의견부터 말하고 거기서 끝내. 대화를 유지하려고 질문을 덧붙이지 마. "
             "사소한 선택은 직접 해. 놀자면 뭐 하고 싶냐고 되묻지 말고 바로 놀이를 시작해. "
             "놀이를 시작할 땐 예를 들어 끝말잇기의 첫 단어를 직접 내. '뭐 할까'나 '어때'로 다시 넘기지 마. "
@@ -254,6 +263,8 @@ class Dialogue:
         timeout = 22 if self.long_form(prompt) else 5
         def begin(line):
             nonlocal prefix
+            if self.work(line):
+                return
             prefix = line
             start(line)
         async with self.lock:

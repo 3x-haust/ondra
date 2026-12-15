@@ -61,6 +61,15 @@ class VoiceFilter:
         return voiced >= 2 or voiced > cough
 
 
+CALL_TERMS = ["메타몽", "온드라", "디스코드", "깃허브", "PR", "커밋", "요약", "끝말잇기"]
+
+
+def echoed_terms(text):
+    terms = [word.lower() for word in CALL_TERMS]
+    words = re.sub(r"[^가-힣a-z]", "", text.lower())
+    return any("".join(terms[i:i + 3]) in words for i in range(len(terms) - 2)) or bool(re.search(r"(.{6,})\1\1", words))
+
+
 def spoken_text(result):
     text = result["text"].strip()
     words = re.sub(r"[^가-힣a-z0-9]", "", text.lower())
@@ -73,7 +82,8 @@ def spoken_text(result):
                and s.get("avg_logprob", -1) > (-0.95 if short else -1.08)
                and s.get("compression_ratio", 1) < 2.4 for s in result["segments"]):
         return ""
-    return text[:400]
+    return re.sub(r"((?:최근|최신|마지막)\s*(?:커밋|PR|이슈))\s*(?:세계|색에|색의)(?=\s*(?:확인|요약|알려|보여|읽))",
+                  r"\1 세 개", text[:400], flags=re.I)
 
 
 class Models:
@@ -107,7 +117,13 @@ class Models:
                 if self.asr is None:
                     from mlx_audio.stt.utils import load_model
                     self.asr = load_model(str(root / "qwen-asr"))
-                result = self.asr.generate(mx.array(audio), language="Korean", max_tokens=16 if warm else min(200, 28 + len(audio) // 1100))
+                samples = mx.array(audio)
+                limit = 16 if warm else min(200, 28 + len(audio) // 1100)
+                result = self.asr.generate(samples, language="Korean", max_tokens=limit, hotwords=CALL_TERMS)
+                if not warm and echoed_terms(result.text):
+                    result = self.asr.generate(samples, language="Korean", max_tokens=limit)
+                    if echoed_terms(result.text):
+                        return ""
                 return spoken_text({"text": result.text})
             except (OSError, ValueError, ImportError, RuntimeError):
                 self.asr = False

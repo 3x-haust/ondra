@@ -500,6 +500,7 @@ pub fn run() {
             lab_call::lab_call,
             lab_call::lab_restore,
             lab_call::lab_reply,
+            lab_call::lab_speak,
             dictate::dictate_start,
             dictate::dictate_stop,
             dictate::dictate_cancel,

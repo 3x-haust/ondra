@@ -6,12 +6,12 @@ import time
 import unittest
 from pathlib import Path
 from types import SimpleNamespace as User
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, patch
 
 sys.path.insert(0, sys.argv.pop(1) if len(sys.argv) > 1 else str(Path(__file__).resolve().parents[1]))
 from discord_live import CallSocket, Draft, Lab, Voice
 from lab_dialog import Dialogue
-from lab_media import WindowShare, Models, Phrases, Speech, VoiceFilter, spoken_text, nacl, np, unseal
+from lab_media import WindowShare, Models, Phrases, Speech, VoiceFilter, echoed_terms, spoken_text, nacl, np, unseal
 
 
 class Routing(unittest.IsolatedAsyncioTestCase):
@@ -23,7 +23,7 @@ class Routing(unittest.IsolatedAsyncioTestCase):
         app.plain = True
         app._connection.user = User(id=10, name="메타몽 실험")
         app.room = User(id=99, voice_states={1: User(self_video=False)}, name="일반")
-        app.room.guild = User(voice_channels=[app.room], get_member=lambda uid: User(display_name=str(uid)))
+        app.room.guild = User(id=88, voice_channels=[app.room], get_member=lambda uid: User(display_name=str(uid)))
         app.voice = User(channel=app.room, is_connected=lambda: True, subscribe=AsyncMock(), video=True, stop=lambda: None)
         app.say = AsyncMock(return_value="응")
         app.agent = AsyncMock(return_value={"reply": "응, 여기 있어."})
@@ -33,9 +33,17 @@ class Routing(unittest.IsolatedAsyncioTestCase):
         self.app.pool.shutdown()
 
     def text(self, content, uid=1):
-        return User(author=User(id=uid, bot=False, display_name=str(uid)), mentions=[], role_mentions=[],
+        return User(id=777, created_at=User(isoformat=lambda: "2026-12-15T00:00:00Z"), author=User(id=uid, bot=False, display_name=str(uid)), mentions=[], role_mentions=[],
                     mention_everyone=False, channel=self.app.room, guild=self.app.room.guild, content=content,
                     reply=AsyncMock(), add_reaction=AsyncMock())
+
+    def test_call_vocabulary(self):
+        self.assertTrue(echoed_terms("메타몽, 온드라, 디스코드, 깃허브"))
+        self.assertTrue(echoed_terms("카메라 화면 공유 " * 3))
+        self.assertFalse(echoed_terms("온드라 최근 PR 하나 확인해줘"))
+        self.assertEqual(spoken_text({"text": "최근 커밋 세계 확인해서 요약해 줘"}), "최근 커밋 세 개 확인해서 요약해 줘")
+        self.assertEqual(spoken_text({"text": "최근 커밋 세계 삭제해줘"}), "최근 커밋 세계 삭제해줘")
+        self.assertEqual(spoken_text({"text": "세계 뉴스 알려줘"}), "세계 뉴스 알려줘")
 
     async def test_mixed(self):
         room = self.app.room
@@ -274,6 +282,7 @@ class Routing(unittest.IsolatedAsyncioTestCase):
     async def test_caption_only(self):
         app = self.app
         app.room.voice_states[1].self_video = True
+        app.dialogue.profiles = lambda: [("test", "test")]
         app.dialogue.answer = AsyncMock(return_value=("빨간 공이네.", "anthropic"))
         app.models.describe = lambda images, question: "red ball"
         app.agent = Lab.agent.__get__(app)
@@ -532,6 +541,85 @@ class Routing(unittest.IsolatedAsyncioTestCase):
         final = asyncio.get_running_loop().create_future()
         final.set_result(text)
         await self.app.recognize(p, b"", p.spoke, [], final)
+
+    async def test_work_requires_final_owner_request(self):
+        app = self.app
+        with patch("discord_live.notify") as notify:
+            draft = await self.start_partial("최근 커밋 확인해 줘", "(work)")
+            self.assertFalse(draft.synthesis)
+            self.assertFalse(any(c.args[0] == "turn" for c in notify.call_args_list))
+            await self.finish_partial(draft, "최근 커밋 확인해 줘")
+            await app.reply(*app.pending.popleft())
+            work = [c.kwargs for c in notify.call_args_list if c.args[0] == "turn"]
+            self.assertEqual(len(work), 1)
+            self.assertEqual(work[0]["message"]["content"], "최근 커밋 확인해 줘")
+            self.assertEqual(work[0]["room"], "99")
+            self.assertEqual(work[0]["message"]["author"]["id"], "1")
+            self.assertTrue(work[0]["message"]["id"].startswith("voice-"))
+            app.say.assert_not_awaited()
+            self.assertFalse(app.active)
+
+    async def test_work_draft_can_be_retracted(self):
+        with patch("discord_live.notify") as notify:
+            draft = await self.start_partial("파일 확인해 줘", "(work)")
+            await self.finish_partial(draft, "파일 확인해 줘 아니 하지 마")
+            await self.app.reply(*self.app.pending.popleft())
+            self.assertFalse(any(c.args[0] == "turn" for c in notify.call_args_list))
+
+    async def test_owner_work_and_private_channels(self):
+        app = self.app
+        app.agent = Lab.agent.__get__(app)
+        with patch("discord_live.notify") as notify:
+            m = self.text("진행 중인 일 확인해줘")
+            await app.on_message(m)
+            await app.reply(*app.pending.popleft())
+            app.say.assert_not_awaited()
+            turns = [c.kwargs for c in notify.call_args_list if c.args[0] == "turn"]
+            self.assertEqual(turns[0]["message"]["id"], "777")
+            self.assertEqual(turns[0]["room"], "99")
+            m.guild = None
+            m.channel = User(id=456)
+            await app.on_message(m)
+            await app.reply(*app.pending.popleft())
+            turns = [c.kwargs for c in notify.call_args_list if c.args[0] == "turn"]
+            self.assertIsNone(turns[1]["room"])
+            self.assertIsNone(turns[1]["message"]["guild"])
+            self.assertFalse(turns[1]["recent"])
+            self.assertTrue(app.dispatch_request(app.personal(User(id=2, display_name="친구")), "실행", None, []))
+            app.room.voice_states.clear()
+            self.assertFalse(app.dispatch_request(app.people[1], "실행", None, []))
+            self.assertEqual(app.metrics["requests"], 2)
+
+    async def test_result_requires_same_room_and_fresh_delivery(self):
+        app = self.app
+        data = dict(id="r", uid="1", room="99", reply="확인했어.", expires=time.time() + 10)
+        with patch("discord_live.notify") as notify:
+            for bad in [dict(room="98"), dict(uid="2"), dict(expires=0)]:
+                app.resolve({**data, **bad})
+            self.assertFalse(app.results)
+            app.resolve(data)
+            self.assertEqual(len(app.results), 1)
+            app.room.voice_states.clear()
+            await app.result(app.people[1], app.results.popleft())
+            app.say.assert_not_awaited()
+            notify.assert_called_with("spoken", id="r", ok=False)
+
+    async def test_ordinary_work_stream_never_says_the_marker(self):
+        app = self.app
+        app.agent = Lab.agent.__get__(app)
+        app.dialogue.profiles = lambda: [("test", "test")]
+        async def work(prompt, start):
+            start("(work)")
+            return "(work)", "test"
+        app.dialogue.answer = work
+        with patch("discord_live.notify") as notify:
+            await app.on_message(self.text("알림 설정해줘"))
+            task = asyncio.create_task(app.reply(*app.pending.popleft()))
+            await asyncio.sleep(0)
+            app.resolve(dict(id=next(iter(app.turns)), style="", memory=""))
+            await task
+            self.assertEqual(app.metrics["requests"], 1)
+            app.say.assert_not_awaited()
 
     async def test_prepares_during_speech_without_output(self):
         app = self.app

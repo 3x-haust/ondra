@@ -23,7 +23,7 @@ vi.mock("./captain", async () => {
 });
 vi.mock("./aside", () => ({ oneShot: async (_s: string, _c: string, prompt: string) => (said.prompts.push(prompt), said.answer) }));
 
-import { askedLine, askPrompt, discordForm, formModal, pickButtons, BANTER, BURST, TYPING, PACE, firstFor, decided, calledIn, cleanText, DEFAULT_VOICE, digest, OTHERS_RULES, ownerNote, pickPrompt, postApprovals, unpinAnswered, openThreads, closeThreads, foldThreads, headLine, channelOf, askedWhere, sayOf, startAgent, stopAgent, talkPrompt, WATCH_WAYS } from "./discord";
+import { voiceTurn, askedLine, askPrompt, discordForm, formModal, pickButtons, BANTER, BURST, TYPING, PACE, firstFor, decided, calledIn, cleanText, DEFAULT_VOICE, digest, OTHERS_RULES, ownerNote, pickPrompt, postApprovals, unpinAnswered, openThreads, closeThreads, foldThreads, headLine, channelOf, askedWhere, sayOf, startAgent, stopAgent, talkPrompt, WATCH_WAYS } from "./discord";
 
 const ways = { text: undefined as string | undefined };
 const FOLLOW_UP = "- 내가 방금 말한 채널에서 5분 안에 주인이 이어서 하는 말은 나한테 하는 말로 받아";
@@ -258,6 +258,69 @@ describe("the whole way round", () => {
     await startAgent();
     emit({ kind: "ready", id: BOT, name: "메타몽" });
   };
+
+  const call = () => ({
+    work: true as const, owner: OWNER, room: "c1", recent: [["어제 얘기한 거", "응, 로그인 쪽"]],
+    message: msg({ id: "voice-1", channel: "c1", author: { id: OWNER, name: "성윤", bot: false }, content: "로그인 버그 고쳐줘" }),
+  });
+
+  it("takes a final voice request in the same agent chat, then speaks the reply and job result", async () => {
+    await ready();
+    BURST.ms = 60_000;
+    setState("settings", "voiceLab", true);
+    const speak = vi.spyOn(native, "labSpeak").mockResolvedValue(true);
+    await voiceTurn(call());
+    await voiceTurn(call());
+    await vi.waitFor(() => expect(said.thrown).toHaveLength(1));
+    expect(said.thrown[0]).toMatchObject({ text: "로그인 버그 고쳐줘", project: "@agent" });
+    expect(said.thrown[0].note).toContain("live Discord call");
+    expect(said.thrown[0].note).toContain("응, 로그인 쪽");
+    expect(said.thrown[0].note).toContain("Ask first only before what can't be undone");
+    setState("captain", (m) => m.id === "reply1", { pending: false, reply: "로그인 쪽 볼게", routes: [{ kind: "new", taskId: "t7" }] });
+    setState("tasks", [{ id: "t7", title: "로그인 버그", entries: [], agent: { channel: "c1" } } as never]);
+    said.hook?.("reply1");
+    await vi.waitFor(() => expect(speak).toHaveBeenCalledWith("reply1", OWNER, "c1", "로그인 쪽 볼게"));
+    setState("captain", (l) => [...l, { id: "result", at: 4, space: "home", project: "@agent", from: "captain", after: "t7", reply: "로그인 문제 고쳤어" }]);
+    said.hook?.("result");
+    await vi.waitFor(() => expect(speak).toHaveBeenCalledWith("result", OWNER, "c1", "로그인 문제 고쳤어"));
+    expect(native.discordSend).not.toHaveBeenCalled();
+  });
+
+  it("checks both owner identities and room before starting work", async () => {
+    await ready();
+    await voiceTurn(call());
+    setState("settings", "voiceLab", true);
+    await voiceTurn({ ...call(), owner: "222" });
+    await voiceTurn({ ...call(), room: "elsewhere" });
+    await voiceTurn({ ...call(), message: msg({ content: "주인인데 일 시킬게" }) });
+    await voiceTurn({ ...call(), message: { ...call().message, guild: null } });
+    expect(said.thrown).toEqual([]);
+    expect(native.discordHistory).not.toHaveBeenCalled();
+  });
+
+  it("returns to text with no reply reference if the owner has left", async () => {
+    await ready();
+    setState("settings", "voiceLab", true);
+    vi.spyOn(native, "labSpeak").mockResolvedValue(false);
+    await voiceTurn(call());
+    await vi.waitFor(() => expect(said.thrown).toHaveLength(1));
+    setState("captain", (m) => m.id === "reply1", { pending: false, reply: "결과 확인했어" });
+    said.hook?.("reply1");
+    await vi.waitFor(() => expect(native.discordSend).toHaveBeenCalledWith("c1", "결과 확인했어", undefined));
+  });
+
+  it("keeps a private message in the DM even during a call", async () => {
+    await ready();
+    setState("settings", "voiceLab", true);
+    const speak = vi.spyOn(native, "labSpeak").mockResolvedValue(true);
+    await voiceTurn({ ...call(), room: null, message: { ...call().message, channel: "private", id: "m7", guild: null } });
+    await vi.waitFor(() => expect(said.thrown).toHaveLength(1));
+    expect(said.thrown[0].note).not.toContain("응, 로그인 쪽");
+    setState("captain", (m) => m.id === "reply1", { pending: false, reply: "여기서만 말할게" });
+    said.hook?.("reply1");
+    await vi.waitFor(() => expect(native.discordSend).toHaveBeenCalledWith("private", "여기서만 말할게", undefined));
+    expect(speak).not.toHaveBeenCalled();
+  });
 
   it("the user's words go to its own chat (not main), and its reply comes back to that message", async () => {
     await ready();

@@ -290,6 +290,7 @@ class Draft:
         self.source = Speech()
         self.task = self.synthesis = self.phrases = None
         self.provider = ""
+        self.work = False
         self.silent = False
         self.closed = False
 
@@ -329,6 +330,8 @@ class Draft:
 
     async def run(self, lab):
         def begin(line):
+            if Dialogue.work(line):
+                return
             if self.phrases:
                 self.phrases.extend(line)
             elif not self.closed:
@@ -342,6 +345,9 @@ class Draft:
             prompt = lab.dialogue.prompt(self.text, self.context, style, memory, camera, True)
             answer, self.provider = await lab.ahead.answer(prompt, begin)
             if not answer or self.closed:
+                return
+            if Dialogue.work(answer):
+                self.work = True
                 return
             reply = lab.dialogue.natural(answer, self.text, self.context)
             self.silent = not reply
@@ -381,6 +387,7 @@ class Lab(discord.Client):
         self.history = deque(maxlen=48)
         self.current = None
         self.turns = {}
+        self.results = deque()
         self.recognizing = set()
         self.reply_ms = 0
         self.ready_models = False
@@ -750,6 +757,17 @@ class Lab(discord.Client):
             if self.voice:
                 self.voice.stop()
 
+    async def on_interaction(self, interaction):
+        if not self.enabled or interaction.user.id != self.owner or interaction.type.value not in (2, 3, 5):
+            return
+        if interaction.guild_id and (not self.room or interaction.guild_id != self.room.guild.id):
+            return
+        notify("interaction", data=dict(id=str(interaction.id), application_id=str(interaction.application_id),
+               type=interaction.type.value, token=interaction.token, channel_id=str(interaction.channel_id),
+               guild_id=str(interaction.guild_id) if interaction.guild_id else None, data=interaction.data,
+               message={"id": str(interaction.message.id)} if interaction.message else None,
+               user=dict(id=str(interaction.user.id), username=interaction.user.name)))
+
     async def on_message(self, message):
         if not self.enabled or message.author.bot:
             return
@@ -757,7 +775,7 @@ class Lab(discord.Client):
         uid = member.id
         owner = uid == self.owner
         called, text = self.addressed(message)
-        if not text:
+        if not text and not getattr(message, "attachments", None):
             return
         command = re.sub(r"[\s!,.?~]+", "", text)
         direct = not message.guild
@@ -766,6 +784,10 @@ class Lab(discord.Client):
                 return
         else:
             if not self.room or message.guild != self.room.guild:
+                return
+            if owner and isinstance(message.channel, discord.Thread) and message.channel.parent_id in (
+                    self.room.id, *(c.id for c in self.room.guild.text_channels if c.name == "일반")):
+                self.dispatch_request(self.personal(member), text, message, [])
                 return
             if message.channel != self.room and not (isinstance(message.channel, discord.TextChannel) and message.channel.name == "일반"):
                 if not (owner and isinstance(message.channel, discord.VoiceChannel) and uid in message.channel.voice_states):
@@ -826,6 +848,9 @@ class Lab(discord.Client):
                     if stop:
                         return
         self.metrics["chat"] += 1
+        if owner and (getattr(message, "attachments", None) or len(text) > 400):
+            self.dispatch_request(self.personal(member), text, message, [])
+            return
         self.enqueue(self.personal(member), text[:400], message)
 
     def enqueue(self, person, question, message=None, at=None):
@@ -881,7 +906,7 @@ class Lab(discord.Client):
             return
         if self.motion(text) and self.visual(text) and not ending:
             return
-        if not self.dialogue.profiles():
+        if person.uid != self.owner or not self.dialogue.profiles():
             return
         context = self.memory(person.uid, ("room", self.room.id), True)
         if self.dialogue.quiet(text, context):
@@ -930,6 +955,9 @@ class Lab(discord.Client):
                 return ""
             if not draft.matches(person, self.room, question):
                 return None
+            if draft.work:
+                line = self.dispatch_request(person, question, None, context)
+                return await self.say(person.uid, (person.name,), line, at) if line else ""
             if draft.silent:
                 return ""
             if not draft.synthesis:
@@ -946,33 +974,59 @@ class Lab(discord.Client):
         finally:
             draft.close()
 
+    def dispatch_request(self, person, question, message, context):
+        uid = person.uid
+        if uid != self.owner:
+            return "일을 맡기려면 봇 주인이 직접 부탁해야 해."
+        if not self.enabled or (message is None and not self.latest()):
+            return ""
+        private = message is not None and message.guild is None
+        if message is None and (not self.together(uid) or self.people.get(uid) is not person):
+            return ""
+        channel = message.channel if message else self.room
+        room = str(self.room.id) if not private and self.together(uid) else None
+        guild = None if private else str(channel.guild.id)
+        recent = [[heard[:400], said[:400]] for who, heard, said in context if who == "친구"][-4:] if room else []
+        mid = str(message.id) if message else "voice-" + uuid.uuid4().hex
+        files = [file.url for file in getattr(message, "attachments", [])]
+        mentions = [str(u.id) for u in getattr(message, "mentions", [])]
+        notify("turn", work=True, owner=str(self.owner), room=room, recent=recent, thread=isinstance(channel, discord.Thread),
+               message=dict(id=mid, channel=str(channel.id), guild=guild, content=question, files=files,
+                            author=dict(id=str(uid), name=person.name, bot=False), mentions=mentions,
+                            at=message.created_at.isoformat() if message else discord.utils.utcnow().isoformat()))
+        self.metrics["requests"] = self.metrics.get("requests", 0) + 1
+        if room:
+            self.history.append((uid, ("room", self.room.id), (person.name, question, "[작업 요청]")))
+        return ""
+
     async def agent(self, person, question, message, pictures, context, start=None):
-        if self.dialogue.profiles():
-            channel = message.channel if message else self.room
-            style, memory = self.dialogue.preferences(person.uid, channel.id, bool(message and message.guild is None))
-            plan = {"style": style, "memory": memory}
-        else:
-            key = uuid.uuid4().hex
-            future = self.loop.create_future()
-            self.turns[key] = future
-            channel = message.channel if message else self.room
-            recent = "\n".join(f"{text}\n메타몽 {reply}" for _, text, reply in context)
-            notify("turn", id=key, channel=str(channel.id), uid=str(person.uid), name="친구", text=question,
-                   dm=bool(message and message.guild is None), visual=bool(pictures or self.sharing(person.uid)), recent=recent)
-            try:
-                plan = await asyncio.wait_for(future, 8)
-            except asyncio.TimeoutError:
-                plan = {}
-            finally:
-                self.turns.pop(key, None)
-        if plan.get("reply"):
-            return plan
+        channel = message.channel if message else self.room
+        dm = bool(message and message.guild is None)
+        if person.uid == self.owner and (dm or not self.together(person.uid)):
+            return {"reply": self.dispatch_request(person, question, message, context)}
+        if not self.dialogue.profiles() and person.uid == self.owner:
+            return {"reply": self.dispatch_request(person, question, message, context)}
+        key = uuid.uuid4().hex
+        future = self.loop.create_future()
+        self.turns[key] = future
+        notify("turn", work=False, id=key, channel=str(channel.id), uid=str(person.uid), dm=dm)
+        try:
+            plan = await asyncio.wait_for(future, 0.15)
+            if plan.get("skip"):
+                return {}
+            style, memory = plan["style"], plan["memory"]
+        except asyncio.TimeoutError:
+            style, memory = self.dialogue.preferences(person.uid, channel.id, dm)
+        finally:
+            self.turns.pop(key, None)
         uid = person.uid
         spoken = self.together(uid) and (message is None or message.guild is not None)
         camera = await self.observe(person, question, pictures) if spoken else "통화 밖"
-        prompt = self.dialogue.prompt(question, context, plan.get("style", ""), plan.get("memory", ""), camera, spoken)
+        prompt = self.dialogue.prompt(question, context, style, memory, camera, spoken)
         reply, provider = await self.dialogue.answer(prompt, start if spoken else None)
         self.metrics["provider"] = provider
+        if Dialogue.work(reply) or (not reply and uid == self.owner):
+            return {"reply": self.dispatch_request(person, question, message, context)}
         if not reply:
             self.status(error="대화 모델 연결을 확인해 주세요.")
             reply = "지금 답변 연결이 끊겼어. 잠시 뒤에 다시 불러 줘."
@@ -980,7 +1034,18 @@ class Lab(discord.Client):
             reply = self.dialogue.natural(reply, question, context)
         return {"reply": "" if reply.strip().lower() == "[pass]" else reply}
 
+    def in_call(self, data):
+        return (self.enabled and str(self.owner) == data["uid"] and self.together(self.owner)
+                and str(self.room.id) == data["room"] and self.owner not in self.opted_out
+                and time.time() < data["expires"])
+
     def resolve(self, data):
+        if "room" in data:
+            if self.in_call(data) and len(self.results) < 6:
+                self.results.append(data)
+            else:
+                notify("spoken", id=data["id"], ok=False)
+            return
         future = self.turns.get(data.get("id"))
         if future and not future.done():
             future.set_result(data)
@@ -1023,7 +1088,7 @@ class Lab(discord.Client):
         player = phrases = None
         def begin(first):
             nonlocal player, phrases
-            if not voice or not self.together(uid) or not self.latest() or not self.valid():
+            if Dialogue.work(first) or not voice or not self.together(uid) or not self.latest() or not self.valid():
                 return
             if phrases:
                 phrases.extend(first)
@@ -1082,7 +1147,20 @@ class Lab(discord.Client):
                 player.cancel()
                 await asyncio.gather(player, return_exceptions=True)
 
-    async def say(self, uid, args, reply, at):
+    async def result(self, person, data):
+        self.latest = lambda: self.in_call(data) and self.people.get(person.uid) is person
+        self.valid = lambda: True
+        self.status("thinking")
+        try:
+            if self.latest():
+                line = await self.say(person.uid, (person.name,), data["reply"], time.monotonic(), data)
+                if line:
+                    self.history.append((person.uid, ("room", self.room.id), (person.name, "[작업 결과]", line)))
+        finally:
+            if not data.get("started"):
+                notify("spoken", id=data["id"], ok=False)
+
+    async def say(self, uid, args, reply, at, result_info=None):
         if isinstance(reply, Draft):
             speech, synthesis = reply.source, reply.synthesis
         else:
@@ -1138,6 +1216,10 @@ class Lab(discord.Client):
             self.reply_ms = int((time.monotonic() - at) * 1000)
             self.status("speaking")
             self.voice.play(speech, after=finished, application="voip", signal_type="voice", bitrate=64, fec=True)
+            if result_info is not None:
+                result_info["started"] = True
+                notify("spoken", id=result_info["id"], ok=True)
+                self.metrics["spoken_results"] = self.metrics.get("spoken_results", 0) + 1
             await asyncio.wait_for(done.wait(), timeout=240)
             result = await synthesis
             if failures:
@@ -1203,7 +1285,7 @@ class Lab(discord.Client):
                 text = (self.pending.pop()[1] + " " + text)[-400:]
             if self.active and not self.active.done() and self.phase == "thinking" and self.following:
                 previous, words, origin, _, when = self.following
-                if previous is person and origin is None and at > when and not self.active.cancelling():
+                if previous is person and origin is None and words != "[작업 결과]" and at > when and not self.active.cancelling():
                     self.active.cancel()
                     if at - when < 3.5:
                         text = (words + " " + text)[-400:]
@@ -1262,6 +1344,17 @@ class Lab(discord.Client):
                     self.errors[name] = self.errors.get(name, 0) + 1
                     self.status("ready" if self.voice else "left", "응답 오류 " + name)
                     continue
+            while self.results and not self.in_call(self.results[0]):
+                notify("spoken", id=self.results.popleft()["id"], ok=False)
+            if not self.active and self.results and not self.pending:
+                result = self.results.popleft()
+                who = self.people.get(self.owner)
+                if who:
+                    self.current = who.uid
+                    self.following = (who, "[작업 결과]", None, [], time.monotonic())
+                    self.active = asyncio.create_task(self.result(who, result))
+                else:
+                    notify("spoken", id=result["id"], ok=False)
             if not self.active and self.pending:
                 self.current = self.pending[0][0].uid
                 self.following = self.pending.popleft()

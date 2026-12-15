@@ -505,7 +505,7 @@ pub fn interaction_event(d: &Value) -> Option<Value> {
     Some(json!({ "kind": "interaction", "interaction": ev }))
 }
 
-async fn acknowledge(d: Value) {
+pub(crate) async fn acknowledge(d: Value) {
     let (Some(id), Some(tok), Some(app), Some(kind)) = (d["id"].as_str(), d["token"].as_str(), d["application_id"].as_str(), d["type"].as_u64()) else { return };
     {
         let mut held = INTERACTIONS.lock().unwrap();

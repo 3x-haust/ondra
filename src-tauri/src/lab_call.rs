@@ -7,6 +7,7 @@ use tauri::{AppHandle, Emitter, Manager};
 struct Bridge {
     child: Child,
     status: Value,
+    pending: std::collections::HashMap<String, tokio::sync::oneshot::Sender<bool>>,
 }
 
 static LIVE: Mutex<Option<Bridge>> = Mutex::new(None);
@@ -61,7 +62,7 @@ pub fn start(app: AppHandle, token: String) -> Result<(), String> {
     writeln!(input, "{}", json!({"token":token,"enabled":true})).map_err(|_| "closed")?;
     let id = child.id();
     let status = json!({"phase":"starting"});
-    *LIVE.lock().unwrap() = Some(Bridge { child, status: status.clone() });
+    *LIVE.lock().unwrap() = Some(Bridge { child, status: status.clone(), pending: Default::default() });
     let _ = app.emit("lab-call", status);
     std::thread::spawn(move || {
         for line in BufReader::new(output).lines().map_while(Result::ok) {
@@ -72,6 +73,17 @@ pub fn start(app: AppHandle, token: String) -> Result<(), String> {
                 Some("call") => {
                     bridge.status = event.clone();
                     let _ = app.emit("lab-call", event);
+                }
+                Some("interaction") => {
+                    if let Some(ev) = crate::discord::interaction_event(&event["data"]) {
+                        tauri::async_runtime::spawn(crate::discord::acknowledge(event["data"].clone()));
+                        let _ = app.emit("discord", ev);
+                    }
+                }
+                Some("spoken") => {
+                    if let Some(tx) = event["id"].as_str().and_then(|key| bridge.pending.remove(key)) {
+                        let _ = tx.send(event["ok"] == true);
+                    }
                 }
                 Some("turn") => {
                     let _ = app.emit("lab-turn", event);
@@ -126,10 +138,29 @@ pub async fn lab_restore(app: AppHandle, interactive: bool) -> Result<bool, Stri
 
 
 #[tauri::command]
-pub fn lab_reply(id: String, style: String, memory: String, reply: Option<String>) -> Result<(), String> {
+pub fn lab_reply(id: String, style: String, memory: String, skip: bool) -> Result<(), String> {
     let mut guard = LIVE.lock().unwrap();
     let bridge = guard.as_mut().ok_or("closed")?;
     let input = bridge.child.stdin.as_mut().ok_or("closed")?;
-    let data = json!({"id":id,"style":style,"memory":memory,"reply":reply});
+    let data = json!({"id":id,"style":style,"memory":memory,"skip":skip});
     writeln!(input, "{data}").map_err(|_| "closed".into())
+}
+
+#[tauri::command]
+pub async fn lab_speak(id: String, uid: String, room: String, reply: String) -> Result<bool, String> {
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    {
+        let mut guard = LIVE.lock().unwrap();
+        let bridge = guard.as_mut().ok_or("closed")?;
+        let input = bridge.child.stdin.as_mut().ok_or("closed")?;
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_err(|_| "clock")?;
+        let data = json!({"id":id,"uid":uid,"room":room,"reply":reply,"expires":now.as_secs_f64()+9.0});
+        writeln!(input, "{data}").map_err(|_| "closed")?;
+        bridge.pending.insert(id.clone(), tx);
+    }
+    let started = tokio::time::timeout(std::time::Duration::from_secs(10), rx).await;
+    if let Some(bridge) = LIVE.lock().unwrap().as_mut() {
+        bridge.pending.remove(&id);
+    }
+    Ok(matches!(started, Ok(Ok(true))))
 }
