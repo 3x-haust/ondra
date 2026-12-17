@@ -11,7 +11,7 @@ fn main() {
     };
     ondra_lib::focus::install(|| vec![std::process::id() as i32]);
     let before = front();
-    ondra_lib::focus::tool("live", "call-1", true);
+    ondra_lib::focus::tool("live", "call-1", Some(&app));
     let started = Instant::now();
     let mut child = Command::new("open").arg("-a").arg(&app).spawn().unwrap();
     let run = NSRunLoop::mainRunLoop();
@@ -23,7 +23,7 @@ fn main() {
             seen.push(f);
         }
         if child.try_wait().ok().flatten().is_some() {
-            ondra_lib::focus::tool("live", "call-1", false);
+            ondra_lib::focus::tool("live", "call-1", None);
         }
     }
     println!("front before: {before}");
