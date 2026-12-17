@@ -106,16 +106,20 @@ dialog changes the target, or an action requires approval.
 
 ### Fast decisions on the private Mac display
 
-If the local rule is known, start and react immediately in one call.
+Use `{"action":"start","app":"Example"}`. On macOS 14+ with Accessibility
+and Screen Recording, Ondra prefers its private display for a closed app.
+The app still runs on this Mac with its usual file access. If live control
+is unavailable, continue with standard background control. Read the returned
+screen and click by ref. A single exact button can use live checks automatically.
+Set `liveOnly:false` at start to select standard control.
+
+When you know the rule, include it at launch.
 `{"action":"start","app":"Example","live":{"buttons":["Red","Blue"],"goal":"Which tab is highlighted?"}}`
-requires the private display and prepares the model during launch.
-To inspect first on a live task or when asked to preserve focus, use
-`{"action":"start","app":"Example","liveOnly":true}`. Both require a closed
-app, a private Ondra display, Accessibility and Screen Recording on macOS 14+.
-This is the user's Mac and the app can still access its usual files. If the
-display check fails, stop. Never retry with an ordinary launch or activate the
-window. In this session use only `live`, `observe`, `look` and `stop`.
-For simple visual goals add `"warm":true` at start if local vision is installed.
+In a `mode:"standard"` report with no actions, inspect the screen before using
+`act`. If the task requires the private display, set `liveOnly:true` at start,
+with or without a rule. This requires a closed app and an available private
+display. Use only `live`, `observe`, `look` and `stop` in this session.
+If a strict launch fails, stop. Never activate or move the app to retry.
 
 Use live for reversible choices only. Avoid sending, deleting, purchasing,
 signing in or changing permissions. A button must be a unique, enabled AX
@@ -134,12 +138,13 @@ only when every allowed choice remains safe after each transition.
   possible statuses. For a unique colored row use `"row":{"highlight":"blue"}`
   (blue, green, red or yellow). Prefer these rules for tables. A visual goal
   can guess even when there is no unique answer.
-- `{"action":"live","live":{"buttons":["7","34","81"],"goal":"Find Review and choose its leading number."}}`
-  pairs unique visible captions with exact numeric AX button names. Include
-  all numbered options in the crop. Use one positive literal caption. If
-  the app exposes the whole caption as a button name, pass that exact name.
+- `{"action":"live","live":{"buttons":["7","34","81"],"numbered":{"match":"Next","others":["Skip"]}}}`
+  reads an English status after each numbered button in two sizes. Include
+  all numbers and all possible statuses. One status must match. A trailing
+  counter may change. If the app exposes the entire caption as a button
+  name, pass the actual accessible name instead.
 - `{"action":"live","live":{"buttons":["Red","Blue"],"goal":"Which color circle appeared?","compare":true}}`
-  compares two distinct frames locally. Omit `compare` for a single view.
+  compares two distinct frames. Omit `compare` for one view.
 - `{"action":"live","live":{"arrows":true,"motion":"follow","region":{"x":0.1,"y":0.1,"width":0.8,"height":0.6}}}`
   follows one clear movement between consecutive frames. Use `opposite` to reverse it.
 - `{"action":"live","live":{"arrows":true,"tiles":4,"region":{"x":0.25,"y":0,"width":0.5,"height":1}}}`
@@ -149,10 +154,20 @@ only when every allowed choice remains safe after each transition.
   Start with one move. Inspect again after any interruption.
 
 Choose a region using fractions of the window from its upper left. Keep the
-whole cue in view and exclude unrelated animation. The model runs locally by
-default. Explicit `engine:"codex"` needs separate consent to send changed
-images to the Mac's signed-in Codex CLI account. It consumes subscription
-quota. Keep local requests local. Never switch engines after a refusal.
+whole cue in view. Exclude unrelated animation and window chrome. Each changed
+view can interrupt a pending prediction and count toward the three-request
+limit. If the scene keeps changing, narrow the region or use an exact local
+rule when the visible evidence supports one. Buttons, text cues, meters
+and rows run on this Mac. With a visual goal, omit `engine` to ask the active
+remote image model for up to three decisions after confirmation.
+Images use subscription quota or incur API charges. If no connected service is
+available and the tool returns `mode:"standard"`, read the observation and
+continue with ordinary actions. Use `engine:"connected"` to require that
+model. Explicit `engine:"codex"` uses the Mac’s separate CLI login after
+confirmation. The app never loads a local vision model. For work that must
+stay on the Mac, use only buttons, cues, numbered, row, meter, motion or
+tiles and avoid `goal`, `look` and `snapshot`. Respect refusals. Stop if the
+result is ambiguous or a decision might already have taken effect.
 
 After warmup, each live call watches for up to 12 seconds. Read the returned
 actions, stop reason and observed screen. Delivery alone cannot confirm a
@@ -182,9 +197,10 @@ effect. Read the result and observe before doing anything else.
    the focused field), `press` (a key with modifiers), `scroll`, `action` (one of
    the element's `actions=…`), `menu` (a menu-bar path such as `["File", "Save"]`,
    pressed without opening the menu), `click-at` and `drag`. Pixels are those of
-   the latest `look`; they are refused without one (`NEEDS_LOOK`) or once the
-   window moved (`WINDOW_MOVED`): look again, and if that is refused too, use refs
-   or keys. A step that reports nothing on screen changed probably did nothing:
+   the latest `look` or snapshot. The helper rechecks the area around the point
+   for clicks, scrolling and both ends of a drag. After `NEEDS_LOOK` or
+   `WINDOW_MOVED`, inspect the latest window and locate the target again.
+   If capture is unavailable, use a verified ref or key. A step that reports nothing on screen changed probably did nothing:
    see "When the app doesn't respond".
    A step can name its element with `find: "보내기"` (its name as on screen)
    instead of a ref, also one that only an earlier step brings up: it is found

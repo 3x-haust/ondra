@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { checkLive, meterFromGoal, runLive, type LiveHost, type LiveModel, type LocalModel } from "../../extensions/lib/computer-live";
+import { checkLive, meterFromGoal, runLive, type LiveHost, type LiveModel, type FrameModel } from "../../extensions/lib/computer-live";
 import { ComputerHostSession, HostHelperError, HostObservation } from "../../extensions/lib/computer-host";
 
 const buttons = ["Circle", "Square"];
@@ -155,6 +155,15 @@ describe("local text recognition", () => {
     expect(await session.live({ buttons, cues, limit: 3 })).toMatchObject({ actions: ["Square"], reason: "window changed" });
     await session.stop();
   });
+  it("accepts only exact numbered controls and safe mutually exclusive statuses", () => {
+    const plain = { buttons: ["1", "11", "21"], numbered: { match: "Next", others: ["Skip"] } };
+    expect(() => checkLive(plain)).not.toThrow();
+    for (const invalid of [
+      { buttons: ["Next", "1"] }, { buttons: ["1"] }, { goal: "Next" }, { cues: ["A", "B", "C"] },
+      { numbered: { match: "Next", others: ["Next"] } }, { numbered: { match: "Next", others: [] } },
+      { numbered: { match: "Send", others: ["Hold"] } }, { numbered: { match: "N.*", others: ["Skip"] } },
+    ]) expect(() => checkLive({ ...plain, ...invalid })).toThrow();
+  });
   it("requires exact row labels, an entire table region and one unambiguous rule", () => {
     const box = { x: 0.2, y: 0.2, width: 0.6, height: 0.6 };
     const withTable = { buttons, region: box };
@@ -177,7 +186,7 @@ describe("local text recognition", () => {
 
 const region = { x: 0.1, y: 0.2, width: 0.8, height: 0.6 };
 const localGoal = { engine: "local" as const, buttons, goal: "Select the shape in the picture" };
-function local(): LocalModel {
+function local(): FrameModel {
   return {
     open: vi.fn(async () => {}), close: vi.fn(),
     predict: vi.fn(async frame => ({ frame: frame.revision, choice: 1 + frame.revision % 2, score: 0.98, ms: 82 })),

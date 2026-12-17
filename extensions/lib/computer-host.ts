@@ -1,4 +1,4 @@
-import { directions, meterFromGoal, runLive, type LiveHost, type LiveModel, type LocalModel, type LiveOptions } from "./computer-live";
+import { directions, meterFromGoal, runLive, unsafeLiveLabel, type LiveHost, type LiveModel, type FrameModel, type LiveOptions } from "./computer-live";
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { finalKind, messengerApp, searchLike, sendKey } from "./computer-final";
 import { renderTree, screenDelta, screenQuery, screenText, type ScreenLine } from "./computer-screen";
@@ -321,7 +321,7 @@ export const WAIT_MAX_MS = 15000;
 const POLL_MS = 120;
 const CHANGE_MS = 500;
 
-type Pending = { id: string; resolve: (r: HostResult) => void; reject: (e: Error) => void };
+type Pending = { id: string; watch?: AbortController; resolve: (r: HostResult) => void; reject: (e: Error) => void };
 
 export interface HostHelper {
   start(): void;
@@ -334,6 +334,7 @@ export class ComputerHostHelper implements HostHelper {
   private child?: ChildProcessWithoutNullStreams;
   private buffer = "";
   private pending?: Pending;
+  private watched?: { id: string; controller: AbortController };
   private draining?: Promise<void>;
   private seq = 0;
   private closed = false;
@@ -347,15 +348,19 @@ export class ComputerHostHelper implements HostHelper {
     const child = spawn(this.command, this.args, { stdio: ["pipe", "pipe", "pipe"] });
     this.child = child;
     child.stderr.resume();
-    child.stdin.on("error", () => {
-      this.closed = true;
-      this.pending?.reject(new Error("Host helper input closed"));
-      this.pending = undefined;
-    });
+    child.stdin.on("error", () => this.disconnect(new Error("Host helper input closed")));
     child.stdout.setEncoding("utf8");
     child.stdout.on("data", (chunk: string) => this.onData(chunk));
-    child.on("close", () => { this.closed = true; this.pending?.reject(new Error("Host helper exited")); this.pending = undefined; });
-    child.on("error", (e) => { this.closed = true; this.pending?.reject(e); this.pending = undefined; });
+    child.on("close", () => this.disconnect(new Error("Host helper exited")));
+    child.on("error", e => this.disconnect(e));
+  }
+
+  private disconnect(error: Error) {
+    this.closed = true;
+    this.watched?.controller.abort();
+    this.watched = undefined;
+    this.pending?.reject(error);
+    this.pending = undefined;
   }
 
   private onData(chunk: string): void {
@@ -365,14 +370,20 @@ export class ComputerHostHelper implements HostHelper {
       const line = this.buffer.slice(0, nl);
       this.buffer = this.buffer.slice(nl + 1);
       if (!line.trim()) continue;
-      if (!this.pending) continue;
       const pending = this.pending;
       try {
-        const { id, result } = envelope(JSON.parse(line));
+        const message: unknown = JSON.parse(line);
+        if (isRecord(message) && message.event === "live-change" && typeof message.id === "string") {
+          if (this.watched?.id === message.id) this.watched.controller.abort();
+          if (pending?.id === message.id) pending.watch?.abort();
+          continue;
+        }
+        if (!pending) continue;
+        const { id, result } = envelope(message);
         if (String(id) !== pending.id) { pending.reject(new Error("Mismatched host response id")); }
         else pending.resolve(result);
-      } catch (e) { pending.reject(e as Error); }
-      finally { this.pending = undefined; }
+      } catch (e) { pending?.reject(e as Error); }
+      this.pending = undefined;
     }
   }
 
@@ -382,6 +393,8 @@ export class ComputerHostHelper implements HostHelper {
     if (this.pending) return Promise.reject(new Error("Host helper busy"));
     if (signal?.aborted) return Promise.reject(new Error("Aborted"));
     const id = String(++this.seq);
+    const watch = op === "live-frame" && params.watch === true ? new AbortController() : undefined;
+    if (!watch) this.watched = undefined;
     return new Promise<HostResult>((resolve, reject) => {
       let drained: (() => void) | undefined;
       const onAbort = () => {
@@ -399,8 +412,15 @@ export class ComputerHostHelper implements HostHelper {
         drained?.();
       };
       this.pending = {
-        id,
-        resolve: r => { clean(); resolve(r); },
+        id, watch,
+        resolve: r => {
+          clean();
+          if (watch && r.watching === true) {
+            this.watched = { id, controller: watch };
+            r.stale = watch.signal;
+          }
+          resolve(r);
+        },
         reject: e => { clean(); reject(e); },
       };
       signal?.addEventListener("abort", onAbort, { once: true });
@@ -415,7 +435,12 @@ export class ComputerHostHelper implements HostHelper {
     this.secrets.set(name, value);
   }
 
-  stop(): void { this.closed = true; try { this.child?.stdin.end(); } catch {  } this.child?.kill(); this.child = undefined; }
+  stop(): void {
+    this.disconnect(new Error("Host helper stopped"));
+    try { this.child?.stdin.end(); } catch {  }
+    this.child?.kill();
+    this.child = undefined;
+  }
 }
 
 const savedNames = () => (process.env.ONDRA_SECRET_NAMES ?? "").split(",").filter(Boolean);
@@ -434,6 +459,10 @@ export class ComputerHostSession {
   private stopped = false;
   private busy = false;
   private liveOnly = false;
+  private preferred = false;
+
+  get strict() { return this.liveOnly; }
+  get liveReady() { return this.liveOnly || this.preferred; }
   private pressedAway?: string;
   private apps: string[] = [];
   private box?: { id?: string; text: string };
@@ -445,16 +474,17 @@ export class ComputerHostSession {
     return isRecord(e) ? (e as unknown as HostEnv) : undefined;
   }
 
-  async start(app: string, signal?: AbortSignal, liveOnly = false): Promise<HostResult> {
+  async start(app: string, signal?: AbortSignal, liveOnly = false, preferLive = false): Promise<HostResult> {
     if (this.started) throw new Error("Host session already started; use another session for another app");
     this.started = true;
-    const launched = await this.helper.request(liveOnly ? "launch-live" : "launch", { app }, signal);
+    const launched = await this.helper.request(liveOnly ? "launch-live" : "launch", { app, ...(preferLive ? { preferLive: true } : {}) }, signal);
     if (liveOnly && launched.liveOnly !== true) throw new Error("Cannot verify an isolated live session");
-    if (launched.backgroundPreserved === false && launched.userInput !== true) throw new Error("Launch changed the foreground: the app came to the front as it started, so it cannot be used in the background. Start it once more at most; if it does this again, report it as not verifiable here");
+    if (launched.backgroundPreserved === false && launched.userInput !== true) throw new Error("The active window or pointer changed during launch. No input was sent. Once the desktop is steady, try starting the app at most once more.");
     const pid = launched.pid;
     if (typeof pid !== "number") throw new Error("Host launch returned no pid");
     this.target = { kind: "app", pid };
     this.liveOnly = liveOnly;
+    this.preferred = !liveOnly && preferLive && launched.liveReady === true;
     this.apps = [app, ...(typeof launched.path === "string" ? [launched.path] : [])];
     const observed = await this.observe(true, signal).catch(e => ({ observationError: (e as Error).message }));
     const menus = Array.isArray(launched.menus) ? launched.menus.filter((m): m is string => typeof m === "string").slice(0, 14) : [];
@@ -511,7 +541,7 @@ export class ComputerHostSession {
     });
   }
 
-  async live(input: LiveOptions, signal?: AbortSignal, selector?: LiveModel | LocalModel) {
+  async live(input: LiveOptions, signal?: AbortSignal, selector?: LiveModel | FrameModel) {
     return this.guard(async () => {
       const thresholds = selector && "start" in selector ? undefined : meterFromGoal(input);
       const options = thresholds?.options ?? input;
@@ -520,26 +550,31 @@ export class ComputerHostSession {
       if (this.target?.kind !== "app") throw new Error("Live control requires an ordinary app window");
       const pid = this.requirePid();
       const dispatchMs: number[] = [];
-      let received = 0;
+      let received = 0, readAhead = 0, delivered = 0;
       const allowed = options.buttons ?? [];
-      const local = model && "predict" in model ? model : undefined;
-      const detail = local?.detail?.(options);
-      const row = options.row ? { ...options.row, labels: allowed } : undefined;
+      const frameModel = model && "predict" in model ? model : undefined;
+      const detail = frameModel?.detail?.(options);
+      const row = options.numbered ? { ...options.numbered, labels: allowed, numbered: true }
+        : options.row ? { ...options.row, labels: allowed } : undefined;
       const sample: LiveHost["sample"] = async (previous, pixels, stop, wait) => {
         for (;;) {
           if (this.stopped) throw new Error("Computer operation cancelled");
           stop.throwIfAborted();
-          const r = await this.helper.request("live-frame", { pid, pixels, previous, wait, row, cues: options.cues, meter, region: options.region, compact: !!local, ...(detail && { detail }) }, stop);
+          const r = await this.helper.request("live-frame", { pid, pixels, previous, wait, row, ...((options.limit ?? 1) > delivered + 1 && { ahead: true }), ...(frameModel?.source === "connected" && { watch: true }), cues: options.cues, meter, region: options.region, compact: !!frameModel && frameModel.source !== "connected", ...(detail && { detail }) }, stop);
           if (typeof r.received === "number" && Number.isSafeInteger(r.received)) received = Math.max(received, r.received);
           if (r.retry === true) continue;
           if (r.unchanged === true && previous) return;
           if (typeof r.ticket !== "string" || !r.ticket || typeof r.revision !== "number" || !Number.isSafeInteger(r.revision) || r.revision < 1 || r.tree === undefined) {
             throw new Error("Missing live frame. Update the Mac helper or observe manually.");
           }
+          if (r.readAhead === true) readAhead++;
           this.obs.accept(r.tree, { show: false });
-          const available = (options.arrows ? directions : allowed).filter((label, index) =>
+          const allPresent = !options.numbered || allowed.every(label => this.obs.liveButton(label) !== undefined);
+          const available = !allPresent ? [] : (options.arrows ? directions : allowed).filter((label, index) =>
             (!(options.cues || options.meter || row) || r.cue === index) && (options.arrows || this.obs.liveButton(label) !== undefined));
-          return { ticket: r.ticket, revision: r.revision, available, data: typeof r.data === "string" ? r.data : undefined };
+          return { ticket: r.ticket, revision: r.revision, available, data: typeof r.data === "string" ? r.data : undefined,
+            ...(typeof r.sourceWindow === "number" && Number.isSafeInteger(r.sourceWindow) && r.sourceWindow > 0 && { sourceWindow: r.sourceWindow }),
+            ...(r.stale instanceof AbortSignal && { stale: r.stale }) };
         }
       };
       const act: LiveHost["act"] = async (frame, choice, arrows, stop) => {
@@ -547,15 +582,16 @@ export class ComputerHostSession {
         if ((!arrows && !ref) || this.stopped) throw new Error("Live target disappeared");
         const action = arrows ? { kind: "press", key: choice } : { kind: "action", ref, name: "Press", located: true };
         const r = await this.once(action, false, stop, undefined, false, frame.ticket);
+        delivered++;
         if (typeof r.dispatchMs === "number") dispatchMs.push(r.dispatchMs);
         return r.liveFocusChanged === true || !!r.observationError || (isRecord(r.action) && Array.isArray(r.action.opened) && r.action.opened.length > 0);
       };
       const warm = options.cues || options.meter || row ? async (stop: AbortSignal) => {
         const korean = /[가-힣]/.test(row ? JSON.stringify(row) : options.cues?.join("") ?? options.meter?.unit ?? "");
-        await this.helper.request("warm-reading", { korean }, stop);
+        await this.helper.request("warm-reading", { korean, overlap: true }, stop);
       } : undefined;
       const report = await runLive(options, { warm, sample, waitOnFrame: true, act, end: () => this.endFeed() }, model, signal);
-      return { ...report, ...(thresholds && { rule: "thresholds" }), ...(dispatchMs.length ? { dispatchMs } : {}), ...(received ? { receivedFrames: received } : {}) };
+      return { ...report, ...(thresholds && { rule: "thresholds" }), ...(dispatchMs.length ? { dispatchMs } : {}), ...(received ? { receivedFrames: received } : {}), ...(readAhead && { readAhead }) };
     });
   }
 
@@ -579,7 +615,7 @@ export class ComputerHostSession {
 
   async act(action: HostAction, signal?: AbortSignal, confirm?: HostConfirm, visual = false): Promise<HostResult> {
     this.requireStandard();
-    return this.guard(() => this.once(action, true, signal, confirm, visual));
+    return this.guard(() => this.dispatch(action, true, signal, confirm, visual));
   }
 
   async steps(actions: HostAction[], signal?: AbortSignal, confirm?: HostConfirm, visual = false): Promise<HostResult> {
@@ -602,7 +638,7 @@ export class ComputerHostSession {
             if (last) return { steps: done, observation: await this.showNow(signal) };
             continue;
           }
-          const r = await this.once(await this.locate(actions[i], signal), last, signal, ask, visual);
+          const r = await this.dispatch(await this.locate(actions[i], signal), last, signal, ask, visual);
           const { observation, observationError, ...step } = r;
           done.push(step);
           if (i === actions.length - 1) return { steps: done, ...(observation ? { observation } : { observationError }) };
@@ -697,6 +733,41 @@ export class ComputerHostSession {
     const ok = await this.until(() => (this.obs.has(phrase) !== gone ? true : undefined), ms, signal);
     if (!ok) throw new Error(`WAIT_TIMEOUT: “${phrase}” ${gone ? "still on screen" : "not on screen"} after ${Math.round(ms / 100) / 10} s`);
     return { kind: "wait", wait: { for: phrase, gone, after: Math.round((Date.now() - t0) / 100) / 10 } };
+  }
+
+  private async dispatch(action: HostAction, show: boolean, signal?: AbortSignal, confirm?: HostConfirm, visual = false) {
+    const ordinary = () => this.once(action, show, signal, confirm, visual);
+    if (!this.preferred || this.target?.kind !== "app" || action.kind !== "click" || action.ref === undefined ||
+        action.pointer || action.button === "right" || action.count === 2 || this.finalStep(action)) return ordinary();
+    const ref = this.obs.resolve(action.ref);
+    const expected = this.obs.expect(action.ref, action.located === true);
+    if (!expected.name || !["AXButton", "AXRadioButton"].includes(expected.role) || unsafeLiveLabel(expected.name)) return ordinary();
+    let button;
+    try { button = this.obs.liveButton(expected.name); } catch { return ordinary(); }
+    if (button === undefined || this.obs.resolve(button) !== ref) return ordinary();
+    let frame;
+    try {
+      frame = await this.helper.request("live-frame", { pid: this.target.pid, pixels: false, buttonOnly: true }, signal);
+    } catch (error) {
+      if (!(error instanceof HostHelperError) || error.code !== "LIVE_UNAVAILABLE" || signal?.aborted || this.stopped) throw error;
+      this.preferred = false;
+      return ordinary();
+    }
+    try {
+      if (!frame.tree || typeof frame.ticket !== "string" || !frame.ticket || !Number.isSafeInteger(frame.revision)) {
+        throw new Error("Live window changed. Observe before continuing.");
+      }
+      this.obs.accept(frame.tree, { show: false });
+      const current = this.obs.liveButton(expected.name);
+      if (current !== button || this.obs.resolve(current) !== ref || this.obs.expect(current, true).role !== expected.role) {
+        throw new Error("Live button changed. Observe before continuing.");
+      }
+      const result = await this.once(action, show, signal, confirm, false, frame.ticket);
+      if (result.liveFocusChanged || result.observationError) throw new Error("Live click delivered but the window changed. Observe before continuing. Do not repeat the click.");
+      return result;
+    } finally {
+      await this.endFeed();
+    }
   }
 
   private async once(action: HostAction, show: boolean, signal?: AbortSignal, confirm?: HostConfirm, visual = false, liveTicket?: string): Promise<HostResult> {

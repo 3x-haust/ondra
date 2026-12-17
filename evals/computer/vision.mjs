@@ -13,9 +13,11 @@ const { meterFromGoal } = await import("../../extensions/lib/computer-live.ts");
 const { LocalVision, visionRoot } = await import("../../extensions/lib/computer-live-local.ts");
 const cases = JSON.parse(readFileSync(0, "utf8"));
 assert(process.argv[2] && process.argv[2].endsWith("/vision"));
-const root = visionRoot();
-assert(root, "Prepare the development component first");
-const model = new LocalVision(root);
+const { LiveRules } = await import("../../extensions/lib/computer-live-rules.ts");
+const rules = process.argv[3] === "rules";
+const root = rules ? undefined : visionRoot();
+assert(rules || root, "Prepare the development component first");
+const model = rules ? new LiveRules() : new LocalVision(root);
 const helper = new ComputerHostHelper(process.argv[2]);
 const session = new ComputerHostSession(helper);
 const rows = [];
@@ -55,12 +57,12 @@ async function series(test) {
 helper.start();
 try {
   const t0 = performance.now();
-  await model.warm();
+  if (!rules) await model.warm();
   const coldMs = Math.round(performance.now() - t0);
   console.log(JSON.stringify({ coldMs }));
-  const sample = cases.at(-2);
+  const sample = rules ? cases.find(c => c.options.motion) : cases.at(-2);
   await helper.request("stage", {
-    region: sample.options.region, buttons: sample.options.buttons, pictures: [sample.pictures[0], sample.pictures[0], sample.pictures[1]],
+    region: sample.options.region, buttons: sample.options.buttons ?? [], pictures: [sample.pictures[0], sample.pictures[0], sample.pictures[1]],
     raw: true, burst: false, sequence: false, validate: true,
   });
   const cancel = new AbortController();
@@ -84,7 +86,7 @@ try {
       const begin = performance.now();
       let result;
       try {
-        result = await session.live(options, undefined, options.engine ? model : undefined);
+        result = await session.live(options, undefined, rules || options.engine ? model : undefined);
       } catch (error) {
         if (error.code !== "NO_CUE" || !(options.cues || options.meter || options.row || meterFromGoal(options))) throw error;
         result = { reason: "cue absent", actions: [] };
@@ -129,15 +131,16 @@ try {
     assert.equal(row.missing, 0, "paused while tracking motion");
   }
   const interrupted = rows.filter(r => r.test === "interrupt");
-  assert(interrupted.length > 0 && interrupted.every(r => r.correct === 1 && !r.wrong && r.discarded >= 1), "stale picture");
+  if (rules) assert(rows.filter(r => r.format === "motion").every(r => r.missing === 0), "motion response incomplete");
+  if (!rules) assert(interrupted.length > 0 && interrupted.every(r => r.correct === 1 && !r.wrong && r.discarded >= 1), "stale picture");
 } finally {
-  model.stop();
+  if (!rules) model.stop();
   await session.stop();
   helper.stop();
 }
 
 if (process.argv.includes("--tool")) {
-  const { default: computer } = await import("../../extensions/computer.ts");
+  const { registerComputer: computer } = await import("../../extensions/computer.ts");
   const item = cases.at(-1);
   process.env.ONDRA_COMPUTER_HOST = "1";
   process.env.ONDRA_COMPUTER_HOST_BIN = process.argv[2];
@@ -147,14 +150,14 @@ if (process.argv.includes("--tool")) {
   });
   const hooks = new Map();
   let tool;
-  computer({ on: (k, fn) => hooks.set(k, fn), registerTool: value => { tool = value; } });
+  computer({ on: (k, fn) => hooks.set(k, fn), registerTool: value => { tool = value; } }, rules ? undefined : new LocalVision(root));
   await hooks.get("session_start")({}, { sessionManager: { getSessionId: () => "in-memory" } });
   const call = input => tool.execute("virtual", input, undefined, undefined, { model: { provider: "local", input: ["text"] } });
   try {
-    const answer = await call({ action: "start", app: "InMemory", live: item.options });
+    const answer = await call({ action: "start", app: "InMemory", liveOnly: true, live: item.options });
     assert(!answer.isError);
     const report = JSON.parse(answer.content[0].text.split("\n")[0]);
-    assert.equal(report.engine, "local");
+    assert.equal(report.engine, rules ? "rules" : "local");
     assert.equal(report.liveOnly, true);
     assert.equal(report.started, "InMemory");
     if (item.matrix) assert.equal(report.actions.length, item.count);

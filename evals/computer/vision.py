@@ -40,8 +40,9 @@ GROUPS = {
 
 def compile_host(folder):
     source = (ROOT / "src-tauri/helpers/cuhost.swift").read_text()
+    source += (ROOT / "src-tauri/helpers/window_frames.swift").read_text()
     fixture = (HERE / "vision.swift").read_text()
-    for marker in ("struct FrameSlot {", "func liveCrop(", "func livePixels(", "enum LiveReading {", "final class CueReader:"):
+    for marker in ("struct FrameSlot {", "func liveCrop(", "struct GridDigits {", "func livePixels(", "struct RegionMarks {", "struct NumberedReading {", "enum LiveReading: Equatable {", "final class CueReader:"):
         start = source.index(marker)
         fixture += "\n" + source[start:source.index("\n}\n", start) + 3]
     assert all(x not in fixture for x in ("NSApplication", "CGEvent", "NSWindow", "SCStream", "AXUIElement", "NSWorkspace"))
@@ -318,6 +319,8 @@ def main():
     parser.add_argument("--seed", type=int, default=128)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--fixed-grid", action="store_true")
+    mode.add_argument("--native-grid", action="store_true")
+    mode.add_argument("--native-rules", action="store_true")
     mode.add_argument("--tiles", action="store_true")
     mode.add_argument("--long-tiles", action="store_true")
     mode.add_argument("--numbered", action="store_true")
@@ -326,9 +329,20 @@ def main():
     parser.add_argument("--tracking", type=int, default=0)
     parser.add_argument("--groups", nargs="+", choices=GROUPS, default=list(GROUPS))
     args = parser.parse_args()
+    if args.native_grid:
+        with tempfile.TemporaryDirectory() as directory:
+            binary = compile_host(Path(directory))
+            subprocess.run([str(binary), "--native-grid"], check=True)
+        return
     if args.rounds < 1:
         parser.error("At least one round is required")
-    if args.fixed_grid:
+    if args.native_rules:
+        args.groups = ["motion", "diagonal"]
+        cases = [case for case in standard(args) + matrices(args.seed, args.rounds)
+                 if "motion" in case["options"] or "tiles" in case["options"]]
+        for case in cases:
+            case["options"].pop("engine", None)
+    elif args.fixed_grid:
         if args.compare or args.tracking or args.groups != list(GROUPS):
             parser.error("--fixed-grid requires a standalone run")
     elif args.long_tiles:
@@ -358,7 +372,7 @@ def main():
         node = subprocess.check_output([shutil.which("node"), "-p", "process.execPath"], text=True).strip()
         env = {"PATH": "/usr/bin:/bin", "HOME": tmp, "TMPDIR": tmp, "APP_WORKER_ID": "in-memory", "APP_ARTIFACTS_DIR": str(folder.resolve()), "NODE_NO_WARNINGS": "1"}
         subprocess.run([node, "--experimental-transform-types", str(HERE / "vision.mjs"),
-                        str(binary), "compare" if args.compare else "png", *(["--tool"] if args.tool else [])], input=json.dumps(cases), cwd=ROOT,
+                        str(binary), "rules" if args.native_rules else "compare" if args.compare else "png", *(["--tool"] if args.tool else [])], input=json.dumps(cases), cwd=ROOT,
                        text=True, check=True, timeout=600, env=env)
 
 

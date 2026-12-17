@@ -266,6 +266,10 @@ final class SimulatedFeed: @unchecked Sendable {
             var cg: CGImage?
             precondition(VTCreateCGImageFromCVPixelBuffer(image, options: nil, imageOut: &cg) == noErr)
             let encoded = livePixels(cg!, crop: crop, raw: raw, detail: request["detail"] as? String)!
+            if let matrix, (request["detail"] as? String)?.hasPrefix("grid:") == true, encoded != Data([255]) {
+                let values = encoded.map { $0 == 0 ? 0 : 1 << Int($0) }
+                precondition(values == matrix.cells, "Grid misread")
+            }
             bytes += encoded.count
             result["data"] = encoded.base64EncodedString()
         }
@@ -370,6 +374,64 @@ func fixedGrid(_ current: Int, _ step: Int) -> String {
     }
     NSGraphicsContext.restoreGraphicsState()
     return image.representation(using: .png, properties: [:])!.base64EncodedString()
+}
+
+if CommandLine.arguments.dropFirst().first == "--native-grid" {
+    let labels = (1...24).map(String.init)
+    let rule = LiveReading.numbered(labels, ["Next", "Skip"])
+    let test = LiveReading.numbered(["1", "11"], ["Open", "Wait"])
+    let bounds = CGRect(x: 0, y: 0, width: 480, height: 360)
+    let pair = [CGRect(x: 0, y: 0, width: 240, height: 360), CGRect(x: 240, y: 0, width: 240, height: 360)]
+    func statuses(_ words: [String]) -> [Int]? {
+        let rows = words.enumerated().map { i, name in (name, Float(0.5), CGRect(x: 0.1 + Double(i) * 0.5, y: 0.1, width: 0.2, height: 0.1)) }
+        return test.numberedStatuses(rows, boxes: pair, crop: bounds)
+    }
+    precondition(statuses(["1 Open", "11 Wait"]) == [0, 1])
+    for invalid in [["1 Open", "11 Open"], ["1 Wait", "11 Wait"], ["1 Wait"], ["11 Wait", "1 Open"],
+                    ["1 Open", "11 Wait", "2 Open"], ["1 Opened", "11 Wait"], ["1Open", "11Unknown"]] {
+        precondition(statuses(invalid) == nil)
+    }
+    let boxes = labels.indices.map { i in
+        CGRect(x: (i % 4) * 120, y: (5 - i / 4) * 60, width: 120, height: 60)
+    }
+    let first = buffer(fixedGrid(1, 1))
+    let second = buffer(fixedGrid(2, 2))
+    let baseline = RegionMarks(first, crop: bounds, boxes: boxes)!
+    let changed = RegionMarks(second, crop: bounds, boxes: boxes)!
+    precondition(changed.region(since: baseline) == boxes[0].union(boxes[1]))
+    precondition(baseline.region(since: baseline) == nil)
+    precondition(RegionMarks(first, crop: bounds, boxes: [boxes[0], boxes[0]]) == nil)
+    precondition(RegionMarks(first, crop: bounds, boxes: [bounds.offsetBy(dx: 1, dy: 0)]) == nil)
+    precondition(RegionMarks(second, crop: bounds, boxes: boxes.reversed())!.region(since: baseline) == nil)
+    let inset = boxes.map { $0.insetBy(dx: 1, dy: 1) }
+    let original = RegionMarks(first, crop: bounds, boxes: inset)!
+    precondition(CVPixelBufferLockBaseAddress(second, []) == kCVReturnSuccess)
+    CVPixelBufferGetBaseAddress(second)!.assumingMemoryBound(to: UInt8.self).pointee ^= 1
+    CVPixelBufferUnlockBaseAddress(second, [])
+    precondition(RegionMarks(second, crop: bounds, boxes: inset)!.region(since: original) == nil)
+    var hits = 0, wrong = 0
+    var previous: NumberedReading?
+    var times: [Double] = []
+    for i in 0..<8 {
+        for n in 1...24 {
+            autoreleasepool {
+                let frame = buffer(fixedGrid(n, i))
+                let start = ProcessInfo.processInfo.systemUptime
+                let reader = CueReader(frame, crop: bounds, rule: rule, boxes: boxes)
+                if i % 2 == 1 { reader.previous = previous }
+                let answer = reader.run(cancelled: { false })
+                previous = reader.reading
+                times.append((ProcessInfo.processInfo.systemUptime - start) * 1000)
+                if answer == n - 1 { hits += 1 }
+                else {
+                    if (answer ?? -1) >= 0 { wrong += 1 }
+                    print("expected \(n) counter \(i), got \((answer ?? -1) + 1)")
+                }
+            }
+        }
+    }
+    print("correct \(hits)/\(times.count), wrong \(wrong), median read \(Int(times.sorted()[times.count/2])) ms")
+    exit(hits == times.count ? 0 : 1)
 }
 
 if CommandLine.arguments.dropFirst().first == "--fixed-grid" {
