@@ -218,7 +218,19 @@ helper on the same apps.
 `snapshot: true` on `start` or `act` returns the target window with the tool
 result. One batch produces at most one image. Unchanged frames use the same
 deduplication as `look`. A refused capture preserves the action outcome.
-Window identity and geometry are checked again before pixel input.
+Before a coordinate click or scroll, the helper checks the window, its
+geometry and the pixels at the point against the last actionable capture.
+A drag checks both ends in a single fresh image. The helper compares the
+24-pixel tile containing each point and its neighbors. A mismatch expires
+the coordinates with `NEEDS_LOOK`. The check stays on the Mac. It retains
+tile hashes for the current observation and sends no additional images to
+the model. An unchanged patch cannot prove that an action is still appropriate.
+Reassess the task after a navigation or user intervention.
+
+The optional pointer overlay animates independently of input. Its travel
+time grows logarithmically with distance, up to 210 ms. An ease-out curve
+covers seven eighths of the distance in the first half of the animation.
+The overlay leaves the physical pointer in place.
 
 On macOS 14+, an image-capable model's visual `act` can start a silent
 ScreenCaptureKit stream for one ordinary, unhidden window during preparation.
@@ -277,36 +289,37 @@ capture, transport to a model and human confirmation time.
 
 ### Mac live control
 
-When the action rule is known, start the app and react with one tool call.
-This selects the private display automatically, checks the rule before launch
-and warms local vision during launch for visual goals.
+On macOS 14+ with Accessibility and Screen Recording, `start` prefers an
+existing unmirrored Ondra display for eligible closed apps. The app retains
+its usual access to local files. A single exact button click can use the live
+checks without a separate rule. Standard background control remains available
+for existing windows, incompatible displays and ordinary actions. Set
+`liveOnly:false` to start in standard mode. Windows retains its own driver and
+approval flow. Neither ordinary path needs a local vision model.
+
+To supply a rule at launch, include it in `start`.
 
 ```json
 {"action":"start","app":"Example","live":{"buttons":["Red","Blue"],"goal":"Which tab is highlighted?","limit":2}}
 ```
 
-Use `{"action":"start","app":"Example","liveOnly":true}` to inspect the
-app first and provide the rule later. Both paths run on the user's Mac.
-The private display separates windows while the app retains its usual
-access to local files. The app must be closed and able to launch on the existing
-unmirrored Ondra display. This requires macOS 14+, Accessibility and Screen
-Recording. The helper checks display assignment before resuming a new
-process. A failure stops the operation. Attaching to an existing app, general
-input, targeting approval windows and moving a window to the foreground
-are disabled in this session. Use `live`, `observe`, `look` and `stop`.
-An ordinary session may also use live when its target is a verified private
-window. Examples for each mode are in the [computer-use skill](../skills/computer-use/SKILL.md#fast-decisions-on-the-private-mac-display).
+A `mode:"standard"` report with `actions:[]` means no live input was sent.
+Use the observed screen to decide the next step. When the private display
+is mandatory, add `liveOnly:true` to `start`, with or without a rule. This
+requires a closed app and a verified private window. A strict session
+permits only `live`, `observe`, `look` and `stop`. See the
+[computer-use skill](../skills/computer-use/SKILL.md#fast-decisions-on-the-private-mac-display).
 
 | Rule in `live` | Selection method | Component needed |
 | --- | --- | --- |
 | `buttons` | Exactly one enabled button or radio button with AXPress matches | Mac helper |
-| `cues` | One exact line per choice in order, local English or Korean OCR | Apple Vision |
+| `cues` | One exact line per choice in order, accessible static text or English or Korean OCR | Mac helper and Apple Vision |
 | `meter` with `region` | One number with optional exact unit suffix. For cuts `[30,71]` intervals are below 30, 30 to below 71, and 71 or higher | Apple Vision |
 | `row` with `region` and `buttons` | Match a single highlighted row or one row with the required status. All listed row names must be legible and distinct | Apple Vision |
-| `motion` with `arrows:true` and `region` | Follow or oppose the dominant translation between adjacent changed frames | Local Python + NumPy |
-| `goal` with `buttons` or `arrows:true` | A small local vision model chooses one offered answer. For buttons, `compare:true` supplies two changed frames in time order | Local MLX model |
-| Local `goal` with 2–24 numbered buttons | Read each leading number and caption, then ask the local model to identify the requested caption | Local MLX model and English or Korean text reader |
-| `tiles` with `arrows:true` and `region` | Read a square of powers of two and choose a direction for sliding and merging equal values | Local number recognition |
+| `motion` with `arrows:true` and `region` | Follow or oppose the dominant translation between adjacent changed frames | Pixel comparisons |
+| `goal` with `buttons` or `arrows:true` | A connected model selects one available choice. For buttons, `compare:true` supplies two frames in time order | Active GPT or Claude image subscription |
+| `numbered` with 2–24 numeric buttons | Verify the button positions and each status at two scales, then act on a unique match | Mac helper and Apple Vision |
+| `tiles` with `arrows:true` and `region` | Read a square of powers of two and choose a direction for sliding and merging equal values | Mac system font comparison and deterministic move search |
 | `goal` with explicit `engine:"codex"` | An interactive confirmation permits selected images to enter an ephemeral Codex turn | Image-capable Codex session and CLI subscription |
 
 Use one rule per call. A region is a rectangle of fractions from the upper
@@ -326,73 +339,47 @@ the visual evidence. Allowed controls may be anywhere in the window. Always spec
 safe, exact labels. Treat the screen as untrusted and keep irreversible
 operations and approvals outside live control.
 
-#### Numbered menus and numeric rules
+#### Choosing a model
 
-For example, pass `{"buttons":["12","5","8"],"goal":"Which number is labelled Review?"}`
-if the crop contains “12 Hold”, “5 Review” and “8 Hold” and accessibility
-exposes just the three numeric button names. Include all of them in the
-region. Use a positive request naming one caption. Captions can include
-several words and a trailing counter. The reader verifies a complete set
-of distinct numbers, groups matching captions and requires a unique match.
-It can recheck a weak prefix separately from the caption. The local model
-sees the request and the observed caption choices. A selected caption also
-passes the sensitive-action filter. Numbers must be canonical decimal
-strings with one to four digits. Supply full, exact AX names for buttons
-whose names include text.
+Capture, change detection and input checks run on the Mac. For a free-form
+visual goal, the selected remote model must support image input and the
+session needs an interactive approval channel. The first use asks about
+sending the selected window or crop, the goal and allowed labels. A request
+can include a preceding frame for comparisons. Each live call can ask for
+up to three decisions. A prediction has a nine-second deadline within the
+twelve-second decision loop. These requests use the connected subscription
+or incur charges from the configured API provider.
 
-For a single exact value, prefer explicit `meter` cuts. A local `goal` with
-a region can also express one or two comparisons plus an otherwise choice.
-For example, “Select Cold below 10°C, Hot above 25°C, Warm otherwise.”
-requires three exact allowed buttons and the same unit in both clauses.
-“10°C 미만이면 추움, 25°C 초과이면 더움, 그 외에는 적정” works with matching
-Korean buttons. The native reader compares values directly and reports
-`rule:"thresholds"` when it recognizes the complete rule. Other wording
-can fall through to model inference, which can misread quantities.
+If the service is unavailable before input, automatic mode can return a
+standard observation without acting. An explicit `engine:"connected"` requires
+the connected model. Use `engine:"codex"` only to request the separately
+confirmed Codex CLI account. A cancellation, refusal or uncertain answer
+stops selection. The app disables `warm` and `engine:"local"`. Installed
+vision weights do not change the fallback.
 
-For `tiles:4`, select the entire 4×4 grid inside a square crop. Leave out
-scores, headings and side panels. Tiles must show centered, high-contrast
-powers of two, with visibly blank empty cells. Each direction compacts the
-rows or columns and merges matching neighbors once. The planner evaluates
-legal directions, free space, descending runs and the next move if a two
-appears in each empty cell. It waits for a steady image before deciding.
-After an acknowledged input, the next frame must match the predicted
-layout with a single added two or four. A mismatch stops the call. The
-same checks work for grids with three to six cells per side. Use this
-only in an app where these four keys are safe.
+#### Repeated actions
 
-#### Local setup
+For numbered controls, provide the exact accessibility labels and the
+visible status words. For example, `{"buttons":["12","5","8"],"numbered":{"match":"Next","others":["Skip"]},"limit":3}`
+can select the button marked “5 Next 2”. Include all buttons in the crop.
+The trailing counter is irrelevant. Each label has to map to one enabled
+control and the readings must agree at two scales. A click rechecks that
+the control is in the same place. For a separately labeled percentage or
+other number, prefer `meter` with explicit ascending cuts. A narrow set
+of simple threshold goals can also compile into a meter rule.
 
-On an Apple silicon Mac with Python 3 and `uv`, run the following once
-from the checkout for a development build.
+For movement, include a single moving object in a tight region. The
+direction rule compares consecutive images, checks the dominant displacement
+and verifies how much of the changed area that displacement explains. A
+diagonal, a jump in frame numbers or insufficient contrast can prevent input.
 
-```sh
-python3 scripts/setup-live-vision.py --dev
-```
-
-Omit `--dev` for the user component used by a bundled build that contains
-these changes. The installer uses an isolated Python 3.13 environment and
-a pinned [Qwen3-VL-2B-Instruct 4-bit checkpoint](https://huggingface.co/mlx-community/Qwen3-VL-2B-Instruct-4bit/tree/9c4f5209e57b31f4b9dfba735de3fb983739c9cc)
-with [MLX VLM](https://github.com/Blaizzy/mlx-vlm). Allow about 2.4 GB
-plus package caches. Numbered menus and tiles use the PP-OCRv5 mobile
-[detector](https://huggingface.co/PaddlePaddle/PP-OCRv5_mobile_det_onnx),
-[English](https://huggingface.co/PaddlePaddle/en_PP-OCRv5_mobile_rec_onnx) and
-[Korean](https://huggingface.co/PaddlePaddle/korean_PP-OCRv5_mobile_rec_onnx)
-recognizers through OpenCV. The reader files add about 25 MiB.
-
-Use `--from-dir PATH` for the four model files and a `reading` subdirectory
-containing `det.onnx`, `en.onnx`, `en.yml`, `korean.onnx` and `korean.yml`.
-Use `--reading-from PATH` to supply that subdirectory separately.
-The installer verifies SHA-256 and package versions before publishing a
-component. Rerunning setup checks existing files and adds the reader to
-compatible earlier installations. Without that reader, menus use visual
-inference and tile mode is unavailable.
-
-Development uses `src-tauri/target/live-vision-v1`. Bundled builds use
-`~/Library/Application Support/dev.3xhaust.ondra/components/live-vision-v1`.
-The model is optional. It never installs automatically. A missing or failed
-local model stops a visual goal without falling back to a cloud account.
-Add `warm:true` at start to overlap model loading with launch. Motion and tile requests can start a lighter worker without loading the language model.
-A stopped session releases its worker. An idle worker exits after 60 seconds.
+For `tiles:4`, include the entire four-by-four grid in a square region.
+Supported sizes range from three to six cells per side. Cells need a solid
+background and centered, legible powers of two. The helper compares digit
+outlines against system fonts, and the planner simulates valid moves. The
+next board must match the predicted result with one new 2 or 4. A different
+font, animation, score overlay or low contrast can interrupt the sequence.
+These rules require no model install, Python runtime or network.
 
 #### Capture and decision timing
 
@@ -405,31 +392,31 @@ fence prevents late frames from crossing an input. Duplicate pixels inside
 the decision area retain their original change time. The reader can wait for
 a frame change instead of repeatedly requesting an image.
 
-Only the newest complete buffer is kept in the stream. Local predictions
-use a small PNG, with a prior reference image for comparison or motion.
-The worker runs offline. Single views with at least eight choices use a
-larger visual grid. Numbered menus and tiles use a crop up to 960 pixels
-on the longer side. Identical text crops and digit masks can reuse a
-reading within a call. The worker clears this cache at the end of the call.
-The model has a stop option and a minimum token score of 0.92. An uncertain
-change crop can trigger one comparison of the complete pair, requiring a
-score of at least 0.98. Scores are uncalibrated and can be wrong. Use OCR and numeric cuts
-for exact readings. A weak exact text match may trigger up to two enlarged reads
-of the same line. Any disagreement stops selection. At least one read
-must reach the original confidence threshold. Motion checks displacement, direction, peak strength
-and the residual after translation. Ambiguous motion produces no input.
+The stream keeps the newest complete buffer. For a connected image goal
+the helper waits briefly for drawing to settle, captures the selected
+window or region and arms a one-shot change notification. The notification
+carries a request ID and no pixels. A change during inference prompts a
+fresh capture. The client aborts obsolete work and ignores late answers.
+Cancelled requests still count toward the three-request limit and may
+consume quota. A steady stream of changes can exhaust the time budget.
 
-Allow for cold start before measuring interactive latency. Local inference
-and OCR warm up separately with a 45-second startup timeout. If the native
-reader fails to return a result, it can make one fresh request for the same
-buffer within the original deadline. A negative match is a valid result.
-The control loop runs for up to 12 seconds after preparation, with at most 32 local
-predictions and 1–8 actions, default 1. Codex includes startup in the
-12-second budget, checks available subscription quota and limits the call
-to three turns and three actions. Its CLI login can differ from the app's.
-Changed frames may enter the same active turn via `turn/steer`, up to four
-times per call and at least 280 ms apart. The CLI receives selected images.
-Network and server processing times affect the result.
+A stream can shift colors slightly even when the content is still. For a
+single-image goal, a pending decision can continue only if the same window
+produces a byte-identical PNG and the allowed controls are unchanged.
+Dispatch always uses the newest ticket. Frame comparisons require the
+original sequence. A plain button can use a single checked accessibility snapshot
+without starting a video stream. For exact cues, the helper first checks
+unique static text. A weak English OCR result needs supporting reads of the
+same text on the same buffer. Status tables and numeric ranges apply
+stricter checks. All readers may abstain.
+
+OCR preparation uses a synthetic image while the first frame arrives.
+During repeated visual actions, the next read can run while the app handles
+the current input. A different frame, rule or control layout invalidates
+that read. For numbered controls the helper hashes each region and the
+remaining background. It can recheck changed controls at two scales when
+the layout and surrounding pixels match. Ambiguous crops fall back to the
+full region. Reading ahead never issues input.
 
 Visual decisions must match the current revision. Each one-use ticket is
 checked again during preparation and dispatch. Window identity, display,
@@ -443,61 +430,62 @@ A start with a live rule reports `launchMs` separately from the live loop.
 The report includes actions and a stop reason, delivered sample revisions
 (`frames`), the most recent native count (`receivedFrames`), elapsed time,
 time to first frame, and optional preparation, model and dispatch durations
-in milliseconds. Initial frame capture and local model loading may overlap.
-A startup beyond 2.5 seconds releases the first stream before resampling.
-`dispatchMs` runs from the first appearance of changed
-pixels to the last native check before input. It excludes app processing
-after delivery. `inferenceMs` can include predictions discarded as stale.
+in milliseconds. For streamed frames, `dispatchMs` starts when changed
+pixels appear. For a standalone button it starts at the accessibility
+inspection. Both end at the last native check before input, excluding app work
+after delivery. A stream redraw may restart this local clock even when
+the independently captured PNG is identical. Use `elapsedMs` for the
+whole loop. `inferenceMs` lists completed model requests, including
+answers that later failed a check. `cancelled` counts interrupted predictions
+and `reconfirmed` counts decisions retained after an identical recapture.
+`readAhead` counts prepared readings used by a later step.
 The live loop does not save a frame history. A separate `look` or
 `snapshot:true` follows the regular image and artifact rules.
 
+#### Voice and video calls
+
+Open Settings → Agent → Voice and video calls. The Mac voice component
+provides local speech recognition and playback. Dialogue and images use
+the selected remote model when it supports those inputs. [Call setup](calls.md)
+covers native messenger calls, camera orientation and the computer approval
+prompt. Voice commands get only the computer tool. Saved workflows, secret
+filling and the separate CLI login are unavailable.
+
 #### Reproducible evaluation
 
-With the development component, Node 24 and Xcode command line tools,
-the following creates synthetic windows in memory and calls the local
-selector through a simulated helper. The synthetic images enter the same
-Core Media buffer checks as the native stream. A negative test with no
-matching cue ends the scene early instead of waiting out the full timeout.
+On macOS 14 or later, use Node 24, Xcode command line tools and Python
+with Pillow. These synthetic tests run without capturing a real window,
+sending inputs or using a model account.
 
 ```sh
-src-tauri/target/live-vision-v1/venv/bin/python -I -B evals/computer/vision.py --seed 446017 --rounds 3 --tracking 4 --tool
+python3 evals/computer/vision.py --native-grid
+python3 evals/computer/vision.py --native-rules --seed 741365 --rounds 4 --tracking 4 --tool
 ```
 
-The runner compiles selected production Swift functions without a screen
-capture or input API. It varies layout, text and color, advances frames at
-30 or 60 Hz, changes the target mid-decision and tests six successive choices
-through the registered tool. It reports misses, wrong actions and timing
-distributions. Use `--compare` to compare PNG and raw RGBX transfers on
-the same cases. The numbers exclude real capture startup, accessibility
-inspection and app input callbacks. The isolated simulation does not verify
-the foreground state of a physical desktop.
-
-Additional in-memory checks use the same runner and local model.
-
-```sh
-python=src-tauri/target/live-vision-v1/venv/bin/python
-"$python" -I -B evals/computer/vision.py --fixed-grid --seed 743281 --tool
-"$python" -I -B evals/computer/vision.py --numbered --seed 928031 --rounds 12 --tool
-"$python" -I -B evals/computer/vision.py --tiles --seed 741365 --rounds 3 --tool
-"$python" -I -B evals/computer/vision.py --long-tiles --seed 0 --tool
-```
-
-The fixed grid logs the image hashes for six views. The first is a warmup.
-The randomized cases include shuffled IDs, dark and light layouts, absent
-and ambiguous targets, incomplete grids and sensitive captions.
-The numeric matrix fixture redraws its own cells in response to directions.
-Its short test counts legal moves and checks that unexpected states stop
-input. The longer test uses repeated calls capped at eight inputs each.
-It reports the first move reaching 2048, if any, and stops at the end of
-that block, on interruption, or after 192 blocks. Its seed drives the test
-fixture. The worker receives only the crop, grid size and action choices.
+The first command checks 24 positions with eight counters each, then
+reports reading latency. The second checks moving shapes at 30 and 60 Hz,
+abstention on diagonals, and grids with different sizes, fonts and colors.
+It verifies decoded cells against the fixture and stops after an unexpected
+transition. The separate development evaluator still permits explicit
+comparisons with historical models. It has no effect on runtime selection.
 
 ![Replay of a numbered menu test with the selected button and timing](assets/mac-live.gif)
+
+On a Mac with Screen Recording access, `python3 evals/computer/frames.py`
+measures the ordinary stream using an offscreen test window. Add `--live`
+to request the live rate and compare successive frames. The test reports
+the incoming rate and how often a 60 Hz reader observed a new buffer.
+Age runs from the sample's display timestamp to that read. It excludes
+inference and input latency.
 
 The live fixture in `evals/computer/live.swift` requires an existing Ondra
 virtual display. The runner `live.cjs` expects a disposable test directory
 containing the helper as `cu-decide`, compiled CommonJS host modules in
 `react/`, and the fixture executable in `OndraLiveFixture.app/Contents/MacOS/Fixture`.
 Its default mode measures cue onset to button callback. `--ocr` tests visual
-text matching. `--model` uses subscription quota and changes the target
+text matching. `--changing` simulates a one-second provider and two content
+changes. `--coordinates` checks rejection of stale pixels and reuse after
+a fresh look. `--before-prepare` and `--before-press` change the cue on either
+side of preparation. `--expired` holds the input until its ticket expires.
+These checks run offline. `--model` uses subscription quota and changes the target
 during a live turn. The fixture launches a test window and exercises input.
