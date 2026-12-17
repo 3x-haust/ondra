@@ -3,9 +3,85 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 vi.mock("typebox", () => ({ Type: new Proxy({}, { get: () => () => ({}) }) }));
-import { browserSearch, Cache, onTopic, Pace, passages, type Run } from "./web";
+import web, { browserSearch, Cache, callSearch, onTopic, Pace, parseBrave, parseNaver, passages, voiceSources, type Run } from "./web";
 
 const dir = () => mkdtempSync(join(tmpdir(), "web-test-"));
+
+describe("call searches", () => {
+  it("keeps results with their own anchor and handles Brave's linked destination pages", () => {
+    const hits = parseBrave([
+      '<div class="snippet abc" data-pos="1" data-type="web"><a href="/go/v1/Ab-c9_X"><cite>https://one.example <span>› home</span></cite><div class="title search-snippet-title" title="A > B">A &gt; B</div></a><div class="content txt">one <strong>result</strong></div><a href="https://wrong.example/">more</a>',
+      '<div class="snippet def" data-pos="2" data-type="web"><a target="_self" href="https://two.example/?a=b&amp;c=d"><div class="title">Two</div></a><div class="content">second</div>',
+      '<div class="snippet ghi" data-pos="3" data-type="web"><a href="/other"><div class="title">Three</div></a><a href="https://wrong.example/">footer</a>',
+      '<div class="snippet xyz" data-pos="4" data-type="video"><a href="https://wrong.example/"><div class="title">Unrelated</div></a>',
+    ].join(""));
+    expect(hits).toEqual([
+      { title: "A > B", site: "https://one.example", url: "https://search.brave.com/go/v1/Ab-c9_X", snippet: "one result" },
+      { title: "Two", url: "https://two.example/?a=b&c=d", snippet: "second" },
+    ]);
+  });
+  it("sends only the public query to search and bounds the context the model receives", async () => {
+    const hits = Array.from({ length: 9 }, (_, i) => ({ title: "A".repeat(190), url: "https://host.example/" + i, snippet: "x".repeat(680) }));
+    const search = vi.fn().mockResolvedValue({ hits, status: 200 });
+    const result = await voiceSources(JSON.stringify({ query: "  public topic  ", question: "other words", personality: "style", sources: [1] }), search);
+    expect(search.mock.calls).toEqual([["public topic"]]);
+    const input = JSON.parse(result.text);
+    expect(input.question).toBe("other words");
+    expect(input.sources).toHaveLength(6);
+    expect(input.sources[0]).toEqual({ title: "A".repeat(180), url: hits[0].url, snippet: "x".repeat(650) });
+  });
+  it("fails closed without retrying invalid input, links without snippets or search errors", async () => {
+    const search = vi.fn();
+    for (const text of ["", "null", "[]", "{", '{"query":false}', JSON.stringify({ query: "q".repeat(321) }), JSON.stringify({ query: "a\nb" })]) {
+      expect(JSON.parse((await voiceSources(text, search)).text).sources).toEqual([]);
+    }
+    expect(search).not.toHaveBeenCalled();
+    const request = JSON.stringify({ query: "test" });
+    search.mockRejectedValueOnce(new Error("offline")).mockResolvedValueOnce({ status: 200, hits: [
+      { title: "empty", url: "https://empty.example/", snippet: "" },
+      { title: "bad", url: "file:///tmp/bad", snippet: "skip" },
+    ] });
+    expect(JSON.parse((await voiceSources(request, search)).text).sources).toEqual([]);
+    expect(JSON.parse((await voiceSources(request, search)).text).sources).toEqual([]);
+    expect(search).toHaveBeenCalledTimes(2);
+  });
+  it("pairs a public title with the matching description, excluding ads and dates", () => {
+    const link = (url: string, kind: string, body: string) =>
+      '<a data-heatmap-target=".link" href="' + url + '"><span class="sds-comps-text-type-' + kind + '">' + body + '</span>새 창 열림</a>';
+    const source = "https://public.example/1";
+    expect(parseNaver([
+      link(source, "body3", "2026.10.10"),
+      link(source, "headline1", "공개 정보"),
+      link("https://public.example/2", "body1", "다른 설명"),
+      link(source, "body1", "공개 <strong>설명</strong>"),
+      link("https://ader.naver.com/example", "headline1", "광고"),
+      link("https://ader.naver.com/example", "body1", "광고 내용"),
+    ].join(""))).toEqual([{ title: "공개 정보", url: source, snippet: "공개 설명" }]);
+  });
+  it("limits the call to a single short attempt per service and falls back only if needed", async () => {
+    const item = { title: "Title", url: "https://public.example/", snippet: "Short answer" };
+    const primary = vi.fn().mockResolvedValueOnce({ status: 429, hits: [] })
+      .mockRejectedValueOnce(new Error("timeout"))
+      .mockResolvedValueOnce({ status: 200, hits: [{ ...item, snippet: "" }] })
+      .mockResolvedValueOnce({ status: 200, hits: [item] });
+    const fallback = vi.fn().mockResolvedValue({ hits: [item], status: 200 });
+    for (let i = 0; i < 4; i++) expect((await callSearch("topic", primary, fallback)).hits).toEqual([item]);
+    expect(primary).toHaveBeenCalledTimes(4);
+    expect(primary).toHaveBeenCalledWith("topic", expect.any(AbortSignal), true);
+    expect(fallback.mock.calls).toEqual([["topic"], ["topic"], ["topic"]]);
+  });
+  it("registers only a search input hook for the isolated call worker", () => {
+    const api = { registerTool: vi.fn(), on: vi.fn() };
+    vi.stubEnv("ONDRA_CALL_LOOKUP", "1");
+    try {
+      web(api);
+      expect(api.registerTool).not.toHaveBeenCalled();
+      expect(api.on.mock.calls.map(([kind]) => kind)).toEqual(["input"]);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+});
 
 describe("Pace", () => {
   it("spaces searches across processes sharing the folder", async () => {
