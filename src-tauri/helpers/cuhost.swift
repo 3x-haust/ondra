@@ -44,8 +44,15 @@ func privateOutput(_ value: Any, key: String = "") -> Any {
     if let list = value as? [Any] { return list.map { privateOutput($0, key: key) } }
     return value
 }
+let outputLock = NSLock()
+
+func writeLine(_ obj: [String: Any]) {
+    let line = Data((jsonLine(obj) + "\n").utf8)
+    outputLock.withLock { FileHandle.standardOutput.write(line) }
+}
+
 func emit(_ obj: [String: Any]) {
-    FileHandle.standardOutput.write((jsonLine(privateOutput(obj) as! [String: Any]) + "\n").data(using: .utf8)!)
+    writeLine(privateOutput(obj) as! [String: Any])
 }
 func ok(_ id: Any?, _ result: [String: Any]) -> [String: Any] {
     ["version": 1, "id": id ?? NSNull(), "ok": true, "result": result]
@@ -117,12 +124,13 @@ func environment(fast: Bool = false) -> [String: Any] {
 }
 
 final class AXMap {
+    var buttonFrames: [String: CGRect] = [:]
     private var current: [String: AXUIElement] = [:]
     private var owners: [String: (el: AXUIElement, look: String)] = [:]
     private var byElement: [CFHashCode: [(el: AXUIElement, id: String)]] = [:]
     private(set) var placeMatched = false
     private var kept = 0, lookalikes = 0, made = 0
-    func begin() { current.removeAll(); kept = 0; lookalikes = 0; made = 0 }
+    func begin() { buttonFrames.removeAll(keepingCapacity: true); current.removeAll(); kept = 0; lookalikes = 0; made = 0 }
     func clear() { begin(); owners.removeAll(); byElement.removeAll(); placeMatched = false }
     func learnPlaceMatching() -> Bool {
         guard !placeMatched, kept == 0, made >= 8, lookalikes * 2 >= made else { return false }
@@ -273,6 +281,9 @@ func axSettable(_ el: AXUIElement, _ attr: String) -> Bool {
     return AXUIElementIsAttributeSettable(el, attr as CFString, &settable) == .success && settable.boolValue
 }
 func axFrame(_ el: AXUIElement) -> CGRect? {
+    if let attrs = axMany(el, [kAXPositionAttribute, kAXSizeAttribute]), let frame = frameFrom(attrs[0].value, attrs[1].value) {
+        return frame
+    }
     var p: CFTypeRef?, z: CFTypeRef?
     guard AXUIElementCopyAttributeValue(el, kAXPositionAttribute as CFString, &p) == .success,
           AXUIElementCopyAttributeValue(el, kAXSizeAttribute as CFString, &z) == .success else { return nil }
@@ -346,6 +357,7 @@ func elementNode(_ el: AXUIElement, key parentKey: String, map: AXMap, depth: In
     let a = pre ?? readAttrs(el)
     let late = pastDeadline()
     let id = map.id(for: el, key: "\(parentKey)/\(a.role)#\(a.ident ?? "")", look: lookOf(a))
+    if a.role == kAXButtonRole || a.role == kAXRadioButtonRole { map.buttonFrames[id] = a.frame }
     var node: [String: Any] = ["id": id, "role": a.role]
     let secure = isSecure(role: a.role, subrole: a.subrole) || wasSecureField(el)
     if [a.title, a.desc, a.placeholder].compactMap({ $0 }).contains(where: { redacted($0) != $0 }) { capturesRestricted = true }
@@ -484,19 +496,87 @@ func hasEmptyPane(_ node: [String: Any], _ map: AXMap) -> Bool {
     return kids.contains { hasEmptyPane($0, map) }
 }
 
-struct LookFrame { let window: AXUIElement; let frame: CGRect; let windowID: CGWindowID; let width: Int; let height: Int }
+struct PixelTiles {
+    private static let side = 24
+    let width: Int
+    let height: Int
+    let marks: [Int]
+
+    init?(_ image: CGImage) {
+        let w = image.width, h = image.height
+        guard w > 0, h > 0, w <= 12_000_000 / h,
+              let space = CGColorSpace(name: CGColorSpace.sRGB),
+              let context = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
+                                      space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue),
+              let base = context.data else { return nil }
+        context.setBlendMode(.copy)
+        context.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
+        width = w
+        height = h
+        var hashes = [Int]()
+        let side = Self.side
+        for y in stride(from: 0, to: h, by: side) {
+            for x in stride(from: 0, to: w, by: side) {
+                var hash = Hasher()
+                let span = min(w - x, side) * 4
+                for row in y..<min(h, y + side) {
+                    hash.combine(bytes: UnsafeRawBufferPointer(start: base + (row * w + x) * 4, count: span))
+                }
+                hashes.append(hash.finalize())
+            }
+        }
+        withExtendedLifetime(context) {}
+        marks = hashes
+    }
+
+    func unchanged(_ image: CGImage, at point: CGPoint) -> Bool {
+        guard image.width == width, image.height == height,
+              point.x >= 0, point.y >= 0, point.x < CGFloat(width), point.y < CGFloat(height) else { return false }
+        let side = Self.side
+        let columns = (width + side - 1) / side
+        let x = Int(point.x) / side, y = Int(point.y) / side
+        let left = max(0, x - 1), top = max(0, y - 1)
+        let rect = CGRect(x: left * side, y: top * side,
+                          width: min(width, (x + 2) * side) - left * side,
+                          height: min(height, (y + 2) * side) - top * side)
+        guard let area = image.cropping(to: rect), let local = PixelTiles(area) else { return false }
+        let count = (local.width + side - 1) / side
+        for i in local.marks.indices {
+            if marks[(top + i / count) * columns + left + i % count] != local.marks[i] { return false }
+        }
+        return true
+    }
+}
+
+struct WindowImage {
+    let data: Data
+    var fields: [String: Any]
+    let target: SCWindow
+    let tiles: PixelTiles?
+}
+
+struct LookFrame {
+    let window: AXUIElement
+    let frame: CGRect
+    let target: SCWindow
+    let tiles: PixelTiles
+    var windowID: CGWindowID { target.windowID }
+    var width: Int { tiles.width }
+    var height: Int { tiles.height }
+}
 var lastLook: [pid_t: LookFrame] = [:]
 
 func nearlySame(_ a: CGRect, _ b: CGRect, _ tol: CGFloat = 1.5) -> Bool {
     abs(a.minX - b.minX) <= tol && abs(a.minY - b.minY) <= tol && abs(a.width - b.width) <= tol && abs(a.height - b.height) <= tol
 }
 
-func windowPNG(_ cg: CGImage, _ target: SCWindow, _ f: CGRect) -> (Data, [String: Any])? {
+func windowPNG(_ cg: CGImage, _ target: SCWindow, _ f: CGRect, verify: Bool = true) -> WindowImage? {
     let rep = NSBitmapImageRep(cgImage: cg)
     guard let png = rep.representation(using: .png, properties: [:]) else { return nil }
-    return (png, ["width": cg.width, "height": cg.height, "windowTitle": target.title ?? "",
+    return WindowImage(data: png, fields: ["width": cg.width, "height": cg.height, "windowTitle": target.title ?? "",
                   "windowID": Int(target.windowID), "matchedTree": true, "staged": !nearlySame(target.frame, f, 4),
-                  "frame": ["x": Double(f.minX), "y": Double(f.minY), "width": Double(f.width), "height": Double(f.height)]])
+                  "frame": ["x": Double(f.minX), "y": Double(f.minY), "width": Double(f.width), "height": Double(f.height)]],
+                       target: target, tiles: verify ? PixelTiles(cg) : nil)
 }
 
 func liveCrop(_ raw: Any?, frame: CGRect) -> CGRect? {
@@ -510,8 +590,106 @@ func liveCrop(_ raw: Any?, frame: CGRect) -> CGRect? {
     return region.isEmpty ? nil : region
 }
 
+struct GridDigits {
+    let aspect: Double
+    let rows: [UInt32]
+
+    static func glyph(_ data: UnsafePointer<UInt8>, width: Int, area: CGRect) -> GridDigits? {
+        let x = Int(area.minX), y = Int(area.minY), w = Int(area.width), h = Int(area.height)
+        guard w > 8, h > 8 else { return nil }
+        let baseline = Int(data[y * width + x])
+        var peak = 0
+        for j in y..<(y + h) {
+            for i in x..<(x + w) { peak = max(peak, abs(Int(data[j * width + i]) - baseline)) }
+        }
+        if peak < 15 { return GridDigits(aspect: 0, rows: []) }
+        guard peak >= 55 else { return nil }
+        let threshold = peak * 2 / 5
+        var left = x + w, top = y + h, right = x, bottom = y
+        for j in y..<(y + h) {
+            for i in x..<(x + w) where abs(Int(data[j * width + i]) - baseline) > threshold {
+                left = min(i, left); right = max(i + 1, right)
+                top = min(j, top); bottom = max(j + 1, bottom)
+            }
+        }
+        let gw = right - left, gh = bottom - top
+        guard left > x, top > y, right < x + w, bottom < y + h, gw >= 3, gh >= max(6, h / 6),
+              abs(left + right - 2 * x - w) * 4 <= w, abs(top + bottom - 2 * y - h) * 3 <= h else { return nil }
+        var rows = [UInt32](repeating: 0, count: 24)
+        for j in rows.indices {
+            let offset = (top + (2 * j + 1) * gh / 48) * width + left
+            for i in 0..<32 where abs(Int(data[offset + (2 * i + 1) * gw / 64]) - baseline) > threshold {
+                rows[j] |= 1 << i
+            }
+        }
+        return GridDigits(aspect: Double(gw) / Double(gh), rows: rows)
+    }
+
+    static let fonts = ["Helvetica", "HelveticaNeue-Bold", "Arial-BoldMT", "Verdana-Bold", "Menlo", "AvenirNext-DemiBold", "Helvetica-Bold"]
+    static let templates: [[GridDigits]] = (1...16).map { rank in
+        fonts.compactMap { face in
+            let w = 208, h = 72
+            guard let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w,
+                                      space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue),
+                  let pixels = ctx.data?.assumingMemoryBound(to: UInt8.self) else { return nil }
+            ctx.setFillColor(gray: 1, alpha: 1)
+            ctx.fill(CGRect(x: 0, y: 0, width: w, height: h))
+            let font = CTFontCreateWithName(face as CFString, 44, nil)
+            let text = NSAttributedString(string: String(1 << rank), attributes: [
+                NSAttributedString.Key(kCTFontAttributeName as String): font,
+                NSAttributedString.Key(kCTForegroundColorAttributeName as String): CGColor(gray: 0, alpha: 1)])
+            let line = CTLineCreateWithAttributedString(text)
+            let box = CTLineGetBoundsWithOptions(line, .useGlyphPathBounds)
+            ctx.textPosition = CGPoint(x: CGFloat(w) / 2 - box.midX, y: CGFloat(h) / 2 - box.midY)
+            CTLineDraw(line, ctx)
+            return withExtendedLifetime(ctx) { glyph(pixels, width: w, area: CGRect(x: 0, y: 0, width: w, height: h)) }
+        }
+    }
+
+    func rank() -> UInt8? {
+        if rows.isEmpty { return 0 }
+        var best = 768, next = 768, index = 0
+        for (i, options) in Self.templates.enumerated() {
+            var closest = 768
+            for option in options where option.rows.count == rows.count {
+                let ratio = abs(log(aspect / option.aspect))
+                if ratio > 0.32 { continue }
+                var distance = Int(ratio * 210)
+                for row in rows.indices { distance += (rows[row] ^ option.rows[row]).nonzeroBitCount }
+                closest = min(closest, distance)
+            }
+            if closest < best { next = best; best = closest; index = i + 1 }
+            else { next = min(next, closest) }
+        }
+        return best <= 162 && next - best >= 26 ? UInt8(index) : nil
+    }
+
+    static func read(_ image: CGImage, side: Int) -> Data? {
+        let width = image.width, height = image.height
+        guard (3...6).contains(side), min(width, height) >= side * 32, abs(width - height) * 100 <= max(width, height) * 3,
+              let ctx = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width,
+                                  space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue),
+              let base = ctx.data?.assumingMemoryBound(to: UInt8.self) else { return nil }
+        ctx.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+        defer { withExtendedLifetime(ctx) {} }
+        let w = CGFloat(width) / CGFloat(side), h = CGFloat(height) / CGFloat(side)
+        var cells = Data()
+        for j in 0..<side {
+            for i in 0..<side {
+                let box = CGRect(x: CGFloat(i) * w, y: CGFloat(j) * h, width: w, height: h).insetBy(dx: 0.1 * w, dy: 0.1 * h).integral
+                guard let digit = glyph(base, width: width, area: box)?.rank() else { return nil }
+                cells.append(digit)
+            }
+        }
+        return cells
+    }
+}
+
 func livePixels(_ source: CGImage, crop: CGRect, raw: Bool = false, detail: String? = nil) -> Data? {
     guard let image = source.cropping(to: crop) else { return nil }
+    if let detail, detail.hasPrefix("grid:"), let side = Int(detail.dropFirst(5)) {
+        return GridDigits.read(image, side: side) ?? Data([255])
+    }
     let aspect = max(0.5, min(2.5, Double(image.width) / Double(image.height)))
     let w: Int, h: Int
     let text = detail == "labels" || detail == "tiles"
@@ -532,7 +710,7 @@ func livePixels(_ source: CGImage, crop: CGRect, raw: Bool = false, detail: Stri
     ctx.fill(bounds)
     ctx.interpolationQuality = .high
     ctx.draw(image, in: bounds)
-    if raw && !text {
+    if (raw || detail == "motion") && !text {
         guard let bytes = ctx.data else { return nil }
         var data = Data("RGBX".utf8)
         data.append(contentsOf: [UInt8(w / 32), UInt8(h / 32)])
@@ -543,76 +721,6 @@ func livePixels(_ source: CGImage, crop: CGRect, raw: Bool = false, detail: Stri
     return NSBitmapImageRep(cgImage: small).representation(using: .png, properties: [:])
 }
 
-struct FrameSlot {
-    let crop: CGRect
-    let compareFrames: Bool
-    private(set) var latest: (UInt64, CVPixelBuffer)?
-    private(set) var received = 0
-    private var revision = 0
-    private var changedAt: UInt64 = 0
-    private var lastTick: UInt64 = 0
-    private var cutoff: UInt64 = 0
-
-    init(crop: CGRect, compareFrames: Bool) {
-        self.crop = crop
-        self.compareFrames = compareFrames
-    }
-
-    var version: Int { latest == nil ? 0 : revision }
-
-    mutating func invalidate() {
-        latest = nil
-        cutoff = mach_absolute_time()
-    }
-
-    mutating func receive(_ sample: CMSampleBuffer, complete: Bool, ticks: UInt64?, size: CGSize) {
-        guard complete, sample.isValid, CMSampleBufferDataIsReady(sample), let ticks, let buffer = sample.imageBuffer,
-              CVPixelBufferGetPixelFormatType(buffer) == kCVPixelFormatType_32BGRA,
-              CVPixelBufferGetWidth(buffer) == Int(size.width), CVPixelBufferGetHeight(buffer) == Int(size.height) else {
-            invalidate()
-            return
-        }
-        accept(buffer, at: ticks)
-    }
-
-    mutating func accept(_ buffer: CVPixelBuffer, at ticks: UInt64) {
-        guard ticks > max(lastTick, cutoff), ticks <= mach_absolute_time() else { return }
-        lastTick = ticks
-        received += 1
-        if !compareFrames || latest.map({ samePixels($0.1, buffer) }) != true {
-            revision += 1
-            changedAt = ticks
-        }
-        latest = (ticks, buffer)
-    }
-
-    mutating func ageForInput(requiring expected: Int?) -> Double? {
-        guard latest != nil, expected == nil || expected == revision else { return nil }
-        let now = mach_absolute_time()
-        var unit = mach_timebase_info_data_t()
-        mach_timebase_info(&unit)
-        guard changedAt > 0, changedAt <= now else { return nil }
-        cutoff = now
-        return (Double(now - changedAt) * Double(unit.numer) / Double(unit.denom) / 100_000).rounded() / 10
-    }
-
-    private func samePixels(_ a: CVPixelBuffer, _ b: CVPixelBuffer) -> Bool {
-        guard CVPixelBufferLockBaseAddress(a, .readOnly) == kCVReturnSuccess else { return false }
-        defer { CVPixelBufferUnlockBaseAddress(a, .readOnly) }
-        guard CVPixelBufferLockBaseAddress(b, .readOnly) == kCVReturnSuccess else { return false }
-        defer { CVPixelBufferUnlockBaseAddress(b, .readOnly) }
-        guard let left = CVPixelBufferGetBaseAddress(a), let right = CVPixelBufferGetBaseAddress(b) else { return false }
-        let l = CVPixelBufferGetBytesPerRow(a), r = CVPixelBufferGetBytesPerRow(b)
-        let bytes = Int(crop.width) * 4, offset = Int(crop.minX) * 4
-        guard min(l, r) >= bytes + offset, offset >= 0, crop.minY >= 0, crop.maxX <= CGFloat(min(CVPixelBufferGetWidth(a), CVPixelBufferGetWidth(b))),
-              crop.maxY <= CGFloat(min(CVPixelBufferGetHeight(a), CVPixelBufferGetHeight(b))) else { return false }
-        for y in Int(crop.minY)..<Int(crop.maxY) {
-            if memcmp(left + l * y + offset, right + r * y + offset, bytes) != 0 { return false }
-        }
-        return true
-    }
-}
-
 final class WindowFeed: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked Sendable {
     let pid: pid_t
     let frame: CGRect
@@ -620,6 +728,7 @@ final class WindowFeed: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked S
     private var stream: SCStream?
     private var target: SCWindow?
     private var slot: FrameSlot
+    private var watching: (@Sendable () -> Void)?
     private var stopped = false
     let crop: CGRect
 
@@ -649,7 +758,7 @@ final class WindowFeed: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked S
                 cfg.minimumFrameInterval = CMTime(value: 1, timescale: compareFrames && frame.width * frame.height <= 2_100_000 ? 60 : 30)
                 cfg.queueDepth = 3
                 let source = SCStream(filter: SCContentFilter(desktopIndependentWindow: window), configuration: cfg, delegate: self)
-                try source.addStreamOutput(self, type: .screen, sampleHandlerQueue: DispatchQueue(label: "ondra.window.frames"))
+                try source.addStreamOutput(self, type: .screen, sampleHandlerQueue: DispatchQueue(label: "ondra.window.frames", autoreleaseFrequency: .workItem))
                 guard !lock.withLock({ stopped }) else { return }
                 try await source.startCapture()
                 let discard = lock.withLock {
@@ -671,11 +780,23 @@ final class WindowFeed: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked S
         let info = (CMSampleBufferGetSampleAttachmentsArray(sample, createIfNecessary: false) as? [[SCStreamFrameInfo: Any]])?.first
         let status = info?[.status] as? Int
         if status == SCFrameStatus.idle.rawValue { return }
-        lock.withLock {
-            guard !stopped else { return }
+        let changed = lock.withLock { () -> (@Sendable () -> Void)? in
+            guard !stopped else { return nil }
             let previous = slot.version
             slot.receive(sample, complete: status == SCFrameStatus.complete.rawValue, ticks: info?[.displayTime] as? UInt64, size: frame.size)
-            if previous != slot.version { lock.broadcast() }
+            guard previous != slot.version else { return nil }
+            lock.broadcast()
+            defer { watching = nil }
+            return watching
+        }
+        changed?()
+    }
+
+    func watch(version: Int, _ notify: @escaping @Sendable () -> Void) -> Bool {
+        lock.withLock {
+            guard !stopped, slot.version == version, version > 0 else { return false }
+            watching = notify
+            return true
         }
     }
 
@@ -713,14 +834,15 @@ final class WindowFeed: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked S
     }
 
     func stop() {
-        let old = lock.withLock {
+        let (old, changed) = lock.withLock {
             stopped = true
             slot.invalidate()
             lock.broadcast()
             target = nil
-            defer { stream = nil }
-            return stream
+            defer { stream = nil; watching = nil }
+            return (stream, watching)
         }
+        changed?()
         old?.stopCapture { _ in }
     }
 }
@@ -732,13 +854,13 @@ func endFeed() {
     liveWindow = nil
 }
 
-func livePNG(pid: pid_t, window: AXUIElement) -> (Data, [String: Any])? {
+func livePNG(pid: pid_t, window: AXUIElement) -> WindowImage? {
     guard let (origin, feed, fence) = liveWindow, feed.pid == pid, CFEqual(origin, window),
           let f = axFrame(window) else { return nil }
     return feedImage(feed, frame: f, after: fence)
 }
 
-func feedImage(_ feed: WindowFeed, frame f: CGRect, after fence: UInt64, allowIdle: Bool = false, compact: Bool = false, detail: String? = nil) -> (Data, [String: Any])? {
+func feedImage(_ feed: WindowFeed, frame f: CGRect, after fence: UInt64, allowIdle: Bool = false, compact: Bool = false, detail: String? = nil) -> WindowImage? {
     guard nearlySame(f, feed.frame),
           let (target, buffer, count) = feed.current(after: fence, allowIdle: allowIdle),
           let bounds = cgWindowBounds(target.windowID), nearlySame(bounds, f),
@@ -748,17 +870,41 @@ func feedImage(_ feed: WindowFeed, frame f: CGRect, after fence: UInt64, allowId
           let image else { return nil }
     if compact {
         guard nearlySame(target.frame, f, 4), let data = livePixels(image, crop: feed.crop, detail: detail) else { return nil }
-        return (data, ["staged": false, "liveFrames": count])
+        return WindowImage(data: data, fields: ["staged": false, "liveFrames": count], target: target, tiles: nil)
     }
-    guard let output = image.cropping(to: feed.crop), let (data, fields) = windowPNG(output, target, f) else { return nil }
-    var meta = fields
-    meta["liveFrames"] = count
-    return (data, meta)
+    guard let output = image.cropping(to: feed.crop), var capture = windowPNG(output, target, f, verify: !allowIdle) else { return nil }
+    capture.fields["liveFrames"] = count
+    return capture
 }
 
 @available(macOS 14.0, *)
-func captureKeyWindowPNG(pid: pid_t, window: AXUIElement, completion: @escaping (Data?, [String: Any]?) -> Void) {
-    guard let axFrameNow = axFrame(window) else { completion(nil, nil); return }
+func inspectImage(_ target: SCWindow, frame: CGRect) async throws -> CGImage {
+    let filter = SCContentFilter(desktopIndependentWindow: target)
+    let cfg = SCStreamConfiguration()
+    cfg.width = Int(frame.width)
+    cfg.height = Int(frame.height)
+    cfg.showsCursor = false
+    cfg.capturesAudio = false
+    cfg.ignoreShadowsSingleWindow = true
+    return try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: cfg)
+}
+
+@available(macOS 14.0, *)
+func freshWindowImage(_ target: SCWindow, frame: CGRect) -> CGImage? {
+    let fence = DispatchSemaphore(value: 0)
+    var result: CGImage?
+    let task = Task {
+        defer { fence.signal() }
+        result = try? await inspectImage(target, frame: frame)
+    }
+    guard fence.wait(timeout: .now() + 1.5) == .success else { task.cancel(); return nil }
+    guard !callerGone(), let result, result.width == Int(frame.width), result.height == Int(frame.height) else { return nil }
+    return result
+}
+
+@available(macOS 14.0, *)
+func captureKeyWindowPNG(pid: pid_t, window: AXUIElement, completion: @escaping (WindowImage?) -> Void) {
+    guard let axFrameNow = axFrame(window) else { completion(nil); return }
     let title = axString(window, kAXTitleAttribute)
     Task {
         do {
@@ -766,20 +912,12 @@ func captureKeyWindowPNG(pid: pid_t, window: AXUIElement, completion: @escaping 
             let windows = content.windows.filter { $0.owningApplication?.processID == pid && $0.windowLayer == 0 }
             let framed = windows.filter { nearlySame($0.frame, axFrameNow) }
             let candidates = framed.isEmpty ? windows.filter { title?.isEmpty == false && $0.title == title } : framed
-            guard candidates.count == 1, let target = candidates.first else { completion(nil, nil); return }
-            let f = axFrameNow
-            let filter = SCContentFilter(desktopIndependentWindow: target)
-            let cfg = SCStreamConfiguration()
-            cfg.width = Int(f.width)
-            cfg.height = Int(f.height)
-            cfg.showsCursor = false
-            cfg.ignoreShadowsSingleWindow = true
-            let cg = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: cfg)
-            let result = windowPNG(cg, target, f)
-            completion(result?.0, result?.1)
+            guard candidates.count == 1, let target = candidates.first else { completion(nil); return }
+            let cg = try await inspectImage(target, frame: axFrameNow)
+            completion(windowPNG(cg, target, axFrameNow))
         } catch {
             FileHandle.standardError.write(redacted("capture error: \(error)\n").data(using: .utf8)!)
-            completion(nil, nil)
+            completion(nil)
         }
     }
 }
@@ -1315,6 +1453,29 @@ func elementIsSecure(_ el: AXUIElement) -> Bool {
     return isSecure(role: axString(el, kAXRoleAttribute) ?? "", subrole: axString(el, kAXSubroleAttribute))
 }
 
+func verifyCoordinates(_ specs: [[String: Any]], pid: pid_t) throws {
+    let points = specs.compactMap { spec -> CGPoint? in
+        guard !(spec["ref"] is String), let x = spec["x"] as? NSNumber, let y = spec["y"] as? NSNumber else { return nil }
+        return CGPoint(x: x.doubleValue, y: y.doubleValue)
+    }
+    if points.isEmpty { return }
+    func stale() -> ActError {
+        lastLook.removeValue(forKey: pid)
+        return .message("NEEDS_LOOK", "the pixels at the target changed or could not be verified; look again before using coordinates")
+    }
+    guard #available(macOS 14.0, *), let look = lastLook[pid], !capturesRestricted, selectedTarget == nil,
+          !callerGone(), !userActive(in: pid), let window = keyWindowElement(forPid: pid),
+          CFEqual(window, look.window), look.target.owningApplication?.processID == pid,
+          let bounds = cgWindowBounds(look.windowID), nearlySame(bounds, look.frame, 4),
+          windowSensitivity(pid: pid, window: window) == .ordinary else { throw stale() }
+    guard let image = freshWindowImage(look.target, frame: look.frame),
+          points.allSatisfy({ look.tiles.unchanged(image, at: $0) }), !capturesRestricted, !callerGone(),
+          !userActive(in: pid), let now = keyWindowElement(forPid: pid),
+          CFEqual(now, look.window), let frame = axFrame(now), nearlySame(frame, look.frame),
+          let cg = cgWindowBounds(look.windowID), nearlySame(cg, look.frame, 4),
+          windowSensitivity(pid: pid, window: now) == .ordinary else { throw stale() }
+}
+
 func resolvePoint(_ spec: [String: Any], pid: pid_t, map: AXMap) throws -> (CGPoint, EventWindow?) {
     if let ref = spec["ref"] as? String {
         guard let el = map.element(ref) else { throw ActError.message("STALE_REF", "unknown or stale element ref") }
@@ -1579,8 +1740,16 @@ func performAction(pid: pid_t, action: [String: Any], map: AXMap, approved: Bool
             throw ActError.message("LIVE_CHANGED", "live target changed before input")
         }
         func consume() throws -> Double {
-            guard !callerGone(), !userActive(in: pid), isolatedLiveTarget(pid, control.feed.frame),
-                  let elapsed = control.feed.ageForInput(requiring: control.vision ? control.version : nil) else {
+            guard !callerGone(), !userActive(in: pid), isolatedLiveTarget(pid, control.frame) else {
+                throw ActError.message("LIVE_CHANGED", "window changed before input")
+            }
+            if let feed = control.feed { control.nextReading?.start(feed, version: control.version, previous: control.reading) }
+            let elapsed: Double
+            if let feed = control.feed, let age = feed.ageForInput(requiring: control.vision ? control.version : nil) {
+                elapsed = age
+            } else if control.feed == nil, kind == "press-action", control.ready(pid, token) {
+                elapsed = nowMs() - control.inspectedAt
+            } else {
                 throw ActError.message("LIVE_CHANGED", "frame changed before input")
             }
             control.consumed = token
@@ -1594,6 +1763,11 @@ func performAction(pid: pid_t, action: [String: Any], map: AXMap, approved: Bool
                   (action["expect"] as? [String: Any])?["role"] as? String == role, liveTexts(el).first == expected,
                   axBool(el, kAXEnabledAttribute) == true, axActions(el).contains(kAXPressAction) else {
                 throw ActError.message("LIVE_CHANGED", "live button changed")
+            }
+            if let (target, box) = control.numberedTarget {
+                guard CFEqual(el, target), let rect = axFrame(el), nearlySame(rect, box) else {
+                    throw ActError.message("LIVE_CHANGED", "numbered target moved")
+                }
             }
             let elapsed = try consume()
             guard AXUIElementPerformAction(el, kAXPressAction as CFString) == .success else {
@@ -1785,6 +1959,7 @@ func performAction(pid: pid_t, action: [String: Any], map: AXMap, approved: Bool
         try refusePointerIfItRaises(pid)
         if (action["button"] as? String) == "right" { try refuseMenuInBackground(pid) }
         let (p, w) = try resolvePoint(action, pid: pid, map: map)
+        try verifyCoordinates([action], pid: pid)
         let button: CGMouseButton = (action["button"] as? String) == "right" ? .right : .left
         let count = (action["count"] as? Int) ?? 1
         VirtualCursor.shared.lead((p, w))
@@ -1792,6 +1967,7 @@ func performAction(pid: pid_t, action: [String: Any], map: AXMap, approved: Bool
         postClick(pid: pid, at: p, button: button, count: count, window: w)
     case "scroll":
         let (p, w) = try resolvePoint(action, pid: pid, map: map)
+        try verifyCoordinates([action], pid: pid)
         let start = (action["ref"] as? String).flatMap { map.element($0) }
         let dir = (action["direction"] as? String) ?? "down"
         let amount = (action["amount"] as? Int) ?? 3
@@ -1808,6 +1984,7 @@ func performAction(pid: pid_t, action: [String: Any], map: AXMap, approved: Bool
         }
         let (a, w) = try resolvePoint(fromSpec, pid: pid, map: map)
         let (b, _) = try resolvePoint(toSpec, pid: pid, map: map)
+        try verifyCoordinates([fromSpec, toSpec], pid: pid)
         VirtualCursor.shared.lead((a, w))
         VirtualCursor.shared.press()
         let t0 = nowMs()
@@ -1987,7 +2164,7 @@ func pickFromMenu(_ control: AXUIElement, _ value: String) throws -> String {
 }
 
 func userInputSince(seconds: Double) -> Bool {
-    let types: [CGEventType] = [.mouseMoved, .leftMouseDown, .rightMouseDown, .leftMouseDragged, .keyDown, .flagsChanged, .scrollWheel]
+    let types: [CGEventType] = [.mouseMoved, .leftMouseDown, .rightMouseDown, .otherMouseDown, .leftMouseDragged, .rightMouseDragged, .otherMouseDragged, .keyDown, .flagsChanged, .scrollWheel]
     let idle = types.map { CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: $0) }.min() ?? .infinity
     return idle <= seconds + 0.05
 }
@@ -2143,7 +2320,7 @@ final class VirtualCursor {
 
     static func travel(from a: CGPoint, to b: CGPoint) -> TimeInterval {
         let d = hypot(b.x - a.x, b.y - a.y)
-        return d < 2 ? 0 : min(0.09, 0.028 + 0.012 * log2(1 + d / 24))
+        return d < 2 ? 0 : min(0.21, 0.0411 * log2(1 + d / 100))
     }
 
     private func shownAsIs(_ w: EventWindow) -> Bool {
@@ -2245,8 +2422,8 @@ final class VirtualCursor {
             let glide = CAKeyframeAnimation(keyPath: "position")
             glide.path = path
             glide.duration = travel
-            glide.calculationMode = .paced
-            glide.timingFunction = CAMediaTimingFunction(controlPoints: 0.32, 0, 0.18, 1)
+            glide.calculationMode = .linear
+            glide.timingFunction = CAMediaTimingFunction(controlPoints: 1.0 / 3, 1, 2.0 / 3, 1)
             ptr.add(glide, forKey: "glide")
         }
         CATransaction.commit()
@@ -3379,31 +3556,47 @@ func isolatedLiveTarget(_ pid: pid_t, _ frame: CGRect) -> Bool {
 
 final class LiveControl {
     let window: AXUIElement
-    let feed: WindowFeed
+    let pid: pid_t
+    let frame: CGRect
+    let feed: WindowFeed?
     var version = 0
     var vision = false
     var cue = -1
+    var cueText: (AXUIElement, String)?
+    var numberedTarget: (AXUIElement, CGRect)?
+    var reading: NumberedReading?
+    var nextReading: NextReading?
+    var reused = false
     var ticket = ""
     var consumed = ""
     var inspectedAt = 0.0
 
     @available(macOS 14.0, *)
-    init(pid: pid_t, window: AXUIElement, frame: CGRect, crop: CGRect) {
+    init(pid: pid_t, window: AXUIElement, frame: CGRect, crop: CGRect, buttonOnly: Bool = false) {
         self.window = window
-        feed = WindowFeed(pid: pid, frame: frame, duration: 15, compareFrames: true, crop: crop)
+        self.pid = pid
+        self.frame = frame
+        feed = buttonOnly ? nil : WindowFeed(pid: pid, frame: frame, duration: 15, compareFrames: true, crop: crop)
     }
 
     func matches(_ pid: pid_t, _ current: AXUIElement) -> Bool {
-        guard feed.pid == pid, CFEqual(current, window), let f = axFrame(current),
-              nearlySame(feed.frame, f), isolatedLiveTarget(pid, f), selectedTarget == nil, !capturesRestricted,
+        guard self.pid == pid, CFEqual(current, window), let f = axFrame(current),
+              nearlySame(frame, f), isolatedLiveTarget(pid, f), selectedTarget == nil, !capturesRestricted,
               NSRunningApplication(processIdentifier: pid)?.isHidden == false, !securityProcess(pid) else { return false }
         return true
     }
 
     func ready(_ pid: pid_t, _ token: String) -> Bool {
         guard !ticket.isEmpty, ticket == token, consumed != token, let current = keyWindowElement(forPid: pid), matches(pid, current),
-              !callerGone(), nowMs() - inspectedAt < 650, feed.version > 0, !vision || feed.version == version else { return false }
-        return true
+              !callerGone(), nowMs() - inspectedAt < 650 else { return false }
+        if let (label, text) = cueText {
+            guard containsElement(window, label),
+                  let values = axMany(label, [kAXRoleAttribute, kAXValueAttribute, kAXPositionAttribute, kAXSizeAttribute]),
+                  values[0].value as? String == kAXStaticTextRole, values[1].value as? String == text,
+                  let rect = frameFrom(values[2].value, values[3].value), !rect.isEmpty, frame.contains(rect) else { return false }
+        }
+        guard let feed else { return !vision }
+        return feed.version > 0 && (!vision || feed.version == version)
     }
 }
 
@@ -3411,20 +3604,116 @@ var liveControl: LiveControl?
 var liveOnlyPID: pid_t?
 
 func stopControl() {
-    liveControl?.feed.stop()
+    liveControl?.feed?.stop()
     liveControl = nil
 }
 
-enum LiveReading {
+final class NextReading: @unchecked Sendable {
+    let rule: LiveReading
+    let boxes: [CGRect]?
+    private let lock = NSLock()
+    private var result: (version: Int, choice: Int, reading: NumberedReading?)?
+
+    init(_ rule: LiveReading, boxes: [CGRect]?) {
+        self.rule = rule
+        self.boxes = boxes
+    }
+
+    func start(_ feed: WindowFeed, version: Int, previous: NumberedReading?) {
+        _ = feed.watch(version: version) { [weak self, weak feed] in
+            guard let self, let feed else { return }
+            DispatchQueue.global(qos: .userInitiated).async {
+                autoreleasepool {
+                    let next = feed.version
+                    guard next > version, let (_, buffer, _) = feed.current(after: 0), next == feed.version else { return }
+                    let reader = CueReader(buffer, crop: feed.crop, rule: self.rule, boxes: self.boxes)
+                    reader.previous = previous
+                    guard let choice = reader.run(timeout: 0.4, cancelled: { next != feed.version || callerGone() }),
+                          next == feed.version else { return }
+                    self.lock.withLock { self.result = (next, choice, reader.reading) }
+                }
+            }
+        }
+    }
+
+    func take(_ version: Int) -> (choice: Int, reading: NumberedReading?)? {
+        lock.withLock {
+            guard let result, result.version == version else { return nil }
+            return (result.choice, result.reading)
+        }
+    }
+}
+
+struct RegionMarks {
+    let boxes: [CGRect]
+    let background: Int
+    let values: [Int]
+
+    init?(_ buffer: CVPixelBuffer, crop: CGRect, boxes: [CGRect]) {
+        guard crop == crop.integral, !boxes.isEmpty, boxes.count <= 24,
+              boxes.allSatisfy({ !$0.isEmpty && crop.contains($0.integral) }),
+              CVPixelBufferGetPixelFormatType(buffer) == kCVPixelFormatType_32BGRA,
+              crop.minX >= 0, crop.minY >= 0, Int(crop.maxX) <= CVPixelBufferGetWidth(buffer),
+              Int(crop.maxY) <= CVPixelBufferGetHeight(buffer),
+              CVPixelBufferLockBaseAddress(buffer, .readOnly) == kCVReturnSuccess else { return nil }
+        defer { CVPixelBufferUnlockBaseAddress(buffer, .readOnly) }
+        guard let base = CVPixelBufferGetBaseAddress(buffer) else { return nil }
+        let stride = CVPixelBufferGetBytesPerRow(buffer)
+        guard stride >= Int(crop.maxX) * 4 else { return nil }
+        let areas = boxes.map(\.integral)
+        let order = areas.indices.sorted { areas[$0].minX < areas[$1].minX }
+        var signatures = areas.map { _ in Hasher() }, rest = Hasher()
+        for y in Int(crop.minY)..<Int(crop.maxY) {
+            let line = base + y * stride
+            var x = Int(crop.minX)
+            for i in order where Int(areas[i].minY) <= y && y < Int(areas[i].maxY) {
+                let left = Int(areas[i].minX), right = Int(areas[i].maxX)
+                guard left >= x else { return nil }
+                if left > x { rest.combine(bytes: UnsafeRawBufferPointer(start: line + x * 4, count: (left - x) * 4)) }
+                signatures[i].combine(bytes: UnsafeRawBufferPointer(start: line + left * 4, count: (right - left) * 4))
+                x = right
+            }
+            if x < Int(crop.maxX) {
+                rest.combine(bytes: UnsafeRawBufferPointer(start: line + x * 4, count: (Int(crop.maxX) - x) * 4))
+            }
+        }
+        self.boxes = boxes
+        background = rest.finalize()
+        values = signatures.map { $0.finalize() }
+    }
+
+    func region(since old: RegionMarks) -> CGRect? {
+        guard boxes == old.boxes, background == old.background else { return nil }
+        var area = CGRect.null
+        for i in boxes.indices where values[i] != old.values[i] { area = area.union(boxes[i].integral) }
+        guard !area.isNull, boxes.allSatisfy({ area.intersection($0).isEmpty || area.contains($0) }) else { return nil }
+        return area
+    }
+}
+
+struct NumberedReading {
+    let rule: LiveReading
+    let marks: RegionMarks
+    let statuses: [Int]
+}
+
+enum LiveReading: Equatable {
     case labels([String])
     case meter([Double], String)
     case row([String], [String], String?)
+    case numbered([String], [String])
 
     init?(labels: [String]?, meter: [String: Any]?, row: [String: Any]? = nil) {
         if let row {
             guard labels == nil, meter == nil, let names = row["labels"] as? [String], (2...24).contains(names.count),
                   Set(names).count == names.count else { return nil }
-            if let color = row["highlight"] as? String {
+            if row["numbered"] as? Bool == true {
+                guard row.count == 4, let match = row["match"] as? String, let others = row["others"] as? [String],
+                      (1...11).contains(others.count), names.allSatisfy({ $0.range(of: #"^[0-9]{1,6}$"#, options: .regularExpression) != nil }) else { return nil }
+                let words = [match] + others
+                guard Set(words).count == words.count, words.allSatisfy({ $0.range(of: #"^[A-Za-z]{1,24}$"#, options: .regularExpression) != nil }) else { return nil }
+                self = .numbered(names, words)
+            } else if let color = row["highlight"] as? String {
                 guard row.count == 2, ["blue", "red", "green", "yellow"].contains(color) else { return nil }
                 self = .row(names, [], color)
             } else {
@@ -3452,11 +3741,47 @@ enum LiveReading {
     var korean: Bool {
         let words: [String]
         switch self {
+        case .numbered: return false
         case .labels(let labels): words = labels
         case .meter(_, let unit): words = [unit]
         case .row(let labels, let states, _): words = labels + states
         }
         return words.contains { text in text.unicodeScalars.contains { (0xac00...0xd7a3).contains($0.value) } }
+    }
+
+    func numberedStatuses(_ lines: [(String, Float, CGRect)], boxes: [CGRect]?, crop: CGRect, known: [Int]? = nil) -> [Int]? {
+        guard case .numbered(let labels, let states) = self else { return nil }
+        var statuses = known ?? Array(repeating: -1, count: labels.count)
+        for (text, confidence, rect) in lines {
+            let prefix = text.prefix { $0.isASCII && $0.isNumber }
+            let index: Int
+            let body: String
+            if let boxes {
+                let bounds = CueReader.imageBox(rect, in: crop)
+                let hits = boxes.indices.filter { boxes[$0].contains(CGPoint(x: bounds.midX, y: bounds.midY)) }
+                if hits.isEmpty, !states.contains(where: { text.contains($0) }) { continue }
+                guard hits.count == 1, let target = hits.first else { return nil }
+                index = target
+                let label = labels[index]
+                let raw = text.prefix(label.count)
+                let corrected = raw.map { ["S": "5", "O": "0", "I": "1", "l": "1"][String($0)] ?? String($0) }.joined()
+                guard corrected == label else { return nil }
+                body = text.dropFirst(label.count).trimmingCharacters(in: .whitespaces)
+            } else {
+                guard let target = labels.firstIndex(of: String(prefix)) else { return nil }
+                index = target
+                body = text.dropFirst(prefix.count).trimmingCharacters(in: .whitespaces)
+            }
+            let matches = states.indices.filter { i in
+                let word = states[i]
+                guard body.hasPrefix(word) else { return false }
+                let counter = body.dropFirst(word.count).trimmingCharacters(in: .whitespaces)
+                return counter.count <= 6 && counter.allSatisfy { "0123456789OISl".contains($0) }
+            }
+            guard confidence >= 0.5, statuses[index] == -1, matches.count == 1, let state = matches.first else { return nil }
+            statuses[index] = state
+        }
+        return !statuses.contains(-1) && statuses.filter { $0 == 0 }.count == 1 ? statuses : nil
     }
 
     func choice(_ lines: [(String, Float)]) -> Int {
@@ -3475,7 +3800,7 @@ enum LiveReading {
                 guard number.range(of: #"^-?[0-9]{1,12}(\.[0-9]{1,6})?$"#, options: .regularExpression) != nil,
                       let value = Double(number), value.isFinite else { return -1 }
                 matches.append(cuts.firstIndex { value < $0 } ?? cuts.count)
-            case .row: return -1
+            case .row, .numbered: return -1
             }
         }
         return matches.count == 1 ? matches[0] : -1
@@ -3485,8 +3810,17 @@ enum LiveReading {
 final class CueReader: @unchecked Sendable {
     private static let capacity = DispatchSemaphore(value: 1)
     private static var ready = Set<Bool>()
+    private static let preparation = DispatchQueue(label: "ondra.reading.prepare", qos: .userInitiated, autoreleaseFrequency: .workItem)
 
-    static func warm(korean: Bool, cancelled: () -> Bool) -> Bool {
+    static func warm(korean: Bool, overlap: Bool = false, cancelled: @escaping @Sendable () -> Bool) -> Bool {
+        if overlap {
+            preparation.async { _ = prepare(korean: korean, cancelled: cancelled) }
+            return true
+        }
+        return preparation.sync { prepare(korean: korean, cancelled: cancelled) }
+    }
+
+    private static func prepare(korean: Bool, cancelled: () -> Bool) -> Bool {
         if ready.contains(korean) { return true }
         let phrase = korean ? "화면 123" : "Display 123"
         let w = 512, h = 128
@@ -3516,12 +3850,16 @@ final class CueReader: @unchecked Sendable {
     private let buffer: CVPixelBuffer
     private let crop: CGRect
     private let rule: LiveReading
+    private let boxes: [CGRect]?
+    var previous: NumberedReading?
+    private(set) var reading: NumberedReading?
     private let retry: Bool
     private let finished = DispatchSemaphore(value: 0)
     private let request = VNRecognizeTextRequest()
     private var result: Int?
 
-    init(_ buffer: CVPixelBuffer, crop: CGRect, rule: LiveReading, retry: Bool = false) {
+    init(_ buffer: CVPixelBuffer, crop: CGRect, rule: LiveReading, retry: Bool = false, boxes: [CGRect]? = nil) {
+        self.boxes = boxes
         self.retry = retry
         self.buffer = buffer
         self.crop = crop
@@ -3533,7 +3871,7 @@ final class CueReader: @unchecked Sendable {
         let until = DispatchTime.now() + timeout
         if let choice = attempt(until: until, cancelled: cancelled) { return choice }
         guard !cancelled(), DispatchTime.now() < until else { return nil }
-        return CueReader(buffer, crop: crop, rule: rule, retry: true).attempt(until: until, cancelled: cancelled)
+        return CueReader(buffer, crop: crop, rule: rule, retry: true, boxes: boxes).attempt(until: until, cancelled: cancelled)
     }
 
     private func attempt(until: DispatchTime, cancelled: () -> Bool) -> Int? {
@@ -3641,8 +3979,23 @@ final class CueReader: @unchecked Sendable {
         return observations()
     }
 
+    private func readNumbers(in area: CGRect, known: [Int]? = nil) -> [Int]? {
+        let base = min(2.75, 1920 / max(crop.width, crop.height))
+        var verified: [Int]?
+        for factor in [1.5, 1.8, 2.4, 2.75] {
+            let scale = base * factor / 2.75
+            let lines = autoreleasepool { reread(area, width: Int(area.width * scale), height: Int(area.height * scale)) }
+            guard let states = rule.numberedStatuses(lines, boxes: boxes, crop: area, known: known) else { continue }
+            if let verified { return verified == states ? states : nil }
+            verified = states
+        }
+        return nil
+    }
+
     private func read() {
-        request.recognitionLevel = .accurate
+        if case .numbered = rule { request.recognitionLevel = .fast }
+        else if case .labels = rule, !rule.korean, !retry { request.recognitionLevel = .fast }
+        else { request.recognitionLevel = .accurate }
         request.recognitionLanguages = rule.korean ? ["ko-KR", "en-US"] : ["en-US"]
         request.usesLanguageCorrection = false
         if #available(macOS 14.0, *), let stages = try? request.supportedComputeStageDevices {
@@ -3654,6 +4007,23 @@ final class CueReader: @unchecked Sendable {
             }
         }
         let w = CGFloat(CVPixelBufferGetWidth(buffer)), h = CGFloat(CVPixelBufferGetHeight(buffer))
+        if case .numbered = rule {
+            result = -1
+            let marks = boxes.flatMap { frames in
+                RegionMarks(buffer, crop: crop, boxes: frames) ??
+                    RegionMarks(buffer, crop: crop, boxes: frames.map { $0.insetBy(dx: 1, dy: 1) })
+            }
+            var statuses: [Int]?
+            if let previous, previous.rule == rule, let marks, let area = marks.region(since: previous.marks),
+               area.width * area.height < crop.width * crop.height * 0.8 {
+                let known = marks.boxes.indices.map { area.contains(marks.boxes[$0]) ? -1 : previous.statuses[$0] }
+                statuses = readNumbers(in: area, known: known)
+            }
+            guard let verified = statuses ?? readNumbers(in: crop) else { return }
+            result = verified.firstIndex(of: 0)
+            if let marks { reading = NumberedReading(rule: rule, marks: marks, statuses: verified) }
+            return
+        }
         request.regionOfInterest = CGRect(x: crop.minX / w, y: 1 - crop.maxY / h, width: crop.width / w, height: crop.height / h)
         do {
             if retry {
@@ -3695,48 +4065,131 @@ final class CueReader: @unchecked Sendable {
                 return
             }
         }
+        if request.recognitionLevel == .fast { result = labels.firstIndex(of: match.0) }
     }
 }
 
-func cueIndex(_ feed: WindowFeed, _ rule: LiveReading) -> Int? {
+func accessibleCue(_ tree: [String: Any], labels: [String], frame: CGRect) -> (Int, AXUIElement, String)? {
+    var matches: [(Int, AXUIElement, String)] = []
+    var incomplete = false
+    func scan(_ node: [String: Any]) {
+        if node["truncated"] as? Bool == true { incomplete = true; return }
+        if node["role"] as? String == kAXStaticTextRole, let text = node["value"] as? String, let index = labels.firstIndex(of: text) {
+            guard let id = node["id"] as? String, let element = map.element(id), let rect = axFrame(element),
+                  frame.contains(rect), !rect.isEmpty, axString(element, kAXValueAttribute) == text else { incomplete = true; return }
+            matches.append((index, element, text))
+        }
+        if let children = node["children"] as? [[String: Any]] {
+            for child in children where !incomplete && matches.count < 2 { scan(child) }
+        }
+    }
+    scan(tree)
+    return incomplete || matches.count != 1 ? nil : matches.first
+}
+
+func numberedButtons(_ tree: [String: Any], labels: [String], frame: CGRect) -> [(AXUIElement, CGRect)]? {
+    var matches: [Int: (AXUIElement, CGRect)] = [:]
+    func scan(_ node: [String: Any]) -> Bool {
+        guard node["truncated"] as? Bool != true else { return false }
+        if let role = node["role"] as? String, role == kAXButtonRole || role == kAXRadioButtonRole,
+           let name = (node["title"] ?? node["desc"]) as? String, let index = labels.firstIndex(of: name) {
+            guard matches[index] == nil, node["enabled"] as? Bool != false,
+                  let id = node["id"] as? String, let el = map.element(id), let box = map.buttonFrames[id],
+                  frame.insetBy(dx: -1.5, dy: -1.5).contains(box), !box.isEmpty else { return false }
+            matches[index] = (el, box)
+        }
+        return (node["children"] as? [[String: Any]] ?? []).allSatisfy(scan)
+    }
+    guard scan(tree), matches.count == labels.count else { return nil }
+    return labels.indices.compactMap { matches[$0] }
+}
+
+func cueIndex(_ feed: WindowFeed, _ rule: LiveReading, boxes: [CGRect]? = nil, control: LiveControl, ahead: Bool) -> Int? {
+    let version = feed.version
     guard let (window, buffer, _) = feed.current(after: 0, allowIdle: true),
           cgWindowID(pid: feed.pid, frame: feed.frame, title: nil, unique: true) == window.windowID else { return nil }
-    return CueReader(buffer, crop: feed.crop, rule: rule).run(cancelled: callerGone)
+    let pending = control.nextReading
+    control.nextReading = ahead ? NextReading(rule, boxes: boxes) : nil
+    if let pending, pending.rule == rule, pending.boxes == boxes, let result = pending.take(version) {
+        control.reading = result.reading
+        control.reused = true
+        return result.choice
+    }
+    let reader = CueReader(buffer, crop: feed.crop, rule: rule, boxes: boxes)
+    reader.previous = control.reading
+    guard let choice = reader.run(cancelled: callerGone) else { return nil }
+    control.reading = reader.reading
+    return choice
 }
 
 @available(macOS 14.0, *)
-func liveSample(_ id: Any?, pid: pid_t, pixels: Bool, cues: [String]?, meter: [String: Any]?, row: [String: Any]?, previous: String?, region: Any?, compact: Bool, detail: String?, wait: Bool) -> [String: Any] {
+func liveSample(_ id: Any?, pid: pid_t, pixels: Bool, cues: [String]?, meter: [String: Any]?, row: [String: Any]?, previous: String?, region: Any?, compact: Bool, detail: String?, wait: Bool, buttonOnly: Bool, watch: Bool, ahead: Bool) -> [String: Any] {
     var keep = false
     defer { if !keep { stopControl() } }
-    guard pid != hostAppPID, !callerGone(), !capturesRestricted, selectedTarget == nil, !securityProcess(pid),
-          NSRunningApplication(processIdentifier: pid)?.isHidden == false,
+    guard pid != hostAppPID, !callerGone(), !capturesRestricted, selectedTarget == nil, !securityProcess(pid) else {
+        return fail(id, "LIVE_BLOCKED", "live capture is restricted for this target")
+    }
+    guard NSRunningApplication(processIdentifier: pid)?.isHidden == false,
           let window = keyWindowElement(forPid: pid), let frame = axFrame(window), frame.width >= 1, frame.height >= 1,
           frame.width * frame.height <= 12_000_000, isolatedLiveTarget(pid, frame), CGPreflightScreenCaptureAccess() else {
         return fail(id, "LIVE_UNAVAILABLE", "live control requires an isolated Ondra background window and Screen Recording access")
     }
     guard let crop = liveCrop(region, frame: frame) else { return fail(id, "BAD_REQUEST", "invalid live region") }
     let rule = LiveReading(labels: cues, meter: meter, row: row)
-    if (cues != nil || meter != nil || row != nil) && (rule == nil || pixels || ((meter != nil || row != nil) && region == nil)) {
+    if (cues != nil || meter != nil || row != nil) && (rule == nil || pixels || ((meter != nil || (row != nil && row?["numbered"] as? Bool != true)) && region == nil)) {
         return fail(id, "BAD_REQUEST", "invalid live reading rule")
+    }
+    if buttonOnly {
+        guard liveOnlyPID == nil, !pixels, rule == nil, previous == nil, region == nil else {
+            return fail(id, "BAD_REQUEST", "unexpected button inspection")
+        }
+        stopControl()
+        let control = LiveControl(pid: pid, window: window, frame: frame, crop: crop, buttonOnly: true)
+        control.inspectedAt = nowMs()
+        guard windowSensitivity(pid: pid, window: window) == .ordinary,
+              let tree = observeTree(pid: pid, map: map, inspecting: window), !capturesRestricted, !callerGone(),
+              let current = keyWindowElement(forPid: pid), control.matches(pid, current),
+              windowSensitivity(pid: pid, window: current) == .ordinary else {
+            return fail(id, "SECURE_CAPTURE_REFUSED", "cannot inspect a safe button")
+        }
+        lastLook.removeValue(forKey: pid)
+        control.ticket = UUID().uuidString
+        liveControl = control
+        keep = true
+        return ok(id, ["tree": tree, "ticket": control.ticket, "revision": 1])
     }
     if liveControl == nil {
         guard previous == nil, windowSensitivity(pid: pid, window: window) == .ordinary,
               observeTree(pid: pid, map: map, inspecting: window) != nil, !capturesRestricted else {
-            return fail(id, "LIVE_UNAVAILABLE", "could not inspect an ordinary target window")
+            return fail(id, "LIVE_BLOCKED", "could not inspect an ordinary target window")
         }
         lastLook.removeValue(forKey: pid)
         liveControl = LiveControl(pid: pid, window: window, frame: frame, crop: crop)
     }
-    guard let control = liveControl, control.feed.crop == crop, control.matches(pid, window) else {
+    guard let control = liveControl, let feed = control.feed, feed.crop == crop, control.matches(pid, window) else {
         return fail(id, "LIVE_CHANGED", "target window changed")
     }
-    let feed = control.feed
     if wait, previous == control.ticket, control.version > 0 {
         feed.waitForChange(from: control.version, milliseconds: 60)
     }
     let until = nowMs() + (control.version == 0 ? 2500 : 120)
     while feed.version == 0 && nowMs() < until && !callerGone() { feed.waitForChange(from: 0, milliseconds: 15) }
     guard feed.version > 0, !callerGone() else { return fail(id, "LIVE_UNAVAILABLE", "no complete live frame") }
+    if pixels && !compact && (previous == nil || (watch && feed.version != control.version)) {
+        let settle = nowMs() + 220
+        while !callerGone() {
+            let revision = feed.version
+            feed.waitForChange(from: revision, milliseconds: watch ? 40 : 90)
+            if revision > 0 && feed.version == revision { break }
+            if nowMs() >= settle {
+                if watch {
+                    keep = true
+                    return ok(id, ["retry": true])
+                }
+                break
+            }
+        }
+    }
     if previous == control.ticket, feed.version == control.version, nowMs() - control.inspectedAt < 200 {
         keep = true
         return ok(id, ["unchanged": true, "received": feed.received])
@@ -3749,19 +4202,48 @@ func liveSample(_ id: Any?, pid: pid_t, pixels: Bool, cues: [String]?, meter: [S
     let needsImage = pixels && (previous != control.ticket || revision != control.version)
     var result: [String: Any] = ["tree": tree, "revision": revision]
     if let rule {
+        control.reused = false
         if previous != control.ticket || revision != control.version {
-            guard let index = cueIndex(feed, rule) else { return fail(id, "LIVE_UNAVAILABLE", "cannot verify live cue") }
-            control.cue = index
+            control.cueText = nil
+            control.numberedTarget = nil
+            if case .numbered(let labels, _) = rule {
+                guard let targets = numberedButtons(tree, labels: labels, frame: frame) else {
+                    return fail(id, "LIVE_UNAVAILABLE", "cannot verify numbered buttons")
+                }
+                let boxes = targets.map { $0.1.offsetBy(dx: -frame.minX, dy: -frame.minY) }
+                guard let index = cueIndex(feed, rule, boxes: boxes, control: control, ahead: ahead) else { return fail(id, "LIVE_UNAVAILABLE", "cannot verify button status") }
+                control.cue = index
+                if targets.indices.contains(index) { control.numberedTarget = targets[index] }
+            } else if region == nil, case .labels(let labels) = rule, let (index, label, text) = accessibleCue(tree, labels: labels, frame: frame) {
+                control.cue = index
+                control.nextReading = nil
+                control.cueText = (label, text)
+            } else {
+                guard let index = cueIndex(feed, rule, control: control, ahead: ahead) else { return fail(id, "LIVE_UNAVAILABLE", "cannot verify live cue") }
+                control.cue = index
+            }
         }
         result["cue"] = control.cue
+        if control.reused { result["readAhead"] = true }
     }
     if needsImage {
-        guard let (data, fields) = feedImage(feed, frame: frame, after: 0, allowIdle: true, compact: compact, detail: detail),
-              fields["staged"] as? Bool == false,
-              observeTree(pid: pid, map: map, inspecting: window) != nil else {
+        let image: WindowImage?
+        if watch {
+            guard let (target, _, _) = feed.current(after: 0, allowIdle: true),
+                  cgWindowID(pid: pid, frame: frame, title: nil, unique: true) == target.windowID,
+                  let still = freshWindowImage(target, frame: frame), let area = still.cropping(to: crop) else {
+                return fail(id, "LIVE_UNAVAILABLE", "could not confirm the live window")
+            }
+            image = windowPNG(area, target, frame, verify: false)
+            result["sourceWindow"] = Int(target.windowID)
+        } else {
+            image = feedImage(feed, frame: frame, after: 0, allowIdle: true, compact: compact, detail: detail)
+        }
+        guard let capture = image, capture.fields["staged"] as? Bool == false,
+              !capturesRestricted, observeTree(pid: pid, map: map, inspecting: window) != nil else {
             return fail(id, "LIVE_CHANGED", "frame unavailable during inspection")
         }
-        result["data"] = data.base64EncodedString()
+        result["data"] = capture.data.base64EncodedString()
     }
     guard let current = keyWindowElement(forPid: pid), control.matches(pid, current), !callerGone(),
           windowSensitivity(pid: pid, window: current) == .ordinary else {
@@ -3775,6 +4257,10 @@ func liveSample(_ id: Any?, pid: pid_t, pixels: Bool, cues: [String]?, meter: [S
     control.inspectedAt = nowMs()
     result["received"] = feed.received
     result["ticket"] = control.ticket
+    if watch, needsImage, let key = id as? String, UInt64(key) != nil {
+        guard feed.watch(version: revision, { writeLine(["event": "live-change", "id": key]) }) else { return ok(id, ["retry": true]) }
+        result["watching"] = true
+    }
     return ok(id, result)
 }
 
@@ -3816,17 +4302,18 @@ func handle(_ req: [String: Any]) -> [String: Any] {
 
     switch op {
     case "warm-reading":
+        let overlap = req["overlap"] as? Bool == true
         guard #available(macOS 14.0, *), let korean = req["korean"] as? Bool,
-              CueReader.warm(korean: korean, cancelled: callerGone) else {
+              CueReader.warm(korean: korean, overlap: overlap, cancelled: { callerGone() }) else {
             return fail(id, "LIVE_UNAVAILABLE", "text recognition could not be prepared")
         }
-        return ok(id, ["ready": true])
+        return ok(id, ["ready": !overlap])
     case "live-frame":
         guard #available(macOS 14.0, *), let pid = req["pid"] as? Int else {
             return fail(id, "LIVE_UNAVAILABLE", "macOS 14 or later required")
         }
         return liveSample(id, pid: pid_t(pid), pixels: req["pixels"] as? Bool == true, cues: req["cues"] as? [String],
-                          meter: req["meter"] as? [String: Any], row: req["row"] as? [String: Any], previous: req["previous"] as? String, region: req["region"], compact: req["compact"] as? Bool == true, detail: req["detail"] as? String, wait: req["wait"] as? Bool == true)
+                          meter: req["meter"] as? [String: Any], row: req["row"] as? [String: Any], previous: req["previous"] as? String, region: req["region"], compact: req["compact"] as? Bool == true, detail: req["detail"] as? String, wait: req["wait"] as? Bool == true, buttonOnly: req["buttonOnly"] as? Bool == true, watch: req["watch"] as? Bool == true, ahead: req["ahead"] as? Bool == true)
     case "end-feed":
         return ok(id, [:])
     case "frontmost":
@@ -3837,7 +4324,8 @@ func handle(_ req: [String: Any]) -> [String: Any] {
             .map { ["name": $0.localizedName ?? "", "bundleId": $0.bundleIdentifier ?? "", "pid": Int($0.processIdentifier)] }
         return ok(id, ["apps": apps, "env": before])
     case "launch", "launch-live":
-        let isolated = op == "launch-live"
+        let requireLive = op == "launch-live"
+        let preferLive = req["preferLive"] as? Bool == true
         guard let name = req["app"] as? String else { return fail(id, "BAD_REQUEST", "missing app") }
         guard let target = appURL(name) else { return fail(id, "LAUNCH_FAILED", "app not found") }
         if let host = hostAppPID, NSRunningApplication(processIdentifier: host)?.bundleURL?.standardizedFileURL == target.standardizedFileURL {
@@ -3845,19 +4333,23 @@ func handle(_ req: [String: Any]) -> [String: Any] {
         }
         let running = Set(NSWorkspace.shared.runningApplications.compactMap { $0.bundleURL?.standardizedFileURL })
         let alreadyOpen = running.contains(target.standardizedFileURL)
-        if isolated {
-            guard #available(macOS 14.0, *), !alreadyOpen, AXIsProcessTrusted(), CGPreflightScreenCaptureAccess(),
-                  !callerGone(), Backdrop.shared.useHeldDisplay() else {
-                return fail(id, "LIVE_UNAVAILABLE", "live-only start requires a closed app, permissions and Ondra's existing unmirrored display")
-            }
+        let kind = alreadyOpen ? AppKind.fallback : detectKind(target)
+        var isolated = false
+        if #available(macOS 14.0, *), requireLive || preferLive, kind != .fallback,
+           !alreadyOpen, AXIsProcessTrusted(), CGPreflightScreenCaptureAccess(),
+           !callerGone(), Backdrop.shared.useHeldDisplay() {
+            isolated = true
         }
+        if requireLive && !isolated {
+            return fail(id, "LIVE_UNAVAILABLE", "live-only start requires a closed app, permissions and Ondra's existing unmirrored display")
+        }
+        if callerGone() { return fail(id, "CANCELLED", "cancelled before launch") }
         let aboveAtLaunch = isolated ? [] : pidsAboveFront()
         let held = isolated ? nil : frontWindowFrame()
         let t0 = nowMs()
         var pid: pid_t?
         var mode = "hidden"
         var launchErr: String?
-        let kind = alreadyOpen ? AppKind.fallback : detectKind(target)
         if kind != .fallback {
             do {
                 let copy = try buildCopy(target, kind: kind)
@@ -3877,11 +4369,11 @@ func handle(_ req: [String: Any]) -> [String: Any] {
                 releaseBackground(pid)
                 return fail(id, "LIVE_UNAVAILABLE", "the new window could not be verified on the private display")
             }
-            liveOnlyPID = pid
+            if requireLive { liveOnlyPID = pid }
             let after = environment(fast: true)
-            return ok(id, ["pid": Int(pid), "path": target.path, "mode": mode, "liveOnly": true,
+            return ok(id, ["pid": Int(pid), "path": target.path, "mode": mode, "liveOnly": requireLive, "liveReady": true,
                            "backgroundPreserved": backgroundPreserved(before, after),
-                           "userInput": userInputSince(seconds: (nowMs() - t0) / 1000)])
+                           "userInput": userInputSince(seconds: (nowMs() - envStart) / 1000)])
         }
         if pid == nil {
             let hide = !alreadyOpen && ((req["hide"] as? Bool) ?? true)
@@ -3920,11 +4412,12 @@ func handle(_ req: [String: Any]) -> [String: Any] {
         if let pid = pid {
             let preserved = backgroundPreserved(before, after)
             var result: [String: Any] = ["pid": Int(pid), "path": target.path, "mode": mode, "kind": kind.rawValue, "env": after, "envBefore": before, "backgroundPreserved": preserved]
+            if preferLive { result["liveReady"] = false }
             if let r = stageRestored { result["stageRestored"] = r }
             let menus = menuBarTitles(pid)
             if !menus.isEmpty { result["menus"] = menus }
             if mode == "hidden", let e = launchErr { result["backgroundError"] = e }
-            if !preserved, userInputSince(seconds: (nowMs() - t0) / 1000) { result["userInput"] = true }
+            if !preserved, userInputSince(seconds: (nowMs() - envStart) / 1000) { result["userInput"] = true }
             return ok(id, result)
         }
         return fail(id, "LAUNCH_FAILED", launchErr ?? "launch failed")
@@ -3979,8 +4472,16 @@ func handle(_ req: [String: Any]) -> [String: Any] {
         let sensitivity = windowSensitivity(pid: pid, window: window)
         guard sensitivity != .unknown else { return fail(id, "SECURITY_UNVERIFIED", "the complete window could not be inspected; nothing was sent") }
         let secure = selectedTarget != nil || kind == "fill-secret" || securityProcess(pid) || sensitivity == .secure
-        if let token = liveTicket, secure || sensitivity != .ordinary || liveControl?.ready(pid, token) != true {
-            return fail(id, "LIVE_CHANGED", "live target changed before preparation")
+        if let token = liveTicket {
+            guard !secure, sensitivity == .ordinary, liveControl?.ready(pid, token) == true else {
+                return fail(id, "LIVE_CHANGED", "live target changed before preparation")
+            }
+            if kind == "press-action", action["action"] as? String == kAXPressAction {
+                guard let oldElement, containsElement(window, oldElement) else {
+                    return fail(id, "LIVE_CHANGED", "live button disappeared before preparation")
+                }
+                return ok(id, ["required": false])
+            }
         }
         if #available(macOS 14.0, *), visual, !secure, sensitivity == .ordinary, !capturesRestricted, !callerGone(),
            let frame = axFrame(window), frame.width >= 1, frame.height >= 1, frame.width * frame.height <= 12_000_000,
@@ -4051,31 +4552,32 @@ func handle(_ req: [String: Any]) -> [String: Any] {
             return fail(id, "SECURE_CAPTURE_REFUSED", "pixels are disabled after a sensitive screen; use the redacted accessibility observation")
         }
         guard #available(macOS 14.0, *) else { return fail(id, "UNSUPPORTED_OS", "window capture needs macOS 14+") }
-        var png: Data?; var meta: [String: Any]?
+        var capture: WindowImage?
         if let live = livePNG(pid: pid_t(pidN), window: window) {
             endFeed()
-            (png, meta) = live
+            capture = live
         } else {
             endFeed()
             let sem = DispatchSemaphore(value: 0)
             if liveOnlyPID == nil { ensureDrawn(pid_t(pidN)) }
-            captureKeyWindowPNG(pid: pid_t(pidN), window: window) { p, m in png = p; meta = m; sem.signal() }
+            captureKeyWindowPNG(pid: pid_t(pidN), window: window) { capture = $0; sem.signal() }
             sem.wait()
             if liveOnlyPID == nil { hideAgain(pid_t(pidN)) }
         }
-        guard let data = png, let m = meta else { return fail(id, "CAPTURE_FAILED", "window capture failed (Screen Recording permission?)") }
+        guard let capture else { return fail(id, "CAPTURE_FAILED", "window capture failed (Screen Recording permission?)") }
         guard observeTree(pid: pid_t(pidN), map: map, inspecting: window) != nil,
               let current = keyWindowElement(forPid: pid_t(pidN)), CFEqual(current, window),
               !capturesRestricted, !callerGone() else {
             return fail(id, "SECURE_CAPTURE_REFUSED", "the window changed or could not be inspected during capture; no image was returned")
         }
-        if m["staged"] as? Bool != true, let f = m["frame"] as? [String: Double], let wid = m["windowID"] as? Int, let w = m["width"] as? Int, let h = m["height"] as? Int {
+        let m = capture.fields, data = capture.data
+        if m["staged"] as? Bool != true, let f = m["frame"] as? [String: Double], let tiles = capture.tiles {
             lastLook[pid_t(pidN)] = LookFrame(window: window, frame: CGRect(x: f["x"]!, y: f["y"]!, width: f["width"]!, height: f["height"]!),
-                                              windowID: CGWindowID(wid), width: w, height: h)
+                                              target: capture.target, tiles: tiles)
         }
         return ok(id, ["image": ["mimeType": "image/png", "data": data.base64EncodedString(),
                                  "width": m["width"] ?? 0, "height": m["height"] ?? 0],
-                       "frame": m["frame"] ?? NSNull(), "matchedTree": m["matchedTree"] ?? false,
+                       "frame": capture.tiles == nil ? NSNull() : m["frame"] ?? NSNull(), "matchedTree": m["matchedTree"] ?? false,
                        "liveFrames": m["liveFrames"] ?? 0,
                        "staged": m["staged"] ?? false,
                        "env": environment()])
@@ -4099,7 +4601,7 @@ func handle(_ req: [String: Any]) -> [String: Any] {
             return fail(id, "BAD_REQUEST", "missing pid or action")
         }
         let t0 = nowMs()
-        _ = observer(for: pid_t(pidN))
+        if liveTicket == nil { _ = observer(for: pid_t(pidN)) }
         CFRunLoopRunInMode(.defaultMode, 0, true)
         axNotifications = 0
         axFeedback = 0
@@ -4121,7 +4623,11 @@ func handle(_ req: [String: Any]) -> [String: Any] {
         let settleMs: Double
         if liveTicket != nil, let live = liveControl {
             let start = nowMs()
-            live.feed.waitForChange(from: live.version, milliseconds: 40)
+            if let feed = live.feed {
+                feed.waitForChange(from: live.version, milliseconds: 40)
+            } else {
+                CFRunLoopRunInMode(.defaultMode, 0.008, true)
+            }
             CFRunLoopRunInMode(.defaultMode, 0, true)
             settleMs = nowMs() - start
         } else {
@@ -4716,7 +5222,7 @@ let worker = Thread {
         handlingId = next?["id"].map { "\($0)" } ?? ""
         callerLock.unlock()
         guard let obj = next else { emit(fail(nil, "BAD_JSON", "could not parse request")); continue }
-        emit(handle(obj))
+        autoreleasepool { emit(handle(obj)) }
         callerLock.lock(); handlingId = ""; callerLock.unlock()
     }
     shutdown()

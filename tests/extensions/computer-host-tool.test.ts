@@ -3,11 +3,21 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import * as local from "../../extensions/lib/computer-live-local";
+
 const { default: computer } = await import("../../extensions/computer");
 
 const vision = { model: { provider: "fixture", id: "vision", input: ["text", "image"] } };
 const data = (r: any) => JSON.parse(r.content[0].text);
 const text = (r: any): string => r.content[0].text;
+
+function connected(provider: string) {
+  const streamSimple = vi.fn((_model: unknown, _context: any) => ({
+    result: async () => ({ content: [{ type: "text", text: '{"frame":2,"choice":1}' }], stopReason: "stop" }),
+  }));
+  return { hasUI: true, ui: { confirm: vi.fn(async () => true) }, model: { provider, id: "fixture", input: ["text", "image"] },
+    modelRegistry: { streamSimple, isUsingOAuth: vi.fn(() => true) } };
+}
 
 function fakeHelperBin(matchedTree: boolean | null = true): string {
   const dir = mkdtempSync(join(tmpdir(), "cuhost-tool-"));
@@ -27,9 +37,9 @@ process.stdin.on("data", c => { buf += c; let nl;
     if (r.visual && (r.op === "prepare" || r.op === "act")) visual++;
     if (r.op === "end-feed") visual = 0;
     if (r.op === "launch" && r.app === "Nope") { process.stdout.write(JSON.stringify({ version: 1, id: r.id, ok: false, error: { code: "LAUNCH_FAILED", message: "app not found" } }) + "\\n"); continue; }
-    if (r.op === "launch") res = { pid: 4242, ...(r.app === "Installed" ? { path: "/Applications/Installed.app" } : {}), ...(r.app === "Remote" ? { mode: "background:sandboxed" } : r.app === "Guarded" ? { mode: "background:native+guard" } : {}), env: ENV, backgroundPreserved: true };
+    if (r.op === "launch") res = { pid: 4242, liveReady: r.app === "Fixture" && r.preferLive === true, ...(r.app === "Installed" ? { path: "/Applications/Installed.app" } : {}), ...(r.app === "Remote" ? { mode: "background:sandboxed" } : r.app === "Guarded" ? { mode: "background:native+guard" } : {}), env: ENV, backgroundPreserved: true };
     else if (r.op === "launch-live") res = { pid: 4242, liveOnly: true, backgroundPreserved: true, env: ENV };
-    else if (r.op === "live-frame") res = { ticket: "ok", revision: 2, received: 3, tree: tree("a") };
+    else if (r.op === "live-frame") res = { ticket: "ok", revision: 2, received: 3, tree: tree("a"), data: r.pixels ? r.compact ? "compact" : ${JSON.stringify(png)} : undefined };
     else if (r.op === "observe") res = { tree: tree("a"), env: ENV };
     else if (r.op === "act") res = { actionMs: 5, ...(r.action.liveTicket === "ok" ? { dispatchMs: 28 } : {}), env: ENV, backgroundPreserved: true, tree: tree(r.action.kind === "set-value" ? r.action.value : r.action.kind === "type" && r.action.text !== "lost" ? r.action.text : "a"),
       ...(r.action.kind === "type" ? (r.action.paste ? { via: "paste", typed: "complete", clipboardRestored: false } : r.action.text.includes("\\n") ? { via: "keys", keys: ["return"] } : { via: "ax-insert", typed: r.action.text === "lost" ? "unchanged" : "complete" }) : {}),
@@ -62,7 +72,7 @@ describe("computer tool — host background mode", () => {
     vi.stubEnv("APP_ARTIFACTS_DIR", realpathSync(mkdtempSync(join(tmpdir(), "cu-art-"))));
     vi.stubEnv("ONDRA_COMPUTER_EVALUATION_MODE", undefined);
   });
-  afterEach(() => vi.unstubAllEnvs());
+  afterEach(() => { vi.unstubAllEnvs(); vi.restoreAllMocks(); });
 
   it("starts, observes with stable-id tree, acts in one round trip, looks, and never breaks the background invariant", async () => {
     const { call } = load();
@@ -116,8 +126,109 @@ describe("computer tool — host background mode", () => {
     await expect(call({ ...start, live: { buttons: ["Send"] } })).rejects.toThrow("send or pay");
     await expect(call({ ...start, live: { ...start.live, engine: "codex", goal: "Go" } })).rejects.toThrow("Request Codex separately");
     const report = JSON.parse(text(await call(start)).split("\n")[0]);
-    expect(report).toMatchObject({ started: "Fixture", liveOnly: true, actions: ["Go"], frames: 1, launchMs: expect.any(Number) });
-    await expect(call({ action: "act", input: { kind: "press", key: "return" } })).rejects.toThrow("isolated session");
+    expect(report).toMatchObject({ started: "Fixture", liveOnly: false, actions: ["Go"], frames: 1, launchMs: expect.any(Number) });
+    expect(text(await call({ action: "act", input: { kind: "press", key: "return" } }))).toContain("press");
+    await call({ action: "stop" });
+  });
+
+
+  it("starts live first and uses the standard path for unsupported inputs and apps", async () => {
+    const { call } = load();
+    const click = { action: "act", input: { kind: "click", ref: 3 } };
+    expect(text(await call({ action: "start", app: "Fixture" }))).toContain("Live control is ready");
+    expect((await call(click)).details).toMatchObject({ label: "Go", dispatchMs: 28 });
+    expect((await call({ ...click, input: { ...click.input, pointer: true } })).details.dispatchMs).toBeUndefined();
+    await call({ action: "stop" });
+    expect(text(await call({ action: "start", app: "Fixture", liveOnly: false }))).not.toContain("Live control is ready");
+    expect((await call(click)).details.dispatchMs).toBeUndefined();
+    await call({ action: "stop" });
+    const standard = await call({ action: "start", app: "Running", live: { buttons: ["Go"] } });
+    expect(JSON.parse(text(standard).split("\n")[0])).toMatchObject({ mode: "standard", actions: [] });
+    expect((await call(click)).details).toEqual({ label: "Go" });
+    await call({ action: "stop" });
+  });
+
+  it.each(["anthropic", "openai-codex", "google-gemini-cli"])("sends a real PNG directly to the current %s subscription, only after approval", async (provider) => {
+    const { call } = load();
+    const ctx = connected(provider);
+    const live = { buttons: ["Go"], goal: "Select the marked button" };
+    const result = await call({ action: "start", app: "Fixture", live }, undefined, ctx);
+    expect(JSON.parse(text(result).split("\n")[0])).toMatchObject({ engine: "connected", actions: ["Go"], dispatchMs: [28] });
+    expect(ctx.ui.confirm).toHaveBeenCalledOnce();
+    const [[model, context]] = ctx.modelRegistry.streamSimple.mock.calls;
+    expect(model).toBe(ctx.model);
+    expect(context.messages[0].content[1]).toMatchObject({ type: "image", mimeType: "image/png", data: expect.stringMatching(/^iVBOR/) });
+    expect(context.tools).toBeUndefined();
+    await call({ action: "live", live }, undefined, ctx);
+    expect(ctx.ui.confirm).toHaveBeenCalledOnce();
+    expect(readdirSync(process.env.APP_ARTIFACTS_DIR!)).toEqual([]);
+    await call({ action: "stop" });
+  });
+
+  it("does not switch models on denial, and blocks alternate image routes during a text-only voice request", async () => {
+    const denied = load(), ctx = connected("anthropic");
+    ctx.ui.confirm.mockResolvedValue(false);
+    const start = { action: "start", app: "Fixture", live: { buttons: ["Go"], goal: "Find Go" } };
+    await expect(denied.call(start, undefined, ctx)).rejects.toThrow("denied");
+    expect(ctx.modelRegistry.streamSimple).not.toHaveBeenCalled();
+    vi.stubEnv("ONDRA_VOICE_COMPUTER", "text");
+    const { call, tool } = load();
+    expect(tool.exposure).toBe("direct");
+    for (const input of [{ action: "look" }, { action: "start", app: "Fixture", snapshot: true },
+      { action: "live", live: { ...start.live, engine: "connected" } }]) {
+      await expect(call(input, undefined, ctx)).rejects.toThrow("Image sharing is off");
+    }
+    await expect(call({ action: "live", live: { ...start.live, engine: "codex" } }, undefined, ctx)).rejects.toThrow("voice command");
+    await expect(call({ action: "act", input: { kind: "fill-secret", ref: 1, secret: "password" } })).rejects.toThrow("voice command");
+    expect(ctx.modelRegistry.streamSimple).not.toHaveBeenCalled();
+  });
+
+  it.each([true, false])("uses standard control without loading a local model on service failure (installed %s)", async installed => {
+    const { call } = load(), ctx = connected("openai-codex");
+    const live = { buttons: ["Go"], goal: "Find Go" };
+    const root = vi.spyOn(local, "visionRoot").mockReturnValue(installed ? "/fixture" : undefined);
+    const warm = vi.spyOn(local.LocalVision.prototype, "warm").mockResolvedValue(undefined);
+    const predict = vi.spyOn(local.LocalVision.prototype, "predict").mockResolvedValue({ frame: 2, choice: 1, score: 1 });
+    ctx.modelRegistry.streamSimple.mockImplementation(() => { throw new Error("service unavailable"); });
+    const result = await call({ action: "start", app: "Fixture", live }, undefined, ctx);
+    const report = JSON.parse(text(result).split("\n")[0]);
+    expect(report).toMatchObject({ mode: "standard", actions: [] });
+    expect(predict).not.toHaveBeenCalled();
+    expect(warm).not.toHaveBeenCalled();
+    expect(text(await call({ action: "act", input: { kind: "type", ref: 2, text: "hello" } }))).toContain("type");
+    expect(root).not.toHaveBeenCalled();
+    await expect(call({ action: "live", live: { ...live, engine: "local" } })).rejects.toThrow("disabled");
+    await expect(call({ action: "start", app: "Fixture", warm: true })).rejects.toThrow("disabled");
+    expect(ctx.modelRegistry.streamSimple).toHaveBeenCalledOnce();
+    await call({ action: "stop" });
+  });
+
+  it("offers an observed screen without input when subscriptions and local vision are both unavailable", async () => {
+    vi.spyOn(local, "visionRoot").mockReturnValue(undefined);
+    const { call } = load(), ctx = connected("anthropic");
+    ctx.modelRegistry.isUsingOAuth.mockReturnValue(false);
+    const start = { action: "start", app: "Fixture", live: { goal: "Find Go", buttons: ["Go"] } };
+    const result = text(await call(start, undefined, ctx));
+    expect(JSON.parse(result.split("\n")[0])).toMatchObject({ mode: "standard", actions: [] });
+    expect(result).toContain('button "Go"');
+    expect(ctx.modelRegistry.streamSimple).not.toHaveBeenCalled();
+    expect(ctx.ui.confirm).not.toHaveBeenCalled();
+    await call({ action: "stop" });
+    await expect(call({ ...start, liveOnly: true }, undefined, ctx)).rejects.toThrow("unavailable");
+  });
+
+  it("skips MLX even when installed if the connected provider is unsure or refuses", async () => {
+    vi.spyOn(local, "visionRoot").mockReturnValue("/fixture");
+    const warm = vi.spyOn(local.LocalVision.prototype, "warm").mockRejectedValue(new Error("unexpected warm"));
+    const { call } = load(), ctx = connected("anthropic");
+    const live = { goal: "Find Go", buttons: ["Go"] };
+    ctx.modelRegistry.streamSimple.mockImplementationOnce(() => ({ result: async () => ({
+      stopReason: "stop", content: [{ type: "text", text: '{"frame":2,"choice":0}' }],
+    }) })).mockImplementationOnce(() => { throw new Error("denied"); });
+    const first = text(await call({ action: "start", app: "Fixture", live }, undefined, ctx));
+    expect(JSON.parse(first.split("\n")[0])).toMatchObject({ engine: "connected", actions: [] });
+    await expect(call({ action: "live", live }, undefined, ctx)).rejects.toThrow("vision failed");
+    expect(warm).not.toHaveBeenCalled();
     await call({ action: "stop" });
   });
 

@@ -4,6 +4,7 @@ import { discordTokenFromSecret, discordTokenHas, discordTokenSet } from "../lib
 import { setState, state } from "../state/store";
 import type { AgentPlace, Permission } from "../state/types";
 import { reviewersFor } from "./crosscheck";
+import { callChoices, callHome, callPick, setCallModel } from "./callModel";
 
 type Kind = { type: "bool" } | { type: "int"; min: number; max: number } | { type: "enum"; of: string[] } | { type: "text"; max: number } | { type: "list"; max: number };
 interface Entry {
@@ -68,6 +69,13 @@ export const SETTINGS: Record<string, Entry> = {
   "agent.ownerId": { where: "에이전트 › 내 디스코드 ID (digits; empty = the bot's owner)", kind: { type: "text", max: 24 }, get: () => agent().ownerId ?? "", set: (v: string) => setAgent({ ownerId: v.replace(/\D/g, "") || undefined }) },
   "agent.space": { where: "에이전트 › 일하는 곳 › 모든 채널 (a workspace id, a connected device's h:<device>:<id>, or none: found by the project named, else asked)", kind: { type: "enum", of: [] }, get: () => agent().space ?? "none", set: (v: string) => setAgent({ space: v === "none" ? undefined : v }) },
   "agent.others": { where: "에이전트 › 다른 사람과 대화", kind: { type: "bool" }, missing: true, get: () => agent().others !== false, set: (v: boolean) => setAgent({ others: v }) },
+  "agent.callModel": {
+    where: "에이전트 › 음성·영상 통화 › 통화 모델 (auto follows the agent, account:provider/model applies to calls only and can incur usage charges)",
+    kind: { type: "enum", of: [] },
+    missing: "auto",
+    get: () => callPick(),
+    set: (id: string) => setCallModel(id),
+  },
   "agent.account": { where: "에이전트 › AI 계정 (an account id of its workspace, auto = the workspace's choice, or auto:<service> = switch only among that service's accounts, e.g. auto:Claude)", kind: { type: "enum", of: [] }, missing: "auto", get: () => agent().account ?? "auto", set: (v: string) => setAgent({ account: v === "auto" ? undefined : v }) },
   "agent.channels": { where: "에이전트 › 대화할 채널 (channel ids; empty = wherever it's called)", kind: { type: "list", max: 20 }, get: () => agent().channels ?? [], set: (v: string[]) => setAgent({ channels: v }) },
   "agent.voice": { where: "에이전트 › 말투와 성격 (empty = the default voice)", kind: { type: "text", max: 4000 }, get: () => agent().voice ?? "", set: (v: string) => setAgent({ voice: v }) },
@@ -84,7 +92,7 @@ export async function setShared(key: string, v: unknown): Promise<unknown> {
   return SETTINGS[key].get();
 }
 
-export const AGENT_SHARED = ["agent.on", "agent.name", "agent.ownerId", "agent.others", "agent.voice", "agent.space", "agent.account", "agent.channels", "agent.token", "agent.tokenValue", "agent.places", "agent.messengerToken", "agent.messengerOn", "agent.unlink", "agent.dmOn", "agent.claim"] as const;
+export const AGENT_SHARED = ["agent.on", "agent.name", "agent.ownerId", "agent.others", "agent.voice", "agent.space", "agent.account", "agent.callModel", "agent.channels", "agent.token", "agent.tokenValue", "agent.places", "agent.messengerToken", "agent.messengerOn", "agent.unlink", "agent.dmOn", "agent.claim"] as const;
 const VIA_KEYS = ["telegram", "slack", "imessage"] as const;
 const SLOTS = ["telegram", "slackBot", "slackApp"] as const;
 export async function setAgentShared(key: string, v: unknown): Promise<unknown> {
@@ -157,11 +165,17 @@ export function checkedPlaces(v: unknown): AgentPlace[] {
 
 const spaceIds = () => ["none", ...state.spaces.map((s) => s.id)];
 const agentAccountIds = () => ["auto", ...AUTO_PICKS, ...state.accounts.filter((a) => a.space === agentHome(agent())).map((a) => a.id), ...deviceAccounts(agent().space).map((a) => a.id)];
-const kindOf = (key: string, e: Entry): Kind => (key === "agent.space" ? { type: "enum", of: spaceIds() } : key === "agent.account" ? { type: "enum", of: agentAccountIds() } : e.kind);
+function kindOf(key: string, e: Entry): Kind {
+  if (key === "agent.space") return { type: "enum", of: spaceIds() };
+  if (key === "agent.account") return { type: "enum", of: agentAccountIds() };
+  if (key === "agent.callModel") return { type: "enum", of: ["auto", ...callChoices().map((m) => m.id)] };
+  return e.kind;
+}
 
-export async function readSettings(): Promise<Record<string, unknown>> {
+export async function readSettings(space = state.space): Promise<Record<string, unknown>> {
   const out: Record<string, unknown> = {};
   for (const [key, e] of Object.entries(SETTINGS)) {
+    if (key === "agent.callModel" && space !== callHome()) continue;
     const kind = kindOf(key, e);
     out[key] = { value: e.get(), where: e.where, takes: kind };
   }
@@ -192,9 +206,13 @@ export function checked(key: string, v: unknown): { ok: true; value: unknown } |
   }
 }
 
-export async function writeSettings(changes: Record<string, unknown>): Promise<Record<string, unknown>> {
+export async function writeSettings(changes: Record<string, unknown>, space = state.space): Promise<Record<string, unknown>> {
   const out: Record<string, unknown> = {};
   for (const [key, v] of Object.entries(changes)) {
+    if (key === "agent.callModel" && space !== callHome()) {
+      out[key] = { changed: false, why: "Call settings belong to another workspace" };
+      continue;
+    }
     if (key === "agent.token") {
       const name = String(v ?? "").trim();
       try {

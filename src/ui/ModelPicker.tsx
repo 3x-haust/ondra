@@ -22,6 +22,7 @@ export function prettyModel(m: string): string {
   const id = m.split("/").pop() ?? m;
   return id
     .split("-")
+    .filter(Boolean)
     .map((p, i) => (i === 0 && /^(gpt|o\d)/i.test(p) ? p.toUpperCase() : /^\d/.test(p) ? p : p[0].toUpperCase() + p.slice(1)))
     .join(" ")
     .replace(/^GPT (\d)/, "GPT-$1")

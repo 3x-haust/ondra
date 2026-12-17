@@ -4,7 +4,7 @@ import { homedir, tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
-import { directions, unsafeLiveLabel, type Decision, type LiveOptions, type LiveSample, type LocalModel } from "./computer-live";
+import { directions, unsafeLiveLabel, VisionUnavailable, type Decision, type LiveOptions, type LiveSample, type FrameModel } from "./computer-live";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const component = "live-vision-v1";
@@ -28,7 +28,7 @@ export function visionRoot() {
 
 type Pending = { frame: number; numbered: boolean; resolve: (decision: Decision) => void; reject: (error: Error) => void };
 
-export class LocalVision implements LocalModel {
+export class LocalVision implements FrameModel {
   private child?: ChildProcess;
   private startup?: Promise<void>;
   private light = false;
@@ -50,7 +50,7 @@ export class LocalVision implements LocalModel {
 
   detail(options: LiveOptions) {
     if (options.tiles) {
-      if (!this.reading) throw new Error("Run scripts/setup-live-vision.py to install local number recognition.");
+      if (!this.reading) throw new VisionUnavailable("Run scripts/setup-live-vision.py to install local number recognition.");
       return "tiles" as const;
     }
     const buttons = options.buttons;
@@ -89,7 +89,7 @@ export class LocalVision implements LocalModel {
     });
     this.child = child;
     const failed = () => {
-      if (this.child === child) this.stop(new Error("Local vision unavailable. Verify the live vision component."));
+      if (this.child === child) this.stop(new VisionUnavailable("Local vision unavailable. Verify the live vision component."));
     };
     child.on("error", failed);
     child.on("close", failed);

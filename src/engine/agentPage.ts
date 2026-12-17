@@ -9,7 +9,8 @@ import { knownHub } from "./agentHub";
 import { agentHome, deviceAccounts, placeChoices } from "./agentPlaces";
 import { hostName } from "./hosts";
 import type { AgentHub, PlaceChoice } from "../views/agentSource";
-import { canRun, messengersPage, type MessengersPage } from "./messengers";
+import { callModelPage, type CallModelPage } from "./callModel";
+import { canRun, messengersPage, onMac, type MessengersPage } from "./messengers";
 
 export interface FarAgentPage {
   a: AgentSettings;
@@ -21,6 +22,7 @@ export interface FarAgentPage {
   accounts: Record<string, { id: string; label: string; services?: string[] }[]>;
   farSpaces: string[];
   messengers?: MessengersPage;
+  callModels?: CallModelPage;
 }
 
 export async function agentPage(l: Lang): Promise<FarAgentPage> {
@@ -46,6 +48,7 @@ export async function agentPage(l: Lang): Promise<FarAgentPage> {
       accounts,
       farSpaces: state.spaces.filter((x) => x.host).map((x) => x.id),
       messengers,
+      ...(onMac() && { callModels: callModelPage((a) => accountName(a, true)) }),
     };
   });
 }

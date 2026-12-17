@@ -10,13 +10,18 @@ build() {
   out="$here/../binaries/$name-$triple"
   header="$here/${src%.swift}.h"
   [ -f "$header" ] || header=""
-  if [ -f "$out" ] && [ "$out" -nt "$here/$src" ] && { [ -z "$ents" ] || [ "$out" -nt "$here/$ents" ]; } && { [ -z "$header" ] || [ "$out" -nt "$header" ]; } && { [ -z "$plist" ] || [ "$out" -nt "$here/$plist" ]; }; then
+  shared="$5"
+  if [ -f "$out" ] && [ "$out" -nt "$here/$src" ] && { [ -z "$shared" ] || [ "$out" -nt "$here/$shared" ]; } && { [ -z "$ents" ] || [ "$out" -nt "$here/$ents" ]; } && { [ -z "$header" ] || [ "$out" -nt "$header" ]; } && { [ -z "$plist" ] || [ "$out" -nt "$here/$plist" ]; }; then
     echo "$name: up to date"
     return 0
   fi
-  xcrun swiftc -O -target "$arch-apple-macos13.0" ${header:+-import-objc-header "$header"} \
-    ${plist:+-Xlinker -sectcreate -Xlinker __TEXT -Xlinker __info_plist -Xlinker "$here/$plist"} \
-    "$here/$src" -o "$out"
+  set -- -O -target "$arch-apple-macos13.0" ${header:+-import-objc-header "$header"} \
+    ${plist:+-Xlinker -sectcreate -Xlinker __TEXT -Xlinker __info_plist -Xlinker "$here/$plist"}
+  if [ -n "$shared" ]; then
+    cat "$here/$shared" "$here/$src" | xcrun swiftc "$@" - -o "$out"
+  else
+    xcrun swiftc "$@" "$here/$src" -o "$out"
+  fi
   if [ -n "$ents" ]; then
     /usr/bin/codesign --force --sign "${CODE_SIGN_IDENTITY:--}" --entitlements "$here/$ents" "$out"
     /usr/bin/codesign --verify --strict "$out"
@@ -63,7 +68,7 @@ build_remote() {
 }
 
 build ondra-simhelper simhelper.swift ""
-build ondra-cuhost cuhost.swift cuhost.entitlements
+build ondra-cuhost cuhost.swift cuhost.entitlements "" window_frames.swift
 build ondra-dictate dictate.swift dictate.entitlements dictate.plist
 build_browser
 build_guard

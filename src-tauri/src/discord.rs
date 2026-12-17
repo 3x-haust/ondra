@@ -8,7 +8,7 @@ use tokio_tungstenite::tungstenite::Message;
 
 const API: &str = "https://discord.com/api/v10";
 const GATEWAY: &str = "wss://gateway.discord.gg/?v=10&encoding=json";
-pub const TOKEN_ITEM: &str = "@discord/bot";
+pub const TOKEN_ITEM: &str = if option_env!("ONDRA_LAB_BUILD").is_some() { "@discord/metamong-lab" } else { "@discord/bot" };
 const INTENTS: u64 = (1 << 0) | (1 << 9) | (1 << 11) | (1 << 12) | (1 << 14) | (1 << 15);
 const MAX_LEN: usize = 2000;
 
@@ -505,7 +505,7 @@ pub fn interaction_event(d: &Value) -> Option<Value> {
     Some(json!({ "kind": "interaction", "interaction": ev }))
 }
 
-async fn acknowledge(d: Value) {
+pub(crate) async fn acknowledge(d: Value) {
     let (Some(id), Some(tok), Some(app), Some(kind)) = (d["id"].as_str(), d["token"].as_str(), d["application_id"].as_str(), d["type"].as_u64()) else { return };
     {
         let mut held = INTERACTIONS.lock().unwrap();
@@ -551,15 +551,19 @@ pub async fn discord_history(channel: String, before: Option<String>, limit: Opt
 
 #[tauri::command]
 pub fn discord_stop() {
+    crate::lab_call::stop();
     if let Some(h) = RUN.lock().unwrap().take() {
         h.abort();
     }
 }
 
 #[tauri::command]
-pub async fn discord_start(app: AppHandle) -> Result<(), String> {
+pub async fn discord_start(app: AppHandle, live: Option<bool>, options: Option<crate::lab_call::LabOptions>) -> Result<(), String> {
     let token = crate::secrets::off_main(token).await??;
     discord_stop();
+    if live == Some(true) && crate::lab_call::runtime(&app).is_some() {
+        return crate::lab_call::start(app, token, options.unwrap_or_default());
+    }
     let handle = tauri::async_runtime::spawn(async move { hold(app, token).await });
     *RUN.lock().unwrap() = Some(handle);
     Ok(())

@@ -1,5 +1,5 @@
 import { discordTokenHas, onEvent, setChatRoute, setOwnerDmRoute, slackApi, slackTokenHas, slackTokenSet, telegramTokenHas, telegramTokenSet, type ChatRoute, type DiscordEvent, type IMessageRow } from "../../lib/native";
-import { setState } from "../../state/store";
+import { setState, state } from "../../state/store";
 import type { Messenger } from "../../state/types";
 import { logError, logInfo } from "../../lib/log";
 import { agent, PREFIX, setDeliver, VIAS, type Via } from "./common";
@@ -171,7 +171,17 @@ export async function messengersPage(discord: () => MessengerStatus): Promise<Me
 
 const slotVia: Record<TokenSlot, Via> = { telegram: "telegram", slackBot: "slack", slackApp: "slack" };
 
+async function revokeCall(via: Via) {
+  if (!state.settings.phoneCalls) return;
+  try {
+    await (await import("../phoneCalls")).revokePhone(via);
+  } catch {
+    logError("agent", "Could not end the phone call");
+  }
+}
+
 async function restart(via: Via) {
+  await revokeCall(via);
   if (agent()?.on && agent()?.messengers?.[via] !== false) await stopOne(via).then(() => startOne(via));
 }
 
@@ -187,6 +197,7 @@ export async function setMessengerOn(via: Messenger, on: boolean): Promise<void>
   const a = agent() ?? { on: false, name: "메타몽" };
   setState("settings", "agent", { ...a, messengers: { ...a.messengers, [via]: on }, v: 2 });
   if (!agent()?.on) return;
+  if (!on && via !== "discord") await revokeCall(via);
   if (!on && !(await anyReady())) {
     const { setAgent, stopAgent } = await import("../discord");
     setAgent({ on: false });
@@ -201,6 +212,7 @@ export function unlinkOwner(via: Via) {
   if (!a?.owners?.[via]) return;
   const owners = { ...a.owners };
   delete owners[via];
+  void revokeCall(via);
   const ownerId = a.ownerId === `${PREFIX[via]}:${a.owners[via]}` ? undefined : a.ownerId;
   setState("settings", "agent", { ...a, owners, ownerId, ...(a.dmOn === via ? { dmOn: undefined } : {}), v: 2 });
 }

@@ -107,6 +107,7 @@ pub fn complete(name: &str, dir: &Path) -> bool {
         "engine" => dir.join(if cfg!(windows) { "ondra-engine.exe" } else { "ondra-engine" }).is_file() && dir.join("package.json").is_file(),
         "chrome" => crate::tools::chrome_in(dir).is_some(),
         "binary-analysis" => dir.join("bin/radare2").is_file(),
+        "voice" => crate::lab_call::complete(dir),
         #[cfg(target_os = "macos")]
         "cef" => crate::chrome::complete(dir),
         _ => dir.is_dir(),

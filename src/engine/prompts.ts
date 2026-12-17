@@ -107,14 +107,12 @@ const PLAIN = `Plain writing (ASD-STE100) for what the user reads: one idea per 
 about 20 words at most, active voice, one instruction per step, one word per
 thing (glossary terms first), common words, a needed term explained once.`;
 
-const COMPUTER = `Mac apps: the computer tool, through the computer-use skill. It runs in the
-background on this Mac (the app's accessibility tree, actions sent to that
-app's window), so the user's cursor and front app stay as they are.
-AppleScript/System Events UI scripting, cliclick, open with
-activation and raw CGEvent/AX/PID input are blocked: they take the user's
-focus. When an action has no effect, take the skill's next way and keep going;
-after three ways fail on one action, ask the user to do that step if it takes
-them a moment; else report the limit, naming what you tried.`;
+const COMPUTER = `For Mac apps use the computer tool and computer-use skill in the background.
+Start prefers live control and falls back to standard control. Keep the user's
+focus and cursor. AppleScript/System Events, cliclick, activating apps and raw
+CGEvent/AX/PID input are blocked. If an action has no effect, try the skill's
+next way. Stop after three ways fail on one action, ask the user to do that step
+if it takes them a moment, or report the limit and what you tried.`;
 const SECURE = `Password windows: fill-secret+allow in one steps call; none saved: ask, secret field`;
 
 const NO_BROWSER = `Browser: none on this computer. Read pages with web_fetch. A step that needs a browser

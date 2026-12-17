@@ -1,4 +1,4 @@
-import { createEffect, createResource, on, onCleanup, Show } from "solid-js";
+import { createEffect, createResource, createSignal, on, onCleanup, Show } from "solid-js";
 import { createStore, reconcile } from "solid-js/store";
 import { mirror } from "../state/mirror";
 import { askHost, hostName } from "../engine/hosts";
@@ -8,7 +8,8 @@ import { toast } from "../state/ui";
 import { lang, t } from "../i18n";
 import { AgentSettings as LocalAgentSettings, AgentSettingsPage } from "./AgentSettings";
 import type { AgentSource, Room } from "./agentSource";
-import { farPicked, PageHead, sharingDevices } from "./Settings";
+import { farPicked, GroupTitle, PageHead, sharingDevices } from "./Settings";
+import { CallModelPicker } from "../ui/CallModelPicker";
 import { AgentMessengers, farMessengers } from "./AgentMessengers";
 
 export function AgentPage() {
@@ -115,11 +116,34 @@ function FarAgentSettings(props: { host: string }) {
     },
   };
 
+  const [changing, setChanging] = createSignal(false);
+  const selectModel = async (id: string) => {
+    if (changing()) return;
+    setChanging(true);
+    try {
+      await askHost(props.host, "setAgentSetting", ["agent.callModel", id], 60_000);
+      await load();
+    } catch (e) {
+      fail(e);
+    } finally {
+      setChanging(false);
+    }
+  };
   const messengers = farMessengers({ host: props.host, a: src.a, page: () => st.page?.messengers, loaded: () => !!st.page, reload: () => void load() });
 
   return (
     <Show when={st.page} fallback={<Note host={props.host} loading={!st.older} />}>
-      <AgentSettingsPage src={src} place={name()} messengers={<AgentMessengers src={messengers} agent={src} />} />
+      <AgentSettingsPage src={src} place={name()} messengers={<>
+        <AgentMessengers src={messengers} agent={src} />
+        <Show when={st.page?.callModels}>{(page) => (
+          <section class="agent-calls" data-set={t("음성·영상 통화")}>
+            <GroupTitle title={t("음성·영상 통화")} />
+            <div class="set-group call-group">
+              <CallModelPicker remote page={page()} busy={changing()} set={(id) => void selectModel(id)} />
+            </div>
+          </section>
+        )}</Show>
+      </>} />
     </Show>
   );
 }

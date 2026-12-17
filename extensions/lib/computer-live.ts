@@ -7,9 +7,10 @@ export type LiveOptions = {
   region?: LiveRegion;
   meter?: LiveMeter;
   row?: { match: string; others: string[] } | { highlight: "blue" | "green" | "red" | "yellow" };
-  engine?: "local" | "codex";
+  engine?: "local" | "codex" | "connected";
   buttons?: string[];
   cues?: string[];
+  numbered?: { match: string; others: string[] };
   goal?: string;
   compare?: boolean;
   motion?: "follow" | "opposite";
@@ -17,10 +18,13 @@ export type LiveOptions = {
   arrows?: boolean;
   limit?: number;
 };
-export type LiveSample = { ticket: string; revision: number; data?: string; available: string[] };
+export type LiveSample = { ticket: string; revision: number; data?: string; available: string[]; sourceWindow?: number; stale?: AbortSignal };
 export type Decision = { frame: number; choice: number; score?: number; ms?: number };
-export type LocalModel = {
-  detail?(options: LiveOptions): "labels" | "dense" | "tiles" | undefined;
+export class VisionUnavailable extends Error {}
+
+export type FrameModel = {
+  readonly source?: "connected" | "local" | "rules";
+  detail?(options: LiveOptions): "labels" | "dense" | "tiles" | "motion" | `grid:${number}` | undefined;
   acted?(frame: LiveSample): void;
   needsWarmup?(options: LiveOptions): boolean;
   open(options: LiveOptions, signal: AbortSignal): Promise<void>;
@@ -52,14 +56,14 @@ export function unsafeLiveLabel(label: string) {
 export function checkLive(o: LiveOptions) {
   if (o.region !== undefined) {
     const r = o.region;
-    if ((!o.goal && !o.cues && !o.meter && !o.row && !o.motion && !o.tiles) || !r || typeof r !== "object" || Array.isArray(r) ||
+    if ((!o.goal && !o.cues && !o.meter && !o.row && !o.numbered && !o.motion && !o.tiles) || !r || typeof r !== "object" || Array.isArray(r) ||
         ![r.x, r.y, r.width, r.height].every(Number.isFinite) || Object.keys(r).length !== 4 ||
         r.x < 0 || r.y < 0 || r.width <= 0 || r.height <= 0 || r.x + r.width > 1 || r.y + r.height > 1) {
       throw new Error("live region requires a visual decision and a rectangle within 0..1");
     }
   }
   if (o.compare !== undefined && (typeof o.compare !== "boolean" || !o.goal || o.arrows || o.engine === "codex")) {
-    throw new Error("live compare needs a local visual goal with buttons");
+    throw new Error("live compare needs a visual goal with buttons");
   }
   if (o.tiles !== undefined && (!Number.isInteger(o.tiles) || o.tiles < 3 || o.tiles > 6 || !o.arrows || !o.region ||
       o.engine === "codex" || [o.motion, o.goal, o.cues, o.meter, o.row, o.compare].some(x => x !== undefined))) {
@@ -69,7 +73,8 @@ export function checkLive(o: LiveOptions) {
       o.engine === "codex" || o.goal !== undefined || o.cues !== undefined || o.meter !== undefined)) {
     throw new Error("live motion needs a local region, arrows and follow or opposite");
   }
-  if (o.engine !== undefined && ((!o.goal && !o.motion && !o.tiles) || !["codex", "local"].includes(o.engine))) throw new Error("live engine requires a goal and local or codex");
+  if (o.engine !== undefined && ((!o.goal && !o.motion && !o.tiles) || !["codex", "connected", "local"].includes(o.engine) ||
+      (o.engine === "connected" && !o.goal))) throw new Error("live engine requires a goal and local, connected or codex");
   if (o.goal !== undefined && (typeof o.goal !== "string" || !o.goal.trim() || o.goal.length > 500)) throw new Error("live goal must be short");
   if (o.arrows !== undefined && typeof o.arrows !== "boolean") throw new Error("invalid live arrows");
   if (o.arrows) {
@@ -82,6 +87,16 @@ export function checkLive(o: LiveOptions) {
   if (o.cues !== undefined && (o.goal !== undefined || !Array.isArray(o.cues) || o.cues.length !== (o.arrows ? 4 : o.buttons!.length) ||
     new Set(o.cues).size !== o.cues.length || o.cues.some(c => typeof c !== "string" || !c.trim() || c.trim() !== c || c.length > 80))) {
     throw new Error("live cues need one distinct exact line per choice and no goal");
+  }
+  if (o.numbered !== undefined) {
+    const rule = o.numbered;
+    const words = Array.isArray(rule?.others) ? [rule.match, ...rule.others] : [];
+    if (!o.buttons || o.buttons.length < 2 || o.buttons.some(n => !/^[0-9]{1,6}$/.test(n)) ||
+      [o.cues, o.meter, o.motion, o.tiles, o.row, o.goal, o.engine, o.compare].some(x => x !== undefined) ||
+      words.length < 2 || words.length > 12 || Object.keys(rule).length !== 2 || new Set(words).size !== words.length ||
+      words.some(w => typeof w !== "string" || !/^[a-zA-Z]{1,24}$/.test(w) || unsafeLiveLabel(w))) {
+      throw new Error("live numbered needs numeric button labels and distinct safe status words only");
+    }
   }
   if (o.row !== undefined) {
     const row = o.row;
@@ -109,11 +124,11 @@ export function checkLive(o: LiveOptions) {
       throw new Error("live meter requires a region, ascending numeric cuts between choices and an optional unit");
     }
   }
-  if (o.limit !== undefined && (!Number.isInteger(o.limit) || o.limit < 1 || o.limit > (o.engine === "codex" ? 3 : 8))) throw new Error("invalid live action limit");
+  if (o.limit !== undefined && (!Number.isInteger(o.limit) || o.limit < 1 || o.limit > (o.engine === "codex" || o.engine === "connected" ? 3 : 8))) throw new Error("invalid live action limit");
 }
 
 export function meterFromGoal(input?: LiveOptions) {
-  if (!input?.goal || !input.region || input.compare || input.arrows || input.engine === "codex" || !input.buttons ||
+  if (!input?.goal || !input.region || input.compare || input.arrows || input.engine === "codex" || input.engine === "connected" || !input.buttons ||
       input.buttons.length < 2 || input.buttons.length > 3) return;
   checkLive(input);
   const labels = new Map(input.buttons.map(label => [label.toLowerCase(), label]));
@@ -155,12 +170,57 @@ export function meterFromGoal(input?: LiveOptions) {
   return { options, equalBelow: bounds.map(b => b.equalBelow) };
 }
 
-export async function runLive(options: LiveOptions, host: LiveHost, selector?: LiveModel | LocalModel, cancel?: AbortSignal) {
+function sameInput(first: LiveSample, next: LiveSample) {
+  return first.sourceWindow !== undefined && first.sourceWindow === next.sourceWindow && !!first.data && first.data === next.data &&
+    first.available.length === next.available.length && first.available.every((label, index) => label === next.available[index]);
+}
+
+async function whileCurrent(model: FrameModel, submitted: LiveSample, reference: LiveSample | undefined,
+  read: () => Promise<LiveSample | undefined>): Promise<Decision | undefined> {
+  if (model.source !== "connected" || !submitted.stale || !submitted.sourceWindow || reference) {
+    try { return await model.predict(submitted, reference); }
+    catch (error) {
+      if (model.source === "connected" && submitted.stale?.aborted) return;
+      throw error;
+    }
+  }
+  const invalid = new AbortController();
+  const prediction = model.predict({ ...submitted, stale: invalid.signal });
+  let latest = submitted;
+  try {
+    while (latest.stale) {
+      const change = latest.stale;
+      let wake!: () => void;
+      const changed = new Promise<undefined>(resolve => {
+        wake = () => resolve(undefined);
+        if (change.aborted) wake();
+        else change.addEventListener("abort", wake, { once: true });
+      });
+      const answer = await Promise.race([prediction, changed]).finally(() => change.removeEventListener("abort", wake));
+      if (answer) return answer;
+      const next = await read();
+      if (!next || next.ticket === latest.ticket || !sameInput(submitted, next)) {
+        invalid.abort();
+        return;
+      }
+      latest = next;
+    }
+    return await prediction;
+  } catch (error) {
+    invalid.abort();
+    throw error;
+  }
+}
+
+export async function runLive(options: LiveOptions, host: LiveHost, selector?: LiveModel | FrameModel, cancel?: AbortSignal) {
   checkLive(options);
-  const local = selector && "predict" in selector ? selector : undefined;
+  const frameModel = selector && "predict" in selector ? selector : undefined;
   const model = selector && "start" in selector ? selector : undefined;
+  const connected = frameModel?.source === "connected";
+  if (options.engine === "connected" && !connected) throw new Error("Missing connected vision model");
+  if (options.engine === "local" && connected) throw new Error("Local vision cannot use a connected model");
   if (model && (options.limit ?? 1) > 3) throw new Error("invalid live action limit");
-  if (!!(options.goal || options.motion || options.tiles) !== !!selector || ((options.engine === "local" || options.compare || options.motion || options.tiles) && !local) || (options.engine === "codex" && !model)) throw new Error("live visual decisions require a model");
+  if (!!(options.goal || options.motion || options.tiles) !== !!selector || ((options.engine === "local" || options.compare || options.motion || options.tiles) && !frameModel) || (options.engine === "codex" && !model)) throw new Error("live visual decisions require a model");
   const operation = new AbortController();
   const signal = cancel ? AbortSignal.any([operation.signal, cancel]) : operation.signal;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -172,7 +232,8 @@ export async function runLive(options: LiveOptions, host: LiveHost, selector?: L
   const paired = options.compare || !!options.motion;
   let current: LiveSample | undefined, reference: LiveSample | undefined;
   let referenceAt = 0;
-  let sent = 0, updates = 0, discarded = 0, turns = 0, frames = 0, lastSend = 0;
+  let sent = 0, updates = 0, discarded = 0, cancelled = 0, turns = 0, frames = 0, lastSend = 0;
+  let reconfirmed = 0;
   let sending = false, failed: unknown;
   function send(promise: Promise<unknown>) {
     sending = true;
@@ -182,7 +243,8 @@ export async function runLive(options: LiveOptions, host: LiveHost, selector?: L
   const report = (reason: string) => ({ actions, reason, frames, updates, discarded, turns,
     elapsedMs: Math.round(performance.now() - began),
     ...(startupMs !== undefined ? { startupMs } : {}), ...(firstFrameMs !== undefined ? { firstFrameMs } : {}),
-    ...(local ? { engine: "local", inferenceMs } : model ? { engine: "codex" } : {}) });
+    ...(connected && { cancelled, reconfirmed }),
+    ...(frameModel ? { engine: frameModel.source ?? "local", inferenceMs } : model ? { engine: "codex" } : {}) });
   let wait = false;
   async function waitForFrame(ms: number) {
     if (host.waitOnFrame && current) wait = true;
@@ -198,7 +260,8 @@ export async function runLive(options: LiveOptions, host: LiveHost, selector?: L
       }
       firstFrameMs ??= Math.round(performance.now() - began);
       if (sample.ticket !== current?.ticket) frames++;
-      current = { ...sample, data: sample.data ?? (sample.ticket === current?.ticket ? current?.data : undefined) };
+      current = sample.ticket === current?.ticket && !sample.data
+        ? { ...sample, data: current.data, stale: current.stale, sourceWindow: current.sourceWindow } : sample;
     }
     return current;
   }
@@ -206,8 +269,8 @@ export async function runLive(options: LiveOptions, host: LiveHost, selector?: L
     signal.throwIfAborted();
     if (model) timer = setTimeout(() => operation.abort(), 12000);
     await host.warm?.(signal);
-    if (local?.needsWarmup?.(options)) {
-      const opening = local.open(options, signal).then(() => { startupMs = Math.round(performance.now() - began); });
+    if (frameModel?.needsWarmup?.(options)) {
+      const opening = frameModel.open(options, signal).then(() => { startupMs = Math.round(performance.now() - began); });
       const [initial] = await Promise.all([read(), opening]);
       signal.throwIfAborted();
       if (performance.now() - began > 2500) {
@@ -219,16 +282,16 @@ export async function runLive(options: LiveOptions, host: LiveHost, selector?: L
       }
     } else {
       await selector?.open(options, signal);
-      if (host.warm || local) startupMs = Math.round(performance.now() - began);
+      if (host.warm || frameModel) startupMs = Math.round(performance.now() - began);
     }
     if (!timer) timer = setTimeout(() => operation.abort(), 12000);
     for (;;) {
       signal.throwIfAborted();
       if (failed) throw failed;
       current = await read();
-      if (!current || previous === current.ticket) { await waitForFrame(local ? 8 : 20); continue; }
+      if (!current || previous === current.ticket) { await waitForFrame(frameModel ? 8 : 20); continue; }
       let choice: string | undefined;
-      if (local) {
+      if (frameModel) {
         if (options.tiles) {
           const sampled = current.ticket;
           await waitForFrame(60);
@@ -244,22 +307,40 @@ export async function runLive(options: LiveOptions, host: LiveHost, selector?: L
         if (paired && reference?.ticket === current.ticket) { await waitForFrame(8); continue; }
         if (!options.arrows && !current.available.length) { await waitForFrame(25); continue; }
         if (!current.data) throw new Error("Missing verified live image");
-        if (turns >= 32) return report("decision limit");
+        if (turns >= (connected ? 3 : 32)) return report("decision limit");
         const submitted = current;
+        if (connected && submitted.stale?.aborted) {
+          discarded++;
+          await waitForFrame(8);
+          continue;
+        }
         turns++;
-        const answer = await local.predict(submitted, reference);
+        const answer = await whileCurrent(frameModel, submitted, reference, read);
+        signal.throwIfAborted();
+        if (!answer) {
+          discarded++;
+          cancelled++;
+          if (paired) {
+            reference = submitted;
+            referenceAt = performance.now();
+          }
+          if (turns >= 3) return report("decision limit");
+          continue;
+        }
         if (paired) {
           reference = submitted;
           referenceAt = performance.now();
         }
-        signal.throwIfAborted();
         if (answer.ms !== undefined) inferenceMs.push(answer.ms);
         current = await read();
-        if (!current || current.ticket !== submitted.ticket || answer.frame !== current.revision) {
+        const changed = submitted.stale?.aborted || current?.ticket !== submitted.ticket;
+        if (!current || answer.frame !== submitted.revision || current.stale?.aborted ||
+          (changed && (!connected || paired || !sameInput(submitted, current)))) {
           discarded++;
           continue;
         }
-        if (answer.choice === 0 || answer.score === undefined || !Number.isFinite(answer.score) || answer.score < 0.92 || answer.score > 1) {
+        if (changed) reconfirmed++;
+        if (answer.choice === 0 || (!connected && (answer.score === undefined || !Number.isFinite(answer.score) || answer.score < 0.92 || answer.score > 1))) {
           return report("no confident choice");
         }
         choice = choices[answer.choice - 1];
@@ -303,7 +384,7 @@ export async function runLive(options: LiveOptions, host: LiveHost, selector?: L
       try {
         const stop = await host.act(current, choice, !!options.arrows, signal);
         actions.push(choice);
-        if (options.tiles) local?.acted?.(current);
+        if (options.tiles) frameModel?.acted?.(current);
         previous = current.ticket;
         reference = undefined;
         lastButton = choice;

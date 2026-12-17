@@ -113,6 +113,12 @@ process.stdin.on("data", c => {
     const line = buf.slice(0, nl); buf = buf.slice(nl + 1);
     if (!line.trim()) continue;
     const req = JSON.parse(line);
+    if (req.op === "live-frame" && req.watch) {
+      const id = req.early ? req.id : String(Number(req.id) - 1);
+      process.stdout.write(JSON.stringify({ event: "live-change", id }) + "\\n");
+      process.stdout.write(JSON.stringify({ version: 1, id: req.id, ok: true, result: { watching: true } }) + "\\n");
+      continue;
+    }
     if (req.op === "boom") process.stdout.write(JSON.stringify({ version: 1, id: req.id, ok: false, error: { code: "NO_WINDOW", message: "x" } }) + "\\n");
     else process.stdout.write(JSON.stringify({ version: 1, id: req.id, ok: true, result: { echoed: req.op, env: { frontmostApp: "a", frontmostPid: 1, frontmostKeyWindow: "W", mouse: { x: 1, y: 2 } } } }) + "\\n");
   }
@@ -120,6 +126,35 @@ process.stdin.on("data", c => {
 `);
     return path;
   }
+  it("associates frame changes with their own request even if they arrive before the response", async () => {
+    const helper = new ComputerHostHelper(process.execPath, [fakeHelper()]);
+    helper.start();
+    try {
+      const early = await helper.request("live-frame", { watch: true, early: true });
+      expect((early.stale as AbortSignal).aborted).toBe(true);
+      const next = await helper.request("live-frame", { watch: true });
+      expect((next.stale as AbortSignal).aborted).toBe(false);
+      await expect(helper.request("observe")).resolves.toMatchObject({ echoed: "observe" });
+      await expect(helper.request("boom")).rejects.toBeInstanceOf(HostHelperError);
+    } finally {
+      helper.stop();
+    }
+  });
+
+  it("interrupts a pending visual decision when the host shuts down", async () => {
+    const helper = new ComputerHostHelper(process.execPath, [fakeHelper()]);
+    helper.start();
+    try {
+      const capture = await helper.request("live-frame", { watch: true });
+      const signal = capture.stale as AbortSignal;
+      expect(signal.aborted).toBe(false);
+      helper.stop();
+      expect(signal.aborted).toBe(true);
+    } finally {
+      helper.stop();
+    }
+  });
+
   it("matches responses to requests by id and serializes one in flight", async () => {
     const helper = new ComputerHostHelper(process.execPath, [fakeHelper()]);
     helper.start();

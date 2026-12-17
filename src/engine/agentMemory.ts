@@ -14,7 +14,15 @@ const fits = (n: AgentNote, at: Where) => n.kind === "lesson" || (n.channel ? n.
 
 export const personNote = (who: string, at: Where) => notes().find((n) => n.kind === "person" && n.who === who && fits(n, at));
 export const placeNote = (at: Where) => (at.dm || !at.channel ? undefined : notes().find((n) => n.kind === "place" && n.channel === at.channel));
-export const lessons = () => notes().filter((n) => n.kind === "lesson");
+export const lessons = () => notes().filter((n) => n.kind === "lesson" && !n.topic);
+export const callMemory = () => notes().find((n) => n.kind === "lesson" && n.topic === "calls")?.text ?? "";
+
+export function rememberCalls(text: string, now = Date.now()) {
+  const current = notes().find((n) => n.kind === "lesson" && n.topic === "calls");
+  const list = notes().filter((n) => n.topic !== "calls");
+  if (text.trim()) list.push({ id: current?.id ?? uid(), kind: "lesson", topic: "calls", text: text.trim().slice(0, 1600), at: current?.at ?? now, updatedAt: now });
+  setState("agentNotes", list);
+}
 
 export function memoryLines(ctx: Where & { speaker?: string; people?: string[] }): string {
   const out: string[] = [];
@@ -61,12 +69,12 @@ export function applyDigest(raw: string, ctx: Where & { channel: string; room?: 
     } else if (op.kind === "lesson") {
       if (list.some((x) => x.kind === "lesson" && x.text === text)) continue;
       list = [...list, { id: uid(), kind: "lesson", text: text.slice(0, LEN.lesson), at: now }];
-      const all = list.filter((x) => x.kind === "lesson");
+      const all = list.filter((x) => x.kind === "lesson" && !x.topic);
       if (all.length > MAX_LESSONS) list = list.filter((x) => x !== all[0]);
       n++;
     }
   }
-  if (n) setState("agentNotes", list.slice(-MAX_NOTES));
+  if (n) setState("agentNotes", [...list.filter((x) => x.topic), ...list.filter((x) => !x.topic).slice(-MAX_NOTES)]);
   return n;
 }
 

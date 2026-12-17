@@ -1,0 +1,310 @@
+import { createEffect, createMemo, on as onSignal, createSignal, onCleanup, onMount, Show } from "solid-js";
+import { Portal } from "solid-js/web";
+import { invoke } from "@tauri-apps/api/core";
+import { setState, state } from "../state/store";
+import { toast } from "../state/ui";
+import { onEvent } from "../lib/native";
+import { t } from "../i18n";
+import { hangUp, phoneStatus, routes, type PhoneStatus } from "../engine/phoneCalls";
+import { enabled, onMac, VIAS } from "../engine/messengers";
+import { Icon } from "./Icon";
+import { accountName } from "./AccountPicker";
+import { CallModelPicker } from "./CallModelPicker";
+import { callModelPage, callOptions, setCallModel } from "../engine/callModel";
+import { GroupTitle, Switch_ } from "../views/Settings";
+
+export const labBuild = import.meta.env.VITE_ONDRA_LAB === "1";
+type Call = { plain?: boolean; joined?: boolean; room?: string; phase?: string; error?: string; ready?: boolean; frames?: number; cameraLive?: boolean; cameraError?: boolean };
+
+function phoneProblem(call: PhoneStatus) {
+  if (call.error === "cancelled") return t("Mac에서 통화를 취소했어요.");
+  if (call.error === "audioPermission" || call.error === "access") return t("시스템 오디오 녹음 권한을 확인해 주세요.");
+  if (call.error === "audioRoute" || call.error === "defaultMicrophone") return t("통화 앱에서 마이크를 Ondra Voice로 선택하세요.");
+  if (call.via === "telegram") return t("텔레그램 통화가 연결되지 않았어요. 상대의 통화 설정과 계정을 확인해 주세요.");
+  return t("통화 앱과 오디오 권한을 확인해 주세요.");
+}
+
+type Review = { phone?: boolean; id: string; request: string; title: string; message: string; closed?: boolean };
+
+function voiceProfileKey() {
+  const options = callOptions();
+  const account = state.accounts.find((a) => a.id === options.profile?.account);
+  return JSON.stringify([options, account?.connection?.baseUrl]);
+}
+
+export function VoiceReview() {
+  const [review, setReview] = createSignal<Review>();
+  const allowed = (item?: Review) => (item?.phone ? state.settings.phoneCalls : state.settings.voiceLab) && state.settings.agent?.on && callOptions().computer;
+  const answer = (item: Review, approve: boolean) => {
+    if (review()?.id !== item.id) return;
+    setReview(undefined);
+    const approved = approve && !!allowed(item);
+    void (item.phone ? invoke("phone_call", { action: "reply", id: item.id, approved }) :
+      invoke("lab_reply", { id: item.id, style: "", memory: "", skip: false, approved })).catch(() => {});
+  };
+  createEffect(onSignal(voiceProfileKey, () => {
+    if (!state.settings.agent?.on || (!state.settings.voiceLab && !state.settings.phoneCalls)) return;
+    const item = review();
+    if (item) answer(item, false);
+    void import("../engine/discord").then((m) => m.syncVoiceOptions()).catch(async () => {
+      const live = state.settings.voiceLab;
+      const phone = state.settings.phoneCalls;
+      setState("settings", { voiceLab: false, phoneCalls: false });
+      toast(t("설정을 적용하지 못해 통화를 껐어요. 다시 연결해 주세요."), "bad");
+      if (phone) void hangUp().catch(() => {});
+      if (live) await import("../engine/discord").then((m) => m.syncDiscord()).catch(() => {});
+    });
+  }, { defer: true }));
+  onMount(() => {
+    const off = onEvent<Review>("lab-confirm", (item) => {
+      if (item.closed) {
+        if (review()?.id === item.id) setReview(undefined);
+      } else if (allowed(item) && !review()) setReview(item);
+    });
+    const status = onEvent<Call>("lab-call", (call) => { if (!call.joined && !review()?.phone) setReview(undefined); });
+    const phone = onEvent<PhoneStatus>("phone-call", (call) => {
+      if (!call.joined && review()?.phone) setReview(undefined);
+      if (call.phase === "failed") toast(phoneProblem(call), "bad");
+    });
+    const escape = (e: KeyboardEvent) => {
+      const item = review();
+      if (item && e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        answer(item, false);
+      }
+    };
+    window.addEventListener("keydown", escape, true);
+    onCleanup(() => {
+      window.removeEventListener("keydown", escape, true);
+      void off.then((fn) => fn());
+      void status.then((fn) => fn());
+      void phone.then((fn) => fn());
+    });
+  });
+  return <Show when={allowed(review()) && review()} keyed>{(item) => (
+    <Portal>
+      <div class="backdrop confirm-backdrop">
+        <div class="confirm lab-confirm" role="alertdialog" aria-modal="true" aria-label={t("음성 명령 확인")}>
+          <h3 class="confirm-title">{item.title}</h3>
+          <p class="confirm-body">{t("음성 명령 “{request}”", { request: item.request })}</p>
+          <p class="confirm-body">{item.message}</p>
+          <div class="confirm-foot">
+            <button class="btn sm" onClick={() => answer(item, false)}>{t("취소")}</button>
+            <button class="btn sm primary" onClick={() => answer(item, true)}>{t("이번만 허용")}</button>
+          </div>
+        </div>
+      </div>
+    </Portal>
+  )}</Show>;
+}
+
+function CallRow(props: { label: string; icon: string; tip?: string; note?: string; status?: string; connected?: boolean; warn?: boolean; children?: import("solid-js").JSX.Element }) {
+  return (
+    <div class="set-row agent-call-row" data-set={props.label} title={props.tip}>
+      <Icon name={props.icon} />
+      <div class="call-name">
+        {props.label}
+        <Show when={props.note}><span class="call-note">{props.note}</span></Show>
+      </div>
+      <Show when={props.status}>
+        <span class="call-meta" role="status" classList={{ connected: !!props.connected, warn: !!props.warn }}>{props.status}</span>
+      </Show>
+      <div class="call-control">{props.children}</div>
+    </div>
+  );
+}
+
+export function AgentCalls() {
+  if (!onMac()) return null;
+  const empty = { runtime: false, telegram: false, connected: false, registered: false, facetime: false, slack: false };
+  const [support, setSupport] = createSignal({ ...empty, checked: false });
+  const [phone, setPhone] = createSignal<PhoneStatus>({});
+  const [advanced, setAdvanced] = createSignal(false);
+  type AudioError = "busy" | "permission" | "silence" | "route";
+  const [audioCheck, setAudioCheck] = createSignal<"idle" | "testing" | "ok" | AudioError>("idle");
+  const audioSummary = () => {
+    switch (audioCheck()) {
+      case "ok": return t("Ondra Voice에서 테스트 소리를 확인했어요.");
+      case "busy": return t("마이크를 쓰는 다른 앱을 닫고 다시 확인해 주세요.");
+      case "permission": return t("시스템 오디오 녹음 권한을 확인해 주세요.");
+      case "silence": return t("가상 마이크에서 소리가 들리지 않아요. 오디오 권한과 출력 장치를 확인해 주세요.");
+      case "route": return t("가상 마이크를 준비하지 못했어요. 오디오 장치를 확인해 주세요.");
+      default: return t("전화를 걸지 않고 테스트 소리로 가상 마이크를 확인해요. Mac에서 오디오 권한을 요청할 수 있어요.");
+    }
+  };
+  const testAudio = async () => {
+    if (audioCheck() === "testing" || inUse()) return;
+    setAudioCheck("testing");
+    try {
+      const result = await invoke<{ ok: boolean; error?: AudioError }>("phone_call", { action: "test", id: crypto.randomUUID() });
+      setAudioCheck(result.ok ? "ok" : result.error ?? "route");
+    } catch (e) {
+      setAudioCheck(String(e) === "busy" ? "busy" : "route");
+    }
+  };
+  const [linking, setLinking] = createSignal(false);
+  const page = createMemo(() => callModelPage(accountName));
+  const inUse = () => !!phone().phase && !["offline", "failed"].includes(phone().phase!);
+  const paired = () => VIAS.filter((v) => !!state.settings.agent?.owners?.[v] && enabled(v));
+  const available = () => paired().filter((v) => v === "telegram" ? support().connected : v === "imessage" ? support().facetime : support().slack);
+  const mobile = () => !!state.settings.phoneCalls;
+  const stop = () => hangUp().catch(() => toast(t("통화를 종료하지 못했어요."), "bad"));
+  const togglePhone = (on: boolean) => {
+    setState("settings", "phoneCalls", on);
+    if (!on) void stop();
+  };
+  let version = 0;
+  const check = async () => {
+    const current = ++version;
+    const result = await invoke<typeof empty>("call_support").catch(() => empty);
+    if (current === version) setSupport({ ...empty, ...result, checked: true });
+  };
+  createEffect(onSignal(() => state.settings.agent?.owners?.telegram, () => void check()));
+  const pair = async () => {
+    if (linking()) return;
+    setLinking(true);
+    const remove = support().registered;
+    try {
+      const ok = await invoke<boolean>("call_account", { owner: state.settings.agent?.owners?.telegram ?? "", remove });
+      if (!ok && remove) toast(t("이 Mac에서 지웠어요. 텔레그램의 기기 설정에서도 세션을 종료해 주세요."), "bad");
+    } catch (e) {
+      const code = String(e);
+      if (code !== "cancelled") toast(code === "peer" ? t("전화를 받을 계정과 등록한 계정이 일치하는지 확인해 주세요.") :
+        code === "self" ? t("온드라가 전화를 걸 별도 계정으로 연결해 주세요.") : t("텔레그램 통화 계정을 연결하지 못했어요."), "bad");
+    } finally {
+      await check();
+      setLinking(false);
+    }
+  };
+  const [call, setCall] = createSignal<Call>({});
+  const [unavailable, setUnavailable] = createSignal(false);
+  const on = () => !!state.settings.voiceLab;
+  onMount(() => {
+    let disposed = false;
+    let off: (() => void) | undefined;
+    let offStatus: (() => void) | undefined;
+    let offPhone: (() => void) | undefined;
+    void onEvent<PhoneStatus>("phone-call", setPhone).then(async (unlisten) => {
+      if (disposed) return unlisten();
+      offPhone = unlisten;
+      setPhone(await phoneStatus());
+    }).catch(() => {});
+    void import("../engine/discord").then(({ onDiscordStatus }) => {
+      if (!disposed) offStatus = onDiscordStatus((current) => setUnavailable(current.state === "stopped"));
+    });
+    void onEvent<Call>("lab-call", setCall).then(async (unlisten) => {
+      if (disposed) return unlisten();
+      off = unlisten;
+      setCall(await invoke<Call>("lab_call", { action: "status" }));
+    }).catch(() => {});
+    onCleanup(() => { disposed = true; off?.(); offStatus?.(); offPhone?.(); });
+  });
+  const toggle = async (value: boolean) => {
+    setState("settings", "voiceLab", value);
+    setCall({});
+    if (state.settings.agent?.on) {
+      const { syncDiscord } = await import("../engine/discord");
+      await syncDiscord();
+    }
+  };
+  const restore = async () => {
+    if (await invoke<boolean>("lab_restore", { interactive: true }).catch(() => false)) await toggle(true);
+    else toast(t("에이전트 설정에서 봇을 연결해 주세요."), "bad");
+  };
+  const cameraStatus = (c: Call) => c.cameraError ? t("이미지 입력과 모델 연결 확인 필요") : c.cameraLive ? t("카메라 확인 중") : c.frames ? t("영상 수신 중") : "";
+  const status = () => {
+    const c = call();
+    if (!support().runtime) return "";
+    if (!state.settings.agent?.on || !enabled("discord")) return t("디스코드 봇을 연결해 주세요.");
+    if (c.phase === "missing" || c.phase === "left" || c.phase === "waiting") return t("멘션 대기 중");
+    if (c.phase === "failed") return t("음성 채널에 연결하지 못했어요.");
+    if (c.error) return c.error.split(" (")[0];
+    if (unavailable() && !c.joined) return t("봇 연결이 끊겼어요.");
+    if (c.joined) return [c.room, c.ready ? t("통화 중") : t("목소리 준비 중"), cameraStatus(c)].filter(Boolean).join(" · ");
+    return t("연결 중");
+  };
+  const phoneState = () => {
+    const p = phone();
+    if (!support().runtime) return "";
+    if (p.phase === "failed") return phoneProblem(p);
+    if (p.phase === "starting") return t("통화 준비 중");
+    if (p.phase === "dialing") return t("텔레그램 응답 대기 중");
+    if (p.phase === "microphone") return t("통화 앱에서 마이크를 Ondra Voice로 선택하세요.");
+    if (p.phase === "confirming") return p.via === "slack" ? t("Slack에서 상대를 확인하고 1대1 허들을 시작하세요.") : t("Mac에서 통화 상대를 확인하세요.");
+    if (p.joined) return [p.via && routes[p.via], p.ready ? t("통화 중") : t("목소리 준비 중"), cameraStatus(p)].filter(Boolean).join(" · ");
+    if (!paired().length || !state.settings.agent?.on) return t("내 계정 등록 필요");
+    const names = available().map((v) => routes[v]);
+    const notices = [
+      names.join(" · "),
+      paired().includes("slack") && !support().slack && t("Slack 설치 필요"),
+      paired().includes("imessage") && !support().facetime && t("FaceTime 사용 불가"),
+    ];
+    return notices.filter(Boolean).join(" · ") || (paired().includes("telegram") ? t("텔레그램 계정 연결 필요") : "");
+  };
+  const visual = () => !!page().model && page().model?.image !== false;
+  const tools = () => !!page().model && page().model?.tools !== false;
+  const permissions = () => [
+    visual() && state.settings.voiceLiveCamera !== false && t("카메라"),
+    visual() && state.settings.voiceImages !== false && t("이미지 공유"),
+    tools() && state.settings.voiceComputer !== false && t("컴퓨터 조작"),
+  ].filter(Boolean).join(" · ") || t("꺼짐");
+  const pairedText = () => support().connected ? t("연결됨") : !support().telegram ? t("통화 구성 요소 필요") :
+    support().registered ? t("다시 연결해 주세요") : t("별도 계정 필요");
+  return <section class="agent-calls" data-set={t("음성·영상 통화")}>
+    <GroupTitle title={t("음성·영상 통화")} />
+    <div class="set-group call-group">
+      <CallModelPicker page={page()} set={setCallModel} />
+      <Show when={support().checked && !support().runtime}>
+        <div class="set-row agent-call-row"><Icon name="alert" /><span class="call-note">{t("이 Mac에 음성 구성 요소가 필요해요. 설치 후 앱을 다시 열어 주세요.")}</span></div>
+      </Show>
+      <CallRow icon="mic" label={t("디스코드 음성 채팅")} tip={call().plain
+        ? t("음성방에 들어간 뒤 같은 서버 채팅에서 봇 계정이나 봇 전용 역할을 멘션해 보세요.")
+        : t("음성방에 들어간 뒤 같은 서버 채팅에서 봇 계정을 직접 멘션해 보세요.")}
+        status={on() ? status() : ""} connected={call().joined && !call().error && call().ready}
+        warn={on() && (!!call().error || call().phase === "failed")}>
+        <Show when={labBuild && on() && state.settings.agent?.on && unavailable() && call().phase === "offline"}>
+          <button class="btn sm ghost" onClick={() => void restore()}>{t("봇 다시 연결")}</button>
+        </Show>
+        <Switch_ label={t("디스코드 음성 채팅")} on={on()} set={(v) => void toggle(v)} disabled={!on() && !support().runtime} />
+      </CallRow>
+      <CallRow icon="phone" label={t("메신저에서 통화")} status={phoneState()} connected={phone().joined && phone().ready}
+        warn={phone().phase === "failed"} tip={t("1대1 채팅에서 부르면 텔레그램으로 전화를 걸어요. iMessage는 Mac에서 FaceTime 발신을 확인하고, Slack은 상대 프로필에서 직접 허들을 시작해요.")}>
+        <Show when={inUse()}><button class="btn sm ghost" onClick={() => void stop()}>{t("연결 끊기")}</button></Show>
+        <Switch_ label={t("메신저에서 통화")} on={mobile()} set={togglePhone} disabled={!mobile() && (!support().runtime || !available().length)} />
+      </CallRow>
+      <Show when={support().registered || paired().includes("telegram")}>
+        <CallRow icon="user" label={t("텔레그램 통화 계정")} status={pairedText()} connected={support().connected}
+          tip={support().connected ? t("등록된 내 계정으로만 전화해요.") : t("온드라 전용 사용자 계정이 필요해요. 본인 계정의 QR 로그인만 허용하세요.")}>
+          <button class="btn sm" disabled={linking() || !support().telegram} onClick={() => void pair()}>{linking() ? t("확인 중") : support().registered ? t("연결 해제") : t("QR로 연결")}</button>
+        </CallRow>
+      </Show>
+      <Show when={support().runtime}>
+        <button type="button" class="set-row agent-call-row call-disclosure" onClick={() => setAdvanced(!advanced())}
+          data-set={t("통화 권한")} aria-label={t("통화 권한")} aria-expanded={advanced()} aria-controls={advanced() ? "call-permissions" : undefined}>
+          <Icon name="shield" /><span class="call-name">{t("통화 권한")}</span>
+          <span class="call-meta">{!advanced() && permissions()}</span>
+          <Icon name="chevron" size={14} class="call-chevron" />
+        </button>
+        <Show when={advanced()}>
+          <div id="call-permissions">
+            <CallRow icon="video" label={t("실시간 카메라")} note={visual() ? t("카메라를 켜면 말할 때와 장면이 바뀔 때 사진을 보내요.") : t("이미지 입력을 지원하는 모델이 필요해요.")}>
+              <Switch_ label={t("실시간 카메라")} on={visual() && state.settings.voiceLiveCamera !== false} disabled={!visual()} set={(v) => setState("settings", "voiceLiveCamera", v)} />
+            </CallRow>
+            <CallRow icon="image" label={t("필요할 때 이미지 공유")} note={visual() ? t("질문이나 승인한 작업에 카메라·공유 창 사진을 최대 세 장 보내요.") : undefined}>
+              <Switch_ label={t("필요할 때 이미지 공유")} on={visual() && state.settings.voiceImages !== false} disabled={!visual()} set={(v) => setState("settings", "voiceImages", v)} />
+            </CallRow>
+            <CallRow icon="monitor" label={t("음성으로 컴퓨터 조작")} note={tools() ? t("Mac에서 승인하면 명령과 앱의 글자를 모델에 보내요.") : t("도구를 지원하는 모델이 필요해요.")}>
+              <Switch_ label={t("음성으로 컴퓨터 조작")} on={tools() && state.settings.voiceComputer !== false} disabled={!tools()} set={(v) => setState("settings", "voiceComputer", v)} />
+            </CallRow>
+            <Show when={support().facetime || support().slack}>
+              <CallRow icon="mic" label={t("FaceTime·허들 오디오")} note={audioCheck() !== "idle" && audioCheck() !== "testing" ? audioSummary() : undefined} tip={audioSummary()}>
+                <button class="btn sm" disabled={audioCheck() === "testing" || inUse()} onClick={() => void testAudio()}>{audioCheck() === "testing" ? t("확인 중") : t("오디오 확인")}</button>
+              </CallRow>
+            </Show>
+          </div>
+        </Show>
+      </Show>
+    </div>
+  </section>;
+}

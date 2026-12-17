@@ -60,7 +60,7 @@ describe("visual actions sample only the inspected window", () => {
     }
     expect(feed).not.toContain("display:");
     expect(feed).toContain("slot.receive(sample");
-    const slot = SOURCE.slice(SOURCE.indexOf("struct FrameSlot {"), SOURCE.indexOf("final class WindowFeed:"));
+    const slot = readFileSync(join(__dirname, "../../src-tauri/helpers/window_frames.swift"), "utf8");
     for (const check of ["sample.isValid", "CMSampleBufferDataIsReady", "kCVPixelFormatType_32BGRA",
       "ticks > max(lastTick, cutoff)", "ticks <= mach_absolute_time()", "invalidate()"]) expect(slot).toContain(check);
   });
@@ -101,16 +101,33 @@ describe("live control stays on the isolated Mac display", () => {
     expect(pixels).toContain('detail == "dense" ? 70.0 : 40.0');
     expect(pixels).toContain("960.0 / Double(max(image.width, image.height))");
     expect(pixels).toContain('detail == "labels" || detail == "tiles"');
-    expect(pixels).toContain("if raw && !text");
+    expect(pixels).toContain('if (raw || detail == "motion") && !text');
+    expect(pixels).toContain("GridDigits.read(image, side: side) ?? Data([255])");
   });
 
   it("keeps an OCR retry on the same buffer and deadline and accepts a negative match", () => {
     const reader = SOURCE.split("final class CueReader:")[1].split("private func readRow")[0];
     expect(reader).toContain("if let choice = attempt(until: until, cancelled: cancelled) { return choice }");
     expect(reader).toContain("guard !cancelled(), DispatchTime.now() < until else");
-    expect(reader).toContain("return CueReader(buffer, crop: crop, rule: rule, retry: true).attempt(until: until, cancelled: cancelled)");
+    expect(reader).toContain("return CueReader(buffer, crop: crop, rule: rule, retry: true, boxes: boxes).attempt(until: until, cancelled: cancelled)");
     expect(reader).toContain("return cancelled() || DispatchTime.now() >= until ? nil : result");
     expect(reader).toContain("self.request.cancel()");
+  });
+
+  it("keeps a live button reference only after checking the window, ticket and membership", () => {
+    const prepare = body("handle").split('case "prepare":')[1].split('case "cancel-approval":')[0];
+    const fast = prepare.split("if let token = liveTicket {")[1].split("return ok(id,")[0];
+    expect(prepare.indexOf("let sensitivity = windowSensitivity(")).toBeGreaterThan(-1);
+    expect(prepare.indexOf("let sensitivity = windowSensitivity(")).toBeLessThan(prepare.indexOf("if let token = liveTicket {"));
+    expect(fast).toContain("!secure, sensitivity == .ordinary, liveControl?.ready(pid, token) == true");
+    expect(fast).toContain('kind == "press-action", action["action"] as? String == kAXPressAction');
+    expect(fast).toContain("guard let oldElement, containsElement(window, oldElement)");
+    expect(fast).not.toContain("observeTree(");
+    const action = body("performAction").split('if let token = action["liveTicket"]')[0];
+    expect(action).toContain("try checkExpected(action, map: map)");
+    expect(action).toContain("windowSensitivity(pid: pid, window: $0)");
+    expect(action).toContain("guard sensitivity != .unknown");
+    expect(body("ready")).toContain("values[1].value as? String == text");
   });
 
   it("uses only an enabled AXPress or a pair of unmodified pid-scoped arrow events", () => {

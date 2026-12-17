@@ -34,7 +34,7 @@ function get(url: string, signal?: AbortSignal): Promise<{ ok: boolean; status: 
   });
 }
 
-export type Hit = { title: string; url: string; snippet: string };
+export type Hit = { title: string; url: string; snippet: string; site?: string };
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -132,13 +132,13 @@ let pace: Pace | undefined;
 let cache: Cache | undefined;
 const shared = () => ((pace ??= new Pace(join(webDir, "pace"))), (cache ??= new Cache(join(webDir, "cache"))), { pace, cache });
 
-async function search(query: string, signal?: AbortSignal): Promise<{ hits: Hit[]; status: number; cached?: boolean; busyUntil?: number }> {
+async function search(query: string, signal?: AbortSignal, live = false): Promise<{ hits: Hit[]; status: number; cached?: boolean; busyUntil?: number }> {
   const { pace, cache } = shared();
   const had = cache.get(query);
   if (had) return { hits: had, status: 200, cached: true };
   let status = 0;
-  for (let i = 0; i < 2; i++) {
-    if (!(await pace.turn(signal))) return { hits: [], status: 429, busyUntil: pace.pausedUntil() };
+  for (let i = 0; i < (live ? 1 : 2); i++) {
+    if (!(await pace.turn(signal, live ? 500 : undefined))) return { hits: [], status: 429, busyUntil: pace.pausedUntil() };
     const r = await get(`https://search.brave.com/search?q=${encodeURIComponent(query)}&source=web`, signal);
     status = r.status;
     const hits = r.ok ? parseBrave(r.body) : [];
@@ -152,11 +152,22 @@ async function search(query: string, signal?: AbortSignal): Promise<{ hits: Hit[
 
 export function parseBrave(html: string): Hit[] {
   const out: Hit[] = [];
-  for (const block of html.split(/<div class="snippet [^"]*" data-pos="\d+" data-type="web"/).slice(1)) {
-    const url = block.match(/<a href="(https?:\/\/[^"]+)"/)?.[1];
-    const title = block.match(/class="title[^"]*"[^>]*>([\s\S]*?)<\/div>/)?.[1];
-    const snip = block.match(/class="content[^"]*"[^>]*>([\s\S]*?)<\/div>/)?.[1];
-    if (url && title && !out.some((h) => h.url === url)) out.push({ title: strip(title), url: unescape(url), snippet: snip ? strip(snip) : "" });
+  const blocks = html.split(/(?=<div class="snippet [^"]*" data-pos="\d+" data-type=")/);
+  for (const block of blocks) {
+    if (!/^<div class="snippet [^"]*" data-pos="\d+" data-type="web"/.test(block)) continue;
+    const result = block.split(/<div class="(?:infobox|footer|pagination)|<script\b/, 1)[0];
+    const anchor = result.match(/<a\b[^>]*\bhref="([^"]+)"[^>]*>([\s\S]*?)<\/a>/);
+    if (!anchor) continue;
+    const href = unescape(anchor[1]);
+    const viaBrave = /^\/go\/v1\/[a-z0-9_=-]+$/i.test(href);
+    if (!viaBrave && !/^https?:\/\/[^\s]+$/i.test(href)) continue;
+    const url = viaBrave ? "https://search.brave.com" + href : href;
+    const title = anchor[2].match(/class="title(?: [^"]*)?"(?:[^">]|"[^"]*")*>([\s\S]*?)<\/div>/)?.[1];
+    const snip = result.match(/class="content(?: [^"]*)?"[^>]*>([\s\S]*?)<\/div>/)?.[1];
+    if (!title || out.some((h) => h.url === url)) continue;
+    const cite = strip(anchor[2].match(/<cite\b[^>]*>([\s\S]*?)<\/cite>/)?.[1] ?? "");
+    const site = viaBrave && cite.match(/^https?:\/\/[a-z0-9.-]+/i)?.[0];
+    out.push({ title: strip(title), url, snippet: snip ? strip(snip) : "", ...(site ? { site } : {}) });
   }
   return out;
 }
@@ -302,7 +313,67 @@ export async function browserSearch(query: string, run: Run = browser, dir = web
   return { hits: [], tried };
 }
 
+export function parseNaver(html: string): Hit[] {
+  const pairs = new Map<string, Hit>();
+  for (const [, attrs, content] of html.matchAll(/<a\b([^>]*)>([\s\S]*?)<\/a>/gi)) {
+    if (!attrs.includes('data-heatmap-target=".link"')) continue;
+    const url = unescape(attrs.match(/\bhref="(https?:\/\/[^\s"]+)"/i)?.[1] ?? "");
+    if (!url || /^https?:\/\/(?:ader|adcr|ads|keep|help|search)\.naver\.com\b/i.test(url)) continue;
+    const part = strip(content).replace(/새 창 열림\s*$/, "").trim();
+    if (!part) continue;
+    const hit = pairs.get(url) ?? { title: "", url, snippet: "" };
+    if (content.includes("sds-comps-text-type-headline")) hit.title = part;
+    else if (content.includes("sds-comps-text-type-body1") && part.length > hit.snippet.length) hit.snippet = part;
+    pairs.set(url, hit);
+  }
+  return [...pairs.values()].filter((h) => h.title && h.snippet && h.title !== h.snippet);
+}
+
+async function naver(query: string) {
+  const { cache } = shared();
+  const key = "naver\n" + query;
+  const had = cache.get(key);
+  if (had) return { hits: had, status: 200 };
+  const pace = new Pace(join(webDir, "naver"));
+  const signal = AbortSignal.timeout(3200);
+  if (!(await pace.turn(signal, 500))) return { hits: [], status: 429 };
+  const r = await get(ENGINES.naver.replace("{q}", encodeURIComponent(query)), signal);
+  const hits = r.status === 200 ? parseNaver(r.body) : [];
+  if (hits.length) cache.set(key, hits);
+  else if (r.status === 429 || r.status === 202 || r.status >= 500) pace.coolDown(20_000);
+  return { hits, status: r.status };
+}
+
+export async function callSearch(query: string, primary = search, fallback = naver) {
+  const result = await primary(query, AbortSignal.timeout(2600), true).catch(() => undefined);
+  if (result?.hits.some((h) => h.title.trim() && h.snippet.trim() && /^https?:\/\/\S+$/i.test(h.url))) return result;
+  return fallback(query);
+}
+
+export async function voiceSources(text: string, lookup = callSearch) {
+  let input: Record<string, unknown> = {};
+  try {
+    const parsed = JSON.parse(text);
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) input = parsed;
+  } catch {}
+  const query = typeof input.query === "string" ? input.query.trim() : "";
+  let sources: Hit[] = [];
+  if (query && query.length <= 320 && !/[\r\n\0]/.test(query)) {
+    const result = await lookup(query).catch(() => undefined);
+    sources = (result?.hits ?? [])
+      .filter((h) => h.title.trim() && /^https?:\/\/\S+$/i.test(h.url) && h.snippet.trim())
+      .slice(0, 6).map((h) => ({
+        title: h.title.slice(0, 180), url: (h.site || h.url).slice(0, 500), snippet: h.snippet.slice(0, 650),
+      }));
+  }
+  return { action: "transform", text: JSON.stringify({ ...input, query, sources }) };
+}
+
 export default function (pi: any) {
+  if (process.env.ONDRA_CALL_LOOKUP === "1") {
+    pi.on("input", (event: { text: string }) => voiceSources(event.text));
+    return;
+  }
   pi.registerTool({
     name: "web_lookup",
     label: "Web search",

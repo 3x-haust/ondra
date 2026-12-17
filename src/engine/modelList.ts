@@ -48,12 +48,17 @@ export async function ensureModel(accountId: string): Promise<string | undefined
   return accountById(accountId)?.model || undefined;
 }
 
-export function refreshModels(accountId: string, force = false): Promise<string[]> {
+export async function refreshModels(accountId: string, force = false): Promise<string[]> {
+  const list = await readModelList(accountId, force);
+  fillModel(accountId, list);
+  return list;
+}
+
+export function readModelList(accountId: string, force = false): Promise<string[]> {
   const conn = state.accounts.find((a) => a.id === accountId)?.connection;
   if (conn) {
     const l = conn.models.map((m) => `${conn.provider}/${m.id}`);
     setLists(accountId, l);
-    fillModel(accountId, l);
     return Promise.resolve(l);
   }
   if (!force && fresh.has(accountId)) return Promise.resolve(lists[accountId] ?? []);
@@ -69,9 +74,7 @@ export function refreshModels(accountId: string, force = false): Promise<string[
         } catch {
         }
       }
-      const got = l.length ? l : (lists[accountId] ?? []);
-      fillModel(accountId, got);
-      return got;
+      return l.length ? l : (lists[accountId] ?? []);
     })
     .catch(() => lists[accountId] ?? [])
     .finally(() => inflight.delete(accountId));

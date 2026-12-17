@@ -2684,6 +2684,20 @@
   border: 1px solid var(--line);
   border-radius: 10px;
 }
+.agent-view .agent-memory-heading {
+  display: flex;
+  align-items: center;
+  gap: var(--s-6);
+}
+.agent-view .agent-memory-heading b { flex: 1; }
+.agent-view .agent-call-memory textarea {
+  display: block;
+  width: 100%;
+  height: auto;
+  resize: vertical;
+  margin-top: var(--s-8);
+  line-height: 1.55;
+}
 .agent-view .agent-ways b {
   font-size: var(--fs-sm);
   font-weight: 600;

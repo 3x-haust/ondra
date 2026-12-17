@@ -1,4 +1,5 @@
 import { createSignal, onCleanup, Show } from "solid-js";
+import { AgentCalls } from "../ui/AgentCalls";
 import { discordTokenSet } from "../lib/native";
 import { state } from "../state/store";
 import { toast } from "../state/ui";
@@ -50,7 +51,7 @@ function localAgent(local: MessengerSource): AgentSource {
 export function AgentSettings() {
   const local = localMessengers();
   const src = localAgent(local);
-  return <AgentSettingsPage src={src} messengers={<AgentMessengers src={local} agent={src} />} />;
+  return <AgentSettingsPage src={src} messengers={<><AgentMessengers src={local} agent={src} /><AgentCalls /></>} />;
 }
 
 export function AgentSettingsPage(props: { src: AgentSource; place?: string; messengers?: JSX.Element }) {

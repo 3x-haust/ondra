@@ -73,9 +73,10 @@ export async function handle(c: Call): Promise<unknown> {
   if (c.op === "settings_read" || c.op === "settings_write") {
     if (!t && !c.worker?.startsWith("captain:")) return { error: "only main or a job can reach the settings" };
     const { readSettings, writeSettings } = await import("./appSettings");
-    if (c.op === "settings_read") return { settings: await readSettings() };
+    const space = t?.space ?? c.worker!.slice(8).split("~")[0];
+    if (c.op === "settings_read") return { settings: await readSettings(space) };
     const changes = a.changes && typeof a.changes === "object" ? (a.changes as Record<string, unknown>) : null;
-    return changes ? { results: await writeSettings(changes) } : { error: "changes is empty" };
+    return changes ? { results: await writeSettings(changes, space) } : { error: "changes is empty" };
   }
   if (!t && c.op?.startsWith("memory_") && c.op !== "memory_search") return c.op === "memory_paths" ? { rules: [] } : { error: "only a job can change memory" };
   switch (c.op) {
