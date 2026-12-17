@@ -558,11 +558,11 @@ pub fn discord_stop() {
 }
 
 #[tauri::command]
-pub async fn discord_start(app: AppHandle, live: Option<bool>) -> Result<(), String> {
+pub async fn discord_start(app: AppHandle, live: Option<bool>, options: Option<crate::lab_call::LabOptions>) -> Result<(), String> {
     let token = crate::secrets::off_main(token).await??;
     discord_stop();
-    if live == Some(true) && option_env!("ONDRA_LAB_BUILD") == Some("1") && app.config().identifier == "dev.3xhaust.ondralab" {
-        return crate::lab_call::start(app, token);
+    if live == Some(true) && crate::lab_call::runtime(&app).is_some() {
+        return crate::lab_call::start(app, token, options.unwrap_or_default());
     }
     let handle = tauri::async_runtime::spawn(async move { hold(app, token).await });
     *RUN.lock().unwrap() = Some(handle);

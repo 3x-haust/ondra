@@ -5,7 +5,7 @@ import { startPet, tellPet } from "./engine/pet";
 import { createMemo, createRoot, createSignal, createEffect, For, on, onCleanup, onMount, Show } from "solid-js";
 import { keepSpaces, switchSpace } from "./state/workspace";
 import { costShort, jobCost } from "./ui/cost";
-import { labBuild } from "./ui/LabVoice";
+import { labBuild, VoiceReview } from "./ui/AgentCalls";
 import { setState, agentWork, loaded, loadState, seedProjects, state } from "./state/store";
 import type { SpaceId, Task } from "./state/types";
 import type { View } from "./state/ui";
@@ -92,11 +92,11 @@ export default function App() {
   onMount(async () => {
     await loadState();
     if (labBuild && !state.onboarded) {
-      setState("settings", { voiceLab: true, telemetry: false, agent: { name: "메타몽 실험", on: false, v: 2 } });
+      setState("settings", { voiceLab: true, telemetry: false, agent: { name: "메타몽", on: false, v: 2 } });
       setState("onboarded", true);
     }
     createRoot(() => keepPanes(() => state.space, (v) => (v.name !== "task" && v.name !== "changes") || !!taskById(v.id)));
-    if (labBuild) setView({ name: "settings", tab: "labs" });
+    if (labBuild) setView({ name: "settings", tab: "agent" });
     setLive({ space: (id) => state.spaces.some((s) => s.id === id), job: (id) => !!taskById(id) });
     if (!labBuild && !location.search.includes("fixture")) seedProjects();
     migrateMemory();
@@ -279,6 +279,7 @@ export default function App() {
       <Show when={loaded() && state.onboarded}><BrowserPip /></Show>
       <ContextMenuHost />
       <ConfirmHost />
+      <VoiceReview />
       <div class="quit-hint" classList={{ shown: quitHint() }} role="status" aria-live="assertive">
         {tr("{keys} 눌러 종료", { keys: keyText("quit") })}
       </div>

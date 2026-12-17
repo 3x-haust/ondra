@@ -33,6 +33,7 @@ mod tools;
 mod remote;
 mod dictate;
 mod lab_call;
+mod phone_call;
 mod worktree;
 mod fs;
 mod farfs;
@@ -183,6 +184,8 @@ fn set_tray_count(app: AppHandle, running: u32, waiting: u32) {
 }
 
 fn kill_children(app: &AppHandle) {
+    lab_call::stop();
+    phone_call::stop(None);
     app.state::<engine::Engine>().kill_all();
     app.state::<pty::Ptys>().kill_all();
     browser::stop(app);
@@ -497,10 +500,15 @@ pub fn run() {
             remote::remote_awake,
             remote::remote_devices,
             remote::remote_forget,
+            phone_call::call_support,
+            phone_call::call_account,
+            phone_call::phone_call,
             lab_call::lab_call,
             lab_call::lab_restore,
             lab_call::lab_reply,
             lab_call::lab_speak,
+            lab_call::lab_voice,
+            lab_call::call_intent,
             dictate::dictate_start,
             dictate::dictate_stop,
             dictate::dictate_cancel,

@@ -225,7 +225,10 @@ describe("the whole way round", () => {
     setState("settings", "agent", structuredClone(agent));
     said.thrown = [];
     said.prompts = [];
-    vi.spyOn(native, "onEvent").mockImplementation(async (_name, fn) => ((emit = fn as never), () => {}));
+    vi.spyOn(native, "onEvent").mockImplementation(async (name, fn) => {
+      if (name === "discord") emit = fn as never;
+      return () => {};
+    });
     vi.spyOn(native, "discordTokenHas").mockResolvedValue(true);
     vi.spyOn(native, "discordStart").mockResolvedValue();
     vi.spyOn(native, "discordStop").mockResolvedValue();
@@ -274,6 +277,12 @@ describe("the whole way round", () => {
     await vi.waitFor(() => expect(said.thrown).toHaveLength(1));
     expect(said.thrown[0]).toMatchObject({ text: "로그인 버그 고쳐줘", project: "@agent" });
     expect(said.thrown[0].note).toContain("live Discord call");
+    expect(said.thrown[0].note).toContain("local clock");
+    expect(said.thrown[0].note).toContain("Use available tools now");
+    expect(said.thrown[0].note).toContain("Never read out private information");
+    expect(said.thrown[0].note).not.toContain("already see you typing");
+    expect(said.thrown[0].note).not.toContain("as a chat message");
+    expect(said.thrown[0].note).not.toContain("Words like");
     expect(said.thrown[0].note).toContain("응, 로그인 쪽");
     expect(said.thrown[0].note).toContain("Ask first only before what can't be undone");
     setState("captain", (m) => m.id === "reply1", { pending: false, reply: "로그인 쪽 볼게", routes: [{ kind: "new", taskId: "t7" }] });
@@ -346,6 +355,52 @@ describe("the whole way round", () => {
     said.hook?.("reply1");
     await vi.waitFor(() => expect(native.discordSend).toHaveBeenCalledWith("private", "여기서만 말할게", undefined));
     expect(speak).not.toHaveBeenCalled();
+  });
+
+  it("offers the owner one call action for two Discord mentions in a text channel", async () => {
+    setState("settings", "voiceLab", true);
+    await ready();
+    const events = ["채팅방  들어와봐", "음성 채팅방"].map((words, index) => msg({
+      id: String(701 + index), channel: "301", guild: "888", at: new Date().toISOString(),
+      author: { id: OWNER, name: "주인", bot: false }, content: `<@${BOT}> ${words}`, mentions: [BOT],
+      voice: { joined: false, canJoin: true, same: false, mentioned: true },
+    }));
+    for (const message of events) emit({ kind: "message", message });
+    await vi.waitFor(() => expect(said.thrown).toHaveLength(1));
+    const turn = said.thrown[0];
+    expect(turn.text).toBe("메타몽 채팅방  들어와봐\n메타몽 음성 채팅방");
+    expect(turn.note).toContain("join (connect");
+    expect(turn.note).toContain('"mentioned":true');
+    expect(state.captain.find((item) => item.from === "me")?.discord).toEqual({
+      message: events[1].id, channel: events[1].channel, also: [events[0].id],
+    });
+    expect(native.discordSend).not.toHaveBeenCalled();
+  });
+
+  it("keeps a newer mention's voice controls when a previous answer is on its way", async () => {
+    setState("settings", "voiceLab", true);
+    await ready();
+    const send = (id: string, words: string) => emit({ kind: "message", message: msg({
+      id, channel: "301", guild: "888", at: new Date().toISOString(),
+      author: { id: OWNER, name: "주인", bot: false }, content: `<@${BOT}> ${words}`, mentions: [BOT],
+      voice: { joined: false, canJoin: true, same: false, mentioned: true },
+    }) });
+    send("711", "채팅방 들어와봐");
+    await vi.waitFor(() => expect(said.thrown).toHaveLength(1));
+    vi.useFakeTimers();
+    try {
+      send("712", "음성 채팅방");
+      await vi.advanceTimersByTimeAsync(BURST.ms);
+    } finally {
+      vi.useRealTimers();
+    }
+    said.answer = "응 알았어";
+    setState("captain", (m) => m.id === "reply1", { pending: false, reply: "무슨 방?" });
+    said.hook?.("reply1");
+    await vi.waitFor(() => expect(said.thrown).toHaveLength(2));
+    expect(said.thrown[1].text).toBe("메타몽 음성 채팅방");
+    expect(said.thrown[1].note).toContain("join (connect");
+    expect(state.captain.filter((m) => m.from === "me")[1]?.discord?.message).toBe("712");
   });
 
   it("the user's words go to its own chat (not main), and its reply comes back to that message", async () => {

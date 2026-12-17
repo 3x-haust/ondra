@@ -545,6 +545,7 @@ export const copyImage = (bytes: number[]) => call<void>("copy_image", { bytes }
 export const saveDownload = (bytes: number[], name: string) => call<string>("save_download", { bytes, name }, `~/Downloads/${name}`);
 export interface DiscordMessage {
   id: string;
+  voice?: { joined: boolean; canJoin: boolean; same: boolean; mentioned: boolean; owner?: boolean; humans?: number; bots?: number; unknown?: number } | null;
   channel: string;
   guild?: string | null;
   author: { id: string; name: string; bot: boolean; user?: string };
@@ -611,7 +612,8 @@ const fileRoutes: [RegExp, string][] = [[/^tg-file:/, "tg"], [/^https:\/\/files\
 const modalStore = new Map<string, unknown>();
 export const modalFor = (customId: string) => modalStore.get(customId);
 export const labSpeak = (id: string, uid: string, room: string, reply: string, origin: string) => call<boolean | null>("lab_speak", { id, uid, room, reply, origin });
-export const discordStart = (live?: boolean) => call<void>("discord_start", { live });
+export type LabOptions = { images: boolean; camera: boolean; computer: boolean; profile?: { account: string; model: string } };
+export const discordStart = (live?: boolean, options?: LabOptions) => call<void>("discord_start", { live, options });
 export const discordStop = () => call<void>("discord_stop", undefined, undefined);
 const discordCall = <T>(cmd: string, args?: Record<string, unknown>, fallback?: T): Promise<T> =>
   state.settings.agent?.messengers?.discord === false ? noRoute("discord") : call<T>(cmd, args, fallback);

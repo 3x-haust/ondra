@@ -1078,6 +1078,12 @@
   line-height: var(--lh-md);
   color: var(--ink-2);
 }
+.lab-confirm .confirm-body {
+  white-space: pre-wrap;
+  overflow: auto;
+  max-height: 28vh;
+  overflow-wrap: anywhere;
+}
 .confirm-foot {
   display: flex;
   justify-content: flex-end;

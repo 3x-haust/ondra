@@ -1,7 +1,7 @@
 import { createMemo, createResource, createSignal, For, onCleanup, Show } from "solid-js";
 import { AGENT_CHAT, chatKey, isAgentChat } from "../engine/captain";
 import { onAgentStatus, type AgentStatus } from "../engine/discord";
-import { forgetNote } from "../engine/agentMemory";
+import { callMemory, forgetNote, rememberCalls } from "../engine/agentMemory";
 import { readWays } from "../engine/agentWays";
 import { agentDecisions, state, tasksShown } from "../state/store";
 import { hostSpaceId, linkWord, mirror, splitSpaceId } from "../state/mirror";
@@ -47,10 +47,10 @@ export function AgentView() {
   });
   const notes = () => {
     const order = { person: 0, place: 1, lesson: 2 } as const;
-    return [...((host() ? far()?.notes : state.agentNotes) ?? [])].sort((x, y) => order[x.kind] - order[y.kind] || (y.updatedAt ?? y.at) - (x.updatedAt ?? x.at));
+    return [...((host() ? far()?.notes : state.agentNotes?.filter((n) => n.topic !== "calls")) ?? [])].sort((x, y) => order[x.kind] - order[y.kind] || (y.updatedAt ?? y.at) - (x.updatedAt ?? x.at));
   };
   const noteWhere = (n: AgentNote) => (n.kind === "lesson" ? "" : n.dm ? t("DM") : n.channel ? (n.room ?? "") : t("예전 기억 · 안 씀"));
-  const noteLabel = (n: AgentNote) => [n.kind === "person" ? (n.name ?? n.who) : n.kind === "place" ? t("이곳") : t("교훈"), noteWhere(n)].filter(Boolean).join(" · ");
+  const noteLabel = (n: AgentNote) => [n.topic === "calls" ? t("음성·영상 통화") : n.kind === "person" ? (n.name ?? n.who) : n.kind === "place" ? t("이곳") : t("교훈"), noteWhere(n)].filter(Boolean).join(" · ");
   const statusText = () => {
     if (host() && mirror.hosts[host()!]?.status !== "ok") return t(linkWord(mirror.hosts[host()!]));
     const s = status();
@@ -151,7 +151,10 @@ export function AgentView() {
       <Show when={part() === "memory"}>
         <div class="agent-part" ref={scrollKept(() => inSpace(state.space, `agent/${part()}`))}>
           <WaysCard far={host() ? (far()?.ways ?? "") : undefined} />
-          <Show when={notes().length} fallback={<p class="agent-empty">{t("아직 기억한 게 없어요")}</p>}>
+          <Show when={!host() && (state.settings.voiceLab || state.settings.phoneCalls || callMemory())}>
+            <CallMemoryCard />
+          </Show>
+          <Show when={notes().length} fallback={<Show when={host() || !callMemory()}><p class="agent-empty">{t("아직 기억한 게 없어요")}</p></Show>}>
             <div class="agent-notes">
               <For each={notes()}>
                 {(n) => (
@@ -169,6 +172,35 @@ export function AgentView() {
             </div>
           </Show>
         </div>
+      </Show>
+    </div>
+  );
+}
+
+export function CallMemoryCard() {
+  const [draft, edit] = createSignal<string>();
+  return (
+    <div class="agent-ways agent-call-memory">
+      <div class="agent-memory-heading">
+        <b>{t("음성·영상 통화")}</b>
+        <Show when={draft() === undefined} fallback={
+          <>
+            <button class="btn sm ghost" onClick={() => edit(undefined)}>{t("취소")}</button>
+            <button class="btn sm" onClick={() => { rememberCalls(draft() ?? ""); edit(undefined); }}>{t("저장")}</button>
+          </>
+        }>
+          <button class="icon-btn xs" title={t("수정")} aria-label={t("수정")} onClick={() => edit(callMemory())}><Icon name="pencil" size={14} /></button>
+          <Show when={callMemory()}>
+            <button class="icon-btn xs" title={t("잊기")} aria-label={t("잊기")} onClick={() => rememberCalls("")}><Icon name="x" size={14} /></button>
+          </Show>
+        </Show>
+      </div>
+      <Show when={draft() !== undefined} fallback={
+        <Show when={callMemory()} fallback={<p class="agent-empty">{t("통화할 때 기억했으면 하는 걸 말하거나 여기에 적어 주세요.")}</p>}>
+          <p class="agent-ways-text selectable">{callMemory()}</p>
+        </Show>
+      }>
+        <textarea class="input selectable" aria-label={t("음성·영상 통화")} rows={5} maxLength={1600} value={draft() ?? ""} onInput={(e) => edit(e.currentTarget.value)} />
       </Show>
     </div>
   );

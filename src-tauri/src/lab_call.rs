@@ -1,8 +1,24 @@
 use serde_json::{json, Value};
 use std::io::{BufRead, BufReader, Write};
+use std::path::{Path, PathBuf};
 use std::process::{Child, Stdio};
 use std::sync::Mutex;
 use tauri::{AppHandle, Emitter, Manager};
+
+#[derive(Default, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct LabOptions {
+    images: bool,
+    camera: bool,
+    computer: bool,
+    profile: Option<VoiceProfile>,
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+struct VoiceProfile {
+    account: String,
+    model: String,
+}
 
 struct Bridge {
     child: Child,
@@ -29,15 +45,20 @@ pub fn stop() {
 }
 
 #[tauri::command]
-pub fn lab_call(action: String) -> Result<Value, String> {
+pub fn lab_call(action: String, options: Option<LabOptions>) -> Result<Value, String> {
     let mut guard = LIVE.lock().unwrap();
     let Some(bridge) = guard.as_mut() else {
-        return if action == "status" { Ok(json!({"phase":"offline"})) } else { Err("offline".into()) };
+        return if matches!(action.as_str(), "status" | "configure") { Ok(json!({"phase":"offline"})) } else { Err("offline".into()) };
     };
     match action.as_str() {
-        "join" | "leave" | "disable" => {
+        "leave" | "disable" => {
             let input = bridge.child.stdin.as_mut().ok_or("closed")?;
             writeln!(input, "{action}").map_err(|_| "closed")?;
+        }
+        "configure" => {
+            let options = options.ok_or("missing options")?;
+            let input = bridge.child.stdin.as_mut().ok_or("closed")?;
+            writeln!(input, "{}", json!({"options":options})).map_err(|_| "closed")?;
         }
         "status" => {}
         _ => return Err("invalid".into()),
@@ -45,21 +66,50 @@ pub fn lab_call(action: String) -> Result<Value, String> {
     Ok(bridge.status.clone())
 }
 
-pub fn start(app: AppHandle, token: String) -> Result<(), String> {
-    let root = app.path().resource_dir().map_err(|e| e.to_string())?.join("lab-voice");
-    let mut child = crate::engine::background_command(root.join("python/bin/python3.13"))
-        .arg("-IB")
-        .arg(root.join("discord_live.py"))
+pub fn complete(dir: &Path) -> bool {
+    ["python/bin/python3.13", "phone_call.py", "call-native", "telegram_voice.py", "discord_live.py", "lab_dialog.py", "lab_presence.py", "lab_media.py",
+     "lab_computer.py", "lab_camera.py", "lab-share", "transport/yamnet.tflite"].iter()
+        .all(|name| dir.join(name).symlink_metadata().is_ok_and(|m| m.is_file()))
+        && ["model", "qwen-asr", "whisper", "transport/ai_edge_litert"].iter().all(|name| dir.join(name).is_dir())
+}
+
+pub fn runtime(app: &AppHandle) -> Option<PathBuf> {
+    if !cfg!(target_os = "macos") { return None; }
+    app.path().resource_dir().ok().map(|d| d.join("lab-voice")).filter(|d| complete(d))
+        .or_else(|| crate::components::path(app, "voice"))
+}
+
+pub fn launch(app: &AppHandle, helper: &str) -> Result<Child, String> {
+    let root = runtime(app).ok_or("runtime")?;
+    let engine = crate::engine::engine_bin(app).ok_or("model")?;
+    let resources = app.path().resource_dir().map_err(|_| "runtime")?;
+    let mut cmd = crate::engine::background_command(root.join("python/bin/python3.13"));
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        cmd.process_group(0);
+    }
+    let lab = option_env!("ONDRA_LAB_BUILD") == Some("1") && app.config().identifier == "dev.3xhaust.ondralab";
+    cmd.arg("-IB")
+        .arg(root.join(helper))
+        .env("ONDRA_CALL_LAB", if lab { "1" } else { "0" })
+        .env("ONDRA_CALL_DATA", crate::engine::data_dir(app))
+        .env("ONDRA_CALL_ENGINE", engine)
+        .env("ONDRA_CALL_RESOURCES", resources)
         .env("HF_HUB_OFFLINE", "1")
         .env("TRANSFORMERS_OFFLINE", "1")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .spawn()
-        .map_err(|e| e.to_string())?;
+        .map_err(|_| "runtime".into())
+}
+
+pub fn start(app: AppHandle, token: String, options: LabOptions) -> Result<(), String> {
+    let mut child = launch(&app, "discord_live.py")?;
     let output = child.stdout.take().ok_or("no stdout")?;
     let input = child.stdin.as_mut().ok_or("no stdin")?;
-    writeln!(input, "{}", json!({"token":token,"enabled":true})).map_err(|_| "closed")?;
+    writeln!(input, "{}", json!({"token":token,"enabled":true,"options":options})).map_err(|_| "closed")?;
     let id = child.id();
     let status = json!({"phase":"starting"});
     *LIVE.lock().unwrap() = Some(Bridge { child, status: status.clone(), pending: Default::default() });
@@ -74,13 +124,16 @@ pub fn start(app: AppHandle, token: String) -> Result<(), String> {
                     bridge.status = event.clone();
                     let _ = app.emit("lab-call", event);
                 }
+                Some("confirm") => {
+                    let _ = app.emit("lab-confirm", event);
+                }
                 Some("interaction") => {
                     if let Some(ev) = crate::discord::interaction_event(&event["data"]) {
                         tauri::async_runtime::spawn(crate::discord::acknowledge(event["data"].clone()));
                         let _ = app.emit("discord", ev);
                     }
                 }
-                Some("spoken") => {
+                Some("spoken" | "callResult") => {
                     if let Some(tx) = event["id"].as_str().and_then(|key| bridge.pending.remove(key)) {
                         let _ = tx.send(event["ok"].as_bool());
                     }
@@ -100,7 +153,7 @@ pub fn start(app: AppHandle, token: String) -> Result<(), String> {
                 let _ = b.child.wait();
             }
             let _ = app.emit("lab-call", json!({"phase":"offline"}));
-            let _ = app.emit("discord", json!({"kind":"stopped","why":"디스코드 실험 연결이 종료됐어요."}));
+            let _ = app.emit("discord", json!({"kind":"stopped","why":"디스코드 연결이 종료됐어요."}));
         }
     });
     Ok(())
@@ -138,27 +191,79 @@ pub async fn lab_restore(app: AppHandle, interactive: bool) -> Result<bool, Stri
 
 
 #[tauri::command]
-pub fn lab_reply(id: String, style: String, memory: String, skip: bool) -> Result<(), String> {
+pub fn lab_reply(id: String, style: String, memory: String, skip: bool, approved: Option<bool>) -> Result<(), String> {
     let mut guard = LIVE.lock().unwrap();
     let bridge = guard.as_mut().ok_or("closed")?;
     let input = bridge.child.stdin.as_mut().ok_or("closed")?;
-    let data = json!({"id":id,"style":style,"memory":memory,"skip":skip});
+    let data = json!({"id":id,"style":style,"memory":memory,"skip":skip,"approved":approved});
     writeln!(input, "{data}").map_err(|_| "closed".into())
 }
 
 #[tauri::command]
 pub async fn lab_speak(id: String, uid: String, room: String, reply: String, origin: String) -> Result<Option<bool>, String> {
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_err(|_| "clock")?;
+    let data = json!({"id":id,"uid":uid,"room":room,"reply":reply,"origin":origin,"expires":now.as_secs_f64()+29.0});
+    request(id, data, 30).await
+}
+
+#[tauri::command]
+pub async fn call_intent(app: AppHandle, options: LabOptions, context: Value) -> Result<String, String> {
+    if context["words"].as_str().is_none_or(|s| s.is_empty()) || context.to_string().len() > 32000 {
+        return Err("invalid".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut child = launch(&app, "lab_presence.py")?;
+        let data = json!({"options":options,"context":context});
+        let sent = child.stdin.take().is_some_and(|mut input| writeln!(input, "{data}").is_ok());
+        let start = std::time::Instant::now();
+        while sent && start.elapsed().as_secs() < 15 {
+            match child.try_wait() {
+                Ok(Some(status)) if status.success() => {
+                    let stream = child.stdout.take().ok_or("closed")?;
+                    let method: String = serde_json::from_reader(stream).map_err(|_| "invalid")?;
+                    return Ok(method);
+                }
+                Ok(Some(_)) => return Err("failed".to_string()),
+                Ok(None) => std::thread::sleep(std::time::Duration::from_millis(25)),
+                Err(_) => break,
+            }
+        }
+        #[cfg(target_os = "macos")]
+        unsafe { libc::killpg(child.id() as i32, libc::SIGKILL); }
+        let _ = child.kill();
+        let _ = child.wait();
+        Err("closed".to_string())
+    }).await.map_err(|_| "failed")?
+}
+
+#[tauri::command]
+pub async fn lab_voice(message: String, kind: String, seconds: Option<f64>) -> Result<bool, String> {
+    let valid = message.strip_prefix("voice-").map_or_else(
+        || !message.is_empty() && message.len() <= 24 && message.bytes().all(|b| b.is_ascii_digit()),
+        |id| id.len() == 32 && id.bytes().all(|b| b.is_ascii_hexdigit()),
+    );
+    if !valid || !matches!(kind.as_str(), "join" | "leave" | "check")
+        || (kind == "check") != seconds.is_some() || seconds.is_some_and(|s| !(1.0..=86400.0).contains(&s)) {
+        return Err("invalid".into());
+    }
+    let id = format!("call-{message}");
+    let data = json!({"id":id,"message":message,"callTool":kind,"seconds":seconds});
+    Ok(request(id, data, 40).await? == Some(true))
+}
+
+async fn request(id: String, data: Value, timeout: u64) -> Result<Option<bool>, String> {
     let (tx, rx) = tokio::sync::oneshot::channel();
     {
         let mut guard = LIVE.lock().unwrap();
         let bridge = guard.as_mut().ok_or("closed")?;
+        if bridge.pending.contains_key(&id) {
+            return Err("busy".into());
+        }
         let input = bridge.child.stdin.as_mut().ok_or("closed")?;
-        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_err(|_| "clock")?;
-        let data = json!({"id":id,"uid":uid,"room":room,"reply":reply,"origin":origin,"expires":now.as_secs_f64()+29.0});
         writeln!(input, "{data}").map_err(|_| "closed")?;
         bridge.pending.insert(id.clone(), tx);
     }
-    let started = tokio::time::timeout(std::time::Duration::from_secs(30), rx).await;
+    let started = tokio::time::timeout(std::time::Duration::from_secs(timeout), rx).await;
     if let Some(bridge) = LIVE.lock().unwrap().as_mut() {
         bridge.pending.remove(&id);
     }

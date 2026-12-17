@@ -492,6 +492,7 @@ export interface Skill {
 export interface AgentNote {
   id: string;
   kind: "person" | "place" | "lesson";
+  topic?: "calls";
   who?: string;
   name?: string;
   dm?: boolean;
@@ -514,6 +515,11 @@ export interface Settings {
   isolate: boolean;
   focusGuard: boolean;
   voiceLab?: boolean;
+  voiceModels?: Record<SpaceId, string>;
+  phoneCalls?: boolean;
+  voiceImages?: boolean;
+  voiceLiveCamera?: boolean;
+  voiceComputer?: boolean;
   jobSound?: boolean;
   jobSoundVolume?: number;
   browserPip?: boolean;

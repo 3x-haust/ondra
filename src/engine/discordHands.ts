@@ -1,6 +1,7 @@
 import { discordApi, discordChannelCreate, discordChannelDelete, discordChannels, discordDelete, discordGuilds, discordHistory, discordInteractionReply, discordReact, discordSend, discordUnreact } from "../lib/native";
 import { state } from "../state/store";
-import { botUserId } from "./discord";
+import { botUserId, voiceOptions } from "./discord";
+import { useCall } from "./phoneCalls";
 import { back, become } from "./agentForm";
 import { allowed, pingsIn, tagged } from "./discordPeople";
 import { localLinks, openRow } from "./discordFiles";
@@ -47,6 +48,8 @@ export async function discordHands(worker: string | undefined, a: Args, far = fa
   if (far && a.files !== undefined) return { error: "files can't go up from your device: the bot runs on another one. Put a link to it, or say what it is" };
   const action = str(a.action);
   switch (action) {
+    case "call":
+      return useCall(str(a.ticket), str(a.kind), a.seconds, a.text, voiceOptions);
     case "servers":
       return { servers: await discordGuilds() };
     case "channels": {
