@@ -66,21 +66,49 @@ pub fn lab_call(action: String, options: Option<LabOptions>) -> Result<Value, St
     Ok(bridge.status.clone())
 }
 
-pub fn complete(dir: &Path) -> bool {
+pub const MODELS: [(&str, &str, &str); 3] = [
+    ("model", "voice-tts", "ONDRA_VOICE_TTS"),
+    ("qwen-asr", "voice-asr", "ONDRA_VOICE_ASR"),
+    ("whisper", "voice-whisper", "ONDRA_VOICE_WHISPER"),
+];
+
+pub fn runs_here(version: &str) -> bool {
+    let mut parts = version.trim().split('.').map(|p| p.parse::<u32>().unwrap_or(0));
+    (parts.next().unwrap_or(0), parts.next().unwrap_or(0)) >= (14, 2)
+}
+
+pub fn supported() -> bool {
+    cfg!(all(target_os = "macos", target_arch = "aarch64"))
+        && std::process::Command::new("/usr/bin/sw_vers").arg("-productVersion").output().is_ok_and(|o| runs_here(&String::from_utf8_lossy(&o.stdout)))
+}
+
+pub fn complete_runtime(dir: &Path) -> bool {
     ["python/bin/python3.13", "phone_call.py", "call-native", "telegram_voice.py", "discord_live.py", "lab_dialog.py", "lab_presence.py", "lab_media.py",
      "lab_computer.py", "lab_camera.py", "lab-share", "transport/yamnet.tflite"].iter()
         .all(|name| dir.join(name).symlink_metadata().is_ok_and(|m| m.is_file()))
-        && ["model", "qwen-asr", "whisper", "transport/ai_edge_litert"].iter().all(|name| dir.join(name).is_dir())
+        && dir.join("transport/ai_edge_litert").is_dir()
+}
+
+pub fn complete(dir: &Path) -> bool {
+    complete_runtime(dir) && MODELS.iter().all(|(inside, _, _)| dir.join(inside).is_dir())
+}
+
+pub fn models(root: &Path, component: impl Fn(&str) -> Option<PathBuf>) -> Option<Vec<(&'static str, PathBuf)>> {
+    MODELS.iter().map(|(inside, name, var)| {
+        let bundled = root.join(inside);
+        if bundled.is_dir() { Some((*var, bundled)) } else { component(name).map(|dir| (*var, dir)) }
+    }).collect()
 }
 
 pub fn runtime(app: &AppHandle) -> Option<PathBuf> {
     if !cfg!(target_os = "macos") { return None; }
     app.path().resource_dir().ok().map(|d| d.join("lab-voice")).filter(|d| complete(d))
-        .or_else(|| crate::components::path(app, "voice"))
+        .or_else(|| crate::components::path(app, "voice").filter(|root| models(root, |name| crate::components::path(app, name)).is_some()))
 }
 
 pub fn launch(app: &AppHandle, helper: &str) -> Result<Child, String> {
     let root = runtime(app).ok_or("runtime")?;
+    let voices = models(&root, |name| crate::components::path(app, name)).ok_or("runtime")?;
     let engine = crate::engine::engine_bin(app).ok_or("model")?;
     let resources = app.path().resource_dir().map_err(|_| "runtime")?;
     let mut cmd = crate::engine::background_command(root.join("python/bin/python3.13"));
@@ -96,6 +124,7 @@ pub fn launch(app: &AppHandle, helper: &str) -> Result<Child, String> {
         .env("ONDRA_CALL_DATA", crate::engine::data_dir(app))
         .env("ONDRA_CALL_ENGINE", engine)
         .env("ONDRA_CALL_RESOURCES", resources)
+        .envs(voices)
         .env("HF_HUB_OFFLINE", "1")
         .env("TRANSFORMERS_OFFLINE", "1")
         .stdin(Stdio::piped())
@@ -268,4 +297,31 @@ async fn request(id: String, data: Value, timeout: u64) -> Result<Option<bool>, 
         bridge.pending.remove(&id);
     }
     Ok(started.ok().and_then(Result::ok).unwrap_or(Some(false)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn runs_on_the_macos_the_native_call_helper_targets() {
+        assert!(runs_here("14.2"));
+        assert!(runs_here("15.0.1\n"));
+        assert!(runs_here("27.2"));
+        assert!(!runs_here("14.1.2"));
+        assert!(!runs_here("13.6"));
+        assert!(!runs_here(""));
+    }
+
+    #[test]
+    fn finds_models_inside_the_bundle_or_in_their_own_components() {
+        let root = std::env::temp_dir().join(format!("ondra-voice-models-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("model")).unwrap();
+        let found = |name: &str| (name != "voice-whisper").then(|| PathBuf::from("/c").join(name));
+        assert!(models(&root, found).is_none());
+        let all = models(&root, |name| Some(PathBuf::from("/c").join(name))).unwrap();
+        assert_eq!(all, vec![("ONDRA_VOICE_TTS", root.join("model")), ("ONDRA_VOICE_ASR", PathBuf::from("/c/voice-asr")), ("ONDRA_VOICE_WHISPER", PathBuf::from("/c/voice-whisper"))]);
+        let _ = std::fs::remove_dir_all(&root);
+    }
 }

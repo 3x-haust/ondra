@@ -401,6 +401,7 @@ pub fn run() {
             update::update_prepare,
             components::components_status,
             components::components_wait,
+            components::components_install,
             hide_capture,
             pet::pet_list,
             pet::pet_delete,

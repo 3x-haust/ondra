@@ -525,7 +525,7 @@ export const bridgeEnv = () => call<Env>("bridge_env", undefined, []);
 export interface ComponentStatus {
   name: "engine" | "chrome" | "binary-analysis" | string;
   version: string;
-  state: "queued" | "copying" | "downloading" | "ready" | "failed";
+  state: "queued" | "copying" | "downloading" | "ready" | "failed" | "absent";
   percent: number;
   size: number;
   error: string | null;
@@ -533,6 +533,7 @@ export interface ComponentStatus {
 export const componentsStatus = () => call<ComponentStatus[]>("components_status", undefined, []);
 export const onComponents = (f: (list: ComponentStatus[]) => void): Promise<UnlistenFn> =>
   inTauri ? listen<ComponentStatus[]>("components:status", (e) => f(e.payload)) : Promise.resolve(() => {});
+export const componentsInstall = (names: string[]) => call<ComponentStatus[]>("components_install", { names }, []);
 export const componentsWait = (name: string) => call<ComponentStatus["state"]>("components_wait", { name }, "ready");
 let componentGate: (name: string) => Promise<unknown> = componentsWait;
 export const setComponentGate = (gate: (name: string) => Promise<unknown>) => void (componentGate = gate);
