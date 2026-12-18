@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { farLinks, localLinks, localPath, openClick, openRow } from "./discordFiles";
 
-const kinds: Record<string, "file" | "big" | "folder" | "none"> = {
+const kinds: Record<string, "file" | "folder" | "none"> = {
   "/var/folders/8r/T/ondra-scratch/build/Products/Debug/": "folder",
   "/Users/me/out/report.pdf": "file",
-  "/Users/me/out/huge.mov": "big",
+  "/Users/me/out/huge.mov": "file",
 };
 const kind = async (p: string) => kinds[p] ?? "none";
 
@@ -16,14 +16,14 @@ describe("this Mac's files and folders in what goes to Discord", () => {
     expect(localPath("#top")).toBeUndefined();
   });
 
-  it("a file goes up with the message, a folder or a big file gets a button, a missing one shows its path", async () => {
+  it("a file goes up with the message, a folder gets a button and a missing file stays private", async () => {
     const out = await localLinks(
       "깔려 있는 Orbit 끄고 [테스트 빌드 폴더](file:///var/folders/8r/T/ondra-scratch/build/Products/Debug/)에 있는 걸로 열어 봐. [보고서](/Users/me/out/report.pdf), [영상](/Users/me/out/huge.mov), [없는 것](/Users/me/gone.txt), ![shot](/x.png) [사이트](https://a.dev)",
       kind,
     );
-    expect(out.text).toBe("깔려 있는 Orbit 끄고 테스트 빌드 폴더에 있는 걸로 열어 봐. 보고서, 영상, 없는 것 (`~/gone.txt`), shot (`/x.png`) [사이트](https://a.dev)");
-    expect(out.files).toEqual(["/Users/me/out/report.pdf"]);
-    expect(out.open.map((o) => o.label)).toEqual(["테스트 빌드 폴더", "영상"]);
+    expect(out.text).toBe("깔려 있는 Orbit 끄고 테스트 빌드 폴더에 있는 걸로 열어 봐. 보고서, 영상, 없는 것 (첨부할 파일을 읽지 못했어요), shot (첨부할 파일을 읽지 못했어요) [사이트](https://a.dev)");
+    expect(out.files).toEqual(["/Users/me/out/report.pdf", "/Users/me/out/huge.mov"]);
+    expect(out.open.map((o) => o.label)).toEqual(["테스트 빌드 폴더"]);
   });
 
   it("a picture on this Mac goes up and its words go away", async () => {
@@ -46,10 +46,10 @@ describe("this Mac's files and folders in what goes to Discord", () => {
 });
 
 describe("another Mac's files in what goes to Discord", () => {
-  it("a file it can fetch from there goes up as an attachment; one it can't keeps its name and path", async () => {
+  it("a file it can fetch from there goes up as an attachment; a failed fetch exposes no local path", async () => {
     const out = await farLinks("PDF 여기 [리서치 PDF](/Users/lyu/r/report.pdf), 폴더는 [작업](/Users/lyu/r/)", async (p) => (p.endsWith(".pdf") ? "/cache/report.pdf" : undefined));
     expect(out.files).toEqual(["/cache/report.pdf"]);
     expect(out.open).toEqual([]);
-    expect(out.text).toBe("PDF 여기 리서치 PDF, 폴더는 작업 (`~/r/`)");
+    expect(out.text).toBe("PDF 여기 리서치 PDF, 폴더는 작업 (첨부할 파일을 읽지 못했어요)");
   });
 });

@@ -4,7 +4,8 @@ import { botUserId, voiceOptions } from "./discord";
 import { useCall } from "./phoneCalls";
 import { back, become } from "./agentForm";
 import { allowed, pingsIn, tagged } from "./discordPeople";
-import { localLinks, openRow } from "./discordFiles";
+import { talkHost } from "./agentPlaces";
+import { grabAll, grabFrom, localLinks, openRow } from "./discordFiles";
 import { askHost } from "./hosts";
 
 async function withLocal(a: Args): Promise<Args> {
@@ -37,16 +38,22 @@ export function noTokens(v: unknown): unknown {
 }
 const rich = (a: Args) => ["components", "embeds", "poll", "files", "reply_to", "flags"].some((k) => a[k] !== undefined) || a.ping === true;
 
-export async function discordHands(worker: string | undefined, a: Args, far = false): Promise<unknown> {
+export async function discordHands(worker: string | undefined, a: Args, far?: string): Promise<unknown> {
   if (!worker?.startsWith("captain:") || !worker.endsWith("~@agent")) return { error: "only the agent's own chat can use its hands" };
   const agent = state.settings.agent;
   if (!agent?.on) {
     const hub = far ? undefined : (await import("./agentHub")).hubElsewhere();
-    if (hub) return askHost(hub, "agentHands", [a], 120_000).catch((e) => ({ error: e instanceof Error ? e.message : String(e) }));
+    if (hub) return askHost(hub, "agentHands", [a], a.files !== undefined ? 600_000 : 120_000).catch((e) => ({ error: e instanceof Error ? e.message : String(e) }));
     return { error: "the agent is off (Settings › 에이전트)" };
   }
-  if (far && a.files !== undefined) return { error: "files can't go up from your device: the bot runs on another one. Put a link to it, or say what it is" };
   const action = str(a.action);
+  if (far && a.files !== undefined) {
+    const paths = list(a.files);
+    if (action !== "send" || !str(a.channel) || talkHost(agent, str(a.channel)) !== far || !paths.length) return { error: "Send files only to the chat assigned to this device, with action send." };
+    const files = await grabAll(paths, grabFrom(far));
+    if (files.length !== paths.length) return { error: "Could not fetch all attachments from the assigned device. Nothing was sent." };
+    a = { ...a, files };
+  }
   switch (action) {
     case "call":
       return useCall(str(a.ticket), str(a.kind), a.seconds, a.text, voiceOptions);

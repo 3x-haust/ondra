@@ -1,7 +1,7 @@
-import { fsRead } from "../lib/native";
+import { farStat, discordSend, discordSendFile } from "../lib/native";
+import { fetchFile } from "./far";
 import { expand } from "./rpc";
 
-export const SEND_MAX = 9 * 1024 * 1024;
 const OPEN = "ondra:open:";
 
 export function localPath(target: string): string | undefined {
@@ -16,17 +16,12 @@ export function localPath(target: string): string | undefined {
   return /^(\/|~\/)/.test(t) ? expand(t) : undefined;
 }
 
-type Kind = "file" | "big" | "folder" | "none";
+type Kind = "file" | "folder" | "none";
 async function kindOf(path: string): Promise<Kind> {
-  try {
-    const f = await fsRead(path);
-    return f.size > SEND_MAX ? "big" : "file";
-  } catch (e) {
-    return /directory|os error 21/i.test(String(e instanceof Error ? e.message : e)) ? "folder" : "none";
-  }
+  const f = await farStat(path).catch(() => null);
+  return !f || f.sensitive ? "none" : f.dir ? "folder" : "file";
 }
 
-const home = (p: string) => p.replace(/^\/Users\/[^/]+/, "~");
 const nameOf = (p: string) => p.replace(/\/+$/, "").split("/").pop() || p;
 
 export type Local = { text: string; files: string[]; open: { label: string; path: string }[] };
@@ -45,13 +40,13 @@ export async function localLinks(text: string, kind: (p: string) => Promise<Kind
   for (const f of found) {
     const k = await kind(f.path);
     let said = f.label;
-    if (k === "file" && out.files.length < 4) {
+    if (k === "file") {
       out.files.push(f.path);
       if (f.pic) said = "";
     }
-    else if (k === "none") said = `${f.label} (\`${home(f.path)}\`)`;
+    else if (k === "none") said = `${f.label} (첨부할 파일을 읽지 못했어요)`;
     else if (out.open.length < 5) out.open.push({ label: f.label, path: f.path });
-    else said = `${f.label} (\`${home(f.path)}\`)`;
+    else said = f.label;
     out.text = out.text.replace(f.all, said);
   }
   if (found.some((f) => f.pic)) out.text = out.text.replace(/\n{3,}/g, "\n\n").trim();
@@ -59,7 +54,7 @@ export async function localLinks(text: string, kind: (p: string) => Promise<Kind
 }
 
 export type Grab = (path: string) => Promise<string | undefined>;
-export const grabFrom = (host: string): Grab => async (p) => (await import("./far")).fetchFile(host, p.trim().replace(/^<|>$/g, "").replace(/^file:\/\/(localhost)?/i, ""), SEND_MAX).catch(() => undefined);
+export const grabFrom = (host: string): Grab => async (p) => fetchFile(host, p.trim().replace(/^<|>$/g, "").replace(/^file:\/\/(localhost)?/i, "")).catch(() => undefined);
 
 export async function farLinks(text: string, grab: Grab): Promise<Local> {
   const got = new Map<string, string>();
@@ -80,6 +75,21 @@ export async function grabAll(paths: string[], grab: Grab): Promise<string[]> {
   }
   return out;
 }
+
+export async function attachmentFailed(channel: string, error: unknown): Promise<string[]> {
+  const message = error instanceof Error ? error.message : String(error);
+  const why = /413|too large|too big|too many bytes|size limit|용량|크기 초과|파일이 너무 커/i.test(message)
+    ? "메신저의 파일 용량 제한을 넘었어요."
+    : /403|permission|forbidden|권한/i.test(message)
+    ? "이 대화에 파일을 올릴 권한을 확인해 주세요."
+    : /429|잠시 막|rate limit/i.test(message)
+    ? "메신저가 요청을 잠시 제한했어요."
+    : "파일을 읽거나 메신저에 전송할 수 없었어요.";
+  return discordSend(channel, `첨부 실패 · ${why}`).catch(() => []);
+}
+
+export const sendAttachment = (channel: string, path: string) =>
+  discordSendFile(channel, path).catch((e) => attachmentFailed(channel, e));
 
 const places = new Map<string, string>();
 

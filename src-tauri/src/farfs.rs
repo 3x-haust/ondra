@@ -21,6 +21,7 @@ pub struct Stat {
     size: u64,
     modified: u64,
     dir: bool,
+    sensitive: bool,
 }
 
 #[derive(Serialize)]
@@ -32,7 +33,7 @@ pub struct Piece {
 
 fn stat(path: &str) -> Option<Stat> {
     let m = std::fs::metadata(path).ok()?;
-    Some(Stat { size: m.len(), modified: ms(m.modified()), dir: m.is_dir() })
+    Some(Stat { size: m.len(), modified: ms(m.modified()), dir: m.is_dir(), sensitive: crate::discord::secret_file(path) })
 }
 
 fn piece(path: &str, offset: u64, len: u64) -> Result<Piece, String> {
@@ -67,7 +68,7 @@ fn local_name(name: &str) -> bool {
 
 fn dir_for(data: &Path, kind: &str) -> Result<PathBuf, String> {
     match kind {
-        "cache" => Ok(data.join("remote").join("cache")),
+        "cache" | "attachment" => Ok(data.join("remote").join("cache")),
         "upload" => Ok(data.join("attachments").join("remote")),
         "site" => Ok(data.join("remote").join("sites")),
         "move" => Ok(data.join("remote").join("moves")),
@@ -91,12 +92,12 @@ fn safe_rel(name: &str) -> Option<PathBuf> {
 }
 
 fn put(dir: &Path, name: &str, offset: u64, data: &str) -> Result<String, String> {
-    put_at(dir, &PathBuf::from(safe_name(name).ok_or("이름이 잘못됐어요")?), offset, data)
+    put_at(dir, &PathBuf::from(safe_name(name).ok_or("이름이 잘못됐어요")?), offset, data, false)
 }
 
-fn put_at(dir: &Path, name: &Path, offset: u64, data: &str) -> Result<String, String> {
+fn put_at(dir: &Path, name: &Path, offset: u64, data: &str, attachment: bool) -> Result<String, String> {
     let bytes = STANDARD.decode(data).map_err(|e| e.to_string())?;
-    if bytes.len() as u64 > MAX_PIECE || offset + bytes.len() as u64 > MAX_PUT {
+    if bytes.len() as u64 > MAX_PIECE || (!attachment && offset.saturating_add(bytes.len() as u64) > MAX_PUT) {
         return Err("파일이 너무 커요".into());
     }
     let path = dir.join(name);
@@ -160,14 +161,18 @@ pub async fn far_put(app: tauri::AppHandle, kind: String, name: String, offset: 
                 SITES_PRUNED.store(now, Ordering::Relaxed);
                 prune(&dir);
             }
-            return put_at(&dir, &rel, offset, &data);
+            return put_at(&dir, &rel, offset, &data, false);
         }
         if kind == "move" {
             let rel = safe_rel(&name).filter(|r| r.components().count() >= 3).ok_or("이름이 잘못됐어요")?;
-            return put_at(&dir, &rel, offset, &data);
+            return put_at(&dir, &rel, offset, &data, false);
         }
-        if offset == 0 && kind == "cache" {
+        if offset == 0 && matches!(kind.as_str(), "cache" | "attachment") {
             prune(&dir);
+        }
+        if kind == "attachment" {
+            let file = safe_name(&name).ok_or("이름이 잘못됐어요")?;
+            return put_at(&dir, Path::new(&file), offset, &data, true);
         }
         put(&dir, &name, offset, &data)
     })
@@ -247,6 +252,19 @@ mod tests {
         assert_eq!(std::fs::read(p).unwrap(), bytes);
         assert_eq!(piece(&s, 9999, 10).unwrap().data, "");
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn attachments_keep_chunk_checks_but_not_the_preview_size_limit() {
+        let dir = std::env::temp_dir().join(format!("ondra-attachment-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let name = Path::new("video.mp4");
+        std::fs::File::create(dir.join(name)).unwrap().set_len(MAX_PUT).unwrap();
+        assert!(put_at(&dir, name, MAX_PUT, "YQ==", false).is_err());
+        assert!(put_at(&dir, name, MAX_PUT + 1, "YQ==", true).is_err());
+        assert!(put_at(&dir, name, MAX_PUT, "YQ==", true).is_ok());
+        std::fs::remove_file(dir.join(name)).unwrap();
+        std::fs::remove_dir(dir).unwrap();
     }
 
     #[cfg(windows)]

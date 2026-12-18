@@ -9,7 +9,6 @@ import {
   discordOwner,
   discordReact,
   discordSaveFile,
-  discordSendFile,
   discordSend,
   discordStart,
   labSpeak,
@@ -37,7 +36,7 @@ import { DEFAULT_VOICE } from "./agentVoice";
 import { formNote, formNow, isDitto, back as popBack, keepTime, sayAsForm } from "./agentForm";
 import { forThem, nonLatin } from "./tongue";
 import { allowed, placeOf, roomName, seeChannels, seePeople, seeServers, tagged } from "./discordPeople";
-import { farLinks, grabAll, grabFrom, localLinks, openClick, openRow } from "./discordFiles";
+import { attachmentFailed, sendAttachment, farLinks, grabAll, grabFrom, localLinks, openClick, openRow } from "./discordFiles";
 import { agentHome, placeFor, placeNote } from "./agentPlaces";
 import { agentTasks, decisionById, jobAgent, jobDecisions, setJobAgent } from "./agentJobs";
 import { hostName, onFarMainSaid } from "./hosts";
@@ -434,7 +433,7 @@ export function chatRules(a: AgentSettings, server: boolean, ended = false): str
   ];
 }
 
-export const FILES_UP = "To hand over a file (a PDF, a report, a picture), link it in your line as [its name](its absolute path), a picture as ![](its path): it goes up as an attachment (up to 9 MB) from whichever Mac it is on, the path not shown. No tool is needed for it; don't say you can't send it.";
+export const FILES_UP = "To hand over a file (a video, a PDF, a report, a picture), link it in your line as [its name](its absolute path), a picture as ![](its path): it goes up as an attachment from whichever Mac it is on, the path not shown. For this chat the bot handles delivery. Do not open a messenger app or look for bot credentials. Keep the link from the job's report and do not claim delivery before confirmation.";
 
 export const oneOf = (text: string): { text: string; one: boolean } => {
   const m = /^\s*(\(dm\)[ \t]*\n?\s*)?\(one\)[ \t]*\n?/i.exec(text);
@@ -1248,7 +1247,10 @@ async function mainSaid(replyId: string) {
   const words = shaped.text.replace(/!\[[^\]]*\]\(([^)]+)\)/g, (_, p: string) => (far ? farPics.push(p) : pics.push(expand(p)), ""));
   const grab = far ? grabFrom(far.host) : undefined;
   const local = grab ? await farLinks(words, grab) : await localLinks(words);
-  if (grab) pics.push(...(await grabAll(farPics.slice(0, 6), grab)));
+  if (grab) {
+    pics.push(...(await grabAll(farPics, grab)));
+    if (pics.length < farPics.length) local.text = [local.text, "첨부할 파일을 다른 기기에서 가져오지 못했어요."].filter(Boolean).join("\n");
+  }
   pics.push(...local.files);
   const opens = openRow(local.open);
   const ended = msg.after ? taskById(msg.after) : undefined;
@@ -1261,11 +1263,11 @@ async function mainSaid(replyId: string) {
     const to = await dmChannel();
     if (to) {
       seen();
-      const along = shaped.one && !opens.length && pics.length ? pics.slice(0, 6) : undefined;
-      const ids = text || along ? await sayTo(to, text, undefined, undefined, opens.length ? opens : undefined, { whole: shaped.one, files: along }).catch(() => [] as string[]) : [];
+      const along = shaped.one && !opens.length && pics.length ? pics.slice(0, 10) : undefined;
+      const ids = text || along ? await sayTo(to, text, undefined, undefined, opens.length ? opens : undefined, { whole: shaped.one, files: along }).catch((e) => along ? attachmentFailed(to, e) : []) : [];
       keepSaid(to, ids);
       if (ids.length) hearMine(to, text);
-      if (!along) for (const p of pics.slice(0, 6)) keepSaid(to, await discordSendFile(to, p).catch(() => [] as string[]));
+      for (const p of pics.slice(along?.length ?? 0)) keepSaid(to, await sendAttachment(to, p));
       return;
     }
     if (call) return seen();
@@ -1276,7 +1278,7 @@ async function mainSaid(replyId: string) {
   const asked1 = choices.length === 1 ? await controlsFor(choices[0], channel) : [];
   const buttons = asked1.length || opens.length ? [...asked1, ...opens].slice(0, 5) : undefined;
   const a = settings();
-  const along = shaped.one && !buttons && !asked?.interaction && pics.length ? pics.slice(0, 6) : undefined;
+  const along = shaped.one && !buttons && !asked?.interaction && pics.length ? pics.slice(0, 10) : undefined;
   const whole = { whole: shaped.one || !!call, files: along };
   if (call && (call.channel === channel || (ended?.agent?.threadIn === call.channel && ended.agent.thread === channel)) && call.uid === a?.ownerId && state.settings.voiceLab && !dm && !buttons && !choices.length && text && !msg.error) {
     const { speech, references } = forCall(text);
@@ -1295,8 +1297,12 @@ async function mainSaid(replyId: string) {
             said: askedMsg.text ?? "",
           }, whole)
         : sayTo(channel, text, under ? undefined : asked?.message, asked?.interaction, buttons, whole).then((ids) => ({ ids, text, took: 0 }))
-      ).catch((e) => (logError("agent", `send: ${e instanceof Error ? e.message : String(e)}`), { ids: [] as string[], text, took: 0 }))
-    : { ids: along ? await sayTo(channel, "", undefined, undefined, undefined, whole).catch(() => [] as string[]) : [], text, took: 0 };
+      ).catch(async (e) => {
+        logError("agent", `send: ${e instanceof Error ? e.message : String(e)}`);
+        if (along) await attachmentFailed(channel, e);
+        return { ids: [] as string[], text, took: 0 };
+      })
+    : { ids: along ? await sayTo(channel, "", undefined, undefined, undefined, whole).catch((e) => attachmentFailed(channel, e)) : [], text, took: 0 };
   const held = answering.get(channel)?.held;
   if (held && sent.took) {
     held.ms.splice(0, sent.took);
@@ -1307,7 +1313,7 @@ async function mainSaid(replyId: string) {
   keepSaid(channel, sent.ids);
   if (sent.ids.length) hearMine(channel, sent.text);
   if (choices.length === 1) await pinAsk(choices[0], channel, sent.ids[0]);
-  if (!along) for (const p of pics.slice(0, 6)) keepSaid(channel, await discordSendFile(channel, p).catch(() => [] as string[]));
+  for (const p of pics.slice(along?.length ?? 0)) keepSaid(channel, await sendAttachment(channel, p));
 }
 
 export function myState(space: string, now = Date.now()): string {

@@ -78,7 +78,7 @@ pub async fn telegram_api(method: String, body: Option<Value>) -> Result<Value, 
     call(&method, &body.unwrap_or_else(|| json!({}))).await
 }
 
-pub fn send_kind(name: &str, mime: &str, size: usize) -> (&'static str, &'static str) {
+pub fn send_kind(name: &str, mime: &str, size: u64) -> (&'static str, &'static str) {
     let lower = name.to_ascii_lowercase();
     if mime.starts_with("image/") && !lower.ends_with(".gif") && size <= 10 * 1024 * 1024 {
         ("sendPhoto", "photo")
@@ -93,10 +93,10 @@ pub fn send_kind(name: &str, mime: &str, size: usize) -> (&'static str, &'static
 
 #[tauri::command]
 pub async fn telegram_send_file(chat: String, path: String, caption: Option<String>, thread: Option<i64>, reply_to: Option<i64>) -> Result<Value, String> {
-    let (name, mime, bytes) = crate::discord::load_file(&path).await?;
+    let upload = crate::discord::load_file(&path).await?;
     let token = crate::secrets::off_main(token).await??;
-    let (method, field) = send_kind(&name, &mime, bytes.len());
-    let part = reqwest::multipart::Part::bytes(bytes).file_name(name).mime_str(&mime).map_err(|e| e.to_string())?;
+    let (method, field) = send_kind(&upload.name, upload.mime, upload.size);
+    let part = upload.part()?;
     let mut form = reqwest::multipart::Form::new().text("chat_id", chat).part(field, part);
     if let Some(c) = caption.filter(|c| !c.trim().is_empty()) {
         form = form.text("caption", c.chars().take(1024).collect::<String>());
@@ -120,7 +120,7 @@ pub async fn telegram_send_album(chat: String, paths: Vec<String>, caption: Opti
     for p in &paths {
         loaded.push(crate::discord::load_file(p).await?);
     }
-    let fields: Vec<&str> = loaded.iter().map(|(name, mime, bytes)| send_kind(name, mime, bytes.len()).1).collect();
+    let fields: Vec<&str> = loaded.iter().map(|upload| send_kind(&upload.name, upload.mime, upload.size).1).collect();
     if !album_ok(&fields) {
         return Err("이 파일들은 한 묶음으로 보낼 수 없어요".into());
     }
@@ -138,8 +138,8 @@ pub async fn telegram_send_album(chat: String, paths: Vec<String>, caption: Opti
     if let Some(t) = thread {
         form = form.text("message_thread_id", t.to_string());
     }
-    for (i, (name, mime, bytes)) in loaded.into_iter().enumerate() {
-        let part = reqwest::multipart::Part::bytes(bytes).file_name(name).mime_str(&mime).map_err(|e| e.to_string())?;
+    for (i, upload) in loaded.into_iter().enumerate() {
+        let part = upload.part()?;
         form = form.part(format!("f{i}"), part);
     }
     send_form(&token, "sendMediaGroup", form).await
@@ -152,6 +152,9 @@ async fn send_form(token: &str, method: &str, form: reqwest::multipart::Form) ->
         .send()
         .await
         .map_err(|e| format!("텔레그램에 닿지 못했어요: {}", e.without_url()))?;
+    if res.status().as_u16() == 413 {
+        return Err("텔레그램이 첨부 용량을 초과했다고 응답했어요 (413)".into());
+    }
     let v: Value = res.json().await.unwrap_or(Value::Null);
     if v["ok"].as_bool() == Some(true) {
         return Ok(v["result"].clone());
