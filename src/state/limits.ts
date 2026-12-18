@@ -1,5 +1,6 @@
 import { createStore } from "solid-js/store";
-import { accountEmail, accountLimits, type Limit } from "../lib/native";
+import { accountEmail, accountLimits, accountRenew, type Limit } from "../lib/native";
+import { state, updateAccount } from "./store";
 import { t } from "../i18n";
 import { recordLimits } from "./usageTrail";
 
@@ -14,6 +15,10 @@ export const usageOf = (accountId: string, at = Date.now()): Limit[] =>
 export const creditsOf = (accountId: string): string | undefined => (limits[accountId] ?? []).find((l) => l.window === 0 && l.credits)?.credits;
 
 let watching = false;
+export async function refreshAllLimits(accountIds: string[]) {
+  await Promise.all(accountIds.map((id) => refreshLimits(id, true)));
+}
+
 export function watchLimits(accountIds: () => string[]) {
   if (watching) return;
   watching = true;
@@ -32,6 +37,10 @@ export async function refreshLimits(accountId: string, force = false) {
   if (!force && Date.now() - last < 60_000) return;
   asked.set(accountId, Date.now());
   try {
+    const renew = await accountRenew(accountId).catch(() => "failed" as const);
+    const a = state.accounts.find((x) => x.id === accountId);
+    if (a && renew === "signedOut" && !a.signedOut) updateAccount(accountId, (x) => (x.signedOut = Date.now()));
+    if (a && renew === "fresh" && a.signedOut) updateAccount(accountId, (x) => (x.signedOut = undefined));
     const l = await accountLimits(accountId);
     if (l.length) {
       setLimits(accountId, l);

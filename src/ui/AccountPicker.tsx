@@ -1,7 +1,7 @@
 import { createEffect, createSignal, For, Show } from "solid-js";
 import { accountsIn, setState, state } from "../state/store";
 import type { Account } from "../state/types";
-import { creditsOf, emails, loadEmail, refreshLimits, usageOf } from "../state/limits";
+import { creditsOf, emails, loadEmail, refreshAllLimits, refreshLimits, usageOf } from "../state/limits";
 import { setView } from "../state/ui";
 import { Logo } from "./Logos";
 import { Icon } from "./Icon";
@@ -53,6 +53,12 @@ export function AccountPicker(props: {
       void refreshLimits(x.id);
     }
   });
+  const [renewing, setRenewing] = createSignal(false);
+  const renew = async () => {
+    if (renewing()) return;
+    setRenewing(true);
+    await refreshAllLimits(pool().map((x) => x.id)).finally(() => setRenewing(false));
+  };
   const choose = (id: string) => {
     setOpen(false);
     if (props.onPick) return props.onPick(id === "auto" ? props.accountId : id);
@@ -76,7 +82,12 @@ export function AccountPicker(props: {
       </button>
       <Show when={open()}>
         <div class="pop acc-pop" classList={{ up: room().up }} style={{ "max-height": `${room().max}px`, "overflow-y": "auto" }}>
-          <div class="pop-label">{t("계정")}</div>
+          <div class="pop-label">
+            {t("계정")}
+            <button type="button" class="icon-btn sm acc-renew" classList={{ busy: renewing() }} title={t("사용량 새로고침")} aria-label={t("사용량 새로고침")} disabled={renewing()} onClick={() => void renew()}>
+              <Icon name="refresh" size={12} />
+            </button>
+          </div>
           <Show when={!props.onPick}>
             <button type="button" class="pop-item" onClick={() => choose("auto")}>
               <span class="pop-item-main">{t("자동")}</span>

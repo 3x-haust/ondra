@@ -585,6 +585,7 @@ pub fn run() {
             tools::hooks_save,
             tools::worker_extensions,
             store::account_limits,
+            store::account_renew,
             store::account_email,
             tools::notify,
             tools::play_sound,

@@ -1155,6 +1155,13 @@
   margin-left: auto;
 }
 
+.acc-pop .acc-renew {
+  margin-left: auto;
+}
+.acc-pop .acc-renew.busy svg {
+  animation: rot 0.8s linear infinite;
+}
+
 .acc-pop .acc-row {
   min-width: 0;
   gap: var(--s-6);
