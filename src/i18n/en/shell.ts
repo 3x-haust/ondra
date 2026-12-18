@@ -249,6 +249,7 @@ export default {
   "자동": "Auto",
   "{service}만 자동": "Auto ({service} only)",
   "계정 관리": "Manage accounts",
+  "사용량 새로고침": "Refresh usage",
   "기본 로그인": "Default sign-in",
   "크레딧": "Credits",
   "크레딧 {n}": "{n} credit|{n} credits",

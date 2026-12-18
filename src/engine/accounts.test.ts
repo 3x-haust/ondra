@@ -50,6 +50,14 @@ describe("자동 routing around limits", () => {
     expect(spareAccount("home", "c1")).toBeUndefined();
   });
 
+  it("a signed-out account is no spare, and a job moves off it", () => {
+    setState("accounts", [acc("s1", ["anthropic"]), { ...(acc("s2", ["anthropic"]) as object), signedOut: Date.now() } as never, acc("s3", ["anthropic"])]);
+    setState("accountPick", {});
+    expect(spareAccount("home", "s1")).toBe("s3");
+    setState("accounts", (l) => l.map((x) => (x.id === "s3" ? { ...x, signedOut: Date.now() } : x)));
+    expect(spareAccount("home", "s1")).toBeUndefined();
+  });
+
   it("a 503 is a limit only on an account nearly out (else it is an outage, waited out)", () => {
     expect(hitLimit("503 Service Unavailable", "nobody")).toBe(false);
     expect(hitLimit("429 Too Many Requests", "nobody")).toBe(true);

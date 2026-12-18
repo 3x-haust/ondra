@@ -291,6 +291,7 @@ export const accountLimits = (accountId: string) =>
     { provider: "openai-codex", window: 10080, used: 100, resetsAt: Date.now() + 5.1 * 86_400_000 },
     { provider: "openai-codex", window: 0, used: 0, credits: "12.5" },
   ]);
+export const accountRenew = (accountId: string) => call<"fresh" | "signedOut" | "failed" | "none">("account_renew", { accountId }, "fresh");
 export const accountEmail = (accountId: string) => call<string | null>("account_email", { accountId }, FIXTURE_USAGE[accountId]?.email ?? "me@example.com");
 export const gitCommit = (cwd: string, message: string, env: Env = []) => call<string>("git_commit", { cwd, message, env }, "abc1234");
 export const gitPush = (cwd: string, env: Env = []) => call<string>("git_push", { cwd, env }, "task/demo");

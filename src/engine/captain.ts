@@ -14,7 +14,7 @@ import { jobReport, keepJobResult, keepResult } from "./results";
 import { dropOffers } from "./offers";
 import { noteCall } from "../state/ctx";
 import { prepareQuery } from "./vectors";
-import { AGENT_CHAT, groupGoing, groupOf, groupRoot, isAgentChat, updateTask, accountById, addProject, allDecisions, trimChats, projectById, projectFor, projectsIn, projectsShown, repoHome, setState, spaceById, state, taskById, tasksIn, tasksShown, uid, ownSpaces, allTasks } from "../state/store";
+import { AGENT_CHAT, groupGoing, groupOf, groupRoot, isAgentChat, updateAccount, updateTask, accountById, addProject, allDecisions, trimChats, projectById, projectFor, projectsIn, projectsShown, repoHome, setState, spaceById, state, taskById, tasksIn, tasksShown, uid, ownSpaces, allTasks } from "../state/store";
 import { placeFor } from "./agentPlaces";
 import { jobAgent } from "./agentJobs";
 import { jobChannel } from "./workLog";
@@ -30,7 +30,7 @@ import { skillScope } from "./skillPick";
 import { effortFor, failedModelIn, modelFor, nextModel } from "./models";
 import { digestJob } from "./digest";
 import { CAPTAIN_SYSTEM, forHost, instructions, notTheUser, projectRules, spaceRules } from "./prompts";
-import { engine, expand, explain, isAlive, isModelError, isRefusal, listen, markAlive, markDead, request, stderrOf } from "./rpc";
+import { engine, expand, explain, isAlive, isModelError, isRefusal, isSignedOut, listen, markAlive, markDead, request, stderrOf } from "./rpc";
 import { canUseTools, isDirect } from "./connections";
 import { accountEnv, agentAccount, agentPick, accountFull, chooseAccount, collectStats, hitLimit, markLimited, NO_ACCOUNT, spaceAccount, spareAccount, createTask, finished, forkAt, handOn, onJobEnded, rawStats, stopTask, turnUsage, WORKER_TOOLS } from "./tasks";
 import { autoOf, fitsPick, isAutoPick, servicesOf } from "../state/autoPick";
@@ -466,6 +466,13 @@ async function routeWithRetry(space: string, text: string, cwd?: string, event?:
         continue;
       }
       const acc = accountOf.get(space);
+      if (acc && isSignedOut(msg)) {
+        updateAccount(acc, (a) => (a.signedOut = Date.now()));
+        if (attempt < 3 && autoMain(space) && spareAccount(sp(space), acc, mainPick(space))) {
+          await moveMain(space);
+          continue;
+        }
+      }
       if (acc && hitLimit(msg, acc)) {
         markLimited(acc);
         if (attempt < 3 && autoMain(space) && spareAccount(sp(space), acc, mainPick(space))) {

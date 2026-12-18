@@ -768,6 +768,163 @@ fn curl_json(url: &str, headers: &[(String, String)]) -> Option<serde_json::Valu
     serde_json::from_slice(&out.stdout).ok()
 }
 
+fn curl_post(url: &str, content_type: &str, body: &str) -> Option<(u16, String)> {
+    use std::io::Write;
+    #[cfg(windows)]
+    let mut curl = crate::engine::system_command("curl.exe");
+    #[cfg(not(windows))]
+    let mut curl = Command::new("/usr/bin/curl");
+    let mut child = curl
+        .args(["-sS", "--max-time", "20", "-X", "POST", "-H", &format!("Content-Type: {content_type}"), "-H", "Accept: application/json", "-A", "Bun/1.3.4", "--data-binary", "@-", "-w", "\n%{http_code}", url])
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .ok()?;
+    {
+        let mut stdin = child.stdin.take()?;
+        let _ = stdin.write_all(body.as_bytes());
+    }
+    let out = child.wait_with_output().ok()?;
+    let text = String::from_utf8_lossy(&out.stdout).to_string();
+    let (body, code) = text.rsplit_once('\n')?;
+    let code = code.trim().parse::<u16>().ok().filter(|c| *c > 0)?;
+    Some((code, body.to_string()))
+}
+
+struct AuthLock(PathBuf);
+
+impl AuthLock {
+    fn take(auth: &Path) -> Option<AuthLock> {
+        let lock = PathBuf::from(format!("{}.lock", auth.display()));
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(15);
+        loop {
+            match std::fs::create_dir(&lock) {
+                Ok(()) => return Some(AuthLock(lock)),
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                    let stale = std::fs::metadata(&lock).and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).is_some_and(|d| d > std::time::Duration::from_secs(30));
+                    if stale {
+                        let _ = std::fs::remove_dir(&lock);
+                        continue;
+                    }
+                }
+                Err(_) => return None,
+            }
+            if std::time::Instant::now() > until {
+                return None;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(150));
+        }
+    }
+}
+
+impl Drop for AuthLock {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir(&self.0);
+    }
+}
+
+#[derive(PartialEq)]
+enum Renew {
+    Fresh,
+    Renewed,
+    SignedOut,
+    Failed,
+}
+
+fn now_ms() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
+}
+
+fn ended(code: u16, body: &str) -> bool {
+    let b = body.to_lowercase();
+    (400..500).contains(&code) && code != 429 && ["invalid_grant", "session has ended", "log in again", "revoked", "expired", "refresh_token_reused", "invalid refresh"].iter().any(|w| b.contains(w))
+}
+
+fn renew_one(provider: &str, cred: &mut serde_json::Value) -> Renew {
+    if cred["type"].as_str() != Some("oauth") {
+        return Renew::Fresh;
+    }
+    let now = now_ms();
+    if cred["expires"].as_u64().is_some_and(|e| e > now + 120_000) {
+        return Renew::Fresh;
+    }
+    let Some(refresh) = cred["refresh"].as_str().map(str::to_string) else { return Renew::SignedOut };
+    let reply = match provider {
+        "anthropic" => {
+            let body = serde_json::json!({ "grant_type": "refresh_token", "client_id": "9d1c250a-e61b-44d9-88ed-5944d1962f5e", "refresh_token": refresh }).to_string();
+            curl_post("https://platform.claude.com/v1/oauth/token", "application/json", &body)
+        }
+        "openai-codex" => {
+            let body = format!("grant_type=refresh_token&client_id=app_EMoamEEZ73f0CkXaXp7hrann&refresh_token={}", form_escape(&refresh));
+            curl_post("https://auth.openai.com/oauth/token", "application/x-www-form-urlencoded", &body)
+        }
+        _ => return Renew::Fresh,
+    };
+    let Some((code, body)) = reply else { return Renew::Failed };
+    if !(200..300).contains(&code) {
+        return if ended(code, &body) { Renew::SignedOut } else { Renew::Failed };
+    }
+    let Ok(j) = serde_json::from_str::<serde_json::Value>(&body) else { return Renew::Failed };
+    let (Some(access), Some(next), Some(secs)) = (j["access_token"].as_str(), j["refresh_token"].as_str(), j["expires_in"].as_u64()) else { return Renew::Failed };
+    let margin = if provider == "anthropic" { 5 * 60_000 } else { 0 };
+    cred["access"] = access.into();
+    cred["refresh"] = next.into();
+    cred["expires"] = (now_ms() + secs * 1000).saturating_sub(margin).into();
+    Renew::Renewed
+}
+
+fn form_escape(s: &str) -> String {
+    s.bytes()
+        .map(|b| match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => (b as char).to_string(),
+            _ => format!("%{b:02X}"),
+        })
+        .collect()
+}
+
+fn renew_auth(dir: &Path) -> &'static str {
+    let path = dir.join("auth.json");
+    let Ok(text) = std::fs::read_to_string(&path) else { return "none" };
+    let Ok(auth) = serde_json::from_str::<serde_json::Value>(&text) else { return "none" };
+    let due = ["anthropic", "openai-codex"].iter().any(|p| auth[*p]["type"].as_str() == Some("oauth") && !auth[*p]["expires"].as_u64().is_some_and(|e| e > now_ms() + 120_000));
+    if !due {
+        return if auth.get("anthropic").or(auth.get("openai-codex")).is_some() { "fresh" } else { "none" };
+    }
+    let Some(_lock) = AuthLock::take(&path) else { return "failed" };
+    let Ok(text) = std::fs::read_to_string(&path) else { return "failed" };
+    let Ok(mut auth) = serde_json::from_str::<serde_json::Value>(&text) else { return "failed" };
+    let mut seen = Vec::new();
+    for p in ["anthropic", "openai-codex"] {
+        if let Some(c) = auth.get_mut(p) {
+            seen.push(renew_one(p, c));
+        }
+    }
+    if seen.contains(&Renew::Renewed) {
+        if let Ok(out) = serde_json::to_string_pretty(&auth) {
+            let _ = std::fs::write(&path, out);
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600));
+            }
+        }
+    }
+    if seen.contains(&Renew::SignedOut) {
+        "signedOut"
+    } else if seen.contains(&Renew::Failed) {
+        "failed"
+    } else {
+        "fresh"
+    }
+}
+
+#[tauri::command]
+pub async fn account_renew(app: AppHandle, account_id: String) -> String {
+    let dir = account_dir(&app, &account_id).unwrap_or_else(default_agent_dir);
+    tauri::async_runtime::spawn_blocking(move || renew_auth(&dir).to_string()).await.unwrap_or_else(|_| "failed".into())
+}
+
 #[tauri::command]
 pub async fn account_limits(app: AppHandle, account_id: String) -> Vec<Limit> {
     let dir = account_dir(&app, &account_id).unwrap_or_else(default_agent_dir);

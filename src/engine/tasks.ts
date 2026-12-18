@@ -1683,6 +1683,18 @@ async function settle(id: string, run: Run) {
       return;
     }
   }
+  if (run.error && isSignedOut(run.error)) {
+    updateAccount(t.accountId, (a) => (a.signedOut = Date.now()));
+    const next = !run.done && !run.handoff && !run.asked && autoRouted(t) ? spareAccount(t.space, t.accountId, pickFor(t)) : undefined;
+    if (next) {
+      logWarn("task", `${id} ${t.accountId} is signed out (${run.error.slice(0, 120)}): a fresh session on ${next}`);
+      const name = accountById(t.accountId)?.label ?? "";
+      run.error = undefined;
+      updateTask(id, (x) => push(x, { kind: "note", text: tr("«{name}» 계정 로그인이 만료돼서 다른 계정으로 이어가요", { name }) }));
+      await newSession(id, run, cardFromThread(taskById(id)!), next);
+      return;
+    }
+  }
   if (run.error && isNetError(run.error) && !run.done && !run.handoff && !run.asked && (run.netTries ?? 0) < 40) {
     const err = run.error;
     run.error = undefined;

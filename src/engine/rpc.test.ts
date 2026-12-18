@@ -42,4 +42,10 @@ describe("an expired sign-in", () => {
     expect(isSignedOut("401 Unauthorized")).toBe(false);
     expect(isSignedOut("fetch failed")).toBe(false);
   });
+
+  it("covers a Codex session that ended", () => {
+    const raw = 'OAuth refresh failed for openai-codex: OpenAI Codex token refresh failed (401): { "error": { "message": "Your session has ended. Please log in again.", "type": "invalid_request_error" } }';
+    expect(isSignedOut(raw)).toBe(true);
+    expect(isSignedOut("429 rate limit exceeded")).toBe(false);
+  });
 });
