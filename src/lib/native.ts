@@ -714,12 +714,12 @@ export interface SecretGroup {
 export const secretOverview = () => call<SecretGroup[]>("secret_overview", undefined, []);
 export const ghWatch = (cwd: string, event: string, search: string, env: Env = []) => call<string>("gh_watch", { cwd, event, search, env }, "[]");
 
-export interface FarStat { size: number; modified: number; dir: boolean }
+export interface FarStat { size: number; modified: number; dir: boolean; sensitive?: boolean }
 export const farStat = (path: string) => call<FarStat | null>("far_stat", { path }, null);
 export const farPiece = (path: string, offset: number, len: number) =>
   call<{ data: string; size: number; modified: number }>("far_piece", { path, offset, len }, { data: "", size: 0, modified: 0 });
 export const farReal = (paths: string[]) => call<(string | null)[]>("far_real", { paths }, paths);
-export const farPut = (kind: "cache" | "upload" | "site" | "move", name: string, offset: number, data: string) =>
+export const farPut = (kind: "cache" | "attachment" | "upload" | "site" | "move", name: string, offset: number, data: string) =>
   call<string>("far_put", { kind, name, offset, data }, `/tmp/ondra/${kind}/${name}`);
 export const farCached = (name: string) => call<string | null>("far_cached", { name }, null);
 export const spaceMovesIn = (transfer: string, items: { kind: string; from: string; to: string }[]) => call<boolean[]>("space_moves_in", { transfer, items }, items.map(() => true));

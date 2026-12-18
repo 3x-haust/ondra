@@ -373,8 +373,8 @@ const SHARED_CALLS: Record<string, (c: Conn, args: unknown[]) => unknown> = {
     return talk.agentOneShot(o);
   },
   agentHands: (c, [o]) => {
-    if (!showsAgent(c) || !hub.holding() || !o || typeof o !== "object") throw new Error("bad request");
-    return discordHands("captain:far~@agent", o as Record<string, unknown>, true);
+    if (!c.device || !showsAgent(c) || !hub.holding() || !o || typeof o !== "object") throw new Error("bad request");
+    return discordHands("captain:far~@agent", o as Record<string, unknown>, c.device);
   },
   agentForget: (c, [id]) => {
     if (!showsAgent(c) || typeof id !== "string" || !state.agentNotes?.some((n) => n.id === id)) throw new Error("bad request");

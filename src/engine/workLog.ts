@@ -1,5 +1,5 @@
-import { discordApi, discordSend, discordSendFile, discordTyping } from "../lib/native";
-import { farLinks, grabAll, grabFrom, localLinks, openRow } from "./discordFiles";
+import { discordApi, discordSend, discordTyping } from "../lib/native";
+import { farLinks, grabAll, grabFrom, localLinks, openRow, sendAttachment } from "./discordFiles";
 import { redact } from "../lib/log";
 import { expand } from "./rpc";
 import { taskById } from "../state/store";
@@ -63,7 +63,7 @@ async function relay(t: Task, w: Watch, now: number) {
     if (line) lines.push(line);
   }
   const grab = t.host ? grabFrom(t.host) : undefined;
-  const pics = jobAgent(t)?.shots !== false ? (w.pictures ?? []).slice(0, 4) : [];
+  const pics = jobAgent(t)?.shots !== false ? (w.pictures ?? []) : [];
   const shots = grab ? await grabAll(pics, grab) : pics;
   w.pictures = [];
   const shared = [...watching.keys()].some((id) => id !== t.id && (() => { const o = taskById(id); return !!o && roomOf(o) === room && !ended(o); })());
@@ -75,9 +75,10 @@ async function relay(t: Task, w: Watch, now: number) {
   const body = lines.join("\n").slice(0, MAX_LINE * 2);
   const text = body && shared ? `-# ${t.title}\n${body}` : body;
   const local = !text ? { text, files: [] as string[], open: [] } : grab ? await farLinks(text, grab) : await localLinks(text);
+  if (shots.length < pics.length) local.text = [local.text, "첨부할 파일을 다른 기기에서 가져오지 못했어요."].filter(Boolean).join("\n");
   if (local.text) await discordSend(room, local.text).catch(() => {});
   if (local.open.length) await discordApi("POST", `/channels/${room}/messages`, { content: "-# 📂", components: openRow(local.open) }).catch(() => {});
-  for (const p of [...shots, ...local.files]) await discordSendFile(room, p).catch(() => {});
+  for (const p of [...shots, ...local.files]) await sendAttachment(room, p);
   if (text || shots.length) w.saidAt = now;
   if (ended(t)) return;
   const quiet = now - Math.max(w.saidAt ?? now, w.askedAt ?? 0);

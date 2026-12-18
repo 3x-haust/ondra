@@ -292,37 +292,24 @@ pub async fn discord_channel_delete(channel: String) -> Result<(), String> {
 
 #[tauri::command]
 pub async fn discord_send_file(channel: String, path: String, text: Option<String>) -> Result<Vec<String>, String> {
-    let p = std::path::Path::new(&path);
-    let name = p.file_name().and_then(|n| n.to_str()).unwrap_or("image.png").to_string();
-    let ext = name.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
-    let mime = match ext.as_str() {
-        "png" => "image/png",
-        "jpg" | "jpeg" => "image/jpeg",
-        "gif" => "image/gif",
-        "webp" => "image/webp",
-        _ => return Err("그림 파일만 올릴 수 있어요".into()),
-    };
-    let bytes = tokio::fs::read(p).await.map_err(|e| format!("파일을 못 읽었어요: {e}"))?;
-    if bytes.len() > 8 * 1024 * 1024 {
-        return Err("8MB가 넘어서 못 올려요".into());
-    }
     let payload = json!({ "content": text.unwrap_or_default().chars().take(1900).collect::<String>(), "allowed_mentions": { "parse": [] } });
-    let v = multipart(reqwest::Method::POST, &format!("/channels/{channel}/messages"), &payload, &[(name, mime.to_string(), bytes)]).await?;
+    let v = multipart(reqwest::Method::POST, &format!("/channels/{channel}/messages"), &payload, &[path]).await?;
     Ok(v["id"].as_str().map(|s| vec![s.to_string()]).unwrap_or_default())
 }
 
-async fn multipart(method: reqwest::Method, path: &str, payload: &Value, files: &[(String, String, Vec<u8>)]) -> Result<Value, String> {
+async fn multipart(method: reqwest::Method, path: &str, payload: &Value, files: &[String]) -> Result<Value, String> {
     let token = token()?;
     let http = client()?;
     for _ in 0..3 {
         let mut form = reqwest::multipart::Form::new().text("payload_json", payload.to_string());
-        for (i, (name, mime, bytes)) in files.iter().enumerate() {
-            let part = reqwest::multipart::Part::bytes(bytes.clone()).file_name(name.clone()).mime_str(mime).map_err(|e| e.to_string())?;
+        for (i, file) in files.iter().enumerate() {
+            let part = load_file(file).await?.part()?;
             form = form.part(format!("files[{i}]"), part);
         }
         let res = http
             .request(method.clone(), format!("{API}{path}"))
             .header("Authorization", format!("Bot {token}"))
+            .timeout(Duration::from_secs(300))
             .multipart(form)
             .send()
             .await
@@ -333,6 +320,9 @@ async fn multipart(method: reqwest::Method, path: &str, payload: &Value, files: 
             let wait = serde_json::from_str::<Value>(&body).ok().and_then(|v| v["retry_after"].as_f64()).unwrap_or(1.0);
             tokio::time::sleep(Duration::from_secs_f64(wait.min(10.0))).await;
             continue;
+        }
+        if status.as_u16() == 413 {
+            return Err("디스코드가 첨부 용량을 초과했다고 응답했어요 (413)".into());
         }
         if !status.is_success() {
             let why = serde_json::from_str::<Value>(&body).ok().and_then(|v| v["message"].as_str().map(str::to_string)).unwrap_or(body);
@@ -354,11 +344,7 @@ pub async fn discord_api(method: String, path: String, body: Option<Value>, file
     if files.len() > 10 {
         return Err("파일은 한 번에 10개까지예요".into());
     }
-    let mut loaded = Vec::new();
-    for f in &files {
-        loaded.push(load_file(f).await?);
-    }
-    multipart(m, &path, &body.unwrap_or_else(|| json!({})), &loaded).await
+    multipart(m, &path, &body.unwrap_or_else(|| json!({})), &files).await
 }
 
 pub fn api_method(m: &str) -> Result<reqwest::Method, String> {
@@ -381,7 +367,7 @@ pub fn api_path(p: &str) -> Result<(), String> {
 }
 
 pub fn secret_file(path: &str) -> bool {
-    let l = path.to_ascii_lowercase();
+    let l = path.replace('\\', "/").to_ascii_lowercase();
     let name = l.rsplit('/').next().unwrap_or("");
     ["/.ssh/", "/.codex/", "/.aws/", "/.gnupg/", "/.config/gh/", "/.kube/", "/.docker/", "/library/keychains/", "/dev.3xhaust.ondra/secrets", "/dev.3xhaust.ondra/keys"].iter().any(|d| l.contains(d))
         || name.starts_with(".env")
@@ -393,7 +379,20 @@ pub fn secret_file(path: &str) -> bool {
         || ["auth.json", "keys.json", "devbridge.token", ".netrc", ".npmrc", ".pypirc", "hosts.yml"].contains(&name)
 }
 
-pub(crate) async fn load_file(path: &str) -> Result<(String, String, Vec<u8>), String> {
+pub(crate) struct Upload {
+    pub name: String,
+    pub mime: &'static str,
+    pub size: u64,
+    pub file: tokio::fs::File,
+}
+
+impl Upload {
+    pub fn part(self) -> Result<reqwest::multipart::Part, String> {
+        reqwest::multipart::Part::stream_with_length(self.file, self.size).file_name(self.name).mime_str(self.mime).map_err(|e| e.to_string())
+    }
+}
+
+pub(crate) async fn load_file(path: &str) -> Result<Upload, String> {
     let full = match path.strip_prefix("~/") {
         Some(rest) => format!("{}/{rest}", std::env::var("HOME").unwrap_or_default()),
         None => path.to_string(),
@@ -403,10 +402,11 @@ pub(crate) async fn load_file(path: &str) -> Result<(String, String, Vec<u8>), S
     if secret_file(&full) || secret_file(&real_s) {
         return Err("키나 로그인 정보가 든 파일은 올리지 않아요".into());
     }
-    let bytes = tokio::fs::read(&real).await.map_err(|e| format!("파일을 못 읽었어요: {e}"))?;
-    if bytes.len() > 25 * 1024 * 1024 {
-        return Err("25MB가 넘어서 못 올려요".into());
+    if !real.is_file() {
+        return Err("일반 파일만 올릴 수 있어요".into());
     }
+    let file = tokio::fs::File::open(&real).await.map_err(|e| format!("파일을 못 읽었어요: {e}"))?;
+    let size = file.metadata().await.map_err(|e| e.to_string())?.len();
     let name = real.file_name().and_then(|n| n.to_str()).unwrap_or("file").to_string();
     let mime = match name.rsplit('.').next().unwrap_or("").to_ascii_lowercase().as_str() {
         "png" => "image/png",
@@ -420,9 +420,8 @@ pub(crate) async fn load_file(path: &str) -> Result<(String, String, Vec<u8>), S
         "json" => "application/json",
         "zip" => "application/zip",
         _ => "application/octet-stream",
-    }
-    .to_string();
-    Ok((name, mime, bytes))
+    };
+    Ok(Upload { name, mime, size, file })
 }
 
 static INTERACTIONS: Mutex<Vec<(String, String, String, std::time::Instant)>> = Mutex::new(Vec::new());
@@ -729,6 +728,18 @@ mod tests {
         }
         assert!(super::api_method("patch").is_ok());
         assert!(super::api_method("TRACE").is_err());
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn a_video_above_the_old_upload_limit_streams_as_multipart() {
+        let path = std::env::temp_dir().join(format!("ondra-upload-{}.mp4", std::process::id()));
+        std::fs::File::create(&path).unwrap().set_len(26 << 20).unwrap();
+        let upload = super::load_file(path.to_str().unwrap()).await.unwrap();
+        assert_eq!(upload.mime, "video/mp4");
+        assert_eq!(upload.size, 26 << 20);
+        let part = upload.part().unwrap();
+        drop(part);
+        std::fs::remove_file(path).unwrap();
     }
 
     #[test]

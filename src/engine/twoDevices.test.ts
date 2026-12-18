@@ -3,6 +3,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 const A = "a".repeat(64);
 const B = "b".repeat(64);
+const posted = vi.fn(async () => ({ id: "posted" }));
 
 type Hear = (ev: Record<string, unknown>) => void;
 interface Device {
@@ -21,6 +22,11 @@ function net(me: string) {
   const dev = () => devices.get(me)!;
   return {
     inTauri: true,
+    farStat: async (path: string) => me === B && path === "/b/pomo/clip.mp4" ? { size: 3, modified: 1, dir: false } : null,
+    farPiece: async () => ({ data: "YWJj", size: 3, modified: 1 }),
+    farCached: async () => null,
+    farPut: async (kind: string) => me === A && kind === "attachment" ? "/cache/out.mp4" : "",
+    discordApi: posted,
     onRemote: async (fn: Hear) => ((dev().hear = fn), () => {}),
     remoteStart: async () => {},
     remoteAwake: async () => {},
@@ -283,9 +289,17 @@ describe("the Discord agent on A, in a channel placed in B's workspace: B talks 
     await expect(a.m.aside.oneShot(theirs, "~", "한 줄로")).rejects.toThrow("에이전트를 실행할 수 없어요");
   });
 
-  it("its discord tool on B acts through A, which holds the bot, and sends none of B's files", async () => {
+  it("the bot on A can only attach files fetched from B for its assigned chat", async () => {
     expect(await b.m.hands.discordHands("captain:home~@agent", { action: "nope" })).toMatchObject({ error: expect.stringContaining("unknown action nope") });
-    expect(await b.m.hands.discordHands("captain:home~@agent", { action: "send", channel, text: "x", files: ["/b/secret.png"] })).toMatchObject({ error: expect.stringContaining("files can't go up") });
+    await b.m.rpc.refreshEngine();
+    expect(await a.m.hosts.askHost(B, "far.stat", ["/b/pomo/clip.mp4"])).toMatchObject({ size: 3 });
+    const send = (files: string[], to = channel) => b.m.hands.discordHands("captain:home~@agent", { action: "send", channel: to, text: "x", files });
+    expect(await send(["/b/secret.png"])).toMatchObject({ error: expect.stringContaining("Could not fetch") });
+    expect(await send(["/b/pomo/clip.mp4", "/a/mine/private.mp4"])).toHaveProperty("error");
+    expect(await send(["/b/pomo/clip.mp4"], "9999")).toHaveProperty("error");
+    expect(posted).not.toHaveBeenCalled();
+    expect(await send(["/b/pomo/clip.mp4"])).toMatchObject({ sent: ["posted"] });
+    expect(posted).toHaveBeenCalledWith("POST", "/channels/111111/messages", expect.anything(), ["/cache/out.mp4"]);
   });
 
   it("once A lets the bot go, B takes no more words for it, and A keeps the talk itself", async () => {

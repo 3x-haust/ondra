@@ -506,6 +506,18 @@ describe("the whole way round", () => {
     await vi.waitFor(() => expect(native.discordSend).toHaveBeenCalledWith("c1", "<@783> 야 나와봐", undefined, ["783"]));
   });
 
+  it.each(["", "(one)\n"])("reports platform rejections without leaking the file path %s", async (prefix) => {
+    await ready();
+    vi.spyOn(native, "farStat").mockResolvedValue({ size: 10645669, modified: 1, dir: false });
+    const one = vi.spyOn(native, "discordSendFile").mockRejectedValue("413 /private/clip.mp4");
+    const many = vi.spyOn(native, "discordSendFiles").mockRejectedValue("413 /private/clip.mp4");
+    setState("tasks", [{ id: "vid", title: "영상", entries: [], agent: { channel: "c1" } } as never]);
+    setState("captain", (l) => [...l, { id: "finish-video", at: 5, space: "home", project: "@agent", from: "captain", after: "vid", reply: prefix + "[영상](/private/clip.mp4)" }]);
+    said.hook?.("finish-video");
+    await vi.waitFor(() => expect(native.discordSend).toHaveBeenCalledWith("c1", "첨부 실패 · 메신저의 파일 용량 제한을 넘었어요."));
+    expect(prefix ? many : one).toHaveBeenCalledOnce();
+  });
+
   it("pictures in its replies go up as pictures, not as their path", async () => {
     await ready();
     vi.spyOn(native, "discordSendFile").mockResolvedValue(["f1"]);

@@ -116,12 +116,12 @@ pub async fn slack_api(method: String, body: Option<Value>) -> Result<Value, Str
 
 #[tauri::command]
 pub async fn slack_send_file(channel: String, path: String, text: Option<String>, thread: Option<String>) -> Result<Value, String> {
-    let (name, _mime, bytes) = crate::discord::load_file(&path).await?;
+    let crate::discord::Upload { name, size, file, .. } = crate::discord::load_file(&path).await?;
     let token = crate::secrets::off_main(bot).await??;
     let http = super::http(Duration::from_secs(120))?;
-    let slot = call_with(&http, &token, "files.getUploadURLExternal", &json!({ "filename": name, "length": bytes.len() })).await.map_err(said)?;
+    let slot = call_with(&http, &token, "files.getUploadURLExternal", &json!({ "filename": name, "length": size })).await.map_err(said)?;
     let (Some(url), Some(id)) = (slot["upload_url"].as_str(), slot["file_id"].as_str()) else { return Err("슬랙이 올릴 곳을 주지 않았어요".into()) };
-    let up = http.post(url).body(bytes).send().await.map_err(|e| format!("슬랙에 올리지 못했어요: {}", e.without_url()))?;
+    let up = http.post(url).header(reqwest::header::CONTENT_LENGTH, size).body(file).send().await.map_err(|e| format!("슬랙에 올리지 못했어요: {}", e.without_url()))?;
     if !up.status().is_success() {
         return Err(format!("슬랙에 올리지 못했어요 ({})", up.status()));
     }

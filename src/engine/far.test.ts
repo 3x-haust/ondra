@@ -9,6 +9,8 @@ vi.mock("../lib/native", async (orig) => {
   const real = await orig<typeof import("../lib/native")>();
   return {
     ...real,
+    farCached: vi.fn(async () => null),
+    farPut: vi.fn(async () => "/cache/clip.mp4"),
     fsFiles: vi.fn(async () => ["here"]),
     gitChanges: vi.fn(async () => ({ isRepo: true, branch: null, files: [], patch: "" })),
     revealPath: vi.fn(async () => {}),
@@ -19,7 +21,8 @@ vi.mock("../lib/native", async (orig) => {
 });
 
 import { askHost, tellHost } from "./hosts";
-import { farPiece, fsFiles, gitChanges, openInEditor, revealPath } from "../lib/native";
+import { farPiece, farPut, fsFiles, gitChanges, openInEditor, revealPath } from "../lib/native";
+import { grabFrom, farLinks } from "./discordFiles";
 import { changesIn, editorOn, farError, farTerm, listFiles, onMac, revealOn, sendFiles, srcOf } from "./far";
 import { engine, refreshEngine } from "./rpc";
 
@@ -27,6 +30,29 @@ beforeAll(async () => {
   await refreshEngine();
 });
 beforeEach(() => vi.clearAllMocks());
+
+describe("messenger attachments from a remote Mac", () => {
+  it.each([10_645_669, 49 << 20, (256 << 20) + 1])("copies all %i bytes in order without applying a preview limit", async (size) => {
+    const stat = { size, modified: 3, dir: false };
+    const chunk = btoa("a".repeat(512 << 10));
+    const host = vi.mocked(askHost);
+    host.mockResolvedValueOnce(stat);
+    for (let i = 0; i < size; i += 512 << 10) host.mockResolvedValueOnce({ ...stat, data: size - i >= 512 << 10 ? chunk : btoa("a".repeat(size - i)) });
+    const result = await farLinks("[영상](/work/clip.mp4)", grabFrom("company"));
+    expect(result.files).toEqual(["/cache/clip.mp4"]);
+    expect(farPut).toHaveBeenCalledTimes(Math.ceil(size / (512 << 10)));
+    expect(vi.mocked(farPut).mock.calls.every(([kind, , off], i) => kind === "attachment" && off === i * (512 << 10))).toBe(true);
+  });
+
+  it("does not post a changed, partial or sensitive file", async () => {
+    const stat = { size: 2, modified: 3, dir: false };
+    vi.mocked(askHost).mockResolvedValueOnce(stat).mockResolvedValueOnce({ ...stat, data: "" })
+      .mockResolvedValueOnce(stat).mockResolvedValueOnce({ ...stat, modified: 4, data: "YWI=" })
+      .mockResolvedValueOnce({ ...stat, sensitive: true });
+    for (let i = 0; i < 3; i++) expect(await grabFrom("company")("/work/clip.mp4")).toBeUndefined();
+    expect(farPut).not.toHaveBeenCalled();
+  });
+});
 
 describe("where a thing is done", () => {
   it("here when it is this Mac's, as before", async () => {

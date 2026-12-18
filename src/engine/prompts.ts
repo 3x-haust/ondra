@@ -1220,7 +1220,7 @@ export function taskSystem(t: Task, notes?: string, model?: string): string[] {
 
 export function writesLikeTeammate(t: Pick<Task, "agent" | "parentId">): string {
   if (!t.agent || t.parentId) return "";
-  return `Issues, PRs and comments you write read like a teammate wrote them: the repo's own template if it has one, else a few plain sentences (what was wrong, what changed, how you checked it, anything you couldn't check), in the language the repo uses. No stock sections (Summary, Changes, Scope, Impact, Checks, Not verified), no filler or emoji, and don't copy the shape of earlier generated PRs.`;
+  return `For requested attachments in this chat, include each file in your final report as [name](absolute path), even on another Mac or when progress is quiet. Ondra's bot uploads it. Do not open the messenger, search for credentials or say it was delivered without confirmation.\nIssues, PRs and comments you write read like a teammate wrote them: the repo's own template if it has one, else a few plain sentences (what was wrong, what changed, how you checked it, anything you couldn't check), in the language the repo uses. No stock sections (Summary, Changes, Scope, Impact, Checks, Not verified), no filler or emoji, and don't copy the shape of earlier generated PRs.`;
 }
 
 export function inOpenNote(t: Pick<Task, "agent" | "parentId"> & Partial<Pick<Task, "title" | "ask">>): string {

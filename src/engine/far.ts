@@ -70,12 +70,13 @@ const [local, setLocal] = createStore<Record<string, { path?: string; big?: bool
 const looked = new Map<string, { at: number; seen: number; wait: number; busy?: boolean }>();
 let ticking: ReturnType<typeof setInterval> | undefined;
 
-async function fetchTo(host: string, path: string, name: string, size: number, kind: "cache" | "site" = "cache"): Promise<string> {
+async function fetchTo(host: string, path: string, name: string, size: number, kind: "cache" | "site" | "attachment" = "cache", modified?: number): Promise<string> {
   let out = "";
   for (let off = 0; off < size || off === 0; ) {
-    const p = await askHost<{ data: string; size: number }>(host, "far.piece", [there(path), off, PIECE]);
-    out = await farPut(kind, name, off, p.data);
+    const p = await askHost<{ data: string; size: number; modified: number }>(host, "far.piece", [there(path), off, PIECE]);
     const n = Math.floor((p.data.length * 3) / 4) - (p.data.endsWith("==") ? 2 : p.data.endsWith("=") ? 1 : 0);
+    if (kind === "attachment" && (p.size !== size || p.modified !== modified || off + n > size || (!n && off < size))) throw new Error("전송 중 파일이 바뀌었거나 복사가 끊겼어요");
+    out = await farPut(kind, name, off, p.data);
     if (!n) break;
     off += n;
   }
@@ -102,13 +103,13 @@ async function look(host: string, path: string, key: string) {
   }
 }
 
-export async function fetchFile(host: string, path: string, max = MAX_MEDIA): Promise<string | undefined> {
+export async function fetchFile(host: string, path: string): Promise<string | undefined> {
   const st = await askHost<FarStat | null>(host, "far.stat", [there(path)]).catch(() => null);
-  if (!st || st.dir || st.size > max) return undefined;
+  if (!st || st.dir || st.sensitive) return undefined;
   const name = cacheName(host, path, st.modified);
   let file = await farCached(name);
   if (file && (await farStat(file))?.size !== st.size) file = null;
-  return file ?? (await fetchTo(host, path, name, st.size));
+  return file ?? (await fetchTo(host, path, name, st.size, "attachment", st.modified));
 }
 
 export function localCopy(path: string, host: Where): string {
