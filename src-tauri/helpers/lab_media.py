@@ -111,6 +111,10 @@ class Leveler:
         return samples * np.linspace(start, self.gain, len(samples), dtype=np.float32)
 
 
+def voice_model(variable, name):
+    return Path(os.environ.get(variable) or root / name)
+
+
 class Models:
     MANNER = "친한 친구에게 편하게 말하듯, 밝고 자연스럽게 또박또박 말해."
 
@@ -122,7 +126,7 @@ class Models:
     def warm(self):
         from mlx_audio.tts.utils import load_model
         if self.tts is None:
-            self.tts = load_model(str(root / "model"))
+            self.tts = load_model(str(voice_model("ONDRA_VOICE_TTS", "model")))
             full = getattr(self.tts.config, "tts_model_size", "") == "1b7"
             self.manner = dict(temperature=0.8, instruct=self.MANNER) if full else dict(temperature=0.55)
 
@@ -140,7 +144,7 @@ class Models:
                 import mlx.core as mx
                 if self.asr is None:
                     from mlx_audio.stt.utils import load_model
-                    self.asr = load_model(str(root / "qwen-asr"))
+                    self.asr = load_model(str(voice_model("ONDRA_VOICE_ASR", "qwen-asr")))
                 samples = mx.array(audio)
                 limit = 16 if warm else min(200, 28 + len(audio) // 1100)
                 result = self.asr.generate(samples, language="Korean", max_tokens=limit, hotwords=CALL_TERMS)
@@ -154,7 +158,7 @@ class Models:
         import mlx_whisper
         audio = np.pad(audio, (960, 2400))
         result = mlx_whisper.transcribe(
-            audio, path_or_hf_repo=str(root / "whisper"), language="ko",
+            audio, path_or_hf_repo=str(voice_model("ONDRA_VOICE_WHISPER", "whisper")), language="ko",
             temperature=0.0, condition_on_previous_text=False, verbose=None,
             hallucination_silence_threshold=None, without_timestamps=True, initial_prompt="메타몽, 온드라, 디스코드.",
         )

@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { bundleBinaryAnalysis } from "./bundle-binary-analysis.mjs";
 import { analyzerSigned } from "./signed.mjs";
 import { pack, plan, previousManifest, treeHash } from "./components.mjs";
+import { packVoice } from "./bundle-voice.mjs";
 import { assemble, buildHelper, CEF_VERSION, ensureCef, helperBundles, signOrder } from "./cef.mjs";
 import { engineNotices, writeAppNotices } from "./notices.mjs";
 
@@ -120,6 +121,7 @@ if (process.argv.includes("--release")) {
       log,
     }),
     pack({ name: "binary-analysis", version: `${analyzer.version}-${analyzer.recipe.slice(0, 12)}`, fill: ditto(join(resDir, "binary-analysis")), log }),
+    ...(nodeArch === "arm64" ? packVoice({ log }) : []),
   ];
   const { manifest, upload } = plan(built, await previousManifest(), `v${conf.version}`);
   writeFileSync(manifestFile, `${JSON.stringify(manifest, null, 2)}\n`);
