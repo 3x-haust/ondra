@@ -87,6 +87,10 @@ def spoken_text(result):
                   r"\1 세 개", text[:400], flags=re.I)
 
 
+def voice_model(variable, name):
+    return Path(os.environ.get(variable) or root / name)
+
+
 class Models:
     def __init__(self):
         self.tts = self.detector = self.asr = None
@@ -95,7 +99,7 @@ class Models:
     def warm(self):
         from mlx_audio.tts.utils import load_model
         if self.tts is None:
-            self.tts = load_model(str(root / "model"))
+            self.tts = load_model(str(voice_model("ONDRA_VOICE_TTS", "model")))
 
     def transcribe(self, pcm, warm=False):
         audio = np.frombuffer(pcm, dtype="<i2").astype(np.float32) / 32768
@@ -111,7 +115,7 @@ class Models:
                 import mlx.core as mx
                 if self.asr is None:
                     from mlx_audio.stt.utils import load_model
-                    self.asr = load_model(str(root / "qwen-asr"))
+                    self.asr = load_model(str(voice_model("ONDRA_VOICE_ASR", "qwen-asr")))
                 samples = mx.array(audio)
                 limit = 16 if warm else min(200, 28 + len(audio) // 1100)
                 result = self.asr.generate(samples, language="Korean", max_tokens=limit, hotwords=CALL_TERMS)
@@ -125,7 +129,7 @@ class Models:
         import mlx_whisper
         audio = np.pad(audio, (960, 2400))
         result = mlx_whisper.transcribe(
-            audio, path_or_hf_repo=str(root / "whisper"), language="ko",
+            audio, path_or_hf_repo=str(voice_model("ONDRA_VOICE_WHISPER", "whisper")), language="ko",
             temperature=0.0, condition_on_previous_text=False, verbose=None,
             hallucination_silence_threshold=None, without_timestamps=True, initial_prompt="메타몽, 온드라, 디스코드.",
         )

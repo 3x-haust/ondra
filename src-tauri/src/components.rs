@@ -16,6 +16,8 @@ pub struct Component {
     pub sha256: String,
     pub size: u64,
     pub url: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub lazy: bool,
 }
 
 #[derive(Deserialize, Serialize, Default, Debug, PartialEq)]
@@ -107,7 +109,8 @@ pub fn complete(name: &str, dir: &Path) -> bool {
         "engine" => dir.join(if cfg!(windows) { "ondra-engine.exe" } else { "ondra-engine" }).is_file() && dir.join("package.json").is_file(),
         "chrome" => crate::tools::chrome_in(dir).is_some(),
         "binary-analysis" => dir.join("bin/radare2").is_file(),
-        "voice" => crate::lab_call::complete(dir),
+        "voice" => crate::lab_call::complete_runtime(dir),
+        "voice-tts" | "voice-asr" | "voice-whisper" => dir.join("config.json").is_file(),
         #[cfg(target_os = "macos")]
         "cef" => crate::chrome::complete(dir),
         _ => dir.is_dir(),
@@ -193,6 +196,7 @@ pub enum State {
     Downloading,
     Ready,
     Failed,
+    Absent,
 }
 
 #[derive(Serialize, Clone, Debug)]
@@ -244,7 +248,7 @@ pub fn wait(name: &str, limit: Duration) -> State {
     loop {
         let state = list.iter().find(|s| s.name == name).map_or(State::Ready, |s| s.state);
         let now = Instant::now();
-        if matches!(state, State::Ready | State::Failed) || now >= until {
+        if matches!(state, State::Ready | State::Failed | State::Absent) || now >= until {
             return state;
         }
         list = b.changed.wait_timeout(list, until - now).unwrap().0;
@@ -265,17 +269,21 @@ pub async fn components_wait(app: AppHandle, name: String) -> State {
 
 pub fn start(app: &AppHandle) {
     let Some(root) = root(app) else { return };
-    let wanted = manifest(app).components.clone();
+    let voice = crate::lab_call::supported();
+    let wanted: Vec<Component> = manifest(app).components.iter().filter(|c| voice || !c.name.starts_with("voice")).cloned().collect();
     if wanted.is_empty() {
         return;
     }
+    let absent = |c: &Component| c.lazy && installed(&root.join(&c.name)).is_empty();
     *board().list.lock().unwrap() = wanted
         .iter()
         .map(|c| {
             let ready = complete(&c.name, &root.join(&c.name).join(&c.version));
-            Status { name: c.name.clone(), version: c.version.clone(), state: if ready { State::Ready } else { State::Queued }, percent: if ready { 100 } else { 0 }, size: c.size, error: None }
+            let state = if ready { State::Ready } else if absent(c) { State::Absent } else { State::Queued };
+            Status { name: c.name.clone(), version: c.version.clone(), state, percent: if ready { 100 } else { 0 }, size: c.size, error: None }
         })
         .collect();
+    let wanted: Vec<Component> = wanted.into_iter().filter(|c| !absent(c)).collect();
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         let mut pending = wanted;
@@ -302,6 +310,44 @@ pub fn start(app: &AppHandle) {
             pending = failed;
         }
     });
+}
+
+pub fn claim(names: &[String]) -> Vec<String> {
+    let b = board();
+    let mut list = b.list.lock().unwrap();
+    let mut taken = Vec::new();
+    for s in list.iter_mut().filter(|s| names.contains(&s.name) && matches!(s.state, State::Absent | State::Failed)) {
+        (s.state, s.percent, s.error) = (State::Queued, 0, None);
+        taken.push(s.name.clone());
+    }
+    if !taken.is_empty() {
+        b.changed.notify_all();
+    }
+    taken
+}
+
+#[tauri::command]
+pub fn components_install(app: AppHandle, names: Vec<String>) -> Vec<Status> {
+    let Some(root) = root(&app) else { return components_status() };
+    let taken = claim(&names);
+    let jobs: Vec<Component> = manifest(&app).components.iter().filter(|c| taken.contains(&c.name)).cloned().collect();
+    if !jobs.is_empty() {
+        let list = components_status();
+        let _ = app.emit("components:status", list);
+        let app = app.clone();
+        tauri::async_runtime::spawn(async move {
+            for c in jobs {
+                match prepare(&app, &root, &c).await {
+                    Ok(()) => set(&app, &c.name, State::Ready, 100, None),
+                    Err(e) => {
+                        eprintln!("component {} {}: {e}", c.name, c.version);
+                        set(&app, &c.name, State::Failed, 0, Some(e));
+                    }
+                }
+            }
+        });
+    }
+    components_status()
 }
 
 async fn tokio_sleep(d: Duration) {
@@ -644,6 +690,30 @@ mod tests {
     }
 
     #[test]
+    fn marks_components_fetched_only_on_request() {
+        let lazy = entry("voice-tts", "1").replace("\"size\":11", "\"size\":11,\"lazy\":true");
+        let m = parse_manifest(&format!(r#"{{"components":[{},{lazy}]}}"#, entry("engine", "1"))).unwrap();
+        assert!(!m.get("engine").unwrap().lazy);
+        assert!(m.get("voice-tts").unwrap().lazy);
+        assert!(!serde_json::to_string(m.get("engine").unwrap()).unwrap().contains("lazy"));
+    }
+
+    #[test]
+    fn claims_only_components_that_are_absent_or_failed() {
+        let status = |name: &str, state| Status { name: name.into(), version: "1".into(), state, percent: 0, size: 1, error: Some("x".into()) };
+        board().list.lock().unwrap().extend([status("claim-a", State::Absent), status("claim-b", State::Failed), status("claim-c", State::Downloading), status("claim-d", State::Ready)]);
+        let names: Vec<String> = ["claim-a", "claim-b", "claim-c", "claim-d", "claim-e"].map(String::from).to_vec();
+        assert_eq!(claim(&names), ["claim-a", "claim-b"]);
+        assert!(claim(&names).is_empty());
+        let list = components_status();
+        let a = list.iter().find(|s| s.name == "claim-a").unwrap();
+        assert_eq!((a.state, a.error.clone()), (State::Queued, None));
+        assert_eq!(wait("claim-d", Duration::ZERO), State::Ready);
+        board().list.lock().unwrap().push(status("claim-f", State::Absent));
+        assert_eq!(wait("claim-f", Duration::from_secs(5)), State::Absent);
+    }
+
+    #[test]
     fn refuses_a_manifest_that_could_escape_or_lie() {
         for bad in [
             entry("../x", "1"),
@@ -829,7 +899,7 @@ mod tests {
     fn component(url: &str, body: &[u8]) -> Component {
         use sha2::{Digest, Sha256};
         let sha256 = Sha256::digest(body).iter().map(|b| format!("{b:02x}")).collect();
-        Component { name: "chrome".into(), version: "1".into(), sha256, size: body.len() as u64, url: url.into() }
+        Component { name: "chrome".into(), version: "1".into(), sha256, size: body.len() as u64, url: url.into(), lazy: false }
     }
 
     #[test]

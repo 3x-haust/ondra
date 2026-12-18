@@ -9,6 +9,7 @@ export const cacheDir = () => process.env.ONDRA_COMPONENT_CACHE ?? join(homedir(
 export const assetName = (c) => `${c.name}-${c.version}.tar.xz`;
 export const releaseUrl = (tag, c) => `${REPO}/releases/download/${tag}/${assetName(c)}`;
 const PLAIN = /^[A-Za-z0-9_-][A-Za-z0-9._-]{0,95}$/;
+export const ASSET_LIMIT = 2 * 1024 ** 3;
 
 export function files(dir, base = dir) {
   return readdirSync(dir, { withFileTypes: true })
@@ -28,13 +29,15 @@ export function plan(built, previous, tag) {
   const components = built.map((c) => {
     if (!PLAIN.test(c.name) || !PLAIN.test(c.version)) throw new Error(`component name or version not plain: ${c.name} ${c.version}`);
     const before = previous?.components?.find((p) => p.name === c.name && p.version === c.version);
-    return before ? { ...before } : { name: c.name, version: c.version, sha256: c.sha256, size: c.size, url: releaseUrl(tag, c) };
+    const { lazy: _, ...kept } = before ?? {};
+    const entry = before ? kept : { name: c.name, version: c.version, sha256: c.sha256, size: c.size, url: releaseUrl(tag, c) };
+    return c.lazy ? { ...entry, lazy: true } : entry;
   });
   const upload = components.filter((c) => c.url === releaseUrl(tag, c)).map((c) => c.name);
   return { manifest: { components }, upload };
 }
 
-export function pack({ name, version, fill, sign = [], log = () => {} }) {
+export function pack({ name, version, fill, sign = [], lazy = false, log = () => {} }) {
   const identity = process.env.APPLE_SIGNING_IDENTITY ?? "";
   const signer = identity || "adhoc";
   const cache = cacheDir();
@@ -45,7 +48,7 @@ export function pack({ name, version, fill, sign = [], log = () => {} }) {
     const m = JSON.parse(readFileSync(stamp, "utf8"));
     if (m.signer === signer && statSync(archive).size === m.size) {
       log(`${name} ${version} (cached)`);
-      return { name, version, sha256: m.sha256, size: m.size, tree, archive };
+      return { name, version, sha256: m.sha256, size: m.size, tree, archive, lazy };
     }
   }
   for (const p of [tree, archive, stamp, `${base}.tmp`, `${archive}.part`]) rmSync(p, { recursive: true, force: true });
@@ -71,7 +74,8 @@ export function pack({ name, version, fill, sign = [], log = () => {} }) {
   const size = statSync(archive).size;
   writeFileSync(stamp, `${JSON.stringify({ name, version, sha256, size, signer }, null, 2)}\n`);
   log(`${name} ${version}: ${(size / 1e6).toFixed(1)} MB`);
-  return { name, version, sha256, size, tree, archive };
+  if (size >= ASSET_LIMIT) throw new Error(`${name} ${version} is ${size} bytes: a release asset must stay under ${ASSET_LIMIT}`);
+  return { name, version, sha256, size, tree, archive, lazy };
 }
 
 export async function previousManifest() {
