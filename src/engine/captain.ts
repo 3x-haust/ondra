@@ -16,6 +16,8 @@ import { noteCall } from "../state/ctx";
 import { prepareQuery } from "./vectors";
 import { AGENT_CHAT, groupGoing, groupOf, groupRoot, isAgentChat, updateTask, accountById, addProject, allDecisions, trimChats, projectById, projectFor, projectsIn, projectsShown, repoHome, setState, spaceById, state, taskById, tasksIn, tasksShown, uid, ownSpaces, allTasks } from "../state/store";
 import { placeFor } from "./agentPlaces";
+import { jobAgent } from "./agentJobs";
+import { jobChannel } from "./workLog";
 import type { Block, CaptainMessage, Decision, Memory, Priority, Route, Space, SpaceId, Task, Project } from "../state/types";
 import { setLive } from "../state/ui";
 import { mcpArgs, mcpSig } from "./services";
@@ -56,7 +58,21 @@ const inOpen = (r: any): { room?: string; quiet?: boolean; shots?: boolean; flat
   ...(r?.checklist === false ? { checklist: false } : {}),
 });
 const farAgentJobs = () => allTasks().filter((t) => !!t.host && !!t.agent);
-const agentChannel = (key: string) => [...state.captain].reverse().find((m) => inChat(m, key) && m.discord)?.discord?.channel;
+const resultChannel = (id: string) => jobChannel(jobAgent(taskById(id)));
+const agentChannel = (key: string) => {
+  const reply = answering.get(key);
+  const at = reply ? state.captain.findIndex((m) => m.id === reply && inChat(m, key)) : -1;
+  const after = state.captain[at]?.after;
+  if (after) return resultChannel(after);
+  for (let i = (at < 0 ? state.captain.length : at) - 1; i >= 0; i--) {
+    const m = state.captain[i];
+    if (inChat(m, key) && m.from === "me") return m.discord?.channel;
+  }
+};
+const inRoom = (t: Task, channel: string | undefined) => {
+  const a = jobAgent(t);
+  return !!a && (!channel || (a.room || a.channel) === channel || jobChannel(a) === channel);
+};
 const projectOf = (key: string): (Pick<Project, "id" | "space" | "name" | "folder"> & { host?: string; hostName?: string }) | undefined =>
   pid(key) ? (worlds.get(key)?.projects ?? projectsShown(sp(key))).find((p) => p.id === pid(key) && p.space === sp(key)) : undefined;
 const localFolder = (key: string) => {
@@ -179,7 +195,8 @@ function jobEnded(t: Task) {
   const from = endChat(t);
   if (!from) return;
   if (groupGoing(t)) return;
-  const batch = endedBatch(t);
+  const destination = jobChannel(jobAgent(t));
+  const batch = endedBatch(t).filter((x) => jobChannel(jobAgent(x)) === destination);
   if (!t.agent) keepJobResult(t, undefined, batch);
   const home = from.space ?? t.space;
   if (farOf(home)) return;
@@ -188,7 +205,7 @@ function jobEnded(t: Task) {
   const n = (followUps.get(space) ?? 0) + 1;
   if (n > 6) return;
   followUps.set(space, n);
-  const asked = userFollowUps(home, batch.map((x) => x.id));
+  const asked = userFollowUps(home, batch.map((x) => x.id), destination);
   const chat = state.captain.filter((m) => m.space === home && (m.project ?? undefined) === from.project);
   const sentBack = chat.slice(chat.map((m) => m.from).lastIndexOf("me") + 1).some((m) => m.after && (m.routes ?? []).some((r) => r.kind === "append" && r.taskId === t.id));
   const room = Math.floor(3500 / batch.length);
@@ -239,12 +256,13 @@ function reportOf(t: Task): { said: string; blocks: string[] } {
   return { said, blocks: blocks.map(blockLine).filter(Boolean).slice(-10) };
 }
 
-function userFollowUps(spaceId: SpaceId, jobIds: string[]): string[] {
+function userFollowUps(spaceId: SpaceId, jobIds: string[], channel?: string): string[] {
   const out: string[] = [];
   for (const chatMsgs of [...new Set(state.captain.filter((m) => m.space === spaceId).map((m) => m.project ?? ""))].map((p) => state.captain.filter((m) => m.space === spaceId && (m.project ?? "") === p))) {
     chatMsgs.forEach((m, i) => {
       if (m.from !== "captain" || m.after || !(m.routes ?? []).some((r) => r.kind === "append" && jobIds.includes(r.taskId))) return;
       const me = chatMsgs.slice(0, i).reverse().find((x) => x.from === "me");
+      if (channel && me?.discord?.channel !== channel) return;
       if (me?.text && !out.includes(me.text.trim())) out.push(me.text.trim().slice(0, 400));
     });
   }
@@ -904,7 +922,8 @@ export function nowLine(now = Date.now()): string {
 function context(space: string, text: string, cwd?: string, event?: Event, note?: string): string {
   const sent = sentOf.get(space) ?? { recap: true };
   const w = worlds.get(space);
-  const mine = (w ? w.tasks : [...tasksShown(sp(space)), ...(isAgentChat(space) ? farAgentJobs() : [])]).filter((t) => (isAgentChat(space) ? !!t.agent : !t.agent && (!pid(space) || t.project === pid(space))));
+  const channel = isAgentChat(space) ? agentChannel(space) : undefined;
+  const mine = (w ? w.tasks : [...tasksShown(sp(space)), ...(isAgentChat(space) ? farAgentJobs() : [])]).filter((t) => (isAgentChat(space) ? inRoom(t, channel) : !t.agent && (!pid(space) || t.project === pid(space))));
   const tasks = mine.filter((t) => !t.parentId && !t.answer && (t.status !== "done" || (t.finishedAt ?? 0) > Date.now() - 86_400_000));
   const topics = [...new Set(mine.map((t) => t.topic))];
   const forks = [
@@ -935,7 +954,7 @@ function context(space: string, text: string, cwd?: string, event?: Event, note?
   if (projects !== sent.projects) out.push(`# Projects in this space${sent.projects ? " (updated)" : ""} (name: folder)\n${projects}`, "");
   if (repos && repos !== sent.repos) out.push(`# Repos in this space without a project${sent.repos ? " (updated)" : ""}\n${repos}`, "");
   const routines = (state.routines ?? [])
-    .filter((r) => r.space === sp(space) && !r.draft)
+    .filter((r) => r.space === sp(space) && !r.draft && (!channel || r.agent?.channel === channel))
     .map((r) => `- ${r.id} | ${r.title} | ${r.alarm ? "alarm, " : ""}${describeWhen(r.when)} | ${r.enabled ? "on" : "off"}`)
     .join("\n");
   if (routines !== (sent.routines ?? "")) out.push(`# Routines in this space${sent.routines ? " (updated)" : ""} (id | title | when | on/off)\n${routines || "(none)"}`, "");
@@ -953,7 +972,7 @@ function context(space: string, text: string, cwd?: string, event?: Event, note?
     const s = spaceById(id);
     const theirs = state.memory.filter((m) => isLive(m) && m.scope === "space" && m.space === id);
     const found = recall(theirs, text, { max: 4, budget: 700 });
-    const jobs = tasksIn(id).filter((t) => !t.parentId && !t.answer).slice(-8).map((t) => `- ${t.title} [${t.status}]${t.project ? ` · ${projectById(t.project)?.name ?? ""}` : ""}`);
+    const jobs = tasksIn(id).filter((t) => !t.parentId && !t.answer && (!channel || inRoom(t, channel))).slice(-8).map((t) => `- ${t.title} [${t.status}]${t.project ? ` · ${projectById(t.project)?.name ?? ""}` : ""}`);
     const projs = projectsIn(id).map((p) => `- ${p.name}: ${p.folder}`);
     out.push("", `# The user pointed at the ${s.label} space (reach "${id}")`);
     if (found.length) out.push("Its memory that may matter:", ...memoryLines(found));
@@ -961,8 +980,14 @@ function context(space: string, text: string, cwd?: string, event?: Event, note?
     if (jobs.length) out.push("Its recent jobs:", ...jobs);
   }
   if (sent.recap) {
-    const recent = (w ? w.chat : state.captain)
-      .filter((m) => inChat(m, space) && !m.pending)
+    const chat = (w ? w.chat : state.captain).filter((m) => inChat(m, space));
+    const at = chat.findIndex((m) => m.id === answering.get(space));
+    let room: string | undefined;
+    const recent = (channel && at >= 0 ? chat.slice(0, at) : chat)
+      .filter((m) => {
+        if (m.from === "me") room = m.discord?.channel;
+        return !m.pending && (!channel || (m.after ? resultChannel(m.after) : room) === channel);
+      })
       .slice(-17, -1)
       .map((m) => (m.from === "me" ? `user${m.discord ? ` (in <#${m.discord.channel}>)` : ""}: ${m.text}` : `you: ${[m.reply, ...(m.routes ?? []).map((r) => (r.kind === "answer" ? r.text : r.kind === "new" ? `[fork ${r.taskId}]` : r.kind === "append" ? `[→ ${r.taskId}]` : r.kind === "stop" ? `[stopped ${r.taskId}]` : r.kind === "ask" ? `[asked: ${r.question ?? "a question"}]` : r.kind === "remember" ? "[remembered]" : r.kind === "routine" ? (routineById(r.routineId)?.alarm ? `[alarm set: ${routineById(r.routineId)?.title ?? ""}]` : `[routine proposed: ${routineById(r.routineId)?.title ?? ""}${routineById(r.routineId)?.draft === false ? " (saved)" : ""}]`) : r.kind === "alarm" ? `[alarm rang: ${r.text}]` : ""))].filter(Boolean).join(" ") || (m.after ? `[fork ${m.after} ended]` : m.up ? `[project ${m.up} reported]` : "")}`));
     if (recent.length) out.push("", "# Recent conversation (oldest first; the session was cleared, this is the text of it)", recent.map((r) => `- ${r!.slice(0, 400)}`).join("\n"));
@@ -1127,16 +1152,22 @@ export async function applyRoutes(space: string, raw: any[], original: string, c
   const work = raw.filter((r) => r?.kind === "new" || r?.kind === "answer").length;
   const byKey = new Map<string, string>();
   const handed = new Map<string, string[]>();
+  const channel = isAgentChat(space) ? agentChannel(space) : undefined;
   const job = (id: unknown) => {
     const t = id == null ? undefined : taskById(String(id));
+    if (channel && t && !inRoom(t, channel)) return undefined;
     return t?.space === sp(space) || (isAgentChat(space) && !!t?.host && !!t.agent) ? t : undefined;
   };
-  const placed = isAgentChat(space) ? placeFor(state.settings.agent ?? { on: false, name: "" }, agentChannel(space)) : undefined;
+  const placed = isAgentChat(space) ? placeFor(state.settings.agent ?? { on: false, name: "" }, channel) : undefined;
   const piece = (id: unknown) => {
     const m = typeof id === "string" ? state.memory.find((x) => x.id === id) : undefined;
     return m && (m.space ? m.space === sp(space) : m.scope === "global") ? m.id : undefined;
   };
-  for (const raw1 of raw) {
+  for (const item of raw) {
+    const target = channel && item?.kind === "append" ? taskById(String(item.taskId ?? item.workerId)) : undefined;
+    const separate = target?.agent && !inRoom(target, channel);
+    if (separate && (!fromUser || !String(item.message ?? "").trim())) continue;
+    const raw1 = separate ? { kind: "new", task: original.trim() || String(item.message), quiet: true, shots: false, thread: false, checklist: false } : item;
     const from1 = raw1?.kind === "new" ? job(raw1.from) : undefined;
     const r = placed?.kind === "device" && raw1?.kind === "new" && !raw1.space && (!from1 || from1.host) ? { ...raw1, space: placed.space } : raw1;
     if (!fromUser && (r?.kind === "append" || r?.kind === "new") && userParked(job(r.kind === "new" ? r.from : (r.taskId ?? r.workerId)))) continue;
@@ -1201,7 +1232,7 @@ export async function applyRoutes(space: string, raw: any[], original: string, c
         weight: r.weight === "heavy" ? "heavy" : "light",
         size: r.size === "small" || r.size === "large" ? r.size : undefined,
         display: work === 1 ? original : undefined,
-        ...(isAgentChat(space) ? { agent: { channel: agentChannel(space), ...inOpen(r) } } : {}),
+        ...(isAgentChat(space) ? { agent: { channel, ...inOpen(r) } } : {}),
       });
       if (r.key) byKey.set(String(r.key), id);
       out.push({ kind: "new", taskId: id });
@@ -1250,7 +1281,7 @@ export async function applyRoutes(space: string, raw: any[], original: string, c
         after,
         follows: from?.id,
         ...(part ? { group: groupRoot(part).id } : {}),
-        ...(isAgentChat(space) ? { agent: { channel: agentChannel(space), ...inOpen(r) } } : {}),
+        ...(isAgentChat(space) ? { agent: { channel, ...inOpen(r) } } : {}),
       });
       if (still) handOn(still, id);
       if (r.key) byKey.set(String(r.key), id);
@@ -1297,7 +1328,7 @@ export async function applyRoutes(space: string, raw: any[], original: string, c
         project: project?.id,
         draft: r.draft === true && !isAgentChat(space),
         from: "chat",
-        ...(isAgentChat(space) ? { agent: { channel: agentChannel(space) } } : {}),
+        ...(isAgentChat(space) ? { agent: { channel } } : {}),
       });
       out.push({ kind: "routine", routineId: id });
     } else if (r?.kind === "alarm" && (r.text || r.task)) {
@@ -1307,7 +1338,7 @@ export async function applyRoutes(space: string, raw: any[], original: string, c
         continue;
       }
       const text = String(r.text ?? r.task).trim().slice(0, 300);
-      const id = addRoutine({ space: sp(space), title: text.slice(0, 80), prompt: text, when, mode: "fresh", quiet: false, project: projectOf(space)?.id, alarm: true, from: "chat", ...(isAgentChat(space) ? { agent: { channel: agentChannel(space) } } : {}) });
+      const id = addRoutine({ space: sp(space), title: text.slice(0, 80), prompt: text, when, mode: "fresh", quiet: false, project: projectOf(space)?.id, alarm: true, from: "chat", ...(isAgentChat(space) ? { agent: { channel } } : {}) });
       out.push({ kind: "routine", routineId: id, alarm: true });
     }
   }

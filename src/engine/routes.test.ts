@@ -5,7 +5,7 @@ vi.mock("./hosts", async (orig) => ({ ...(await orig<typeof import("./hosts")>()
 import { reconcile } from "solid-js/store";
 import { freshState, setState, state, taskById } from "../state/store";
 import type { Task } from "../state/types";
-import { applyRoutes, elsewhere, endChat, userParked } from "./captain";
+import { applyRoutes, elsewhere, endChat, mainAnswering, userParked } from "./captain";
 import { trimEntries } from "./tasks";
 import { readFences } from "./fences";
 
@@ -199,6 +199,39 @@ describe("the Discord agent's own chat", () => {
     const out = await applyRoutes("home", [{ kind: "new", title: "탭 고치기", task: "panel tabs" }], "ondra 탭 고쳐줘");
     expect(taskById((out[0] as { taskId: string }).taskId)!.agent).toBeUndefined();
     expect(state.captain.filter((m) => m.project === "ondra").length).toBeGreaterThan(0);
+  });
+});
+
+describe("messenger follow-ups", () => {
+  const key = "home~@agent";
+  const group = "tg:-100123~478";
+  const incoming = (channel: string) => ({ id: channel, at: 1, space: "home", project: "@agent", from: "me", text: "x", discord: { channel, message: "1" } } as const);
+  beforeEach(() => {
+    setState("tasks", (t) => t.id === "h-run", "agent", { channel: group, threadIn: group, head: "42" });
+    mainAnswering(key, "pending");
+  });
+
+  it.each(["tg:555", "tg:-100123~479", "tg:-100456~478"])("keeps a follow-up from %s out of another chat even with a newer request", async (channel) => {
+    setState("captain", [incoming(channel), { id: "pending", at: 2, space: "home", project: "@agent", from: "captain", pending: true }, incoming(group)]);
+    const out = await applyRoutes(key, [{ kind: "append", taskId: "h-run", message: "send the video here", room: "123456" }], "send it");
+    expect(out[0].kind).toBe("new");
+    const made = taskById((out[0] as { taskId: string }).taskId)!;
+    expect(made.agent).toEqual({ channel, quiet: true, shots: false, flat: true, checklist: false });
+    expect(made.follows).toBeUndefined();
+    expect(taskById("h-run")?.inbox).toEqual([]);
+    expect(taskById("h-run")?.agent).toEqual({ channel: group, threadIn: group, head: "42" });
+  });
+
+  it("still appends within the same topic", async () => {
+    setState("captain", [incoming(group)]);
+    const out = await applyRoutes(key, [{ kind: "append", taskId: "h-run", message: "more" }], "more");
+    expect(out).toEqual([{ kind: "append", taskId: "h-run", message: "more" }]);
+  });
+
+  it("uses the completed job's topic for automatic follow-ups after a DM", async () => {
+    setState("captain", [incoming("tg:555"), { id: "pending", at: 2, space: "home", project: "@agent", from: "captain", after: "h-run", pending: true }]);
+    const out = await applyRoutes(key, [{ kind: "new", title: "more" }], "ended", undefined, false);
+    expect(taskById((out[0] as { taskId: string }).taskId)?.agent?.channel).toBe(group);
   });
 });
 
