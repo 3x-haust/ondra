@@ -1,5 +1,6 @@
 import { awaitsMerge } from "../state/needs";
 import { AlarmLine, RoutineCard } from "./Routines";
+import { GuardCard } from "./GuardCard";
 import { idleRun } from "../engine/routines";
 import { feedbackCommands } from "../ui/Feedback";
 import { nowText, stepParts, type StepKind } from "../engine/describe";
@@ -85,7 +86,7 @@ export function handed(m: CaptainMessage): { taskId: string; relayed: boolean }[
   return out;
 }
 export const shows = (m: CaptainMessage) =>
-  !!m.error || !!m.reply?.trim() || (m.routes ?? []).some((r) => r.kind === "new" || r.kind === "append" || r.kind === "stop" || r.kind === "remember" || r.kind === "routine" || r.kind === "alarm" || (r.kind === "answer" && (!!r.text.trim() || r.blocks.length > 0)));
+  !!m.error || !!m.reply?.trim() || (m.routes ?? []).some((r) => r.kind === "new" || r.kind === "append" || r.kind === "stop" || r.kind === "remember" || r.kind === "routine" || r.kind === "alarm" || r.kind === "guard" || (r.kind === "answer" && (!!r.text.trim() || r.blocks.length > 0)));
 
 function doingNow(x: Task): string {
   const s = (x.intent || x.plan.find((p) => p.state === "now")?.text || nowText(x.now) || "").trim();
@@ -334,6 +335,9 @@ export function Reply(props: { m: CaptainMessage; retry: () => void; active?: st
                   </Match>
                   <Match when={r.kind === "routine" && r}>
                     {(a) => <RoutineCard id={a().routineId} alarm={a().alarm} />}
+                  </Match>
+                  <Match when={r.kind === "guard" && r}>
+                    {(a) => <GuardCard route={a()} space={props.m.space} />}
                   </Match>
                   <Match when={r.kind === "alarm" && r}>
                     {(a) => <AlarmLine route={a()} />}

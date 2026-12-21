@@ -27,6 +27,8 @@ import { shellArg } from "./commandKind";
 import { readNotes } from "./notes";
 import { addMemory, chatMemories, isLive, KINDS, memoryLines, namedSpaces, recall } from "./memory";
 import { skillScope } from "./skillPick";
+import { guardEnv, guardLines, setGuard, settleChecks, unheld } from "./ruleGuards";
+import { loadLocalChecks, localChecks } from "./localChecks";
 import { effortFor, failedModelIn, modelFor, nextModel } from "./models";
 import { digestJob } from "./digest";
 import { CAPTAIN_SYSTEM, forHost, instructions, notTheUser, projectRules, spaceRules } from "./prompts";
@@ -92,7 +94,7 @@ const settled = new Map<string, () => void>();
 const accountOf = new Map<string, string>();
 const statsOf = new Map<string, any>();
 const genOf = new Map<string, { ms: number; at?: number }>();
-type SentHeader = { forks?: string; memory?: string; rules?: string; projects?: string; repos?: string; routines?: string; spaces?: string; model?: string; notes?: string; recap: boolean };
+type SentHeader = { forks?: string; memory?: string; rules?: string; projects?: string; repos?: string; routines?: string; spaces?: string; model?: string; notes?: string; guards?: string; recap: boolean };
 const notesOf = new Map<string, string>();
 const sentOf = new Map<string, SentHeader>();
 const reposOf = new Map<SpaceId, { at: number; list: string[] }>();
@@ -191,6 +193,7 @@ function endedBatch(t: Task): Task[] {
 
 function jobEnded(t: Task) {
   if (t.parentId || t.answer) return;
+  if (t.self) return void setTimeout(() => void settleChecks(), 1500);
   void digestJob(t);
   const from = endChat(t);
   if (!from) return;
@@ -509,7 +512,7 @@ const sigOf = new Map<string, string>();
 export async function mainTools(): Promise<string[]> {
   const all = await workerExtensions();
   const lazy = all.find((e) => leaf(e) === "lazy-core.ts");
-  const names = new Set(["web.ts", "skills.ts", "memory.ts", "jobs.ts", "secrets.ts", "ondra.ts", "discord.ts", "use.ts", "codemode.ts"]);
+  const names = new Set(["hooks.ts", "web.ts", "skills.ts", "memory.ts", "jobs.ts", "secrets.ts", "ondra.ts", "discord.ts", "use.ts", "codemode.ts"]);
   const direct = all.filter((e) => names.has(leaf(e))).flatMap((e) => ["--extension", e]);
   if (!lazy) return ["--exclude-tools", "edit,write,memory_save,memory_forget", ...direct];
   return ["--no-builtin-tools", "--exclude-tools", "memory_save,memory_forget", "--extension", lazy, ...direct, ...WORKER_TOOLS, ...(direct.some((e) => leaf(e) === "codemode.ts") ? ["--tools", "+codemode"] : [])];
@@ -785,7 +788,7 @@ async function ensureCaptain(space: string) {
   const signature = await startSig(cwd, skills.signature, space);
   const door = isSim(space) ? [] : [...(await bridgeEnv()), ["APP_WORKER_ID", agent] as [string, string]];
   const flows: [string, string][] = engine.info.dataDir ? [["ONDRA_FLOWS_DIR", `${engine.info.dataDir}/computer/${space0.id.replace(/[^A-Za-z0-9_-]/g, "") || "home"}`]] : [];
-  await agentSpawn(agent, cwd, args, [...(await accountEnv(acc.id)), ...(await spaceEnv(space0)), ["ONDRA_MAIN", "1"], ["ONDRA_SKILL_PATHS", JSON.stringify(skills.paths)], ...flows, ...door]);
+  await agentSpawn(agent, cwd, args, [...(await accountEnv(acc.id)), ...(await spaceEnv(space0)), ["ONDRA_MAIN", "1"], ["ONDRA_SKILL_PATHS", JSON.stringify(skills.paths)], ...flows, ...door, ...guardEnv(space0.id, projectOf(space)?.folder)]);
   logInfo("main", `${space} engine started (${model || "account model"})`);
   sigOf.set(space, signature);
   markAlive(agent);
@@ -931,7 +934,7 @@ function context(space: string, text: string, cwd?: string, event?: Event, note?
   const w = worlds.get(space);
   const channel = isAgentChat(space) ? agentChannel(space) : undefined;
   const mine = (w ? w.tasks : [...tasksShown(sp(space)), ...(isAgentChat(space) ? farAgentJobs() : [])]).filter((t) => (isAgentChat(space) ? inRoom(t, channel) : !t.agent && (!pid(space) || t.project === pid(space))));
-  const tasks = mine.filter((t) => !t.parentId && !t.answer && (t.status !== "done" || (t.finishedAt ?? 0) > Date.now() - 86_400_000));
+  const tasks = mine.filter((t) => !t.parentId && !t.answer && !t.self && (t.status !== "done" || (t.finishedAt ?? 0) > Date.now() - 86_400_000));
   const topics = [...new Set(mine.map((t) => t.topic))];
   const forks = [
     tasks.length
@@ -955,7 +958,7 @@ function context(space: string, text: string, cwd?: string, event?: Event, note?
   const repos = ((w?.repos ?? reposOf.get(sp(space))?.list) ?? []).filter((r) => !taken.has(r)).map((r) => `- ${r}`).join("\n");
   const folder = proj?.folder;
   const others = chatMemories(sp(space), folder, w?.memory);
-  const related = recall(others, text, { max: 6, budget: 1200, folder: (m) => !!folder && m.scope === "project" });
+  const related = recall(unheld(others), text, { max: 6, budget: 1200, folder: (m) => !!folder && m.scope === "project" });
   const out: string[] = [];
   if (rules !== sent.rules) out.push(`# This chat${sent.rules ? " (updated)" : ""}\n${rules}`, "");
   if (projects !== sent.projects) out.push(`# Projects in this space${sent.projects ? " (updated)" : ""} (name: folder)\n${projects}`, "");
@@ -965,6 +968,8 @@ function context(space: string, text: string, cwd?: string, event?: Event, note?
     .map((r) => `- ${r.id} | ${r.title} | ${r.alarm ? "alarm, " : ""}${describeWhen(r.when)} | ${r.enabled ? "on" : "off"}`)
     .join("\n");
   if (routines !== (sent.routines ?? "")) out.push(`# Routines in this space${sent.routines ? " (updated)" : ""} (id | title | when | on/off)\n${routines || "(none)"}`, "");
+  const guards = w || isAgentChat(space) ? "" : guardLines();
+  if (guards !== (sent.guards ?? "")) out.push(`# What code holds for the user${sent.guards ? " (updated)" : ""} (id | rule | how | where | on/off)\n${guards || "(none)"}`, "");
   out.push(forksBlock(forks, sent.forks));
   if (related.length) out.push("", "# Memory that may matter for this message", ...memoryLines(related));
   const others0 = ownSpaces().filter((s) => s.id !== sp(space));
@@ -996,7 +1001,7 @@ function context(space: string, text: string, cwd?: string, event?: Event, note?
         return !m.pending && (!channel || (m.after ? resultChannel(m.after) : room) === channel);
       })
       .slice(-17, -1)
-      .map((m) => (m.from === "me" ? `user${m.discord ? ` (in <#${m.discord.channel}>)` : ""}: ${m.text}` : `you: ${[m.reply, ...(m.routes ?? []).map((r) => (r.kind === "answer" ? r.text : r.kind === "new" ? `[fork ${r.taskId}]` : r.kind === "append" ? `[→ ${r.taskId}]` : r.kind === "stop" ? `[stopped ${r.taskId}]` : r.kind === "ask" ? `[asked: ${r.question ?? "a question"}]` : r.kind === "remember" ? "[remembered]" : r.kind === "routine" ? (routineById(r.routineId)?.alarm ? `[alarm set: ${routineById(r.routineId)?.title ?? ""}]` : `[routine proposed: ${routineById(r.routineId)?.title ?? ""}${routineById(r.routineId)?.draft === false ? " (saved)" : ""}]`) : r.kind === "alarm" ? `[alarm rang: ${r.text}]` : ""))].filter(Boolean).join(" ") || (m.after ? `[fork ${m.after} ended]` : m.up ? `[project ${m.up} reported]` : "")}`));
+      .map((m) => (m.from === "me" ? `user${m.discord ? ` (in <#${m.discord.channel}>)` : ""}: ${m.text}` : `you: ${[m.reply, ...(m.routes ?? []).map((r) => (r.kind === "answer" ? r.text : r.kind === "new" ? `[fork ${r.taskId}]` : r.kind === "append" ? `[→ ${r.taskId}]` : r.kind === "stop" ? `[stopped ${r.taskId}]` : r.kind === "ask" ? `[asked: ${r.question ?? "a question"}]` : r.kind === "remember" ? "[remembered]" : r.kind === "routine" ? (routineById(r.routineId)?.alarm ? `[alarm set: ${routineById(r.routineId)?.title ?? ""}]` : `[routine proposed: ${routineById(r.routineId)?.title ?? ""}${routineById(r.routineId)?.draft === false ? " (saved)" : ""}]`) : r.kind === "alarm" ? `[alarm rang: ${r.text}]` : r.kind === "guard" ? `[${r.how === "guard" ? "guard" : "check"} ${r.name ?? ""} for "${r.rule.slice(0, 120)}": ${r.state === "ask" ? "waiting for the user to turn it on" : r.state}]` : ""))].filter(Boolean).join(" ") || (m.after ? `[fork ${m.after} ended]` : m.up ? `[project ${m.up} reported]` : "")}`));
     if (recent.length) out.push("", "# Recent conversation (oldest first; the session was cleared, this is the text of it)", recent.map((r) => `- ${r!.slice(0, 400)}`).join("\n"));
   }
   const accId = accountOf.get(space);
@@ -1012,13 +1017,14 @@ function context(space: string, text: string, cwd?: string, event?: Event, note?
   if (event === "project") out.push("", "# A project you handed work to has finished (not a user message)", text, "", PROJECT_ENDED);
   else if (event) out.push("", "# A fork you started has ended (not a user message)", text, "", pid(space) ? FORK_REPORT : isAgentChat(space) ? AGENT_ENDED : FORK_ENDED);
   else out.push("", `# Now\n${nowLine()}`, "", "# Message", note ? `${text}\n\n${note}` : text);
-  sentOf.set(space, { forks, memory: "", rules, projects, repos, routines: (state.routines ?? []).filter((r) => r.space === sp(space) && !r.draft).map((r) => `- ${r.id} | ${r.title} | ${r.alarm ? "alarm, " : ""}${describeWhen(r.when)} | ${r.enabled ? "on" : "off"}`).join("\n"), spaces: spacesLine, model: model || sent.model, notes: notes || sent.notes, recap: false });
+  sentOf.set(space, { forks, memory: "", rules, projects, repos, routines: (state.routines ?? []).filter((r) => r.space === sp(space) && !r.draft).map((r) => `- ${r.id} | ${r.title} | ${r.alarm ? "alarm, " : ""}${describeWhen(r.when)} | ${r.enabled ? "on" : "off"}`).join("\n"), spaces: spacesLine, model: model || sent.model, notes: notes || sent.notes, guards, recap: false });
   keepSent(space, sentOf.get(space));
   return out.join("\n");
 }
 
 async function route(space: string, text: string, cwd?: string, event?: Event, note?: string): Promise<{ reply: string; routes: Route[] }> {
   clearTimeout(idleTimers.get(space));
+  if (!isSim(space)) await loadLocalChecks().catch(() => []);
   await ensureCaptain(space);
   const agent = agentOf(space);
   texts.set(space, "");
@@ -1306,6 +1312,16 @@ export async function applyRoutes(space: string, raw: any[], original: string, c
         replaces: piece(r.replaces),
       });
       if (id) out.push({ kind: "remember", memoryId: id });
+      void import("./tidy").then((m) => m.ruleSaid(id));
+    } else if (r?.kind === "guard" && typeof r.id === "string" && typeof r.on === "boolean") {
+      if (!fromUser || isAgentChat(space)) continue;
+      const c = localChecks().find((x) => x.name === r.id);
+      if (!c) {
+        out.push({ kind: "answer", text: tr("그 막음을 찾지 못했어요"), blocks: [] });
+        continue;
+      }
+      await setGuard(c.name, r.on);
+      out.push({ kind: "guard", name: c.name, how: c.guard ? "guard" : "check", rule: c.rule, blocks: c.blocks, passes: c.passes, state: r.on ? "on" : "off" });
     } else if (r?.kind === "routine" && typeof r.id === "string" && !r.task && !r.prompt) {
       const had = routineById(r.id);
       if (!had || had.space !== sp(space)) {

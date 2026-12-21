@@ -21,7 +21,6 @@ import { modelsNow } from "../engine/modelList";
 import { setModelEffort, effortFor } from "../engine/models";
 import { connModelLabel, effortLevels, effortShown } from "../engine/connections";
 import { reviewersFor } from "../engine/crosscheck";
-import { command, loadLocalChecks, setCheckOff } from "../engine/localChecks";
 import { importFrom, scan, sources } from "../engine/importer";
 import { forgetSecret, noteSecrets } from "../engine/secretMemory";
 import { loadWorkerTools } from "./contextData";
@@ -79,8 +78,8 @@ const effortOptions = (id: string, model: string): FarOption[] => {
 
 const PAGES: Record<string, Builder<unknown>> = {
   general: builder({
-    load: () => loadLocalChecks().catch(() => []),
-    rows: (checks: Awaited<ReturnType<typeof loadLocalChecks>>) => {
+    load: async () => undefined,
+    rows: () => {
       const many = signedIn().length > 1;
       const models: FarRow[] = signedIn().flatMap((a) => {
         const name = many ? ` · ${accountName(a, true)}` : "";
@@ -106,12 +105,11 @@ const PAGES: Record<string, Builder<unknown>> = {
       return {
         groups: [
           ...(models.length ? [{ title: t("기본 모델"), rows: models }] : []),
-          { title: t("자동 검사"), rows: checks.map((c) => ({ id: `check:${c.dir}`, title: c.rule, sub: `${c.project} · ${command(c)}`, control: { kind: "switch" as const, on: !c.off } })) },
           ...reviews,
         ].filter((g) => g.rows.length || ("add" in g && g.add)),
       };
     },
-    change: async (checks: Awaited<ReturnType<typeof loadLocalChecks>>, c) => {
+    change: async (_: undefined, c) => {
       const id = row(c) ?? "";
       const [kind, ...rest] = id.split(":");
       if ("set" in c && kind === "model") {
@@ -125,11 +123,6 @@ const PAGES: Record<string, Builder<unknown>> = {
         need(a && a.model);
         const e = oneOf(c.set, effortOptions(a.id, a.model));
         return updateAccount(a.id, (x) => setModelEffort(x, "", e));
-      }
-      if ("set" in c && kind === "check") {
-        const ch = checks.find((x) => x.dir === rest.join(":"));
-        need(ch);
-        return setCheckOff(ch, !bool(c.set));
       }
       if (kind === "review" && ("set" in c || "do" in c)) {
         const [space, at] = [rest.slice(0, -1).join(":"), Number(rest[rest.length - 1])];

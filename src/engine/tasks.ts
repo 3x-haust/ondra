@@ -32,6 +32,7 @@ import { notesMarkdown, readNotes, writeNotes } from "./notes";
 import { answeredNo, commandKind, isTestRun, runsProgram, SEARCH_STALL_MS, searchCall, searchStalled, shellArg, WAIT_STALL_MS, waitStalled } from "./commandKind";
 import { causeFooting, checkEvidence, isBugFix, isCodeFile, leftovers, promisesLater, readUnverified, reproGap, reviewUnresolved, riskyChange, unbackedChecked, unbackedClaim, uncheckedLine, unreasoned } from "./proof";
 import { checksCovering, checksFor, checksOwed, loadLocalChecks } from "./localChecks";
+import { guardOwed } from "./ruleGuards";
 import { crosscheckMessage, isPlan, lensesOf, lensKids, planKids, lensText, REVIEW_FIX, reviewGoing, reviewName, reviewSettled } from "./crosscheck";
 import { readMemoryCheck, settleMemory } from "./memcheck";
 import { addMemory, KINDS, markUsed, memoryLines } from "./memory";
@@ -501,6 +502,7 @@ function applyBlocks(t: Task, items: any[], run: Run) {
           taskId: t.id,
           quiet: true,
         });
+        void import("./tidy").then((m) => m.ruleSaid(id));
         if (id) push(t, { kind: "note", text: `메모리에 저장 · ${String(b.text).slice(0, 120)}` });
         break;
       }
@@ -950,7 +952,7 @@ async function askMerge(id: string, why?: string) {
   if (!t || t.parentId || !w || w.kept || t.status !== "done") return;
   if (state.decisions.some((d) => d.taskId === id)) return;
   const pr = prOf(t);
-  if (pr) return askMergePr(id, pr);
+  if (pr) return t.self ? undefined : askMergePr(id, pr);
   if (w.state !== "open") return;
   const c = await gitChanges(w.path, w.base).catch(() => null);
   if (!c?.isRepo || !c.files.length) return;
@@ -1013,7 +1015,7 @@ async function selfLands(id: string, github: boolean) {
   const note = github ? "자동 검사라 묻지 않고 PR로 올려요" : "자동 검사라 묻지 않고 브랜치로 남겨 둬요";
   if (taskById(id)?.entries.some((e) => e.kind === "note" && e.text === note)) return;
   updateTask(id, (x) => push(x, { kind: "note", text: note }));
-  if (github) await tell(id, PR_ASK, { by: "ondra", shown: tr("PR로 올리기") });
+  if (github) await tell(id, `${PR_ASK} ${SELF_MERGE}`, { by: "ondra", shown: tr("PR로 올리기") });
 }
 
 const homeBranch = async (t: Task): Promise<string | null> => {
@@ -1056,6 +1058,9 @@ export const SELF_DECIDES =
 
 const PR_ASK = "Push your branch and open a pull request for it (follow the project's memory for the base branch, account and PR rules), then send done with the PR link.";
 
+export const SELF_MERGE =
+  "Then decide who merges it. Only when all of these hold, wait for its checks to pass and merge it the repository's way: the repository's owner is the signed-in GitHub account itself (`gh api user -q .login` equals the owner; an organization or another person is not), and neither the project's memory nor the user's rules say that a person merges or approves. Otherwise leave it open and say so in your done.";
+
 export async function syncHome(t: Task) {
   const home = homeDir(t);
   if (!(await gitOnGithub(home).catch(() => false))) return;
@@ -1087,7 +1092,7 @@ export async function landBranch(id: string, land?: "merge" | "discard" | "fix" 
     return askMerge(id, state.settings.autoMergeFixes === false ? undefined : t.unverified?.length ? tr("확인 못 한 게 있어요") : tr("테스트·빌드를 돌린 기록이 없어요"));
   if ((land === "merge" || land === "fix") && (await gitOnGithub(homeDir(t)).catch(() => false))) {
     updateTask(id, (x) => push(x, { kind: "note", text: land === "fix" ? "확인된 수정이라 묻지 않고 PR로 올려요" : "묻지 않고 PR로 올려요" }));
-    return void (await tell(id, PR_ASK, { by: "ondra", shown: tr("PR로 올리기") }));
+    return void (await tell(id, t.self ? `${PR_ASK} ${SELF_MERGE}` : PR_ASK, { by: "ondra", shown: tr("PR로 올리기") }));
   }
   if (land === "merge" || land === "fix") {
     const from = t.worktree?.from;
@@ -2183,6 +2188,8 @@ async function proofMissingAll(t: Task, run: Run, checked: Evidence[]): Promise<
     const covering = checksCovering(t, checksFor(projectById(t.project, t.space)?.folder ?? t.cwd), files);
     const lines = checksOwed(covering);
     if (lines.length) (owed.needs.push("로컬 검사"), owed.lines.push(...lines));
+    const guard = guardOwed(t);
+    if (guard.length) (owed.needs.push("막음 확인"), owed.lines.push(...guard));
   }
   if (!wrote.length) return owed.needs.length ? { needs: owed.needs, label: owed.needs.join(" · "), ask: ["끝내기 전에 빠진 게 있어요.", ...owed.lines, "안 해 본 걸 했다고 하지 말고, 고친 뒤 다시 done으로 끝내 줘."].join("\n") } : null;
   const code = (p: string) => isCodeFile(p, t) && !/\.html?$/i.test(p);
@@ -2642,6 +2649,8 @@ function dataEnv(t: Task): [string, string][] {
   return [
     ["ONDRA_DATA_DIR", data],
     ["ONDRA_SPACE_KEY", key],
+    ["ONDRA_PROJECT_DIR", expand(projectById(t.project, t.space)?.folder ?? homeDir(t))],
+    ...(t.self ? [["ONDRA_CHECK_JOB", "1"] as [string, string]] : []),
     ["ONDRA_RECIPES_DIR", `${data}/recipes/${key}`],
     ["ONDRA_FLOWS_DIR", `${data}/computer/${key}`],
     ...(ids ? [["ONDRA_JOBS_ALLOWED", ids.join(",")] as [string, string]] : []),

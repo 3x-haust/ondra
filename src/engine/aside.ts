@@ -50,7 +50,7 @@ function observation(scope: string): string {
       .map((m) => (m.from === "me" ? `user: ${clip(m.text ?? "", 500)}` : `main: ${clip([m.reply, ...(m.routes ?? []).map((r) => (r.kind === "answer" ? r.text : r.kind === "new" ? `[새 일 ${taskById(r.taskId ?? "")?.title ?? ""}]` : ""))].filter(Boolean).join(" "), 700)}`))
       .filter((l) => l !== "main: ");
     const jobs = state.tasks
-      .filter((t) => t.space === space && !t.parentId && !t.answer && !t.archived)
+      .filter((t) => t.space === space && !t.parentId && !t.answer && !t.archived && !t.self)
       .slice(-20)
       .map((t) => `- ${t.title} | ${t.status} | ${clip(t.now || t.summary || "", 160)}`);
     return [`# Main conversation (${spaceById(space).label})`, ...chat, "", "# Jobs", ...(jobs.length ? jobs : ["(none)"])].join("\n");

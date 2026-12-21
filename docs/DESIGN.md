@@ -486,7 +486,7 @@ Never: 일 (for a task), 맡기기, 대장, 기억 (as the feature name), 공간
 | PR 지켜보기 | PR 리뷰 자동 대응 (off the page; main switches it) | Follow up on PR reviews |
 | 확인된 버그 수정은 바로 합치기 | 확인된 버그 수정은 바로 병합 | Merge checked fixes without asking |
 | 작업 끝나면 앱에서 직접 확인 | 끝내기 전에 앱 직접 실행해 보기 | Run the app before finishing |
-| 반복한 규칙은 자동 검사로 | 두 번 말한 규칙은 자동 검사로 | Turn rules said twice into checks |
+| 반복한 규칙은 자동 검사로 | 말한 규칙을 코드로 지키기 | Let code hold your rules |
 | 스킬 다듬기 제안 | 스킬 고치기 제안 | Suggest skill fixes |
 | 작업 브라우저 미리보기 | 작업 브라우저 작게 띄우기 | Show the job browser small |
 | 작업 끝 소리 | 알림 소리 | Alert sound |

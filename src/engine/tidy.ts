@@ -1,6 +1,7 @@
 import { createSignal } from "solid-js";
 import { expand } from "./rpc";
 import { checksDir } from "./localChecks";
+import { countSweep, offerRule, settleChecks, sortOld, sortRules, sweepLeft, unsorted, waitingCards } from "./ruleGuards";
 import { oneShot } from "./aside";
 import { readFences } from "./fences";
 import { absorbNotes, findNotes } from "./absorb";
@@ -367,7 +368,6 @@ export async function tidyMemory(force = false, only?: SpaceId) {
       }
     }
     total.skills = await growSkills(only);
-    await growChecks(only);
     const did = touched.length > 0 || Object.values(total).some(Boolean);
     if (!only || did) setState("memoryTidy", { at: only ? (last?.at ?? 0) : Date.now(), ...total, tasks: [...seen, ...touched].slice(-300), cursor: only ? cursor : reached });
     if (force && failed) toast(tr("정리하지 못했어요"), "bad", { label: tr("다시 시도"), run: () => void tidyMemory(true, only) });
@@ -420,32 +420,43 @@ async function growSkills(only?: SpaceId): Promise<number> {
   return made;
 }
 
-export const CHECK_SEEN = 2;
 const CHECK_RECENT_MS = 7 * 24 * 60 * 60_000;
 
 export function checkReason(m: Memory, now = Date.now()): "rule" | "lesson" | undefined {
-  if (!isLive(m) || m.scope !== "project" || !m.project || m.checkTask || now - (m.updatedAt ?? m.createdAt) >= CHECK_RECENT_MS) return undefined;
+  if (!isLive(m) || m.checkTask || m.held || m.echoOf) return undefined;
   const k = kindOf(m);
-  if (k === "rule" && !m.from && (m.seen ?? 1) >= CHECK_SEEN) return "rule";
-  if (k === "lesson" && sourcesOf(m).length >= MIN_EVIDENCE) return "lesson";
+  if (k === "rule" && userOwned(m) && m.hold && m.hold !== "none" && (m.hold === "guard" || m.holdProject)) return "rule";
+  if (k === "lesson" && m.scope === "project" && m.project && now - (m.updatedAt ?? m.createdAt) < CHECK_RECENT_MS && sourcesOf(m).length >= MIN_EVIDENCE) return "lesson";
   return undefined;
 }
 export const wantsCheck = (m: Memory, now = Date.now()) => !!checkReason(m, now);
+export const freshRule = (m: Memory, now = Date.now()) => !m.from && now - (m.updatedAt ?? m.createdAt) < CHECK_RECENT_MS;
 
-export const checkAsk = (rule: string, why: "rule" | "lesson" = "rule", jobs = 0, project = "") =>
-  [
+const PLACES: Record<"repo" | "check" | "guard", string> = {
+  repo: "It looks like everyone's (the repository).",
+  check: "It looks like the user's own way, checked on finished work (a local check).",
+  guard: "It looks like something the agent must not do (a guard that stops it before it runs).",
+};
+
+export const checkAsk = (rule: string, why: "rule" | "lesson" = "rule", jobs = 0, project = "", hold: "repo" | "check" | "guard" | undefined = undefined, memory = "") => {
+  const id = memory ? `,"memory":"${memory}"` : "";
+  return [
     why === "lesson"
       ? `The same trouble came up in ${jobs || MIN_EVIDENCE} different jobs in this project, and was written down as: "${rule}"`
-      : `The user had to say this rule for this project more than once: "${rule}"`,
-    "Make it hold by itself so no one has to say it again. First decide whose rule it is:",
+      : `The user told their agent this rule: "${rule}"`,
+    `Make it hold by itself so no one has to say it again. First decide whose rule it is and what can hold it.${hold ? ` ${PLACES[hold]} Change that only when reading the code shows it is wrong.` : ""}`,
     "- Everyone's: how this project's code, tests or product must behave, true for anyone who works on it or uses it. It goes into the repository, at the strongest place that works, in this order: the code's shape (delete the old way so the mistake can't be written), a type, a lint rule whose message names the fix (the project's linter config, or a small custom rule), a test, a step in the check or CI scripts the project already runs. Prose in AGENTS.md is the last resort, for what none of these can hold. Add one line to the rule list in AGENTS.md (or CLAUDE.md, whichever the repo has; make the list if there is none): the rule, then what holds it (the lint rule's name, the test file). It is a check, not a change anyone sees: once it is in and proven, send {\"type\":\"merge\",\"kind\":\"fix\"} with your done.",
-    `- This user's own: their release or deploy steps, their tools and habits, what only they do in this project. Nothing goes into the repository (no file, no AGENTS.md line), since everyone else who clones it would be held to it: make it a local check on this Mac instead, a folder ${checksDir()}/<short-name>/ holding its script and a check.json {"rule":"…","project":"${project || "<the project folder>"}","run":"<the command, {dir} for the folder>","paths":["<repo-relative files it covers>"],"after":"<regex of a command it must run before>"} (paths and after are optional; with neither it covers any code change). Ondra shows it in Settings and makes later jobs in this project run it. There is nothing to merge: just done.`,
+    `- This user's own: their release or deploy steps, their tools and habits, what only they do in this project. Nothing goes into the repository (no file, no AGENTS.md line), since everyone else who clones it would be held to it: make it a local check on this Mac instead, a folder ${checksDir()}/<short-name>/ holding its script and a check.json {"rule":"…","project":"${project || "<the project folder>"}","run":"<the command, {dir} for the folder>","paths":["<repo-relative files it covers>"],"after":"<regex of a command it must run before>"${id}} (paths and after are optional; with neither it covers any code change). Later jobs in this project run it before they end. There is nothing to merge: just done.`,
+    `- Something the agent must not do, visible in one command or edit before it runs: a guard on this Mac, a folder ${checksDir()}/<short-name>/ with guard.mjs, test.mjs and a check.json {"rule":"<the rule, one short sentence>","guard":{"tool":"bash|monitor"},"run":"node {dir}/guard.mjs","project":"${project}","blocks":"<a real thing it stops, one short plain line>","passes":"<a close, ordinary thing it lets through, one short plain line>"${id}} ("tool" is a regex of tool names: bash|monitor for commands, edit|write for files; "project":"" for every project; blocks and passes in the user's language). guard.mjs reads JSON on stdin {"cwd","tool","input":{"command" or "path"…}}. To stop the call it writes one line to stderr, in the user's language, saying what to do instead, and exits 2. Everything else exits 0, also when it can't tell (not a repository, unreadable input): stopping ordinary work is worse than missing a case. It runs before every such call, so: Node's own modules only, no network, done in well under a second. Read the real state when the rule depends on it (the branch of the repository the command runs in, following cd and git -C), not only the words of the command; words inside a quoted message are not commands.`,
+    `  test.mjs builds what it needs in a temp folder, runs guard.mjs on at least 3 calls that break the rule and 5 ordinary ones close to them, and exits non-zero when one goes wrong. Run it as \`node ${checksDir()}/<short-name>/test.mjs\`; it must pass. Don't put "on" in check.json: Ondra shows the guard to the user and only their answer turns it on. Nothing to merge: just done.`,
     "- The check has to pass on the code as it is: fix the few places that break it. If many places break it, make it fail only on new ones (an allowlist of today's places, or a count that may only go down) and say how many are left.",
     "- Prove it: run it (and the project's own lint and tests) and show it passes, and that it fails on the mistake itself: the real place the user had to correct, put back for a moment, or a small bad example you don't keep.",
-    "- A rule a machine can't check (taste, wording, how or when to ask, commit or deploy, anything outside the code): change nothing and say why in one line with done.",
+    "- A rule a machine can't check (taste, wording, how or when to ask, anything that needs judgement): change nothing and say why in one line with done.",
     "- A rule about how the agent talks to or works with the user (the language it answers in, its tone, when it asks) is the user's own preference that memory already holds, not this project's code: change nothing, even when this repository is the agent's own source, where a check would force one user's taste on everyone who uses it.",
+    "- Leave the other folders in the checks folder alone.",
     "- Ondra started this by itself and the user doesn't know about it, so nobody is asked: no ask block. Decide yourself; when it isn't clear, change nothing and say why with done. What you couldn't check goes in unverified.",
   ].join("\n");
+};
 
 export async function growChecks(only?: SpaceId, now = Date.now()): Promise<number> {
   if (state.settings.ruleChecks === false) return 0;
@@ -454,36 +465,93 @@ export async function growChecks(only?: SpaceId, now = Date.now()): Promise<numb
       .filter((m) => m.checkTask)
       .map((m) => taskById(m.checkTask!))
       .filter((t) => t && t.status !== "done" && t.status !== "failed")
-      .map((t) => t!.project),
+      .map((t) => t!.project ?? ""),
   );
-  for (const m of state.memory.filter((x) => wantsCheck(x, now) && (!only || placeOf(x) === only))) {
-    const space = placeOf(m);
+  const wanted = state.memory.filter((x) => wantsCheck(x, now) && (!only || !placeOf(x) || placeOf(x) === only));
+  for (const m of [...wanted.filter((x) => freshRule(x, now)), ...wanted.filter((x) => !freshRule(x, now)).sort(byWeight)]) {
+    const space = placeOf(m) ?? only ?? ownSpaces()[0]?.id;
     if (!space) continue;
-    const project = projectFor(space, m.project);
-    if (!project || busy.has(project)) continue;
-    const { createTask } = await import("./tasks");
-    const id = createTask({
-      space,
-      project,
-      cwd: m.project,
-      title: tr("규칙을 자동 검사로 · {rule}", { rule: m.text.slice(0, 40) }),
-      topic: tr("자동 검사"),
-      ask: checkAsk(m.text, checkReason(m, now), sourcesOf(m).length, m.project),
-      display: tr("같은 말을 또 하지 않게 이 규칙을 자동 검사로 만들어요: {rule}", { rule: m.text }),
-      weight: "light",
-      self: "check",
-    });
-    setState("memory", (x) => x.id === m.id, { checkTask: id });
+    const old = !freshRule(m, now);
+    if (old && (sweepLeft("made", now) <= 0 || waitingCards() > 0 || busy.size > 0)) continue;
+    const folder = m.holdProject ?? m.project;
+    const project = folder ? projectFor(space, folder) : undefined;
+    if ((folder && !project) || busy.has(project ?? "")) continue;
+    if (old && m.hold !== "guard" && checkReason(m, now) === "rule") {
+      if (m.offered) continue;
+      offerRule(space, m, projectById(project, space)?.name);
+    } else if (!(await makeCheck(m, space, now))) continue;
+    if (old) countSweep("made", now);
     return 1;
   }
   return 0;
+}
+
+export async function makeCheck(m: Memory, at?: SpaceId, now = Date.now()): Promise<string | undefined> {
+  const space = placeOf(m) ?? at ?? ownSpaces()[0]?.id;
+  const reason = checkReason(m, now);
+  const folder = m.holdProject ?? m.project;
+  const project = space && folder ? projectFor(space, folder) : undefined;
+  if (!space || !reason || (folder && !project)) return undefined;
+  const { createTask } = await import("./tasks");
+  const id = createTask({
+    space,
+    project,
+    cwd: folder ?? spaceById(space).folder,
+    title: tr("규칙을 자동 검사로 · {rule}", { rule: m.text.slice(0, 40) }),
+    topic: tr("자동 검사"),
+    ask: checkAsk(m.text, reason, sourcesOf(m).length, folder, m.hold === "none" ? undefined : m.hold, m.id),
+    display: tr("같은 말을 또 하지 않게 이 규칙을 자동 검사로 만들어요: {rule}", { rule: m.text }),
+    weight: "light",
+    self: "check",
+  });
+  setState("memory", (x) => x.id === m.id, { checkTask: id });
+  return id;
+}
+
+const byWeight = (a: Memory, b: Memory) => (b.seen ?? 1) - (a.seen ?? 1) || b.uses - a.uses || (b.importance ?? 3) - (a.importance ?? 3);
+
+let ruleTimer: ReturnType<typeof setTimeout> | undefined;
+const saidRules = new Set<string>();
+export const RULE_WAIT_MS = 8_000;
+export function ruleSaid(id: string | null | undefined) {
+  const m = id ? state.memory.find((x) => x.id === id) : undefined;
+  if (!m || !unsorted(m) || state.settings.ruleChecks === false) return;
+  saidRules.add(m.id);
+  clearTimeout(ruleTimer);
+  ruleTimer = setTimeout(() => void holdSaid(), RULE_WAIT_MS);
+}
+export async function holdSaid() {
+  const ids = [...saidRules];
+  saidRules.clear();
+  const list = state.memory.filter((m) => ids.includes(m.id) && unsorted(m));
+  const first = ownSpaces()[0]?.id;
+  for (const space of new Set(list.map((m) => placeOf(m) ?? first))) {
+    if (!space) continue;
+    await sortRules(space, list.filter((m) => (placeOf(m) ?? first) === space)).catch(() => 0);
+    await growChecks(space);
+  }
+}
+
+let sweeping = false;
+export async function sweepRules() {
+  if (sweeping || state.settings.ruleChecks === false || !state.settings.learn) return;
+  sweeping = true;
+  try {
+    await settleChecks();
+    const spaces = ownSpaces().map((s) => s.id);
+    await sortOld(spaces);
+    for (const s of spaces) if (await growChecks(s)) break;
+  } finally {
+    sweeping = false;
+  }
 }
 
 export function startTidy() {
   settleOpen();
   const tick = () => {
     const busy = state.tasks.some((t) => t.status === "running") || state.captain.some((m) => m.pending);
-    if (!busy && !document.hidden) void tidyMemory();
+    if (!busy && !document.hidden) void tidyMemory().then(sweepRules);
+    else void settleChecks();
   };
   setTimeout(tick, 3 * 60_000);
   setInterval(tick, 10 * 60_000);

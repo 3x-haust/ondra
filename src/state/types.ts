@@ -338,7 +338,8 @@ export type Route =
   | { kind: "new"; taskId: string }
   | { kind: "remember"; memoryId: string }
   | { kind: "routine"; routineId: string; alarm?: boolean }
-  | { kind: "alarm"; routineId: string; text: string; due: number; late?: boolean };
+  | { kind: "alarm"; routineId: string; text: string; due: number; late?: boolean }
+  | { kind: "guard"; name?: string; how: "guard" | "check" | "repo"; rule: string; where?: string; blocks?: string; passes?: string; pr?: string; state: "offer" | "making" | "ask" | "on" | "off" | "no" | "wait" };
 
 export interface CaptainMessage {
   pickedFiles?: PickedFile[];
@@ -396,6 +397,11 @@ export interface Memory {
   cites?: string[];
   skill?: string;
   checkTask?: string;
+  checkSaid?: "waiting" | "done";
+  hold?: "repo" | "check" | "guard" | "none";
+  holdProject?: string;
+  offered?: boolean;
+  held?: "repo" | "check" | "guard";
   echoOf?: string;
   verifiedAt?: number;
 }
@@ -606,6 +612,7 @@ export interface AppState {
   suggest?: Record<string, { at: number; items: { text: string; why: string }[] }>;
   absorbed?: Record<string, string>;
   accountPick?: Record<string, string>;
+  ruleSweep?: { day: string; sorted: number; made: number };
   memoryTidy?: { at: number; merged: number; retired: number; learned: number; keyed: number; tasks: string[]; cursor?: number; skills?: number;  held?: number };
   memoryConflicts?: MemoryConflict[];
   agentNotes?: AgentNote[];

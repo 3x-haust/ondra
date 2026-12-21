@@ -1,6 +1,6 @@
 import { FAMILY_KINDS } from "../ui/viz/kinds";
 
-const JSON_FENCES = new Set(["route", "blocks", "tidy", "pieces", "suggest"]);
+const JSON_FENCES = new Set(["route", "blocks", "tidy", "pieces", "suggest", "holds"]);
 
 const PICTURES = new Set([
   "arch", "bars", "beforeAfter", "checklist", "classes", "compare", "deps", "diagram", "diff", "er", "evidence", "files", "flow", "git", "groups", "link",
