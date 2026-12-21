@@ -11,6 +11,7 @@ macOS ships, the Rust one for Windows and Linux) must pass the same checks.
 It serves checks/ on a local port, starts the given Chrome headless with a debugging port, and
 drives it as the app does (ONDRA_BROWSER_CDP, a tab of its own)."""
 
+import base64
 import json
 import os
 import shutil
@@ -91,7 +92,7 @@ class Run:
         else:
             sys.exit("Chrome did not start")
         self.env = dict(os.environ, BROWSE_BIN=tool, ONDRA_BROWSER_CDP=str(port), ONDRA_BROWSER_PIN_TAB="1", APP_SCRATCH_DIR=self.tmp,
-                        ONDRA_BROWSER_SESSION=f"checks-{os.getpid()}", ONDRA_BROWSER_IDLE_TIMEOUT_MS="600000")
+                        ONDRA_BROWSER_SESSION=f"checks-{os.getpid()}", ONDRA_BROWSER_IDLE_TIMEOUT_MS="600000", ONDRA_BROWSER_HOLD_DIR=os.path.join(self.tmp, "held"))
 
     def close(self):
         try:
@@ -501,6 +502,88 @@ def batch_follows_a_popup_and_says_so(b):
     finally:
         b.ab("eval", "window.close()")
         b.ab("get", "url")
+
+
+LIGHT = ["network", "route", "*", "--abort", "--resource-type", "image,media,font"]
+PICTURES = "JSON.stringify([...document.images].map((i) => i.naturalWidth))"
+
+
+def pictures(b, want):
+    got = None
+    for _ in range(50):
+        got = b.ev(PICTURES)
+        if got == want:
+            return
+        time.sleep(0.1)
+    raise AssertionError(f"picture widths: {got}, wanted {want}")
+
+
+@check
+def light_tab_shows_pictures_while_the_user_looks(b):
+    held = os.path.join(b.tmp, "held")
+    seen = os.path.join(held, b.env["ONDRA_BROWSER_SESSION"] + ".watched")
+    b.ab("network", "unroute")
+    ok, out, _ = b.ab(*LIGHT)
+    expect(ok, out)
+    try:
+        b.open("pictures.html")
+        pictures(b, "[0,0,0]")
+        os.makedirs(held, exist_ok=True)
+        open(seen, "w").close()
+        b.open("pictures.html?seen")
+        pictures(b, "[24,24,24]")
+        os.remove(seen)
+        b.open("pictures.html?left")
+        pictures(b, "[0,0,0]")
+    finally:
+        if os.path.exists(seen):
+            os.remove(seen)
+        b.ab("network", "unroute")
+
+
+@check
+def light_tab_brings_blocked_pictures_back_without_a_reload(b):
+    b.ab("network", "unroute")
+    ok, out, _ = b.ab(*LIGHT)
+    expect(ok, out)
+    try:
+        b.open("pictures.html")
+        pictures(b, "[0,0,0]")
+        b.ev("note.value = 'half typed'")
+        ok, out, _ = b.ab("stream", "status")
+        expect(ok and out.get("port"), out)
+        with socket.create_connection(("127.0.0.1", out["port"]), timeout=15) as s:
+            key = base64.b64encode(os.urandom(16)).decode()
+            s.sendall(f"GET /?maxFps=1 HTTP/1.1\r\nHost: 127.0.0.1\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n\r\n".encode())
+            expect(b" 101 " in s.recv(4096), "the stream did not open")
+            body = json.dumps({"type": "viewport", "width": 700, "height": 500}).encode()
+            s.sendall(bytes([0x81, 0x80 | len(body)]) + bytes(4) + body)
+            pictures(b, "[24,24,24]")
+            expect(b.ev("note.value") == "half typed", "the page was loaded again")
+        for _ in range(50):
+            if b.ev("innerWidth") != 700:
+                break
+            time.sleep(0.1)
+        b.open("pictures.html?left")
+        pictures(b, "[0,0,0]")
+    finally:
+        b.ab("network", "unroute")
+
+
+@check
+def other_blocked_requests_stay_blocked_while_the_user_looks(b):
+    held = os.path.join(b.tmp, "held")
+    seen = os.path.join(held, b.env["ONDRA_BROWSER_SESSION"] + ".watched")
+    os.makedirs(held, exist_ok=True)
+    open(seen, "w").close()
+    b.ab("network", "unroute")
+    b.ab("network", "route", "*square.svg?a*", "--abort")
+    try:
+        b.open("pictures.html")
+        pictures(b, "[0,24,24]")
+    finally:
+        os.remove(seen)
+        b.ab("network", "unroute")
 
 
 class Skip(Exception):

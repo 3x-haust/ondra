@@ -26,6 +26,8 @@ struct Route {
     let body: String?
     let allowOrigin: String?
     let types: Set<String>
+
+    var light: Bool { abort && pattern == "*" && !types.isEmpty && types.isSubset(of: ["image", "media", "font"]) }
 }
 
 struct Request {
@@ -256,12 +258,19 @@ final class Daemon {
         }
     }
 
+    private func watched() -> Bool {
+        if lock.withLock({ fitted != nil }) { return true }
+        guard let dir = ProcessInfo.processInfo.environment["ONDRA_BROWSER_HOLD_DIR"], !dir.isEmpty else { return false }
+        return access("\(dir)/\(safeName(config.session)).watched", F_OK) == 0
+    }
+
     private func routePaused(_ tab: Tab, _ p: JSON) {
         guard let rid = p.str("requestId") else { return }
         let url = p.obj("request")?.str("url") ?? ""
         let type = (p.str("resourceType") ?? "").lowercased()
         lock.lock()
-        let route = routes.last { r in globMatch(r.pattern, url) && (r.types.isEmpty || r.types.contains(type)) }
+        let seen = watched()
+        let route = routes.last { r in globMatch(r.pattern, url) && (r.types.isEmpty || r.types.contains(type)) && !(seen && r.light) }
         lock.unlock()
         guard let route else {
             cdp.send("Fetch.continueRequest", ["requestId": rid], session: tab.sessionId)
@@ -368,10 +377,15 @@ final class Daemon {
         let size: JSON = ["width": min(max(w, 320), 3840), "height": min(max(h, 200), 3840), "deviceScaleFactor": 1, "mobile": false]
         lock.lock()
         let same = fitted.map { $0.int("width") == size.int("width") && $0.int("height") == size.int("height") } ?? false
+        let arrived = fitted == nil
         fitted = size
         let own = viewport != nil
         let all = tabs.values.filter { !$0.gone }
+        let blocked = routes.contains { $0.light }
         lock.unlock()
+        if arrived && blocked {
+            for t in all { cdp.send("Runtime.evaluate", ["expression": reviveJS], session: t.sessionId) }
+        }
         if own || same { return }
         for t in all { _ = try? cdp.call("Emulation.setDeviceMetricsOverride", size, session: t.sessionId, timeout: 5) }
     }

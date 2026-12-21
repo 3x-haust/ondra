@@ -34,7 +34,8 @@ about it:
   panel and other jobs' tabs are untouched. `browse visuals on` lifts it all and
   loads the page again (a reload loses what was typed: turn visuals on before
   filling a form you'll capture); `browse shot` does that by itself. State lives
-  in `$APP_SCRATCH_DIR/.browse/`.
+  in `$APP_SCRATCH_DIR/.browse/`. While the user has your tab open in the app,
+  pictures, media and fonts load for them; they are blocked again when they leave.
 - Plain `ondra-browser` commands still work in the same tab; `browse do` takes
   any of them (`"wait --text Saved"`, `"find role button click --name 저장"`,
   `"upload @e7 a.png"`, `"eval ..."`), or a JSON array for awkward quoting.

@@ -419,6 +419,25 @@ fn hold_file(app: &AppHandle, session: &str) -> PathBuf {
     hold_dir(app).join(name)
 }
 
+#[cfg(target_os = "macos")]
+pub fn watch(app: &AppHandle, session: Option<&str>) -> bool {
+    static NOW: Mutex<Option<PathBuf>> = Mutex::new(None);
+    let next = session.map(|s| hold_file(app, &format!("{s}.watched")));
+    let Ok(mut now) = NOW.lock() else { return false };
+    if *now == next {
+        return false;
+    }
+    if let Some(old) = now.take() {
+        let _ = std::fs::remove_file(old);
+    }
+    let Some(file) = next else { return false };
+    if std::fs::create_dir_all(hold_dir(app)).and_then(|_| std::fs::write(&file, b"")).is_err() {
+        return false;
+    }
+    *now = Some(file);
+    true
+}
+
 pub fn ask_dir(app: &AppHandle) -> PathBuf {
     crate::engine::data_dir(app).join("asks")
 }
