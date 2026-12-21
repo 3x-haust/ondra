@@ -16,8 +16,9 @@ export function files(dir, base = dir) {
     .flatMap((e) => (e.isDirectory() ? files(join(dir, e.name), base) : [relative(base, join(dir, e.name))]));
 }
 
-export function treeHash(dir) {
+export function treeHash(dir, signedWith = []) {
   const h = createHash("sha256");
+  for (const f of signedWith) h.update(readFileSync(f)).update("\0");
   for (const f of files(dir)) h.update(f).update("\0").update(readFileSync(join(dir, f))).update("\0");
   return h.digest("hex").slice(0, 12);
 }

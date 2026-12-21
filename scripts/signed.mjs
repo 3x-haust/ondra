@@ -9,6 +9,9 @@ export function signedBy(path, identity) {
   return signatureFlagsOk(spawnSync("/usr/bin/codesign", ["-dvv", path], { encoding: "utf8" }).stderr ?? "");
 }
 
+export const mayJit = (path) =>
+  /<key>com\.apple\.security\.cs\.allow-jit<\/key>\s*<true\/>/.test(spawnSync("/usr/bin/codesign", ["-d", "--entitlements", "-", "--xml", path], { encoding: "utf8" }).stdout ?? "");
+
 export const signatureFlagsOk = (info) => /flags=0x[0-9a-f]+\([^)]*runtime/.test(info) && /^Timestamp=/m.test(info);
 
 export function analyzerMachO(dir) {

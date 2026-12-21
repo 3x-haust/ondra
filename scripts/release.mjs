@@ -5,6 +5,7 @@ import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { assetName, cacheDir, REPO, releaseUrl, sha256File } from "./components.mjs";
 import { pruneBuilds } from "./prune-target.mjs";
+import { mayJit } from "./signed.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const args = process.argv.slice(2);
@@ -69,6 +70,7 @@ run("ditto", [app, full]);
 for (const { c, tree } of trees) run("ditto", [tree, join(full, "Contents/Resources/components", c.name)]);
 run("/usr/bin/codesign", ["--force", "--sign", identity || "-", ...(identity ? ["--timestamp"] : []), "--preserve-metadata=entitlements,requirements,flags,runtime", full]);
 run("/usr/bin/codesign", ["--verify", "--deep", "--strict", full]);
+if (identity && !mayJit(join(full, "Contents/Resources/components/engine/ondra-engine"))) die("the engine is signed without allow-jit: scripts in the main chat would fail");
 say(`full app signed and verified`);
 
 const first = !previous;

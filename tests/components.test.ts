@@ -1,9 +1,12 @@
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { copyFileSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 // @ts-expect-error plain .mjs build script
 import { assetName, pack, plan, releaseUrl, sha256File, treeHash } from "../scripts/components.mjs";
+// @ts-expect-error plain .mjs build script
+import { mayJit } from "../scripts/signed.mjs";
 
 const built = [
   { name: "engine", version: "1.5.0-aaaaaaaaaaaa", sha256: "1".repeat(64), size: 10 },
@@ -30,6 +33,40 @@ describe("component manifest", () => {
       expect(() => plan([{ ...built[0], name: bad }], null, "v1")).toThrow();
     }
     expect(assetName(built[0])).toBe("engine-1.5.0-aaaaaaaaaaaa.tar.xz");
+  });
+});
+
+describe("signing the engine", () => {
+  const plist = join(__dirname, "../src-tauri/Engine.entitlements");
+
+  it("gets a new version when what it is signed with changes, so installed apps fetch it", () => {
+    const dir = mkdtempSync(join(tmpdir(), "ondra-hash-"));
+    try {
+      mkdirSync(join(dir, "engine"));
+      writeFileSync(join(dir, "engine/ondra-engine"), "engine");
+      writeFileSync(join(dir, "a"), "a");
+      writeFileSync(join(dir, "b"), "b");
+      const of = (...f: string[]) => treeHash(join(dir, "engine"), f.map((x) => join(dir, x)));
+      expect(new Set([of(), of("a"), of("b")]).size).toBe(3);
+      expect(of("a")).toBe(of("a"));
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it.runIf(process.platform === "darwin")("may run scripts with the entitlements it ships with, and not without", () => {
+    const dir = mkdtempSync(join(tmpdir(), "ondra-jit-"));
+    try {
+      const bin = join(dir, "engine");
+      copyFileSync("/bin/echo", bin);
+      const sign = (...extra: string[]) => execFileSync("/usr/bin/codesign", ["--force", "--sign", "-", "--options", "runtime", ...extra, bin], { stdio: "ignore" });
+      sign();
+      expect(mayJit(bin)).toBe(false);
+      sign("--entitlements", plist);
+      expect(mayJit(bin)).toBe(true);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 
