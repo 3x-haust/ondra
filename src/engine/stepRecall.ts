@@ -1,3 +1,4 @@
+import { unheld } from "./ruleGuards";
 import { homeDir } from "../state/store";
 import type { Memory, Task } from "../state/types";
 import { programsOf } from "./commandKind";
@@ -43,6 +44,6 @@ export function recallNow(t: Task, query: string, names: boolean): Memory[] {
   if (left <= 0 || !query.trim()) return [];
   const pool = memoriesFor(t.space, homeDir(t), t.reach);
   const have = given(t, pool);
-  const fresh = pool.filter((m) => !have.has(m.id) && !aboutOtherProject(m, t));
+  const fresh = unheld(pool).filter((m) => !have.has(m.id) && !aboutOtherProject(m, t));
   return recall(fresh, query, { max: Math.min(3, left), budget: 700, strict: true, about: query, need: names ? 1 : 2 });
 }

@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { setState, state } from "../state/store";
 import type { Entry, Memory, Task } from "../state/types";
-import { applyPlan, CHECK_SEEN, checkAsk, checkReason, growChecks, jobMaterial, jobsShown, MIN_ANSWERS, MIN_EVIDENCE, tidyPrompt, wantsCheck, type Plan } from "./tidy";
+import { applyPlan, checkAsk, checkReason, growChecks, jobMaterial, jobsShown, MIN_ANSWERS, MIN_EVIDENCE, tidyPrompt, wantsCheck, type Plan } from "./tidy";
 import * as tasks from "./tasks";
 import { addMemory } from "./memory";
 
@@ -64,16 +64,20 @@ describe("answers the user gave again and again", () => {
 
 describe("a rule said again becomes a check", () => {
   const now = 100 * DAY;
-  it("only a live project rule said twice lately, not handed over yet", () => {
-    const ok = piece({ seen: CHECK_SEEN, updatedAt: now - DAY });
+  it("only a live rule of the user's own that was sorted to something code can hold, not handed over yet", () => {
+    const ok = piece({ hold: "repo", holdProject: "~/Work/acme", updatedAt: now - DAY });
     expect(wantsCheck(ok, now)).toBe(true);
-    expect(wantsCheck({ ...ok, seen: 1 }, now)).toBe(false);
+    expect(wantsCheck({ ...ok, scope: "space", project: undefined }, now)).toBe(true);
+    expect(wantsCheck({ ...ok, scope: "global", project: undefined, hold: "guard", holdProject: undefined }, now)).toBe(true);
+    expect(wantsCheck({ ...ok, hold: undefined }, now)).toBe(false);
+    expect(wantsCheck({ ...ok, hold: "none" }, now)).toBe(false);
+    expect(wantsCheck({ ...ok, holdProject: undefined }, now)).toBe(false);
+    expect(wantsCheck({ ...ok, by: "agent" }, now)).toBe(false);
     expect(wantsCheck({ ...ok, kind: "preference" }, now)).toBe(false);
-    expect(wantsCheck({ ...ok, scope: "space", project: undefined }, now)).toBe(false);
     expect(wantsCheck({ ...ok, checkTask: "t1" }, now)).toBe(false);
-    expect(wantsCheck({ ...ok, updatedAt: now - 30 * DAY }, now)).toBe(false);
+    expect(wantsCheck({ ...ok, held: "guard" }, now)).toBe(false);
+    expect(wantsCheck({ ...ok, echoOf: "r0" }, now)).toBe(false);
     expect(wantsCheck({ ...ok, invalidAt: now }, now)).toBe(false);
-    expect(wantsCheck({ ...ok, from: "~/.claude/projects/-Users-u-Work-acme/memory/user-korean.md" }, now)).toBe(false);
   });
 
   it("puts the user's own rule in a local check on this Mac, everyone's in the repository", () => {
@@ -88,7 +92,7 @@ describe("a rule said again becomes a check", () => {
 
   it("starts one job in the project, once, and one at a time per project", async () => {
     const rule = "컴포넌트에서 색은 하드코딩하지 말고 디자인 토큰만 써요";
-    reset([piece({ id: "r1", text: rule, seen: 2, updatedAt: now - DAY }), piece({ id: "r2", text: "px 값 금지", seen: 3, updatedAt: now - DAY })]);
+    reset([piece({ id: "r1", text: rule, hold: "repo", holdProject: "~/Work/acme", updatedAt: now - DAY }), piece({ id: "r2", text: "px 값 금지", hold: "check", holdProject: "~/Work/acme", updatedAt: now - DAY })]);
     const made: Parameters<typeof tasks.createTask>[0][] = [];
     vi.spyOn(tasks, "createTask").mockImplementation((f) => {
       made.push(f);
@@ -98,7 +102,7 @@ describe("a rule said again becomes a check", () => {
     });
     expect(await growChecks(undefined, now)).toBe(1);
     expect(made).toHaveLength(1);
-    expect(made[0]).toMatchObject({ space: "work", project: "acme", cwd: "~/Work/acme", ask: checkAsk(rule, "rule", 0, "~/Work/acme") });
+    expect(made[0]).toMatchObject({ space: "work", project: "acme", cwd: "~/Work/acme", ask: checkAsk(rule, "rule", 0, "~/Work/acme", "repo", "r1") });
     expect(made[0].ask).toContain('{"type":"merge","kind":"fix"}');
     expect(made[0].self).toBe("check");
     expect(made[0].ask).toContain("nobody is asked");
@@ -106,12 +110,12 @@ describe("a rule said again becomes a check", () => {
     expect(await growChecks(undefined, now)).toBe(0);
     setState("tasks", (t) => t.id === "t1", "status", "done");
     expect(await growChecks(undefined, now)).toBe(1);
-    expect(made.map((f) => f.ask)).toEqual([checkAsk(rule, "rule", 0, "~/Work/acme"), checkAsk("px 값 금지", "rule", 0, "~/Work/acme")]);
+    expect(made.map((f) => f.ask)).toEqual([checkAsk(rule, "rule", 0, "~/Work/acme", "repo", "r1"), checkAsk("px 값 금지", "rule", 0, "~/Work/acme", "check", "r2")]);
     expect(await growChecks(undefined, now)).toBe(0);
   });
 
   it("does nothing when turned off", async () => {
-    reset([piece({ seen: 2, updatedAt: now - DAY })]);
+    reset([piece({ hold: "guard", updatedAt: now - DAY })]);
     setState("settings", "ruleChecks", false);
     const spy = vi.spyOn(tasks, "createTask");
     expect(await growChecks(undefined, now)).toBe(0);
@@ -133,7 +137,8 @@ describe("the way up widens", () => {
     expect(state.memory.every((m) => !m.invalidAt)).toBe(true);
     run({ merge: [{ keep: "a", drop: ["b"] }] }, []);
     expect(state.memory.find((m) => m.id === "a")!.seen).toBe(2);
-    expect(wantsCheck(state.memory.find((m) => m.id === "a")!)).toBe(true);
+    expect(wantsCheck({ ...state.memory.find((m) => m.id === "a")!, hold: "guard" })).toBe(true);
+    expect(wantsCheck({ ...state.memory.find((m) => m.id === "b")!, hold: "guard" })).toBe(false);
   });
 
   it("a note file read again is not the user saying it again", () => {
@@ -155,7 +160,7 @@ describe("the way up widens", () => {
     const l = piece({ kind: "lesson", by: "agent", text: "main 프로세스 코드를 렌더러에서 import 하면 화면이 버벅여요", sources: ["j1", "j2", "j3"], updatedAt: now - DAY });
     expect(checkReason(l, now)).toBe("lesson");
     expect(checkReason({ ...l, sources: ["j1", "j2"] }, now)).toBeUndefined();
-    expect(checkReason(piece({ seen: CHECK_SEEN, updatedAt: now - DAY }), now)).toBe("rule");
+    expect(checkReason(piece({ hold: "guard", updatedAt: now - DAY }), now)).toBe("rule");
     expect(checkAsk(l.text, "lesson", 3)).toMatch(/^The same trouble came up in 3 different jobs/);
     expect(checkAsk(l.text, "lesson", 3)).toContain('{"type":"merge","kind":"fix"}');
   });

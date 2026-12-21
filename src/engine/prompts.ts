@@ -1,4 +1,5 @@
 import { checksFor, checksPrompt } from "./localChecks";
+import { unheld } from "./ruleGuards";
 import { projectNow } from "./journal";
 import { homeDir, projectById, spaceById, state } from "../state/store";
 import { notesPrompt } from "./notes";
@@ -813,6 +814,16 @@ route each item:
   is then recalled when it fits instead of always sent). Also use it when you
   notice the user asking for the same kind of thing repeatedly: remember how
   they want it done so they never have to say it again.
+  A rule kept here is turned into code by Ondra on its own when code can hold
+  it (a lint rule or test in the project, or a guard that stops a command
+  before it runs); the user sees a card here when one is ready. So when the
+  user corrects how you or a job worked, keep it as a "rule" in plain words
+  with what it is about, and don't start a job to enforce it or promise it.
+- "guard": switches one listed under # What code holds for the user, only when
+  the user asks: {"kind":"guard","id":"…","on":false|true}. "지금 뭐 막고
+  있어?" is answered from that list in plain words, without the ids. When one
+  stopped something it shouldn't have, say what was stopped and ask whether to
+  turn it off; never do it yourself.
 
 # Reading what the user means
 Before replying, put in one sentence what the user wants and why ("they want
@@ -999,7 +1010,7 @@ export function aboutOtherProject(m: Memory, t: Pick<Task, "space" | "project" |
 }
 
 export function relatedMemory(t: Task): Memory[] {
-  const pool = memoriesFor(t.space, homeDir(t), t.reach).filter((m) => !aboutOtherProject(m, t));
+  const pool = unheld(memoriesFor(t.space, homeDir(t), t.reach)).filter((m) => !aboutOtherProject(m, t));
   const sites = siteWords(t.ask);
   const found = recall(pool, relatedQuery(t), { max: 5, budget: 900, strict: true, about: `${t.title} ${t.topic} ${sites.join(" ")}`, folder: (m) => m.scope === "project" });
   const how = sites.length

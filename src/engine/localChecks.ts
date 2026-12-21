@@ -9,6 +9,11 @@ export interface LocalCheck {
   rule: string;
   project: string;
   run: string;
+  guard?: { tool: string };
+  on?: boolean;
+  space?: string;
+  blocks?: string;
+  passes?: string;
   paths?: string[];
   after?: string;
   memory?: string;
@@ -32,8 +37,9 @@ export function parseCheck(dir: string, text: string): LocalCheck | undefined {
   }
   const s = (k: string) => (typeof j[k] === "string" && (j[k] as string).trim() ? (j[k] as string).trim() : undefined);
   const rule = s("rule"), project = s("project"), run = s("run");
-  if (!rule || !project || !run) return undefined;
-  return { name: dir.split("/").pop()!, dir, rule, project, run, paths: strs(j.paths), after: s("after"), memory: s("memory"), task: s("task"), off: j.off === true };
+  const guard = j.guard && typeof j.guard === "object" ? { tool: String((j.guard as { tool?: unknown }).tool || "bash|monitor") } : undefined;
+  if (!rule || (!project && !guard) || !run) return undefined;
+  return { name: dir.split("/").pop()!, dir, rule, project: project ?? "", run, ...(guard ? { guard, on: j.on === true, space: s("space"), blocks: s("blocks"), passes: s("passes") } : {}), paths: strs(j.paths), after: s("after"), memory: s("memory"), task: s("task"), off: j.off === true };
 }
 
 export async function loadLocalChecks(): Promise<LocalCheck[]> {
@@ -51,16 +57,18 @@ export async function loadLocalChecks(): Promise<LocalCheck[]> {
   return found;
 }
 
-export async function setCheckOff(c: LocalCheck, off: boolean) {
+export async function patchCheck(c: LocalCheck, p: Partial<Pick<LocalCheck, "on" | "off" | "space">>) {
   const r = await fsRead(`${c.dir}/check.json`);
   const j = JSON.parse(r.text ?? "{}");
-  await fsWrite(`${c.dir}/check.json`, JSON.stringify({ ...j, off }, null, 2) + "\n");
-  setList((l) => l.map((x) => (x.dir === c.dir ? { ...x, off } : x)));
+  await fsWrite(`${c.dir}/check.json`, JSON.stringify({ ...j, ...p }, null, 2) + "\n");
+  setList((l) => l.map((x) => (x.dir === c.dir ? { ...x, ...p } : x)));
 }
+
+export const holding = (c: LocalCheck) => (c.guard ? c.on === true : !c.off);
 
 const trim = (p: string) => expand(p).replace(/\/+$/, "");
 
-export const checksFor = (folder: string | undefined, all = list()) => (folder ? all.filter((c) => !c.off && trim(c.project) === trim(folder)) : []);
+export const checksFor = (folder: string | undefined, all = list()) => (folder ? all.filter((c) => !c.guard && !c.off && trim(c.project) === trim(folder)) : []);
 
 export const command = (c: LocalCheck) => c.run.split("{dir}").join(c.dir);
 

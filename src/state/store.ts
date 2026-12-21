@@ -251,6 +251,7 @@ export function moveMac(ids: string[], id: string, to: number) {
   next.splice(Math.max(0, Math.min(to, next.length)), 0, id);
   setState("settings", "macOrder", next);
 }
+export const selfWork = (t: Task | undefined): boolean => !!t && (!!t.self || (!!t.parentId && !!state.tasks.find((x) => x.id === t.parentId)?.self));
 const bySpace = createRoot(() =>
   createMemo(() => {
     const m = new Map<SpaceId, Task[]>();
@@ -259,8 +260,8 @@ const bySpace = createRoot(() =>
       if (l) l.push(t);
       else m.set(t.space, [t]);
     };
-    for (const t of state.tasks) add(t);
-    for (const t of mirroredTasks()) add(t);
+    for (const t of state.tasks) if (!selfWork(t)) add(t);
+    for (const t of mirroredTasks()) if (!t.self) add(t);
     return m;
   }),
 );

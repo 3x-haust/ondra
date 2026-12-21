@@ -6,7 +6,7 @@ import { createMemo, createRoot, createSignal, createEffect, For, on, onCleanup,
 import { keepSpaces, switchSpace } from "./state/workspace";
 import { costShort, jobCost } from "./ui/cost";
 import { labBuild, VoiceReview } from "./ui/AgentCalls";
-import { setState, agentWork, loaded, loadState, seedProjects, state } from "./state/store";
+import { setState, agentWork, selfWork, loaded, loadState, seedProjects, state } from "./state/store";
 import type { SpaceId, Task } from "./state/types";
 import type { View } from "./state/ui";
 import { closePanel, panelTab, panelWide, setPanelWide, layout, paletteOpen, paneCount, paneEl, panelShown, setJumpMsg, setView, sidebarAway, toast, toasts, dropToast, holdToast, releaseToast, view } from "./state/ui";
@@ -213,7 +213,7 @@ export default function App() {
         if (was ? was !== t.status : Date.now() - t.createdAt < 60_000) countJob(t, was);
         countLanded(t);
       }
-      if (agentWork(t)) continue;
+      if (agentWork(t) || selfWork(t)) continue;
       const tone = soundFor(t, was);
       const part = tone !== undefined && tone !== "waiting" && groupGoing(t);
       if (tone && !part && !quietRun(t)) ring(groupEnd(t, tone));
@@ -227,7 +227,7 @@ export default function App() {
     }
   });
   createEffect(() => {
-    setTrayCount(allTasks().filter((t) => t.status === "running" && !t.parentId && !t.agent).length, allDecisions().length);
+    setTrayCount(allTasks().filter((t) => t.status === "running" && !t.parentId && !t.agent && !t.self).length, allDecisions().length);
   });
   createEffect(() => {
     void setFocusGuard(state.settings.focusGuard);

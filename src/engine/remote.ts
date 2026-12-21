@@ -364,6 +364,10 @@ const SHARED_CALLS: Record<string, (c: Conn, args: unknown[]) => unknown> = {
     if (!showsAgent(c)) throw new Error("bad request");
     return state.settings.agent?.on ? (await import("../views/AgentPlaces")).findRooms() : [];
   },
+  guardSet: async (c, [name, on]) => {
+    if (!sharesWith(c) || typeof name !== "string" || typeof on !== "boolean") throw new Error("bad request");
+    return (await import("./ruleGuards")).setGuard(name, on);
+  },
   agentSay: (c, [o]) => {
     if (!showsAgent(c) || !talksFor(c)) throw new Error("bad request");
     return talk.agentSay(o);

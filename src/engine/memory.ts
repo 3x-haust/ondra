@@ -349,7 +349,7 @@ export function chatMemories(space: SpaceId, folder?: string, list = state.memor
 }
 
 export const core = (list: Memory[]): Memory[] =>
-  list.filter((m) => m.scope === "project" && m.by === "user" && kindOf(m) === "rule").sort((a, b) => a.createdAt - b.createdAt);
+  list.filter((m) => m.scope === "project" && m.by === "user" && kindOf(m) === "rule" && !m.held).sort((a, b) => a.createdAt - b.createdAt);
 
 export function siteWords(text: string): string[] {
   const out = new Set<string>();

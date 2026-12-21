@@ -17,9 +17,8 @@ import { openTask, setView, type SettingsTab, toast, view } from "../state/ui";
 import { macs } from "../ui/MacBar";
 import { allSessions, continueSession, importFrom, scan, scanning, sources } from "../engine/importer";
 import { engine, tilde } from "../engine/rpc";
-import { checksDir, command, loadLocalChecks, localChecks, setCheckOff } from "../engine/localChecks";
 import { browserComponent, componentNote, componentOf } from "../engine/components";
-import { androidSdkStatus, onAndroidSdk, openNotices, revealPath, toolStatus } from "../lib/native";
+import { androidSdkStatus, onAndroidSdk, openNotices, toolStatus } from "../lib/native";
 import { FarRemote, RemoteSettings } from "./RemoteSettings";
 import { Accounts, FarAccounts, FolderWalk } from "./AccountsPage";
 import { FarPets, PetSettings } from "./PetSettings";
@@ -118,31 +117,6 @@ export function GroupTitle(props: { title: string; children?: any }) {
       <span class="spacer" />
       {props.children}
     </div>
-  );
-}
-
-function LocalChecks() {
-  onMount(() => void loadLocalChecks());
-  return (
-    <>
-      <GroupTitle title={t("자동 검사")}>
-        <button class="btn sm ghost" title={tilde(checksDir())} onClick={() => void revealPath(checksDir())}>
-          <Icon name="folder" size={14} />
-          {t("폴더 열기")}
-        </button>
-      </GroupTitle>
-      <div class="set-group">
-        <Show when={localChecks().length} fallback={<div class="set-row"><span class="set-note">{t("내 컴퓨터에만 두는 자동 검사가 아직 없어요")}</span></div>}>
-          <For each={localChecks()}>
-            {(c) => (
-              <Row title={c.rule} desc={`${tilde(c.project)} · ${command(c)}`}>
-                <Switch_ label={c.rule} on={!c.off} set={(v) => void setCheckOff(c, !v).catch(() => toast(t("검사 설정을 바꾸지 못했어요"), "bad"))} />
-              </Row>
-            )}
-          </For>
-        </Show>
-      </div>
-    </>
   );
 }
 
@@ -280,8 +254,8 @@ function General(props: { host?: string }) {
         <Row title={t("메모리 자동 저장")} desc={t("작업에서 알게 된 것을 기억에 남겨요")}>
           <Switch_ label={t("메모리 자동 저장")} on={cfg<boolean>("learn")} set={(v) => setCfg("learn", v)} />
         </Row>
-        <Row title={t("두 번 말한 규칙은 자동 검사로")} desc={t("프로젝트 규칙을 두 번 말하면, 작업이 린트·테스트 같은 자동 검사로 만들어요")}>
-          <Switch_ label={t("두 번 말한 규칙은 자동 검사로")} on={cfg<boolean>("ruleChecks")} set={(v) => setCfg("ruleChecks", v)} />
+        <Row title={t("말한 규칙을 코드로 지키기")} desc={t("고쳐 준 말을 막음이나 자동 검사로 만들어요. 막는 건 채팅에서 켤 때만 켜져요")}>
+          <Switch_ label={t("말한 규칙을 코드로 지키기")} on={cfg<boolean>("ruleChecks")} set={(v) => setCfg("ruleChecks", v)} />
         </Row>
         <Row title={t("스킬 고치기 제안")} desc={t("스킬을 쓴 작업이 잘 안 풀리면 스킬을 어떻게 고칠지 제안해요")}>
           <Switch_ label={t("스킬 고치기 제안")} on={cfg<boolean>("skillReflect")} set={(v) => setCfg("skillReflect", v)} />
@@ -315,23 +289,11 @@ function General(props: { host?: string }) {
         </Show>
       </div>
 
-      <Show when={far()} keyed fallback={<><LocalChecks /><ReviewSettings /></>}>
+      <Show when={far()} keyed fallback={<ReviewSettings />}>
         {(host) => (
           <Show when={ex()} keyed fallback={<Show when={extra!.older()}><FarGroups host={host} tab="general" /></Show>}>
             {(g) => (
               <>
-                <GroupTitle title={t("자동 검사")} />
-                <div class="set-group">
-                  <Show when={g.checks.length} fallback={<div class="set-row"><span class="set-note">{t("내 컴퓨터에만 두는 자동 검사가 아직 없어요")}</span></div>}>
-                    <For each={g.checks}>
-                      {(c) => (
-                        <Row title={c.rule} desc={`${c.project} · ${c.command}`}>
-                          <Switch_ label={c.rule} on={!c.off} set={(v) => void extra!.write({ op: "check", dir: c.dir, on: v })} />
-                        </Row>
-                      )}
-                    </For>
-                  </Show>
-                </div>
                 <ReviewSettings
                   src={{
                     spaces: () => ex()?.review.spaces ?? [],
@@ -961,7 +923,7 @@ const FINDABLE: [SettingsTab, string][] = [
   ["general", "테마"], ["general", "화면 크기"], ["general", "언어"], ["general", "링크 열기"],
   ["general", "기본 모델"], ["general", "기본 권한"],
   ["general", "작업마다 새 워크트리"], ["general", "GitHub 푸시·PR 허용"], ["general", "확인된 버그 수정은 바로 병합"], ["general", "끝내기 전에 앱 직접 실행해 보기"],
-  ["general", "메모리 자동 저장"], ["general", "두 번 말한 규칙은 자동 검사로"], ["general", "스킬 고치기 제안"],
+  ["general", "메모리 자동 저장"], ["general", "말한 규칙을 코드로 지키기"], ["general", "스킬 고치기 제안"],
   ["general", "작업 브라우저 작게 띄우기"], ["general", "알림 소리"], ["general", "소리 크기"], ["general", "공통 지침"], ["general", "업데이트 확인"],
   ["general", "익명 사용 통계 보내기"],
   ["pet", "화면에 펫 띄우기"], ["pet", "펫 고르기"], ["pet", "펫 크기"], ["pet", "새 펫 만들기"],

@@ -6,10 +6,9 @@ import { inLang, t, type Lang } from "../i18n";
 import { browserComponent, componentNote, componentOf } from "./components";
 import { connectionOf, connModelLabel, effortLevels } from "./connections";
 import { reviewersFor } from "./crosscheck";
-import { command, loadLocalChecks, localChecks, setCheckOff } from "./localChecks";
 import { effortFor, setModelEffort } from "./models";
 import { modelsNow, refreshModels } from "./modelList";
-import { engine, tilde } from "./rpc";
+import { engine } from "./rpc";
 import { available, checkedAt, checkUpdate, installNow, jobsWorking, restartQueued, restartWhenIdle, updateProgress, updateReady, updateStatus } from "./update";
 import { setZoom, zoom, ZOOMS } from "../state/zoom";
 import { version as appVersion } from "../../package.json";
@@ -61,7 +60,6 @@ let version = "";
 export async function generalRead(l: Lang): Promise<FarGeneral> {
   const { accountName } = await import("../ui/AccountPicker");
   for (const a of signed()) if (!modelsNow(a.id)) await refreshModels(a.id).catch(() => {});
-  await loadLocalChecks().catch(() => {});
   const st = await toolStatus().catch(() => null);
   const android = await androidSdkStatus().catch(() => null);
   version ||= await import("@tauri-apps/api/app").then((m) => m.getVersion()).catch(() => appVersion);
@@ -99,7 +97,7 @@ export async function generalRead(l: Lang): Promise<FarGeneral> {
       models: signed()
         .sort((x, y) => Number(y.space === state.space) - Number(x.space === state.space))
         .map((a) => ({ id: a.id, label: accountName(a, true), model: a.model ?? "", thinking: effortFor(a.id) || "", efforts: Object.fromEntries((modelsNow(a.id) ?? []).map((m) => [m, effortFor(a.id, m) || ""])), remote: remoteOf(a.id, accountName(a, true)) })),
-      checks: localChecks().map((c) => ({ dir: c.dir, rule: c.rule, project: tilde(c.project), command: command(c), off: !!c.off })),
+      checks: [],
       review: {
         spaces: ownSpaces().map((s) => ({ id: s.id, label: t(s.label) })),
         now: ownSpaces().some((s) => s.id === state.space) ? state.space : (ownSpaces()[0]?.id ?? ""),
@@ -131,11 +129,6 @@ export async function generalWrite(v: unknown): Promise<unknown> {
       need(a);
       const [m, e] = checkModel(a.id, o.model, o.effort);
       return updateAccount(a.id, (x) => setModelEffort(x, m, e));
-    }
-    case "check": {
-      const c = localChecks().find((x) => x.dir === o.dir);
-      need(c && typeof o.on === "boolean");
-      return setCheckOff(c, !o.on);
     }
     case "reviewers": {
       const { MAX_REVIEWERS, setReviewers } = await import("../views/ReviewSettings");
