@@ -380,6 +380,8 @@ const LOGIN_JS: &str = r#"(() => {
   addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target && e.target.type === "password") grab(e.target.form || null); }, true);
 })()"#;
 
+const REVIVE_SWIFT: &str = include_str!("../helpers/browser/Revive.swift");
+
 const FIND_JS: &str = r#"(() => {
   const q = __Q__, step = __STEP__;
   const S = window.__ondraFind || (window.__ondraFind = { q: "", ranges: [], i: -1, sheet: null });
@@ -1468,6 +1470,16 @@ pub fn hide(app: &AppHandle) {
             }
         });
         SHOWN.with(|s| *s.borrow_mut() = None);
+    });
+}
+
+pub fn revive_tab(app: &AppHandle, key: String) {
+    let Some(code) = REVIVE_SWIFT.split("\"\"\"").nth(1) else { return };
+    let _ = on_main(app, move || {
+        let page = TABS.with(|t| t.borrow().get(&key).and_then(|tab| tab.view.as_ref()?.browser()).and_then(|b| b.main_frame()));
+        if let Some(f) = page {
+            f.execute_java_script(Some(&CefString::from(code)), None, 0);
+        }
     });
 }
 

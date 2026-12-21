@@ -1,0 +1,7 @@
+<!doctype html>
+<title>Pictures</title>
+<input id="note">
+<script>
+const at = (n) => `square.svg?${n}${location.search.slice(1)}`;
+document.write(`<img src="${at("a")}"><img srcset="${at("b")} 1x"><picture><source srcset="${at("c")}"><img src="${at("d")}"></picture>`);
+</script>
