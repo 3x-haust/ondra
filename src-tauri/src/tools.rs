@@ -410,6 +410,7 @@ pub async fn browser_tab_show(app: AppHandle, worker_id: String, space: Option<S
             return false;
         }
         let space = space.unwrap_or_default();
+        let session = crate::browser::session_for(&worker_id, crate::browser::port(&app, &space));
         let Some(key) = tauri::async_runtime::spawn_blocking({
             let app = app.clone();
             move || job_tab(&app, &worker_id, &space)
@@ -419,7 +420,11 @@ pub async fn browser_tab_show(app: AppHandle, worker_id: String, space: Option<S
         .flatten() else {
             return false;
         };
-        crate::chrome::show_tab(&app, key, x, y, w, h).unwrap_or(false)
+        let shown = crate::chrome::show_tab(&app, key.clone(), x, y, w, h).unwrap_or(false);
+        if shown && crate::browser::watch(&app, Some(&session)) {
+            crate::chrome::revive_tab(&app, key);
+        }
+        shown
     }
     #[cfg(not(target_os = "macos"))]
     {
@@ -450,6 +455,7 @@ pub fn browser_tab_hide(app: AppHandle) {
     #[cfg(target_os = "macos")]
     if crate::chrome::ready() {
         crate::chrome::hide_tab(&app);
+        crate::browser::watch(&app, None);
     }
     #[cfg(not(target_os = "macos"))]
     let _ = app;

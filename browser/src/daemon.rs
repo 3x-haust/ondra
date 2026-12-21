@@ -3,7 +3,7 @@ use crate::stream::{Recorder, StreamServer};
 use crate::tab::Tab;
 use crate::util::*;
 use serde_json::{json, Value};
-use crate::page_js::{FIELD_JS, SETTLE_JS};
+use crate::page_js::{FIELD_JS, REVIVE_JS, SETTLE_JS};
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::process::{Child, Stdio};
@@ -42,6 +42,12 @@ pub struct Route {
     pub body: Option<String>,
     pub allow_origin: Option<String>,
     pub types: Vec<String>,
+}
+
+impl Route {
+    fn light(&self) -> bool {
+        self.abort && self.pattern == "*" && !self.types.is_empty() && self.types.iter().all(|t| matches!(t.as_str(), "image" | "media" | "font"))
+    }
 }
 
 pub struct Request {
@@ -343,13 +349,24 @@ impl Daemon {
         }
     }
 
+    fn watched(&self) -> bool {
+        if self.st().fitted.is_some() {
+            return true;
+        }
+        match std::env::var("ONDRA_BROWSER_HOLD_DIR") {
+            Ok(dir) if !dir.is_empty() => std::path::Path::new(&dir).join(format!("{}.watched", safe_name(&self.config.session))).exists(),
+            _ => false,
+        }
+    }
+
     fn route_paused(&self, tab: &Tab, p: &Json) {
         let Some(rid) = p.str("requestId") else { return };
         let url = p.obj("request").and_then(|r| r.str("url")).unwrap_or_default();
         let kind = p.str("resourceType").unwrap_or_default().to_lowercase();
+        let seen = self.watched();
         let pick = {
             let s = self.st();
-            s.routes.iter().rev().find(|r| glob_match(&r.pattern, url) && (r.types.is_empty() || r.types.contains(&kind))).map(|r| (r.abort, r.body.clone(), r.allow_origin.clone()))
+            s.routes.iter().rev().find(|r| glob_match(&r.pattern, url) && (r.types.is_empty() || r.types.contains(&kind)) && !(seen && r.light())).map(|r| (r.abort, r.body.clone(), r.allow_origin.clone()))
         };
         let sid = Some(tab.session_id.as_str());
         match pick {
@@ -466,12 +483,18 @@ impl Daemon {
 
     pub fn fit(&self, w: i64, h: i64) {
         let size = obj!({ "width": w.clamp(320, 3840), "height": h.clamp(200, 3840), "deviceScaleFactor": 1, "mobile": false });
-        let (own, same, all) = {
+        let (own, same, all, blocked) = {
             let mut s = self.st();
+            let blocked = s.fitted.is_none() && s.routes.iter().any(Route::light);
             let same = s.fitted.as_ref().is_some_and(|f| f.int("width") == size.int("width") && f.int("height") == size.int("height"));
             s.fitted = Some(size.clone());
-            (s.viewport.is_some(), same, s.tabs.values().filter(|t| !t.gone()).cloned().collect::<Vec<_>>())
+            (s.viewport.is_some(), same, s.tabs.values().filter(|t| !t.gone()).cloned().collect::<Vec<_>>(), blocked)
         };
+        if blocked {
+            for t in &all {
+                self.cdp.send("Runtime.evaluate", obj!({ "expression": REVIVE_JS }), Some(&t.session_id));
+            }
+        }
         if own || same {
             return;
         }
