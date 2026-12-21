@@ -102,9 +102,16 @@ if (process.argv.includes("--release")) {
   const conf = JSON.parse(readFileSync(join(tauri, "tauri.conf.json"), "utf8"));
   const enginePkg = JSON.parse(readFileSync(join(engineRes, "package.json"), "utf8"));
   const analyzer = JSON.parse(readFileSync(join(resDir, "binary-analysis", "manifest.json"), "utf8"));
+  const engineEntitlements = join(tauri, "Engine.entitlements");
   const ditto = (from) => (dir) => execFileSync("ditto", [from, dir]);
   const built = [
-    pack({ name: "engine", version: `${enginePkg.version}-${treeHash(engineRes)}`, fill: ditto(engineRes), sign: ["ondra-engine"], log }),
+    pack({
+      name: "engine",
+      version: `${enginePkg.version}-${treeHash(engineRes, [engineEntitlements])}`,
+      fill: ditto(engineRes),
+      sign: [{ path: "ondra-engine", entitlements: engineEntitlements }],
+      log,
+    }),
     pack({
       name: "cef",
       version: `${CEF_VERSION.split("+")[0]}-${treeHash(cefRes)}`,
