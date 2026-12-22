@@ -160,13 +160,15 @@ async function load(w, q) {
   throw new Error("memory index did not finish");
 }
 
+const shown = (r) => [r.text ?? r.question ?? "", ...(r.blocks ?? []).map((b) => `[card] ${JSON.stringify(b)}`)].filter(Boolean).join("\n");
+
 async function ask(w, q) {
   const t0 = Date.now();
   const text = `[Today is ${q.question_date}] ${q.question}`;
   const replyId = await app(`return __ui.captain.throwThought(${JSON.stringify(text)}, ${JSON.stringify(SPACE)}, { project: ${JSON.stringify(w.pid)} });`);
   let reply;
   for (let i = 0; i < 300; i++) {
-    reply = await app(`const m = __ui.store.state.captain.find((m) => m.id === ${JSON.stringify(replyId)}); return m && { pending: !!m.pending, text: m.reply ?? "", error: m.error ?? "", answers: (m.routes ?? []).filter((r) => r.kind === "answer" || r.kind === "ask").map((r) => r.text ?? r.question ?? ""), routes: (m.routes ?? []).map((r) => r.taskId).filter(Boolean) };`);
+    reply = await app(`const m = __ui.store.state.captain.find((m) => m.id === ${JSON.stringify(replyId)}); return m && { pending: !!m.pending, text: m.reply ?? "", error: m.error ?? "", answers: (m.routes ?? []).filter((r) => r.kind === "answer" || r.kind === "ask").map((r) => ({ text: r.text, question: r.question, blocks: r.blocks })), routes: (m.routes ?? []).map((r) => r.taskId).filter(Boolean) };`);
     if (reply && !reply.pending) break;
     await sleep(2000);
   }
@@ -179,7 +181,7 @@ async function ask(w, q) {
     if (jobs.every((j) => ["done", "failed", "cancelled"].includes(j.status) || j.asked)) break;
     await sleep(4000);
   }
-  const hypothesis = [reply.text, ...reply.answers, ...jobs.map((j) => [j.final, j.asked].filter(Boolean).join("\n"))].filter((s) => s && s.trim()).join("\n\n").trim();
+  const hypothesis = [reply.text, ...reply.answers.map(shown), ...jobs.map((j) => [j.final, j.asked].filter(Boolean).join("\n"))].filter((s) => s && s.trim()).join("\n\n").trim();
   return { hypothesis, secs: Math.round((Date.now() - t0) / 1000), mem: seenIn(w, t0 - 1000), jobs: jobs.map(({ id, status, acc, searches }) => ({ id, status, acc, searches })) };
 }
 
