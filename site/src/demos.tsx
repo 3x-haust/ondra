@@ -5,7 +5,7 @@ import styled from "styled-components";
 import { Status, statusCss } from "./canvas";
 import { Icon, Mark, useL } from "./graphics";
 
-function useLoop(length: number, still: number) {
+export function useLoop(length: number, still: number) {
   const ref = useRef<HTMLDivElement>(null);
   const inView = useInView(ref, { margin: "-15% 0px -15% 0px" });
   const reduce = useReducedMotion();
@@ -28,8 +28,8 @@ function useLoop(length: number, still: number) {
 }
 
 const clamp = (v: number, a = 0, b = 1) => Math.min(b, Math.max(a, v));
-const span = (t: number, a: number, b: number) => clamp((t - a) / (b - a));
-const ease = (x: number) => 1 - Math.pow(1 - x, 3);
+export const span = (t: number, a: number, b: number) => clamp((t - a) / (b - a));
+export const ease = (x: number) => 1 - Math.pow(1 - x, 3);
 
 function Win({ title, right, children, className = "" }: { title: ReactNode; right?: ReactNode; children: ReactNode; className?: string }) {
   return (
@@ -120,7 +120,7 @@ export function SplitDemo() {
   );
 }
 
-const demoBase = () => `
+export const demoBase = () => `
   font-size: 14px;
   line-height: 1.45;
   color: var(--ink);
