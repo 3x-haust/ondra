@@ -5,6 +5,7 @@ import styled from "styled-components";
 import { Link, ease, motionPresets, trackFilm } from "@axolotl/kit";
 
 import { Branch, Node, StageProvider, Status, nodeCss, statusCss, useStage } from "./canvas";
+import { CONTEXT, ContextDemo } from "./context";
 import { AskDemo, CheckDemo, RemoteDemo, SplitDemo } from "./demos";
 import { hit } from "./design";
 import { Apple, GITHUB, GitHubLogo, Icon, Linux, Mark, RELEASES, Windows, Wordmark, useL, useLang, useScheme, type GlyphName } from "./graphics";
@@ -39,6 +40,7 @@ export function OndraHome() {
             <CheckBranch />
             <RemoteBranch />
             <ResultsBranch />
+            <ContextBranch />
             <BenchBranch />
             <DownloadBranch />
           </Tree>
@@ -532,6 +534,81 @@ const Results = styled.div`
     .cards { gap: 28px; }
     .cards li > span { font-size: 15px; }
   }
+`;
+
+function ContextBranch() {
+  const L = useL();
+  return (
+    <Branch stage={5} id="context" project={L("컨텍스트", "Context")} projectIcon="repeat" projectMeta={L("이어가는 중", "Carrying on")} projectState="run" state="run" title={L("컨텍스트는 알아서 챙겨요", "Context is handled for you")} meta={<><b>{CONTEXT.before}K</b> → {CONTEXT.after}K</>}>
+      <Body>
+        <Copy
+          title={
+            <>
+              {L("컨텍스트는", "Context is")}
+              <br />
+              {L("알아서 챙겨요.", "handled for you.")}
+            </>
+          }
+          body={L(
+            `대화가 길어지면 에이전트는 그 긴 걸 매번 다시 읽어요. Ondra는 다 차기 전에 인계 카드 한 장만 쓰고 새 세션으로 넘어가요. ${CONTEXT.before}K까지 쌓인 컨텍스트가 ${CONTEXT.after}K로 줄고, 일은 그대로 이어져요.`,
+            `The longer a chat gets, the more an agent rereads on every step. Before the window fills up, Ondra writes one handoff card and moves to a fresh session. ${CONTEXT.before}K of context becomes ${CONTEXT.after}K, and the work carries on.`,
+          )}
+        >
+          <Points
+            items={[
+              ["check", L("한 일은 다시 안 해요", "Nothing gets redone"), L("한 일, 알아낸 것, 다음 할 일이 카드에 있어요.", "The card says what's done, what it found and what's next.")],
+              ["chat", L("메인 대화도 가볍게", "The main chat stays light"), L("길어지면 비우고, 최근 대화와 하던 일만 다시 챙겨요.", "When it gets long it starts over with the recent messages and your running tasks.")],
+              ["bolt", L(`${CONTEXT.cached}%는 캐시에서`, `${CONTEXT.cached}% from cache`), L("한 번 읽은 건 캐시에서 다시 써요.", "What it has read once is reused from cache.")],
+            ]}
+          />
+          <Paper href="https://arxiv.org/abs/2611.05306" target="_blank" rel="noreferrer">
+            <span>{L("NVIDIA 논문 · 2026년 11월", "NVIDIA paper · November 2026")}</span>
+            <b lang="en">You don’t need long context</b>
+            <p>
+              {L(
+                "Ondra를 만드는 중에 나온 논문이에요. 컨텍스트를 자주 정리해서 짧게 써도 최신 모델은 정확도가 거의 그대로였어요.",
+                "It came out while we were building this. Frontier models kept nearly all their accuracy when their context was compacted often and kept short.",
+              )}
+            </p>
+          </Paper>
+        </Copy>
+        <div className="demo">
+          <ContextDemo />
+          <ContextNote>
+            {L(
+              `Ondra가 실제로 일한 기록에서 쟀어요. ${CONTEXT.before}K와 ${CONTEXT.after}K는 세션을 넘기기 직전과 직후의 중앙값(${CONTEXT.handoffs}번), 캐시는 모델 호출 약 1만 9천 번의 합계예요. 카드 크기는 추정치. 모델마다 달라요. 자체 측정, 2026년 12월 22일.`,
+              `Measured on real Ondra work. ${CONTEXT.before}K and ${CONTEXT.after}K are medians right before and after a handoff (${CONTEXT.handoffs} of them); cache is the total over about 19,000 model calls. Card size is an estimate. Varies by model. Measured by us, December 22, 2026.`,
+            )}
+          </ContextNote>
+        </div>
+      </Body>
+    </Branch>
+  );
+}
+
+const Paper = styled.a`
+  display: grid;
+  gap: 4px;
+  margin-top: 26px;
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: var(--win);
+  box-shadow: 0 0 0 1px var(--line), var(--node-shadow);
+  color: var(--ink-2);
+  font-size: 13.5px;
+  line-height: 1.55;
+  transition: box-shadow 0.15s;
+  && { text-decoration: none; }
+  &:hover { box-shadow: 0 0 0 1px var(--line-2), var(--node-shadow); }
+  span { color: var(--ink-3); font-size: 12.5px; }
+  b { color: var(--ink); font-size: 16px; font-weight: 600; letter-spacing: -0.01em; }
+`;
+
+const ContextNote = styled.p`
+  && { margin-top: 18px; }
+  color: var(--ink-3);
+  font-size: 12.5px;
+  line-height: 1.55;
 `;
 
 const BENCH = { right: 486, total: 500 };
