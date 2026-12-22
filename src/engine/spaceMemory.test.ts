@@ -83,6 +83,30 @@ describe("memory belongs to one space", () => {
     expect(await search(3)).toHaveLength(3);
   });
 
+  it("fills a later search with notes not shown yet, and repeats them only when nothing new matches", async () => {
+    const all = Array.from({ length: 6 }, (_, i) => piece({ id: `trip-${i}`, space: "home", text: `Ferry trip ${i} to the island.` }));
+    reset(all);
+    const search = async (seen: string[]) => {
+      const r = await handle({ op: "memory_search", worker: "captain:home", args: { query: "ferry trip", limit: 3, seen } }) as { results: { id: string }[] };
+      return r.results.map((m) => m.id);
+    };
+    const first = await search([]);
+    const next = await search(first);
+    expect([...first, ...next].sort()).toEqual(all.map((m) => m.id));
+    expect(await search(all.map((m) => m.id))).toHaveLength(3);
+  });
+
+  it("lets main find an old note as easily as a new one about the same thing", async () => {
+    const day = 86_400_000;
+    const at = (days: number) => Date.now() - days * day;
+    reset([
+      piece({ id: "old", space: "home", text: "Running goal: finish the harbor half marathon.", createdAt: at(400), updatedAt: at(400) }),
+      ...Array.from({ length: 5 }, (_, i) => piece({ id: `new-${i}`, space: "home", text: `Running shoes note ${i}.`, createdAt: at(1), updatedAt: at(1) })),
+    ]);
+    const r = await handle({ op: "memory_search", worker: "captain:home", args: { query: "running goal", limit: 1 } }) as { results: { id: string }[] };
+    expect(r.results.map((m) => m.id)).toEqual(["old"]);
+  });
+
   it("lets main require wording in a note and rank the matches by the rest of its query", async () => {
     reset([
       piece({ id: "brochure", space: "home", text: "The Blue Room brochure needs a cover." }),

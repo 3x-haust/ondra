@@ -378,7 +378,7 @@ export function memorySearchTerms(query: string) {
 export function recall(
   list: Memory[],
   query: string,
-  opts: { budget?: number; max?: number; folder?: (m: Memory) => boolean; links?: boolean; strict?: boolean; about?: string; need?: number; required?: string[]; excluded?: string[] } = {},
+  opts: { budget?: number; max?: number; folder?: (m: Memory) => boolean; links?: boolean; strict?: boolean; about?: string; need?: number; required?: string[]; excluded?: string[]; skip?: Set<string>; anyAge?: boolean } = {},
 ): Memory[] {
   const { required = [], excluded = [] } = opts;
   const pool = required.length || excluded.length ? list.filter((m) => {
@@ -416,7 +416,7 @@ export function recall(
     const sem = sim === undefined || got.length < 4 ? 0 : Math.min(3, Math.max(0, (sim - mu) / sd - 1.2) * 1.5);
     const hit = opts.strict ? onTopic && (rare >= (opts.need ?? 2) || sem > 0.8) : bm > 0 || sem > 0 || local || required.length > 0;
     const seen = Math.min(0.3, 0.1 * ((m.seen ?? 1) - 1));
-    const score = (bm + sem + (hit ? 0.35 * ((m.importance ?? 3) / 5) + 0.25 * fresh + seen + (local ? 0.6 : 0) : 0)) * (0.45 + 0.55 * fresh);
+    const score = (bm + sem + (hit ? 0.35 * ((m.importance ?? 3) / 5) + 0.25 * fresh + seen + (local ? 0.6 : 0) : 0)) * (opts.anyAge ? 1 : 0.45 + 0.55 * fresh);
     return { m, score: opts.strict && !hit ? 0 : score };
   });
   const out: Memory[] = [];
@@ -425,6 +425,7 @@ export function recall(
   const ranked = scored.filter((s) => s.score > 0).sort((a, b) => b.score - a.score);
   const floor = opts.strict && ranked.length ? ranked[0].score * 0.4 : 0;
   for (const { m } of ranked.filter((s) => s.score >= floor)) {
+    if (opts.skip?.has(m.id)) continue;
     if (out.length >= (opts.max ?? 8) || skipped > (opts.max ?? 8)) break;
     if (out.some((o) => norm(o.text) === norm(m.text))) continue;
     if (used + m.text.length > (opts.budget ?? 1800)) {
