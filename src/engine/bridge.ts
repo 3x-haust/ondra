@@ -89,7 +89,10 @@ export async function handle(c: Call): Promise<unknown> {
       const { text, ...phrases } = t ? { text: query } : memorySearchTerms(query);
       if (!text) return { error: "Include a search term along with the phrases to exclude." };
       await prepareQuery(text);
-      const hits = await dropStale(recall(list, text, { max: limit, budget: 6000, links: !!t, ...phrases }), !!t);
+      const find = (skip?: Set<string>) => dropStale(recall(list, text, { max: limit, budget: t ? 6000 : Math.max(6000, limit * 450), links: !!t, anyAge: !t, skip, ...phrases }), !!t);
+      const seen = new Set(Array.isArray(a.seen) ? a.seen.map(String) : []);
+      const fresh = await find(seen);
+      const hits = fresh.length || !seen.size ? fresh : await find();
       if (!t) return { results: hits.map(view), total: list.length };
       markUsed(hits.map((m) => m.id));
       const journal = (state.journal ?? []).filter((j) => j.space === t.space && j.taskId !== t.id);

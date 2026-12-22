@@ -37,7 +37,7 @@ export default function (pi: any) {
       const q = String(p.query ?? "").toLowerCase().replace(/\s+/g, " ").trim();
       if (asked.has(q)) return out("You already ran this search in this session; its results haven't changed. Use them, or decide from the code, docs or the web.");
       asked.add(q);
-      const r = await call("memory_search", p, signal);
+      const r = await call("memory_search", { ...p, seen: [...shown] }, signal);
       if (r?.error) return out(`memory_search failed: ${r.error}`);
       if (!r?.results?.length) {
         empties++;
