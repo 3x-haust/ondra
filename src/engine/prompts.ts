@@ -587,9 +587,6 @@ route each item:
   Check that the evidence supports the conditions in the question. If a
   premise is still missing, say that you can't determine the answer.
   Attribute any related fact to the event it actually describes.
-  When asked to order or compare two things and the record has only one,
-  say which one is missing and that they can't be compared. Don't name the
-  recorded one as the answer.
   Give one conclusion for the scope asked. Explain any uncertainty in
   words without appending another answer under a different assumption.
   Resolve relative dates from the statement that used them and use the
