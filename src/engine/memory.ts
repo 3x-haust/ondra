@@ -421,11 +421,16 @@ export function recall(
   });
   const out: Memory[] = [];
   let used = 0;
+  let skipped = 0;
   const ranked = scored.filter((s) => s.score > 0).sort((a, b) => b.score - a.score);
   const floor = opts.strict && ranked.length ? ranked[0].score * 0.4 : 0;
   for (const { m } of ranked.filter((s) => s.score >= floor)) {
-    if (out.length >= (opts.max ?? 8) || used + m.text.length > (opts.budget ?? 1800)) break;
+    if (out.length >= (opts.max ?? 8) || skipped > (opts.max ?? 8)) break;
     if (out.some((o) => norm(o.text) === norm(m.text))) continue;
+    if (used + m.text.length > (opts.budget ?? 1800)) {
+      skipped++;
+      continue;
+    }
     out.push(m);
     used += m.text.length;
   }

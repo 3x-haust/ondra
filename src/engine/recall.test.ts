@@ -48,3 +48,20 @@ describe("recall without repeats", () => {
     expect(out.filter((x) => x.text.startsWith("Pebble 릴리스는")).length).toBe(1);
   });
 });
+
+describe("recall when a note doesn't fit", () => {
+  const long = piece(`Pebble 릴리스 ${"빌드 ".repeat(80)}`);
+  const short = piece("Pebble 릴리스는 금요일에 해요");
+  const others = Array.from({ length: 20 }, (_, i) => piece(`다른 규칙 ${i}: 테스트를 먼저 돌려요.`));
+
+  it("passes over a long note and keeps the shorter ones behind it", () => {
+    expect(recall([long, short, ...others], "Pebble 릴리스 빌드", { max: 6, budget: 200 }).map((m) => m.id)).toEqual([short.id]);
+  });
+
+  it("stays inside the budget", () => {
+    const pool = Array.from({ length: 30 }, (_, i) => piece(`Pebble 릴리스 ${i} ${"메모 ".repeat(i + 1)}`));
+    const out = recall(pool, "Pebble 릴리스", { max: 20, budget: 300 });
+    expect(out.length).toBeGreaterThan(1);
+    expect(out.reduce((sum, m) => sum + m.text.length, 0)).toBeLessThanOrEqual(300);
+  });
+});
