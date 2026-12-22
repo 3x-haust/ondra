@@ -611,7 +611,7 @@ const ContextNote = styled.p`
   line-height: 1.55;
 `;
 
-const BENCH = { right: 486, total: 500 };
+const BENCH = { right: 489, total: 500 };
 
 function BenchBranch() {
   const L = useL();
@@ -657,8 +657,8 @@ function BenchBranch() {
           </div>
           <p className="note">
             {L(
-              "LongMemEval-S 전체 500문항. 대화 기록을 그대로 Ondra 메모리에 넣고, 질문은 Ondra 채팅에 물었어요. 벤치마크 공식 프롬프트로 GPT-6.2 Astra가 채점. 자체 측정, 2026년 12월 12일.",
-              "All 500 questions of LongMemEval-S. The chat history went into Ondra's memory as is, and each question was asked in Ondra's chat. Graded by GPT-6.2 Astra with the benchmark's official prompts. Measured by us, December 12, 2026.",
+              "LongMemEval-S 전체 500문항. 대화 기록을 그대로 Ondra 메모리에 넣고, 질문은 Ondra 채팅에 물었어요. 벤치마크 공식 프롬프트로 GPT-6.2 Astra가 채점. 버전을 바꿔 가며 세 번 재서 97.2~97.8%였고, 위 숫자는 마지막 결과예요. 자체 측정, 2026년 12월 22일.",
+              "All 500 questions of LongMemEval-S. The chat history went into Ondra's memory as is, and each question was asked in Ondra's chat. Graded by GPT-6.2 Astra with the benchmark's official prompts. Three full runs on successive versions scored 97.2% to 97.8%; the number above is the latest. Measured by us, December 22, 2026.",
             )}
           </p>
         </Bench>
