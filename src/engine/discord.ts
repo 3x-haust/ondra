@@ -36,7 +36,7 @@ import { DEFAULT_VOICE } from "./agentVoice";
 import { formNote, formNow, isDitto, back as popBack, keepTime, sayAsForm } from "./agentForm";
 import { forThem, nonLatin } from "./tongue";
 import { allowed, placeOf, roomName, seeChannels, seePeople, seeServers, tagged } from "./discordPeople";
-import { attachmentFailed, sendAttachment, farLinks, grabAll, grabFrom, localLinks, openClick, openRow } from "./discordFiles";
+import { attachmentFailed, sendAttachment, farLinks, grabAll, grabFrom, grabNear, jobHost, localLinks, openClick, openRow } from "./discordFiles";
 import { agentHome, placeFor, placeNote } from "./agentPlaces";
 import { agentTasks, decisionById, jobAgent, jobDecisions, setJobAgent } from "./agentJobs";
 import { hostName, onFarMainSaid } from "./hosts";
@@ -44,7 +44,7 @@ import { farMessage, farOf, messagesIn, onFarSayFailed } from "../state/shared";
 import { discordSendFiles } from "../lib/native";
 import { callOptions } from "./callModel";
 import { hangUp, offerCall } from "./phoneCalls";
-import { anyMessengerOn, ready, appOf, buttonsIn, viaOf, onMessengerStatus, SELF, startMessengers, stopMessengers } from "./messengers";
+import { anyMessengerOn, ownerDms, ready, appOf, buttonsIn, viaOf, onMessengerStatus, SELF, startMessengers, stopMessengers } from "./messengers";
 
 export const OTHERS_RULES = `너는 지금 주인이 아닌 사람과 얘기하고 있어. 지금 너는 말만 하고 있고, 주인의 일은 들고 있지 않아.
 - 뭔가 찾아보거나 봐야 답할 수 있는 부탁이면(위쪽 대화, 붙인 사진이나 파일, 주인 컴퓨터의 앱이나 채팅방, 웹, 제품·결제·코드가 지금 어떤지 같은 사실) 정확히 (work) 한 단어만 써. 그럼 네가 직접 보고 와서 답해. 보는 건 되고, 뭘 보내거나 바꾸거나 지우는 건 주인 허락이 있어야 해. 아래 주인이 정한 네 방식에 이곳 일은 허락 없이 하라고 적혀 있으면 이미 허락된 거야: 확인받겠다는 말 없이 (work)
@@ -459,6 +459,14 @@ async function dmChannel(a: AgentSettings | undefined = settings()): Promise<str
   if (c?.id && (!a.dmOn || a.dmOn === "discord" || chatPrefix(c.id))) ownerDm = { owner: key, channel: c.id };
   return c?.id;
 }
+
+async function dmFor(channel: string, a: AgentSettings | undefined = settings()): Promise<string | undefined> {
+  const via = chatPrefix(channel);
+  const same = via && !a?.dmOn ? (await ownerDms().catch(() => [])).find((d) => chatPrefix(d.id) === via)?.id : undefined;
+  return same ?? dmChannel(a);
+}
+
+const askRoom = async (channel: string): Promise<string> => (chatPrefix(channel) ? ((await dmFor(channel).catch(() => undefined)) ?? channel) : channel);
 
 export const ownerDmChannel = (a?: AgentSettings) => (me ? dmChannel(a) : Promise.resolve(undefined));
 
@@ -1290,6 +1298,7 @@ async function mainSaid(replyId: string) {
   const chat = messagesIn(msg.space).filter((x) => x.project === msg.project);
   const askedMsg = msg.after ? undefined : chat.slice(0, chat.indexOf(msg)).reverse().find((x) => x.from === "me");
   const asked = askedMsg?.discord;
+  const ended = msg.after ? taskById(msg.after) : undefined;
   const channel = asked?.channel ?? (msg.after ? channelOf(msg.after) : undefined);
   if (!channel) return;
   const call = asked ? callRequests.get(asked.message) : msg.after ? callJobs.get(msg.after) : undefined;
@@ -1308,8 +1317,17 @@ async function mainSaid(replyId: string) {
   const askerKey = asked ? waiting.get(`${asked.channel}|${asked.message}`)?.by : undefined;
   const added = () => (askerKey ? textOnly(othersSaid.get(askerKey)) : foldableReplies(channel));
   const asks: Record<string, string> = {};
+  const elsewhere = new Set<string>();
+  const room = msg.routes?.some((r) => r.kind === "ask") ? await askRoom(channel) : channel;
   for (const r of msg.routes ?? []) {
     if (r.kind !== "ask") continue;
+    const moved = room !== channel ? decisionById(r.decisionId) : undefined;
+    if (moved) {
+      asks[moved.id] = "";
+      elsewhere.add(moved.id);
+      void postAsk(moved, room, ended?.title);
+      continue;
+    }
     posted.set(r.decisionId, channel);
     const d = decisionById(r.decisionId);
     if (d) asks[d.id] = await askedLine(d, settings(), undefined, sayOf({ ...msg, routes: msg.routes?.filter((x) => x.kind !== "ask") }), false, channel);
@@ -1317,8 +1335,9 @@ async function mainSaid(replyId: string) {
   const pics: string[] = [];
   const farPics: string[] = [];
   const shaped = oneOf(sayOf(msg, asks));
-  const words = shaped.text.replace(/!\[[^\]]*\]\(([^)]+)\)/g, (_, p: string) => (far ? farPics.push(p) : pics.push(expand(p)), ""));
-  const grab = far ? grabFrom(far.host) : undefined;
+  const host = far?.host ?? jobHost(shaped.text, ended);
+  const grab = far ? grabFrom(far.host) : host ? grabNear(host) : undefined;
+  const words = shaped.text.replace(/!\[[^\]]*\]\(([^)]+)\)/g, (_, p: string) => (grab ? farPics.push(p) : pics.push(expand(p)), ""));
   const local = grab ? await farLinks(words, grab) : await localLinks(words);
   if (grab) {
     pics.push(...(await grabAll(farPics, grab)));
@@ -1326,14 +1345,13 @@ async function mainSaid(replyId: string) {
   }
   pics.push(...local.files);
   const opens = openRow(local.open);
-  const ended = msg.after ? taskById(msg.after) : undefined;
   const quiet = !local.text.trim() && !pics.length && !msg.error ? (ended?.status === "failed" ? `${ended.title} 실패: ${ended.error ?? ""}` : (ended?.summary ?? "")).trim() : "";
   const said = forThem((local.text.trim() || quiet), askedMsg?.text, ended?.title);
   const routed = dmOf(said);
   const dm = routed.dm;
   let text = routed.text;
   if (dm && servers.has(channel) && (!msg.after || call)) {
-    const to = await dmChannel();
+    const to = await dmFor(channel);
     if (to) {
       seen();
       const along = shaped.one && !opens.length && pics.length ? pics.slice(0, 10) : undefined;
@@ -1347,7 +1365,7 @@ async function mainSaid(replyId: string) {
   }
   if (!text && !pics.length) return seen();
   const under = !!asked && (asked.message.startsWith("voice-") || [asked.message, ...(asked.also ?? [])].includes(lastIn.get(channel) ?? ""));
-  const choices = (msg.routes ?? []).flatMap((r) => (r.kind === "ask" ? [decisionById(r.decisionId)] : [])).filter((d): d is Decision => !!d);
+  const choices = (msg.routes ?? []).flatMap((r) => (r.kind === "ask" && !elsewhere.has(r.decisionId) ? [decisionById(r.decisionId)] : [])).filter((d): d is Decision => !!d);
   const asked1 = choices.length === 1 ? await controlsFor(choices[0], channel) : [];
   const buttons = asked1.length || opens.length ? [...asked1, ...opens].slice(0, 5) : undefined;
   const a = settings();
@@ -1511,22 +1529,33 @@ export async function sayOnDiscord(channel: string, text: string) {
   if (ids.length) hearMine(channel, line);
 }
 
+const asking = new Set<string>();
+async function postAsk(d: Decision, channel: string, about?: string) {
+  if (asking.has(d.id) || posted.has(d.id)) return;
+  asking.add(d.id);
+  const to = await askRoom(channel);
+  if (decisionById(d.id)) posted.set(d.id, to);
+  asking.delete(d.id);
+  if (!posted.has(d.id)) return;
+  try {
+    const text = questionCard(d, about, to);
+    const ids = await sayTo(to, text, undefined, undefined, await controlsFor(d, to));
+    keepSaid(to, ids);
+    hearMine(to, text);
+    await pinAsk(d, to, ids[0]);
+  } catch (e) {
+    logError("agent", `question: ${e instanceof Error ? e.message : String(e)}`);
+    posted.delete(d.id);
+  }
+}
+
 function postQuestions() {
   for (const d of jobDecisions()) {
     if (posted.has(d.id) || d.ui) continue;
     const t = taskById(d.taskId);
     const channel = channelOf(d.taskId);
     if (!channel) continue;
-    posted.set(d.id, channel);
-    const text = questionCard(d, t?.title, channel);
-    void controlsFor(d, channel)
-      .then(async (controls) => {
-        const ids = await sayTo(channel, text, undefined, undefined, controls);
-        keepSaid(channel, ids);
-        hearMine(channel, text);
-        await pinAsk(d, channel, ids[0]);
-      })
-      .catch(() => posted.delete(d.id));
+    void postAsk(d, channel, t?.title);
   }
 }
 
@@ -1543,7 +1572,7 @@ export async function postApprovals(a: AgentSettings | undefined = settings()) {
   for (const d of jobDecisions()) {
     if (!d.ui || approvals.has(d.id) || posted.has(d.id) || !agentsOwn(d.taskId)) continue;
     approvals.set(d.id, { channel: "", d });
-    const to = await dmChannel(a);
+    const to = await dmFor(channelOf(d.taskId) ?? "", a);
     if (!to || !decisionById(d.id)) {
       approvals.delete(d.id);
       continue;

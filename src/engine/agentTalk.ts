@@ -26,6 +26,7 @@ export function discordOf(v: unknown): CaptainMessage["discord"] | undefined {
 
 export function agentSay(o: unknown): string {
   const a = (o ?? {}) as Record<string, unknown>;
+  if (typeof a.by === "number" && Date.now() > a.by) throw new Error("too late");
   const space = ownSpace(a.space);
   const text = str(a.text);
   if (!text?.trim() || (a.project !== undefined && a.project !== AGENT_CHAT)) throw new Error("bad request");

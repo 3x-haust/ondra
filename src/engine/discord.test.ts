@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 // @ts-ignore node types are not in this project: the test runs under node
 import { reconcile } from "solid-js/store";
+import * as messengers from "./messengers";
+import * as far from "./far";
 import * as native from "../lib/native";
 import type { DiscordEvent, DiscordInteraction, DiscordMessage } from "../lib/native";
 import { freshState, setState, state, taskById } from "../state/store";
@@ -525,6 +527,57 @@ describe("the whole way round", () => {
     said.hook?.("finish-video");
     await vi.waitFor(() => expect(native.discordSend).toHaveBeenCalledWith("c1", "첨부 실패 · 메신저의 파일 용량 제한을 넘었어요."));
     expect(prefix ? many : one).toHaveBeenCalledOnce();
+  });
+
+  const group = "tg:-100~41";
+  const mergeAsk = (): Decision => ({ id: "dm1q", taskId: "tg1", at: 1, kind: "merge", question: "PR #58 머지할까요?", options: [{ id: "merge-pr", label: "머지하기", primary: true }, { id: "keep", label: "그대로 두기" }], context: [] });
+  const posts = (api: { mock: { calls: unknown[][] } }, to: string) => api.mock.calls.filter((c) => c[0] === "POST" && c[1] === `/channels/${to}/messages`);
+
+  it("a question from work asked in a messenger group goes to the owner's DM there, never to the group", async () => {
+    vi.spyOn(messengers, "ownerDms").mockResolvedValue([{ via: "telegram", id: "tg:77" }]);
+    await ready();
+    const api = vi.spyOn(native, "discordApi").mockImplementation(async () => ({ id: "q1" }));
+    setState("tasks", [{ id: "tg1", title: "요금 개편", entries: [], agent: { channel: group, quiet: true, flat: true, thread: "", threadIn: group } } as never]);
+    setState("decisions", [mergeAsk()]);
+    await vi.waitFor(() => expect(posts(api, "tg:77")).toHaveLength(1), { timeout: 5000 });
+    expect(posts(api, group)).toHaveLength(0);
+    expect(JSON.stringify(posts(api, "tg:77")[0][2])).toContain("PR #58 머지할까요?");
+    expect(state.decisions[0].posted).toBe("tg:77");
+  });
+
+  it("a question in its own reply to a messenger group moves to the DM, and the rest stays in the group", async () => {
+    vi.spyOn(messengers, "ownerDms").mockResolvedValue([{ via: "telegram", id: "tg:77" }]);
+    await ready();
+    const api = vi.spyOn(native, "discordApi").mockImplementation(async () => ({ id: "q1" }));
+    setState("tasks", [{ id: "tg1", title: "요금 개편", entries: [], agent: { channel: group, quiet: true, flat: true, thread: "", threadIn: group } } as never]);
+    setState("decisions", [mergeAsk()]);
+    setState("captain", (l) => [...l, { id: "endg", at: 5, space: "home", project: "@agent", from: "captain", after: "tg1", reply: "다 됐어요", routes: [{ kind: "ask", decisionId: "dm1q" }] } as never]);
+    said.hook?.("endg");
+    await vi.waitFor(() => expect(native.discordSend).toHaveBeenCalledWith(group, "다 됐어요", undefined));
+    await vi.waitFor(() => expect(posts(api, "tg:77")).toHaveLength(1));
+    expect(posts(api, group)).toHaveLength(0);
+  });
+
+  it("with no DM linked anywhere, a messenger question still shows where the work was asked", async () => {
+    vi.spyOn(messengers, "ownerDms").mockResolvedValue([]);
+    await ready();
+    const api = vi.spyOn(native, "discordApi").mockImplementation(async (_m: string, path: string) => (path === "/users/@me/channels" ? undefined : { id: "q1" }));
+    setState("settings", "agent", "ownerId", "no-dm");
+    setState("tasks", [{ id: "tg1", title: "요금 개편", entries: [], agent: { channel: group, quiet: true, flat: true, thread: "", threadIn: group } } as never]);
+    setState("decisions", [mergeAsk()]);
+    await vi.waitFor(() => expect(posts(api, group)).toHaveLength(1), { timeout: 5000 });
+  });
+
+  it("pictures of a job that ran on another device are brought from it before they go up", async () => {
+    await ready();
+    vi.spyOn(native, "farStat").mockResolvedValue(null);
+    const fetched = vi.spyOn(far, "fetchFile").mockImplementation(async (_h, p) => `/data/attachments/remote/${p.split("/").pop()}`);
+    const files = vi.spyOn(native, "discordSendFiles").mockResolvedValue(["f2"]);
+    setState("tasks", [{ id: "tfar", title: "시안", host: "h1", entries: [], agent: { channel: "c1" } } as never]);
+    setState("captain", (l) => [...l, { id: "endf", at: 5, space: "home", project: "@agent", from: "captain", after: "tfar", reply: "(one)\n다 됐어요\n![](/Users/w/after.png)\n![](/Users/w/estimate.png)" }]);
+    said.hook?.("endf");
+    await vi.waitFor(() => expect(files).toHaveBeenCalledWith("c1", ["/data/attachments/remote/after.png", "/data/attachments/remote/estimate.png"], "다 됐어요", []));
+    expect(fetched).toHaveBeenCalledWith("h1", "/Users/w/after.png");
   });
 
   it("pictures in its replies go up as pictures, not as their path", async () => {

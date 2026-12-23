@@ -21,6 +21,8 @@ export const chatIn = (space: string, project?: string): FarMessage[] => message
 
 const there = (host: string, space: string, project?: string) => ({ space: toThere(host, space), ...(project ? { project: toThere(host, project) } : {}) });
 
+const SAY_WAIT = 30_000;
+
 export interface FarAgentSay {
   note?: string;
   discord?: CaptainMessage["discord"];
@@ -33,7 +35,7 @@ export function sayFar(host: string, text: string, space: string, project?: stri
   const reply: CaptainMessage = { id: uid("c"), at: Date.now(), space, project, from: "captain", pending: true };
   setMirror("hosts", host, "chat", (l) => [...(l ?? []), me, reply]);
   const said = agent
-    ? askHost(host, "agentSay", [{ me: me.id, reply: reply.id, text, ...there(host, space, project), ...agent }])
+    ? askHost(host, "agentSay", [{ me: me.id, reply: reply.id, text, ...there(host, space, project), ...agent, by: Date.now() + SAY_WAIT }], SAY_WAIT)
     : viaHost(host, "say", [{ me: me.id, reply: reply.id, text, ...there(host, space, project) }]);
   void said.catch(() => {
     setMirror("hosts", host, "chat", (l) => (l ?? []).filter((m) => m.id !== me.id && m.id !== reply.id));
