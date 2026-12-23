@@ -177,7 +177,7 @@ describe("Telegram", () => {
       let disk = "";
       vi.spyOn(native, "engineInfo").mockResolvedValue({ enginePath: null, engineVersion: null, dataDir: "/data", home: "/Users/me" });
       vi.spyOn(native, "fsRead").mockImplementation(async () => ({ text: disk, binary: false }) as never);
-      vi.spyOn(native, "fsWrite").mockImplementation(async (_p, text) => ((disk = text), 1));
+      vi.spyOn(native, "fsKeep").mockImplementation(async (_p, text) => ((disk = text), 1));
       await telegram.forget();
       await telegram.restore();
       telegram.onUpdate({ update_id: 1, message: { message_id: 31, from: { id: 5, first_name: "HR" }, chat, date: 1_700_000_000, text: "환불 기준이 뭐예요" } });

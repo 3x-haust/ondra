@@ -43,7 +43,7 @@ describe("the agent on Telegram", () => {
     vi.spyOn(native, "telegramApi").mockImplementation(async (method: string) => (method === "sendMessage" ? { message_id: 500 + vi.mocked(native.telegramApi).mock.calls.length } : true));
     vi.spyOn(native, "engineInfo").mockResolvedValue({ enginePath: null, engineVersion: null, dataDir: "/data", home: "/Users/me" });
     vi.spyOn(native, "fsRead").mockRejectedValue("파일이 없어요");
-    vi.spyOn(native, "fsWrite").mockResolvedValue(1);
+    vi.spyOn(native, "fsKeep").mockResolvedValue(1);
     BURST.ms = 0;
     TYPING.ms = 0;
     Object.assign(PACE, { read: 0, think: [0, 0], perChar: 0 });

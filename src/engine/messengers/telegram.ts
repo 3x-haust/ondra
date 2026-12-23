@@ -1,4 +1,4 @@
-import { engineInfo, fsRead, fsWrite, modalFor, telegramApi, telegramSaveFile, telegramSendAlbum, telegramSendFile, telegramStart, telegramStop, type ChatRoute, type DiscordChannel, type DiscordMessage } from "../../lib/native";
+import { engineInfo, fsKeep, fsRead, modalFor, telegramApi, telegramSaveFile, telegramSendAlbum, telegramSendFile, telegramStart, telegramStop, type ChatRoute, type DiscordChannel, type DiscordMessage } from "../../lib/native";
 import { seeChannels, seePeople, seeServers } from "../discordPeople";
 import { logInfo, logWarn } from "../../lib/log";
 import { agent, apiPath, bot, buttonRows, cannot, componentsOf, contentOf, ephemeral, give, Keys, personId, pieces, plain, rawPerson, Recent, replyOf, tryClaim, type Btn } from "./common";
@@ -195,7 +195,7 @@ async function store() {
   if (!restored) return;
   const rows = recent.dump();
   const body = JSON.stringify({ v: 1, recent: rows, people: [...people], groups: [...groups], topics: [...topics] });
-  await storePath().then((p) => fsWrite(p, body)).catch((e) => logWarn("agent", `telegram history: ${e instanceof Error ? e.message : String(e)}`));
+  await storePath().then((p) => fsKeep(p, body)).catch((e) => logWarn("agent", `telegram history: ${e instanceof Error ? e.message : String(e)}`));
 }
 function keep() {
   if (restored) keeping ??= setTimeout(() => void store(), 2000);

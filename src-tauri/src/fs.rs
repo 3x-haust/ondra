@@ -227,7 +227,22 @@ mod repo_tests {
     }
 }
 
-fn write(path: &str, text: &str, expect: Option<u64>) -> Result<u64, String> {
+fn write_new(path: &str, text: &str) -> Result<(), String> {
+    use std::io::Write;
+    if let Some(dir) = std::path::Path::new(path).parent() {
+        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    }
+    let mut open = std::fs::OpenOptions::new();
+    open.write(true).create_new(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut open, 0o600);
+    open.open(path).and_then(|mut f| f.write_all(text.as_bytes())).map_err(|e| e.to_string())
+}
+
+fn write(path: &str, text: &str, expect: Option<u64>, create: bool) -> Result<u64, String> {
+    if create && !std::path::Path::new(path).exists() {
+        write_new(path, text)?;
+    }
     let meta = std::fs::metadata(path).map_err(|_| "파일이 없어요".to_string())?;
     let now = meta.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_millis() as u64);
     if let Some(e) = expect {
@@ -241,8 +256,8 @@ fn write(path: &str, text: &str, expect: Option<u64>) -> Result<u64, String> {
 }
 
 #[tauri::command]
-pub async fn fs_write(path: String, text: String, expect: Option<u64>) -> Result<u64, String> {
-    tauri::async_runtime::spawn_blocking(move || write(&path, &text, expect)).await.map_err(|e| e.to_string())?
+pub async fn fs_write(path: String, text: String, expect: Option<u64>, create: Option<bool>) -> Result<u64, String> {
+    tauri::async_runtime::spawn_blocking(move || write(&path, &text, expect, create.unwrap_or(false))).await.map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -253,6 +268,23 @@ pub async fn fs_read(path: String) -> Result<FileText, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_missing_file_is_made_only_when_asked() {
+        let base = std::env::temp_dir().join(format!("ondra-write-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let file = base.join("agent/telegram.json");
+        let path = file.to_str().unwrap();
+        assert!(write(path, "one", None, false).is_err());
+        assert!(!file.exists());
+        write(path, "one", None, true).unwrap();
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "one");
+        #[cfg(unix)]
+        assert_eq!(std::os::unix::fs::PermissionsExt::mode(&std::fs::metadata(&file).unwrap().permissions()) & 0o777, 0o600);
+        write(path, "two", None, true).unwrap();
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "two");
+        std::fs::remove_dir_all(base).unwrap();
+    }
 
     #[cfg(not(target_os = "macos"))]
     #[test]
@@ -306,9 +338,9 @@ mod tests {
         assert_eq!((hits[0].path.as_str(), hits[0].line), ("src/a.ts", 2));
         let a = root.join("src/a.ts").display().to_string();
         let m = read(&a).unwrap().modified;
-        let m2 = write(&a, "three\n", Some(m)).unwrap();
+        let m2 = write(&a, "three\n", Some(m), false).unwrap();
         assert_eq!(read(&a).unwrap().text.as_deref(), Some("three\n"));
-        assert_eq!(write(&a, "stale\n", Some(m2.saturating_sub(5_000))).unwrap_err(), "CHANGED");
+        assert_eq!(write(&a, "stale\n", Some(m2.saturating_sub(5_000)), false).unwrap_err(), "CHANGED");
         let _ = std::fs::remove_dir_all(&root);
     }
 }
