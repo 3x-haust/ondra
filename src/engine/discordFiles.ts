@@ -1,6 +1,8 @@
 import { farStat, discordSend, discordSendFile } from "../lib/native";
 import { fetchFile } from "./far";
 import { expand } from "./rpc";
+import { taskById } from "../state/store";
+import type { Task } from "../state/types";
 
 const OPEN = "ondra:open:";
 
@@ -55,6 +57,15 @@ export async function localLinks(text: string, kind: (p: string) => Promise<Kind
 
 export type Grab = (path: string) => Promise<string | undefined>;
 export const grabFrom = (host: string): Grab => async (p) => fetchFile(host, p.trim().replace(/^<|>$/g, "").replace(/^file:\/\/(localhost)?/i, "")).catch(() => undefined);
+
+export const grabNear = (host: string): Grab => async (p) => {
+  const here = localPath(p);
+  if (here && (await kindOf(here)) === "file") return here;
+  return grabFrom(host)(p);
+};
+
+export const jobHost = (text: string, ended?: Pick<Task, "host">): string | undefined =>
+  ended?.host ?? [...text.matchAll(/\]\(([^)]+)\)/g)].flatMap((m) => m[1].match(/t[a-z0-9]{10,}/g) ?? []).map((id) => taskById(id)?.host).find(Boolean);
 
 export async function farLinks(text: string, grab: Grab): Promise<Local> {
   const got = new Map<string, string>();

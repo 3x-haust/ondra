@@ -260,6 +260,12 @@ describe("the Discord agent on A, in a channel placed in B's workspace: B talks 
     expect(a.m.places.agentHome(a.m.store.state.settings.agent!, channel)).toBe(theirs);
   });
 
+  it("words that reach B after A gave up waiting are refused, so the work is not done twice", async () => {
+    const before = b.m.store.state.captain.length;
+    await expect(a.m.hosts.askHost(B, "agentSay", [{ space: "home", project: "@agent", text: "늦은 말", discord, by: Date.now() - 1 }])).rejects.toThrow("too late");
+    expect(b.m.store.state.captain.length).toBe(before);
+  });
+
   it("the words go to B's agent chat with where they came from; its reply is told on A once", async () => {
     const told: string[] = [];
     const off = a.m.hosts.onFarMainSaid((id) => told.push(id));
