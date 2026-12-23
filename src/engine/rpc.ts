@@ -127,7 +127,7 @@ export const isUsageLimit = (e: string) => /rate.?limit|usage.?limit|exceed your
 export const isSignIn = (e: string) => /unauthori[sz]ed|invalid.*token|\b(401|403)\b|\blog ?in\b|authentication failed/i.test(e);
 
 export const isSignedOut = (e: string) =>
-  /invalid_grant|refresh token (has )?(expired|been revoked|revoked|is invalid)|refresh_token_reused|session has ended|please log in again|OAuth refresh failed/i.test(e);
+  /invalid_grant|refresh token (has )?(expired|been revoked|revoked|is invalid)|refresh_token_(reused|invalidated|expired)|session has ended|please log in again/i.test(e);
 
 export const isRefusal = (message: string) => /blocked as it seems to violate|violat\w* (our|anthropic's|the) (usage polic|terms)/i.test(message);
 

@@ -795,17 +795,19 @@ fn curl_post(url: &str, content_type: &str, body: &str) -> Option<(u16, String)>
 struct AuthLock(PathBuf);
 
 impl AuthLock {
-    fn take(auth: &Path) -> Option<AuthLock> {
-        let lock = PathBuf::from(format!("{}.lock", auth.display()));
-        let until = std::time::Instant::now() + std::time::Duration::from_secs(15);
+    fn take(target: &Path, wait: std::time::Duration) -> Option<AuthLock> {
+        let lock = PathBuf::from(format!("{}.lock", target.display()));
+        let until = std::time::Instant::now() + wait;
         loop {
             match std::fs::create_dir(&lock) {
                 Ok(()) => return Some(AuthLock(lock)),
                 Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
                     let stale = std::fs::metadata(&lock).and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).is_some_and(|d| d > std::time::Duration::from_secs(30));
                     if stale {
-                        let _ = std::fs::remove_dir(&lock);
-                        continue;
+                        let _ = std::fs::remove_file(format!("{}.owner", lock.display()));
+                        if std::fs::remove_dir(&lock).is_ok() {
+                            continue;
+                        }
                     }
                 }
                 Err(_) => return None,
@@ -824,13 +826,14 @@ impl Drop for AuthLock {
     }
 }
 
-#[derive(PartialEq)]
+#[derive(PartialEq, Debug)]
 enum Renew {
     Fresh,
-    Renewed,
     SignedOut,
     Failed,
 }
+
+const RENEWABLE: [&str; 2] = ["anthropic", "openai-codex"];
 
 fn now_ms() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
@@ -838,40 +841,109 @@ fn now_ms() -> u64 {
 
 fn ended(code: u16, body: &str) -> bool {
     let b = body.to_lowercase();
-    (400..500).contains(&code) && code != 429 && ["invalid_grant", "session has ended", "log in again", "revoked", "expired", "refresh_token_reused", "invalid refresh"].iter().any(|w| b.contains(w))
+    (400..500).contains(&code) && code != 429 && ["invalid_grant", "session has ended", "log in again", "revoked", "expired", "refresh_token_reused", "refresh_token_invalidated", "invalid refresh"].iter().any(|w| b.contains(w))
 }
 
-fn renew_one(provider: &str, cred: &mut serde_json::Value) -> Renew {
-    if cred["type"].as_str() != Some("oauth") {
+fn due(provider: &str, cred: &serde_json::Value) -> bool {
+    let lead = if provider == "openai-codex" { 2 * 24 * 60 * 60_000 } else { 10 * 60_000 };
+    cred["type"].as_str() == Some("oauth") && !cred["expires"].as_u64().is_some_and(|e| e > now_ms() + lead)
+}
+
+fn read_auth(path: &Path) -> Option<serde_json::Value> {
+    serde_json::from_str(&std::fs::read_to_string(path).ok()?).ok()
+}
+
+fn write_auth(path: &Path, auth: &serde_json::Value) -> std::io::Result<()> {
+    use std::io::Write;
+    let tmp = PathBuf::from(format!("{}.{}.ondra.tmp", path.display(), std::process::id()));
+    let _ = std::fs::remove_file(&tmp);
+    let mut open = std::fs::OpenOptions::new();
+    open.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        open.mode(0o600);
+    }
+    let done = open
+        .open(&tmp)
+        .and_then(|mut f| f.write_all(serde_json::to_string_pretty(auth)?.as_bytes()).and_then(|_| f.sync_all()))
+        .and_then(|_| std::fs::rename(&tmp, path));
+    if done.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    done
+}
+
+fn slot_of(cred: &serde_json::Value) -> String {
+    let same = |s: &&serde_json::Value| ["refresh", "access"].iter().any(|k| s[*k].is_string() && s[*k] == cred[*k]);
+    cred["accounts"].as_array().and_then(|l| l.iter().find(same)).and_then(|s| s["name"].as_str()).unwrap_or("default").to_string()
+}
+
+fn refresh_lock_target(path: &Path, provider: &str, slot: &str) -> PathBuf {
+    use sha2::{Digest, Sha256};
+    let id = Sha256::digest(serde_json::json!([provider, slot]).to_string().as_bytes());
+    let hex: String = id.iter().map(|b| format!("{b:02x}")).collect();
+    PathBuf::from(format!("{}.refresh-{hex}", path.display()))
+}
+
+fn exchange(provider: &str, refresh: &str) -> Option<(u16, String)> {
+    if provider == "anthropic" {
+        let body = serde_json::json!({ "grant_type": "refresh_token", "client_id": "9d1c250a-e61b-44d9-88ed-5944d1962f5e", "refresh_token": refresh }).to_string();
+        return curl_post("https://platform.claude.com/v1/oauth/token", "application/json", &body);
+    }
+    let body = format!("grant_type=refresh_token&client_id=app_EMoamEEZ73f0CkXaXp7hrann&refresh_token={}", form_escape(refresh));
+    curl_post("https://auth.openai.com/oauth/token", "application/x-www-form-urlencoded", &body)
+}
+
+fn renew_one(path: &Path, provider: &str, ask: &dyn Fn(&str, &str) -> Option<(u16, String)>) -> Renew {
+    use std::time::Duration;
+    let Some(auth) = read_auth(path) else { return Renew::Failed };
+    let slot = slot_of(&auth[provider]);
+    let Some(_turn) = AuthLock::take(&refresh_lock_target(path, provider, &slot), Duration::from_secs(30)) else { return Renew::Failed };
+    let Some(auth) = read_auth(path) else { return Renew::Failed };
+    let cred = &auth[provider];
+    if !due(provider, cred) {
         return Renew::Fresh;
     }
-    let now = now_ms();
-    if cred["expires"].as_u64().is_some_and(|e| e > now + 120_000) {
-        return Renew::Fresh;
+    if slot_of(cred) != slot {
+        return Renew::Failed;
     }
-    let Some(refresh) = cred["refresh"].as_str().map(str::to_string) else { return Renew::SignedOut };
-    let reply = match provider {
-        "anthropic" => {
-            let body = serde_json::json!({ "grant_type": "refresh_token", "client_id": "9d1c250a-e61b-44d9-88ed-5944d1962f5e", "refresh_token": refresh }).to_string();
-            curl_post("https://platform.claude.com/v1/oauth/token", "application/json", &body)
-        }
-        "openai-codex" => {
-            let body = format!("grant_type=refresh_token&client_id=app_EMoamEEZ73f0CkXaXp7hrann&refresh_token={}", form_escape(&refresh));
-            curl_post("https://auth.openai.com/oauth/token", "application/x-www-form-urlencoded", &body)
-        }
-        _ => return Renew::Fresh,
-    };
-    let Some((code, body)) = reply else { return Renew::Failed };
+    let live = cred["expires"].as_u64().is_some_and(|e| e > now_ms());
+    let Some(old) = cred["refresh"].as_str().map(str::to_string) else { return if live { Renew::Fresh } else { Renew::SignedOut } };
+    let Some((code, body)) = ask(provider, &old) else { return Renew::Failed };
     if !(200..300).contains(&code) {
-        return if ended(code, &body) { Renew::SignedOut } else { Renew::Failed };
+        if !ended(code, &body) {
+            return Renew::Failed;
+        }
+        let rotated = read_auth(path).is_some_and(|a| a[provider]["refresh"].as_str().is_some_and(|r| r != old));
+        return if rotated || live { Renew::Fresh } else { Renew::SignedOut };
     }
     let Ok(j) = serde_json::from_str::<serde_json::Value>(&body) else { return Renew::Failed };
-    let (Some(access), Some(next), Some(secs)) = (j["access_token"].as_str(), j["refresh_token"].as_str(), j["expires_in"].as_u64()) else { return Renew::Failed };
+    let (Some(access), Some(secs)) = (j["access_token"].as_str(), j["expires_in"].as_u64()) else { return Renew::Failed };
+    let next = j["refresh_token"].as_str().unwrap_or(&old);
     let margin = if provider == "anthropic" { 5 * 60_000 } else { 0 };
-    cred["access"] = access.into();
-    cred["refresh"] = next.into();
-    cred["expires"] = (now_ms() + secs * 1000).saturating_sub(margin).into();
-    Renew::Renewed
+    let expires = (now_ms() + secs * 1000).saturating_sub(margin);
+    let put = |c: &mut serde_json::Value| {
+        c["access"] = access.into();
+        c["refresh"] = next.into();
+        c["expires"] = expires.into();
+    };
+    for _ in 0..3 {
+        let Some(_lock) = AuthLock::take(path, Duration::from_secs(35)) else { continue };
+        let Some(mut auth) = read_auth(path) else { continue };
+        let Some(c) = auth.get_mut(provider) else { return Renew::Fresh };
+        if c["refresh"].as_str() != Some(old.as_str()) {
+            return Renew::Fresh;
+        }
+        if let Some(s) = c["accounts"].as_array_mut().and_then(|l| l.iter_mut().find(|s| s["refresh"].as_str() == Some(old.as_str()))) {
+            put(s);
+        }
+        put(c);
+        if write_auth(path, &auth).is_ok() {
+            return Renew::Fresh;
+        }
+    }
+    Renew::Failed
 }
 
 fn form_escape(s: &str) -> String {
@@ -883,33 +955,13 @@ fn form_escape(s: &str) -> String {
         .collect()
 }
 
-fn renew_auth(dir: &Path) -> &'static str {
+fn renew_auth(dir: &Path, ask: &dyn Fn(&str, &str) -> Option<(u16, String)>) -> &'static str {
     let path = dir.join("auth.json");
-    let Ok(text) = std::fs::read_to_string(&path) else { return "none" };
-    let Ok(auth) = serde_json::from_str::<serde_json::Value>(&text) else { return "none" };
-    let due = ["anthropic", "openai-codex"].iter().any(|p| auth[*p]["type"].as_str() == Some("oauth") && !auth[*p]["expires"].as_u64().is_some_and(|e| e > now_ms() + 120_000));
-    if !due {
-        return if auth.get("anthropic").or(auth.get("openai-codex")).is_some() { "fresh" } else { "none" };
+    let Some(auth) = read_auth(&path) else { return "none" };
+    if !RENEWABLE.iter().any(|p| auth.get(*p).is_some()) {
+        return "none";
     }
-    let Some(_lock) = AuthLock::take(&path) else { return "failed" };
-    let Ok(text) = std::fs::read_to_string(&path) else { return "failed" };
-    let Ok(mut auth) = serde_json::from_str::<serde_json::Value>(&text) else { return "failed" };
-    let mut seen = Vec::new();
-    for p in ["anthropic", "openai-codex"] {
-        if let Some(c) = auth.get_mut(p) {
-            seen.push(renew_one(p, c));
-        }
-    }
-    if seen.contains(&Renew::Renewed) {
-        if let Ok(out) = serde_json::to_string_pretty(&auth) {
-            let _ = std::fs::write(&path, out);
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::PermissionsExt;
-                let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600));
-            }
-        }
-    }
+    let seen: Vec<Renew> = RENEWABLE.iter().filter(|p| due(p, &auth[**p])).map(|p| renew_one(&path, p, ask)).collect();
     if seen.contains(&Renew::SignedOut) {
         "signedOut"
     } else if seen.contains(&Renew::Failed) {
@@ -922,7 +974,7 @@ fn renew_auth(dir: &Path) -> &'static str {
 #[tauri::command]
 pub async fn account_renew(app: AppHandle, account_id: String) -> String {
     let dir = account_dir(&app, &account_id).unwrap_or_else(default_agent_dir);
-    tauri::async_runtime::spawn_blocking(move || renew_auth(&dir).to_string()).await.unwrap_or_else(|_| "failed".into())
+    tauri::async_runtime::spawn_blocking(move || renew_auth(&dir, &exchange).to_string()).await.unwrap_or_else(|_| "failed".into())
 }
 
 #[tauri::command]
@@ -1130,6 +1182,82 @@ fn read_lines_from(path: &std::path::Path, from: u64) -> TraceChunk {
     let whole = buf.iter().rposition(|b| *b == b'\n').map_or(0, |i| i + 1);
     buf.truncate(whole);
     TraceChunk { text: String::from_utf8_lossy(&buf).into_owned(), end: from + whole as u64 }
+}
+
+#[cfg(test)]
+mod renew_tests {
+    use super::{now_ms, read_auth, refresh_lock_target, renew_auth, write_auth, AuthLock};
+    use std::cell::Cell;
+    use std::path::PathBuf;
+    use std::time::Duration;
+
+    fn home(name: &str, expires: u64) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("ondra-renew-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        write_auth(&dir.join("auth.json"), &serde_json::json!({ "anthropic": { "type": "oauth", "access": "a1", "refresh": "r1", "expires": expires } })).unwrap();
+        dir
+    }
+    const OK: &str = r#"{"access_token":"a2","refresh_token":"r2","expires_in":28800}"#;
+    const ENDED: &str = r#"{"error":"invalid_grant"}"#;
+
+    #[test]
+    fn the_engine_and_the_app_wait_on_the_same_lock() {
+        let p = refresh_lock_target(&PathBuf::from("/x/auth.json"), "anthropic", "default");
+        assert_eq!(p, PathBuf::from("/x/auth.json.refresh-6e994a16031b7f3ab1f304c81eb523a0d593a6330edb73e5fb4443e30985bb33"));
+    }
+
+    #[test]
+    fn a_due_sign_in_is_renewed_and_saved() {
+        let dir = home("due", now_ms() + 60_000);
+        assert_eq!(renew_auth(&dir, &|_, r| (r == "r1").then(|| (200, OK.into()))), "fresh");
+        let a = read_auth(&dir.join("auth.json")).unwrap();
+        assert_eq!((a["anthropic"]["access"].as_str(), a["anthropic"]["refresh"].as_str()), (Some("a2"), Some("r2")));
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(std::fs::metadata(dir.join("auth.json")).unwrap().permissions().mode() & 0o777, 0o600);
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_token_the_engine_renews_meanwhile_is_not_spent_again() {
+        let dir = home("race", 1);
+        let path = dir.join("auth.json");
+        let held = AuthLock::take(&refresh_lock_target(&path, "anthropic", "default"), Duration::from_secs(1)).unwrap();
+        let other = {
+            let path = path.clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_millis(400));
+                write_auth(&path, &serde_json::json!({ "anthropic": { "type": "oauth", "access": "a9", "refresh": "r9", "expires": now_ms() + 28_800_000 } })).unwrap();
+                drop(held);
+            })
+        };
+        let asked = Cell::new(0);
+        assert_eq!(renew_auth(&dir, &|_, _| { asked.set(asked.get() + 1); Some((200, OK.into())) }), "fresh");
+        other.join().unwrap();
+        assert_eq!(asked.get(), 0);
+        assert_eq!(read_auth(&path).unwrap()["anthropic"]["refresh"], "r9");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn only_a_refusal_of_the_current_token_signs_out() {
+        let dir = home("ended", 1);
+        let path = dir.join("auth.json");
+        assert_eq!(renew_auth(&dir, &|_, _| None), "failed");
+        assert_eq!(renew_auth(&dir, &|_, _| Some((503, "busy".into()))), "failed");
+        assert_eq!(renew_auth(&dir, &|_, _| Some((400, ENDED.into()))), "signedOut");
+        let login = |_: &str, _: &str| {
+            write_auth(&path, &serde_json::json!({ "anthropic": { "type": "oauth", "access": "n", "refresh": "new", "expires": now_ms() + 28_800_000 } })).unwrap();
+            Some((400, ENDED.to_string()))
+        };
+        assert_eq!(renew_auth(&dir, &login), "fresh");
+        assert_eq!(read_auth(&path).unwrap()["anthropic"]["refresh"], "new");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }
 
 #[cfg(test)]

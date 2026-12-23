@@ -41,6 +41,8 @@ describe("an expired sign-in", () => {
     expect(isSignedOut(raw)).toBe(true);
     expect(isSignedOut("401 Unauthorized")).toBe(false);
     expect(isSignedOut("fetch failed")).toBe(false);
+    expect(isSignedOut("OAuth refresh failed for anthropic: fetch failed")).toBe(false);
+    expect(isSignedOut("OAuth refresh failed for anthropic: status=503")).toBe(false);
   });
 
   it("covers a Codex session that ended", () => {
