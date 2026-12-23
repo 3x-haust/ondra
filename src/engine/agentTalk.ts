@@ -30,7 +30,7 @@ export function agentSay(o: unknown): string {
   const text = str(a.text);
   if (!text?.trim() || (a.project !== undefined && a.project !== AGENT_CHAT)) throw new Error("bad request");
   const discord = discordOf(a.discord);
-  const endNote = str(a.endNote, 20_000);
+  const endNote = str(a.endNote, 60_000);
   if (discord && endNote) endNotes.set(discord.channel, endNote);
   const account = str(a.account, 64);
   if (discord) setFarAccount(discord.channel, account && (autoOf(account) || state.accounts.some((x) => x.id === account && x.space === space)) ? account : undefined);

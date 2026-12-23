@@ -17,6 +17,8 @@ import { prepareQuery } from "./vectors";
 import { AGENT_CHAT, groupGoing, groupOf, groupRoot, isAgentChat, updateAccount, updateTask, accountById, addProject, allDecisions, trimChats, projectById, projectFor, projectsIn, projectsShown, repoHome, setState, spaceById, state, taskById, tasksIn, tasksShown, uid, ownSpaces, allTasks } from "../state/store";
 import { placeFor } from "./agentPlaces";
 import { jobAgent } from "./agentJobs";
+import { chatChannel } from "./agentFarAccount";
+import { viaOf } from "./messengers/common";
 import { jobChannel } from "./workLog";
 import type { Block, CaptainMessage, Decision, Memory, Priority, Route, Space, SpaceId, Task, Project } from "../state/types";
 import { setLive } from "../state/ui";
@@ -52,13 +54,26 @@ const pj = (key: string) => base(key).split("~")[1] as string | undefined;
 export { AGENT_CHAT, isAgentChat };
 const pid = (key: string) => (isAgentChat(key) ? undefined : pj(key));
 const agentRun = (t: Task): { project: string } | undefined => (t.routine && routineById(t.routine)?.agent && !(routineById(t.routine)?.quiet && saidNothing(t)) ? { project: AGENT_CHAT } : undefined);
-const inOpen = (r: any): { room?: string; quiet?: boolean; shots?: boolean; flat?: boolean; checklist?: boolean } => ({
-  ...(typeof r?.room === "string" && /^\d{5,}$/.test(r.room.replace(/^<#|>$/g, "")) ? { room: r.room.replace(/^<#|>$/g, "") } : {}),
+type InOpen = { room?: string; quiet?: boolean; shots?: boolean; flat?: boolean; checklist?: boolean };
+const roomOfRoute = (r: any) => (typeof r?.room === "string" ? chatChannel(r.room.trim().replace(/^<#|>$/g, "")) : undefined);
+const inOpen = (r: any): InOpen => ({
+  ...(roomOfRoute(r) ? { room: roomOfRoute(r) } : {}),
   ...(r?.quiet === true ? { quiet: true } : {}),
   ...(r?.shots === false ? { shots: false } : {}),
   ...(r?.thread === false ? { flat: true } : {}),
   ...(r?.checklist === false ? { checklist: false } : {}),
 });
+export const openHow = (r: any, channel?: string): InOpen => {
+  const said = inOpen(r);
+  if (viaOf(said.room ?? channel) !== "telegram") return said;
+  return {
+    ...said,
+    ...(r?.quiet === false ? {} : { quiet: true }),
+    ...(r?.shots === true ? {} : { shots: false }),
+    ...(r?.thread === true ? {} : { flat: true }),
+    ...(r?.checklist === true ? {} : { checklist: false }),
+  };
+};
 const farAgentJobs = () => allTasks().filter((t) => !!t.host && !!t.agent);
 const resultChannel = (id: string) => jobChannel(jobAgent(taskById(id)));
 const agentChannel = (key: string) => {
@@ -1068,7 +1083,7 @@ async function route(space: string, text: string, cwd?: string, event?: Event, n
     const p = strayProse(prose(raw), reply) || loose;
     if (p) return { reply, routes: [{ kind: "answer", ...liftBlocks(p) }] };
     if (reply) return { reply, routes: [] };
-    if (event) return { reply: "", routes: [] };
+    if (event || isAgentChat(space)) return { reply: "", routes: [] };
     throw new Error("응답이 비어 있어요");
   }
   return { reply, routes };
@@ -1245,7 +1260,7 @@ export async function applyRoutes(space: string, raw: any[], original: string, c
         weight: r.weight === "heavy" ? "heavy" : "light",
         size: r.size === "small" || r.size === "large" ? r.size : undefined,
         display: work === 1 ? original : undefined,
-        ...(isAgentChat(space) ? { agent: { channel, ...inOpen(r) } } : {}),
+        ...(isAgentChat(space) ? { agent: { channel, ...openHow(r, channel) } } : {}),
       });
       if (r.key) byKey.set(String(r.key), id);
       out.push({ kind: "new", taskId: id });
@@ -1294,7 +1309,7 @@ export async function applyRoutes(space: string, raw: any[], original: string, c
         after,
         follows: from?.id,
         ...(part ? { group: groupRoot(part).id } : {}),
-        ...(isAgentChat(space) ? { agent: { channel, ...inOpen(r) } } : {}),
+        ...(isAgentChat(space) ? { agent: { channel, ...openHow(r, channel) } } : {}),
       });
       if (still) handOn(still, id);
       if (r.key) byKey.set(String(r.key), id);

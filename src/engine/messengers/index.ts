@@ -122,6 +122,7 @@ export async function startMessengers(deliver: (ev: DiscordEvent) => void): Prom
 
 export async function startOne(via: Via): Promise<void> {
   if (!(await ready(via))) return stopOne(via);
+  if (via === "telegram") await telegram.restore();
   setChatRoute(PREFIX[via], ways[via].route);
   if (statuses[via].state === "on") return;
   setStatus(via, { state: "connecting" });
@@ -139,7 +140,7 @@ export async function stopMessengers(): Promise<void> {
   unlisten = undefined;
   setOwnerDmRoute(undefined);
   setDeliver(undefined);
-  telegram.recent.clear();
+  await telegram.forget();
   slack.recent.clear();
   slackDm.clear();
   await Promise.all(VIAS.map((via) => stopOne(via)));

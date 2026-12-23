@@ -1,4 +1,4 @@
-import type { DiscordEvent, DiscordMessage } from "../../lib/native";
+import type { ChatSearch, DiscordEvent, DiscordMessage } from "../../lib/native";
 import { chatPrefix } from "../../lib/native";
 import { setState, state } from "../../state/store";
 import type { AgentSettings, Messenger } from "../../state/types";
@@ -78,6 +78,31 @@ export class Recent {
   find(channel: string, id: string) {
     return this.by.get(channel)?.find((x) => x.id === id);
   }
+  search(guild: string, q: ChatSearch, page = 25): { total: number; messages: DiscordMessage[] } {
+    const want = q.text?.trim().toLowerCase();
+    const hits = [...this.by]
+      .filter(([c]) => (q.channel ? c === q.channel : c === guild || c.startsWith(`${guild}~`)))
+      .flatMap(([, l]) => l)
+      .filter((m) => (!q.from || m.author.id === q.from) && (!want || m.content.toLowerCase().includes(want)))
+      .sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
+    const from = Math.max(0, Math.floor(q.offset ?? 0));
+    return { total: hits.length, messages: hits.slice(from, from + page) };
+  }
+  dump(): [string, DiscordMessage[]][] {
+    return [...this.by];
+  }
+  fill(rows: [string, DiscordMessage[]][]) {
+    for (const [channel, old] of rows) {
+      const now = this.by.get(channel) ?? [];
+      const have = new Set(now.map((m) => m.id));
+      this.by.set(channel, [...old.filter((m) => !have.has(m.id)), ...now].slice(-this.most));
+    }
+  }
+  change(m: DiscordMessage) {
+    const list = this.by.get(m.channel);
+    const at = list?.findIndex((x) => x.id === m.id) ?? -1;
+    if (at >= 0) list![at] = m;
+  }
   drop(channel: string, id: string) {
     const list = this.by.get(channel);
     if (list) this.by.set(channel, list.filter((x) => x.id !== id));
@@ -96,6 +121,9 @@ export function plain(text: string, name: (id: string) => string | undefined = (
       if (fence) return l;
       return l
         .replace(/^-#\s+/, "")
+        .replace(/^#{1,3}\s+/, "")
+        .replace(/\[([^\]\n]+)\]\((https?:\/\/[^)\s]+)\)/g, (_, label: string, url: string) => (label === url ? url : `${label} ${url}`))
+        .replace(/`([^`\n]+)`/g, "$1")
         .replace(/\*\*(.+?)\*\*/g, "$1")
         .replace(/__(.+?)__/g, "$1")
         .replace(/<a?:([\w~]+):\d+>/g, ":$1:")

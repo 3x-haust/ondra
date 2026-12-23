@@ -3,7 +3,7 @@ import { reconcile } from "solid-js/store";
 import * as native from "../lib/native";
 import { freshState, setState } from "../state/store";
 import * as discord from "./discord";
-import { discordHands } from "./discordHands";
+import { chatIds, discordHands } from "./discordHands";
 
 describe("the Discord agent's hands", () => {
   beforeEach(() => {
@@ -110,5 +110,22 @@ describe("the Discord agent's hands", () => {
     expect(await discordHands("captain:home~@agent", { action: "api", path: "https://evil.example" })).toHaveProperty("error");
     api.mockResolvedValueOnce({ id: "w1", token: "SECRET", channel_id: "c1" });
     expect(await discordHands("captain:home~@agent", { action: "api", method: "POST", path: "/channels/c1/webhooks", body: { name: "x" } })).toEqual({ result: { id: "w1", channel_id: "c1" } });
+  });
+
+  it("takes a Telegram message link or a bare group id, and searches there without going to Discord", async () => {
+    expect(chatIds({ message: "https://t.me/c/3573607802/478/12515" })).toMatchObject({ channel: "tg:-1003573607802~478", message: "12515" });
+    expect(chatIds({ channel: "tg:-1001~2", messages: ["t.me/c/1/2/8", "9"] })).toMatchObject({ channel: "tg:-1001~2", messages: ["8", "9"] });
+    expect(chatIds({ channel: "-1003573607802~478" })).toEqual({ channel: "tg:-1003573607802~478" });
+    expect(chatIds({ channel: "1575415328895148085" })).toEqual({ channel: "1575415328895148085" });
+    const api = vi.spyOn(native, "discordApi").mockClear();
+    const search = vi.fn(async () => ({ total: 1, messages: [{ id: "5", channel: "tg:-1001~2", author: { id: "tg:8", name: "HR", bot: false }, content: "환불", mentions: [], files: [], at: "t5" }] }));
+    native.setChatRoute("tg", { search } as never);
+    try {
+      expect(await discordHands("captain:home~@agent", { action: "search", server: "-1001", text: "환불" })).toMatchObject({ total: 1, messages: [{ id: "5", from: "HR" }] });
+      expect(search).toHaveBeenCalledWith("tg:-1001", expect.objectContaining({ text: "환불" }));
+      expect(api).not.toHaveBeenCalled();
+    } finally {
+      native.setChatRoute("tg", undefined);
+    }
   });
 });

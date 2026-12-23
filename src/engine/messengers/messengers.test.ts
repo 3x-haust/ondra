@@ -48,6 +48,7 @@ describe("what every messenger shares", () => {
     const room = (id: string) => (id === "tg:5" ? "#팀" : undefined);
     expect(plain("-# 작게\n**굵게** <@tg:1> <#tg:5> <@999>", name, room)).toBe("작게\n굵게 @lyu #팀");
     expect(plain("```\n**그대로**\n```")).toBe("```\n**그대로**\n```");
+    expect(plain("## 결과\n`?billing=monthly`를 붙여요 [문서](https://x.dev/a)")).toBe("결과\n?billing=monthly를 붙여요 문서 https://x.dev/a");
   });
 
   it("turns buttons into numbered choices where there are no buttons, leaving out the ones that need a window", () => {
@@ -142,6 +143,61 @@ describe("Telegram", () => {
     one.mockClear();
     await telegram.route.sendFiles("tg:5", ["/a.png", "/c.pdf"], "끝났어요");
     expect(one.mock.calls).toEqual([["5", "/a.png", { caption: "끝났어요", thread: undefined }], ["5", "/c.pdf", { caption: undefined, thread: undefined }]]);
+  });
+
+  it("a reply carries what it replies to, its files too, however old it is", () => {
+    const m = telegram.incoming({ message_id: 90, from: { id: 5, first_name: "HR" }, chat, date: 2, text: "이게 최종본 맞나?", reply_to_message: { message_id: 7, from: { id: 999 }, chat, date: 1, caption: "광고 영상이에요", video: { file_id: "V1", file_name: "ad.mp4" } } });
+    expect(m.quoted).toEqual({ id: "7", who: SELF, name: "메타몽", text: "광고 영상이에요", files: ["tg-file:V1:ad.mp4"] });
+    const topic = telegram.incoming({ message_id: 91, message_thread_id: 3, is_topic_message: true, from: owner, chat, date: 2, text: "안녕", reply_to_message: { message_id: 3, chat, date: 1 } });
+    expect(topic.quoted).toBeUndefined();
+  });
+
+  it("pictures and videos go together, documents after them, and it remembers what it sent", async () => {
+    telegram.recent.clear();
+    const album = vi.spyOn(native, "telegramSendAlbum").mockResolvedValue([{ message_id: 71 }, { message_id: 72 }]);
+    const one = vi.spyOn(native, "telegramSendFile").mockResolvedValue({ message_id: 73 });
+    expect(await telegram.route.sendFiles("tg:-100~3", ["/r.mp4", "/caption.txt", "/shots.jpg"], "완성했습니다")).toEqual(["71", "72", "73"]);
+    expect(album.mock.calls[0]).toEqual(["-100", ["/r.mp4", "/shots.jpg"], { caption: "완성했습니다", thread: 3 }]);
+    expect(one.mock.calls).toEqual([["-100", "/caption.txt", { caption: undefined, thread: 3 }]]);
+    const kept = await telegram.route.history("tg:-100~3");
+    expect(kept.map((m) => [m.id, m.content, m.files])).toEqual([["71", "완성했습니다", ["r.mp4"]], ["72", "", ["shots.jpg"]], ["73", "", ["caption.txt"]]]);
+  });
+
+  it("files sent with the discord tool go with their words as one message, on the reply", async () => {
+    const one = vi.spyOn(native, "telegramSendFile").mockResolvedValue({ message_id: 80 });
+    const api = vi.spyOn(native, "telegramApi").mockResolvedValue(true);
+    expect(await telegram.route.api("POST", "/channels/tg:-100/messages", { content: "여기요", message_reference: { message_id: "9" } }, ["/a.png"])).toEqual({ id: "80" });
+    expect(one).toHaveBeenCalledWith("-100", "/a.png", { caption: "여기요", thread: undefined, replyTo: 9 });
+    expect(api).not.toHaveBeenCalled();
+  });
+
+  it("keeps the group's talk over a restart", async () => {
+    vi.useFakeTimers();
+    try {
+      let disk = "";
+      vi.spyOn(native, "engineInfo").mockResolvedValue({ enginePath: null, engineVersion: null, dataDir: "/data", home: "/Users/me" });
+      vi.spyOn(native, "fsRead").mockImplementation(async () => ({ text: disk, binary: false }) as never);
+      vi.spyOn(native, "fsWrite").mockImplementation(async (_p, text) => ((disk = text), 1));
+      await telegram.forget();
+      await telegram.restore();
+      telegram.onUpdate({ update_id: 1, message: { message_id: 31, from: { id: 5, first_name: "HR" }, chat, date: 1_700_000_000, text: "환불 기준이 뭐예요" } });
+      telegram.onUpdate({ update_id: 2, edited_message: { message_id: 31, from: { id: 5, first_name: "HR" }, chat, date: 1_700_000_000, text: "환불 기준이 뭐예요?" } });
+      expect(got).toHaveLength(1);
+      await telegram.forget();
+      expect(await telegram.route.history("tg:-100")).toEqual([]);
+      await telegram.restore();
+      expect((await telegram.route.history("tg:-100")).map((m) => m.content)).toEqual(["환불 기준이 뭐예요?"]);
+      expect(await telegram.route.search!("tg:-100", { text: "환불" })).toMatchObject({ total: 1, messages: [{ id: "31" }] });
+    } finally {
+      await telegram.forget();
+      vi.useRealTimers();
+    }
+  });
+
+  it("reacts with an emoji Telegram takes", () => {
+    expect(telegram.reactionOf("❤️")).toBe("❤");
+    expect(telegram.reactionOf("😂")).toBe("🤣");
+    expect(telegram.reactionOf("👍")).toBe("👍");
   });
 
   it("a thread is a forum topic where topics are on, and refused elsewhere so the work stays in the chat", async () => {
