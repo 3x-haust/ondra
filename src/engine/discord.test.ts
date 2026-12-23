@@ -159,6 +159,15 @@ describe("main's words on Discord", () => {
     expect(sayOf({ ...m, error: "모델이 바빠요" })).toContain("모델이 바빠요");
   });
 
+  it("say one thing once, when the answer kept for the app tells the same in other words", () => {
+    const said = (reply: string, text: string) => sayOf({ id: "c1", at: 1, space: "home", from: "captain", reply, routes: [{ kind: "answer", text, blocks: [] }] });
+    const reply = "(one)\n아니요, 지금은 기본이 연간으로 되어 있어요. 결제 페이지를 열면 연간 탭이 먼저 선택돼요.\n월간이 먼저 열리는 경우는 두 가지예요:\n- 링크 끝에 ?billing=monthly 를 붙여서 들어온 경우\n- 이벤트 랜딩(A 할인·B 초기화권)을 거쳐서 들어온 경우\n광고에서 월간부터 보여 주고 싶으시면 결제 페이지 링크에 ?billing=monthly 를 붙여서 쓰시면 돼요. 앱 안의 요금제 창도 기본은 연간이에요.";
+    expect(said(reply, "결제 페이지(/pricing)와 앱 안 요금제 창은 둘 다 기본이 연간이에요(확인함, 12/18 기준 main 코드). 월간이 먼저 열리는 건 `?billing=monthly` 링크로 들어오거나 이벤트 A·B를 거쳐 들어온 경우뿐이에요. 배포된 사이트를 직접 열어 보지는 않았어요.")).toBe(reply);
+    expect(said("윈도우용 설치 파일도 사이트에서 받으실 수 있어요. 폰 연결까지 되는지는 아직 직접 확인하지 못했어요. 폰 설정에 있는 QR을 PC 앱에서 찍으면 바로 이어지고, 확인되면 다시 말씀드릴게요.", "팀원분께 요메이츠 Windows 지원과 폰↔PC 연결 방법을 답했어요.")).not.toContain("답했어요.");
+    expect(said("찾았어", "어제 오후에 올린 두 번째 영상이 마지막이고 그 뒤로 고친 건 없어")).toContain("두 번째 영상");
+    expect(said("영상 다 만들었어요. 한 번 봐 주시고 고칠 곳 있으면 말씀해 주세요. 바로 고칠게요.", "[영상](/tmp/a.mp4)")).toContain("/tmp/a.mp4");
+  });
+
   it("a question is said in its own voice from the app's wording, and a plain answer picks a choice", async () => {
     const p = askPrompt({ on: true, name: "메타몽" }, d, "Orbit 이슈 #49", "PR 올렸어");
     expect(p).toContain(DEFAULT_VOICE);

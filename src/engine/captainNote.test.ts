@@ -10,7 +10,9 @@ const KEY = "home~@agent";
 const WORDS = "이거 고쳐줘\n\n첨부한 파일:\n- /tmp/shot.png";
 const NOTE = "(Ondra) The user sent this from Discord.\n- Their explicit words outrank your defaults.\n- People, servers and lessons go in your personal memory, not the work memory.";
 
+let quiet = false;
 beforeEach(async () => {
+  quiet = false;
   vi.useFakeTimers();
   setState(reconcile(testState()));
   const events = new Map<string, (payload: unknown) => void>();
@@ -27,7 +29,7 @@ beforeEach(async () => {
     const emit = (ev: unknown) => events.get("agent:event")?.({ id, ev });
     emit({ id: command.id, type: "response", success: true, data: {} });
     if (command.type === "prompt") {
-      const route = '```route\n{"reply":"고칠게","routes":[{"kind":"new","title":"고치기","topic":"ondra","task":"fix it"}]}\n```';
+      const route = quiet ? "" : '```route\n{"reply":"고칠게","routes":[{"kind":"new","title":"고치기","topic":"ondra","task":"fix it"}]}\n```';
       emit({ type: "message_end", message: { role: "assistant", content: [{ type: "text", text: route }] } });
       emit({ type: "agent_settled" });
     }
@@ -57,5 +59,12 @@ describe("a note for the model alone", () => {
     expect(job).toBeTruthy();
     const first = job.entries.find((e) => e.kind === "user")!;
     expect(first.text).toBe(WORDS);
+  });
+
+  it("saying nothing back in a chat is an answer, not a failure posted there", async () => {
+    quiet = true;
+    const replyId = throwThought(WORDS, "home", { project: "@agent", note: NOTE });
+    await vi.waitFor(() => expect(state.captain.find((m) => m.id === replyId)?.pending).toBe(false));
+    expect(state.captain.find((m) => m.id === replyId)?.error).toBeUndefined();
   });
 });

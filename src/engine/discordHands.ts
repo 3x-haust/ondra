@@ -1,4 +1,4 @@
-import { discordApi, discordChannelCreate, discordChannelDelete, discordChannels, discordDelete, discordGuilds, discordHistory, discordInteractionReply, discordReact, discordSend, discordUnreact } from "../lib/native";
+import { chatSearch, discordApi, discordChannelCreate, discordChannelDelete, discordChannels, discordDelete, discordGuilds, discordHistory, discordInteractionReply, discordReact, discordSend, discordUnreact } from "../lib/native";
 import { state } from "../state/store";
 import { botUserId, voiceOptions } from "./discord";
 import { useCall } from "./phoneCalls";
@@ -38,8 +38,35 @@ export function noTokens(v: unknown): unknown {
 }
 const rich = (a: Args) => ["components", "embeds", "poll", "files", "reply_to", "flags"].some((k) => a[k] !== undefined) || a.ping === true;
 
+const TG_ID = /^-100\d+(~\d+)?$/;
+const TG_LINK = /^(?:https?:\/\/)?t\.me\/c\/(\d+)(?:\/(\d+))?\/(\d+)\/?(?:\?.*)?$/;
+export function chatIds(a: Args): Args {
+  const out = { ...a };
+  const fix = (v: unknown) => (typeof v === "string" && TG_ID.test(v.trim()) ? `tg:${v.trim()}` : v);
+  for (const k of ["channel", "server"] as const) if (k in out) out[k] = fix(out[k]);
+  const read = (v: unknown) => {
+    const m = TG_LINK.exec(str(v));
+    return m ? { channel: `tg:-100${m[1]}${m[2] ? `~${m[2]}` : ""}`, message: m[3] } : undefined;
+  };
+  for (const k of ["channel", "message"] as const) {
+    const at = read(out[k]);
+    if (!at) continue;
+    out.channel = at.channel;
+    if (k === "message" || !str(out.message)) out.message = at.message;
+  }
+  if (Array.isArray(out.messages)) {
+    const at = out.messages.map(read);
+    if (at.some(Boolean)) {
+      out.channel = at.find(Boolean)!.channel;
+      out.messages = out.messages.map((m, i) => at[i]?.message ?? m);
+    }
+  }
+  return out;
+}
+
 export async function discordHands(worker: string | undefined, a: Args, far?: string): Promise<unknown> {
   if (!worker?.startsWith("captain:") || !worker.endsWith("~@agent")) return { error: "only the agent's own chat can use its hands" };
+  a = chatIds(a);
   const agent = state.settings.agent;
   if (!agent?.on) {
     const hub = far ? undefined : (await import("./agentHub")).hubElsewhere();
@@ -138,6 +165,15 @@ export async function discordHands(worker: string | undefined, a: Args, far?: st
     case "search": {
       const server = str(a.server);
       if (!server) return { error: "server is the server id to search in (servers lists them)" };
+      const there = chatSearch(server.split("~")[0], { from: str(a.from) || undefined, text: str(a.text) || undefined, channel: str(a.channel) || undefined, offset: typeof a.offset === "number" ? a.offset : undefined });
+      if (there) {
+        const r = await there;
+        return {
+          total: r.total,
+          messages: r.messages.map((m) => ({ id: m.id, channel: m.channel, at: m.at, from: m.author.name, fromId: m.author.id, text: m.content, ...(m.files.length ? { files: m.files.length } : {}) })),
+          note: "Only messages the bot has seen in this messenger are kept; older ones can't be searched.",
+        };
+      }
       const q = new URLSearchParams();
       if (str(a.from)) q.set("author_id", str(a.from));
       if (str(a.text)) q.set("content", str(a.text));

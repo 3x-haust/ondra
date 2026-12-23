@@ -554,6 +554,7 @@ export interface DiscordMessage {
   mentions: string[];
   reply_to?: string | null;
   reply_msg?: string | null;
+  quoted?: { id: string; who: string; name: string; text: string; files: string[] };
   files: string[];
   at: string;
   app?: string;
@@ -596,7 +597,9 @@ export interface ChatRoute {
   channels: (guild: string) => Promise<DiscordChannel[]>;
   channelCreate: (guild: string, name: string, o: { kind?: "text" | "category"; category?: string; topic?: string; only?: string[] }) => Promise<DiscordChannel>;
   channelDelete: (channel: string) => Promise<void>;
+  search?: (guild: string, q: ChatSearch) => Promise<{ total: number; messages: DiscordMessage[] }>;
 }
+export type ChatSearch = { from?: string; text?: string; channel?: string; offset?: number };
 const chatRoutes = new Map<string, ChatRoute>();
 let ownerDmRoute: ((to?: string) => string | undefined) | undefined;
 export const setChatRoute = (prefix: string, r: ChatRoute | undefined) => void (r ? chatRoutes.set(prefix, r) : chatRoutes.delete(prefix));
@@ -647,6 +650,11 @@ export const discordGuilds = async () => {
   const far = await Promise.all([...chatRoutes.values()].map((r) => r.servers().catch(() => [])));
   return [...(own ?? []), ...far.flat()];
 };
+export const chatSearch = (guild: string, q: ChatSearch) => {
+  const r = routed(guild);
+  if (!r) return undefined;
+  return r.search ? r.search(guild, q) : Promise.reject(new Error("이 메신저에서는 검색할 수 없어요. read로 채널을 읽어 주세요"));
+};
 export const discordChannels = (guild: string) => routed(guild)?.channels(guild) ?? discordCall<DiscordChannel[]>("discord_channels", { guild });
 export const discordChannelCreate = (guild: string, name: string, o: { kind?: "text" | "category"; category?: string; topic?: string; only?: string[] } = {}) =>
   routed(guild)?.channelCreate(guild, name, o) ?? discordCall<DiscordChannel>("discord_channel_create", { guild, name, kind: o.kind, category: o.category, topic: o.topic, only: o.only });
@@ -676,7 +684,7 @@ export const telegramStop = () => call<void>("telegram_stop", undefined, undefin
 export const telegramApi = (method: string, body?: unknown) => call<any>("telegram_api", { method, body });
 export const telegramSendFile = (chat: string, path: string, o: { caption?: string; thread?: number; replyTo?: number } = {}) =>
   call<any>("telegram_send_file", { chat, path, caption: o.caption, thread: o.thread, replyTo: o.replyTo });
-export const telegramSendAlbum = (chat: string, paths: string[], o: { caption?: string; thread?: number } = {}) => call<{ message_id?: number }[]>("telegram_send_album", { chat, paths, caption: o.caption, thread: o.thread });
+export const telegramSendAlbum = (chat: string, paths: string[], o: { caption?: string; thread?: number; replyTo?: number } = {}) => call<{ message_id?: number }[]>("telegram_send_album", { chat, paths, caption: o.caption, thread: o.thread, replyTo: o.replyTo });
 export const telegramSaveFile = (file: string, name?: string) => call<string>("telegram_save_file", { file, name });
 export const telegramTokenSet = (token: string) => call<void>("telegram_token_set", { token });
 export const telegramTokenHas = () => call<boolean>("telegram_token_has", undefined, false);

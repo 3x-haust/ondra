@@ -19,14 +19,24 @@ enum Failed {
     Again(String),
 }
 
+pub fn safe_again(method: &str, never_left: bool) -> bool {
+    never_left || !["send", "create", "copy", "forward"].iter().any(|p| method.starts_with(p))
+}
+
+async fn pause(tries: u64) {
+    tokio::time::sleep(Duration::from_millis(700 * (tries + 1))).await;
+}
+
 async fn call_with(http: &reqwest::Client, token: &str, method: &str, body: &Value) -> Result<Value, Failed> {
-    for _ in 0..3 {
-        let res = http
-            .post(format!("{API}/bot{token}/{method}"))
-            .json(body)
-            .send()
-            .await
-            .map_err(|e| Failed::Again(format!("텔레그램에 닿지 못했어요: {}", e.without_url())))?;
+    for tries in 0..4u64 {
+        let res = match http.post(format!("{API}/bot{token}/{method}")).json(body).send().await {
+            Ok(res) => res,
+            Err(e) if tries < 3 && safe_again(method, e.is_connect()) => {
+                pause(tries).await;
+                continue;
+            }
+            Err(e) => return Err(Failed::Again(format!("텔레그램에 닿지 못했어요: {}", e.without_url()))),
+        };
         let status = res.status().as_u16();
         let v: Value = res.json().await.unwrap_or(Value::Null);
         if v["ok"].as_bool() == Some(true) {
@@ -93,21 +103,42 @@ pub fn send_kind(name: &str, mime: &str, size: u64) -> (&'static str, &'static s
 
 #[tauri::command]
 pub async fn telegram_send_file(chat: String, path: String, caption: Option<String>, thread: Option<i64>, reply_to: Option<i64>) -> Result<Value, String> {
-    let upload = crate::discord::load_file(&path).await?;
     let token = crate::secrets::off_main(token).await??;
-    let (method, field) = send_kind(&upload.name, upload.mime, upload.size);
-    let part = upload.part()?;
-    let mut form = reqwest::multipart::Form::new().text("chat_id", chat).part(field, part);
-    if let Some(c) = caption.filter(|c| !c.trim().is_empty()) {
-        form = form.text("caption", c.chars().take(1024).collect::<String>());
+    let caption = caption_of(caption);
+    let mut plain = false;
+    let mut tries = 0u64;
+    loop {
+        let upload = crate::discord::load_file(&path).await?;
+        let (method, field) = if plain { ("sendDocument", "document") } else { send_kind(&upload.name, upload.mime, upload.size) };
+        let mut form = reqwest::multipart::Form::new().text("chat_id", chat.clone()).part(field, upload.part()?);
+        if let Some(c) = &caption {
+            form = form.text("caption", c.clone());
+        }
+        form = placed(form, thread, reply_to);
+        match send_form(&token, method, form).await {
+            Ok(v) => return Ok(v),
+            Err(Refused::Later(wait)) if tries < 3 => {
+                tries += 1;
+                tokio::time::sleep(wait).await;
+            }
+            Err(Refused::Picture(_)) if !plain => plain = true,
+            Err(e) => return Err(e.words()),
+        }
     }
+}
+
+fn caption_of(caption: Option<String>) -> Option<String> {
+    caption.filter(|c| !c.trim().is_empty()).map(|c| c.chars().take(1024).collect())
+}
+
+fn placed(mut form: reqwest::multipart::Form, thread: Option<i64>, reply_to: Option<i64>) -> reqwest::multipart::Form {
     if let Some(t) = thread {
         form = form.text("message_thread_id", t.to_string());
     }
     if let Some(r) = reply_to {
         form = form.text("reply_parameters", json!({ "message_id": r, "allow_sending_without_reply": true }).to_string());
     }
-    send_form(&token, method, form).await
+    form
 }
 
 pub fn album_ok(fields: &[&str]) -> bool {
@@ -115,51 +146,91 @@ pub fn album_ok(fields: &[&str]) -> bool {
 }
 
 #[tauri::command]
-pub async fn telegram_send_album(chat: String, paths: Vec<String>, caption: Option<String>, thread: Option<i64>) -> Result<Value, String> {
+pub async fn telegram_send_album(chat: String, paths: Vec<String>, caption: Option<String>, thread: Option<i64>, reply_to: Option<i64>) -> Result<Value, String> {
+    let token = crate::secrets::off_main(token).await??;
+    let caption = caption_of(caption);
+    let mut tries = 0u64;
+    loop {
+        let form = album(&chat, &paths, &caption, thread, reply_to).await?;
+        match send_form(&token, "sendMediaGroup", form).await {
+            Ok(v) => return Ok(v),
+            Err(Refused::Later(wait)) if tries < 3 => {
+                tries += 1;
+                tokio::time::sleep(wait).await;
+            }
+            Err(e) => return Err(e.words()),
+        }
+    }
+}
+
+async fn album(chat: &str, paths: &[String], caption: &Option<String>, thread: Option<i64>, reply_to: Option<i64>) -> Result<reqwest::multipart::Form, String> {
     let mut loaded = Vec::new();
-    for p in &paths {
+    for p in paths {
         loaded.push(crate::discord::load_file(p).await?);
     }
     let fields: Vec<&str> = loaded.iter().map(|upload| send_kind(&upload.name, upload.mime, upload.size).1).collect();
     if !album_ok(&fields) {
         return Err("이 파일들은 한 묶음으로 보낼 수 없어요".into());
     }
-    let token = crate::secrets::off_main(token).await??;
-    let caption = caption.filter(|c| !c.trim().is_empty()).map(|c| c.chars().take(1024).collect::<String>());
     let media: Vec<Value> = fields
         .iter()
         .enumerate()
-        .map(|(i, f)| match (i, &caption) {
+        .map(|(i, f)| match (i, caption) {
             (0, Some(c)) => json!({ "type": f, "media": format!("attach://f{i}"), "caption": c }),
             _ => json!({ "type": f, "media": format!("attach://f{i}") }),
         })
         .collect();
-    let mut form = reqwest::multipart::Form::new().text("chat_id", chat).text("media", Value::Array(media).to_string());
-    if let Some(t) = thread {
-        form = form.text("message_thread_id", t.to_string());
-    }
+    let mut form = placed(reqwest::multipart::Form::new().text("chat_id", chat.to_string()).text("media", Value::Array(media).to_string()), thread, reply_to);
     for (i, upload) in loaded.into_iter().enumerate() {
         let part = upload.part()?;
         form = form.part(format!("f{i}"), part);
     }
-    send_form(&token, "sendMediaGroup", form).await
+    Ok(form)
 }
 
-async fn send_form(token: &str, method: &str, form: reqwest::multipart::Form) -> Result<Value, String> {
-    let res = super::http(Duration::from_secs(120))?
+pub enum Refused {
+    Later(Duration),
+    Picture(String),
+    No(String),
+}
+
+impl Refused {
+    fn words(self) -> String {
+        match self {
+            Refused::Later(_) => "텔레그램에 닿지 못했거나 잠시 막혔어요. 조금 뒤에 다시 해 주세요".into(),
+            Refused::Picture(s) | Refused::No(s) => s,
+        }
+    }
+}
+
+pub fn refused(status: u16, body: &Value) -> Refused {
+    if status == 413 {
+        return Refused::No("텔레그램이 첨부 용량을 초과했다고 응답했어요 (413)".into());
+    }
+    if status == 429 {
+        return Refused::Later(Duration::from_secs(body["parameters"]["retry_after"].as_u64().unwrap_or(1).min(30)));
+    }
+    let why = body["description"].as_str().unwrap_or("");
+    let said = format!("텔레그램이 파일을 거절했어요: {why}");
+    if ["PHOTO_INVALID_DIMENSIONS", "IMAGE_PROCESS_FAILED", "PHOTO_SAVE_FILE_INVALID"].iter().any(|w| why.contains(w)) {
+        return Refused::Picture(said);
+    }
+    Refused::No(said)
+}
+
+async fn send_form(token: &str, method: &str, form: reqwest::multipart::Form) -> Result<Value, Refused> {
+    let res = super::http(Duration::from_secs(300)).map_err(Refused::No)?
         .post(format!("{API}/bot{token}/{method}"))
         .multipart(form)
         .send()
         .await
-        .map_err(|e| format!("텔레그램에 닿지 못했어요: {}", e.without_url()))?;
-    if res.status().as_u16() == 413 {
-        return Err("텔레그램이 첨부 용량을 초과했다고 응답했어요 (413)".into());
-    }
+        .map_err(|e| if e.is_connect() { Refused::Later(Duration::from_secs(1)) } else { Refused::No(format!("텔레그램에 닿지 못했어요: {}", e.without_url())) })?;
+    let status = res.status().as_u16();
     let v: Value = res.json().await.unwrap_or(Value::Null);
     if v["ok"].as_bool() == Some(true) {
         return Ok(v["result"].clone());
     }
-    Err(format!("텔레그램이 파일을 거절했어요: {}", v["description"].as_str().unwrap_or("")))
+    Err(refused(status, &v))
 }
 
 #[tauri::command]
@@ -247,6 +318,24 @@ mod tests {
         for bad in ["", "setWebhook", "logOut", "close", "../getMe", "send Message", "file/bot1/x"] {
             assert!(!super::method_ok(bad), "{bad}");
         }
+    }
+
+    #[test]
+    fn a_message_is_sent_again_only_when_it_surely_never_left() {
+        assert!(super::safe_again("sendMessage", true));
+        assert!(!super::safe_again("sendMessage", false));
+        assert!(!super::safe_again("createForumTopic", false));
+        assert!(super::safe_again("editMessageText", false));
+        assert!(super::safe_again("getUpdates", false));
+    }
+
+    #[test]
+    fn a_refused_picture_can_go_as_a_file_and_a_busy_answer_waits() {
+        use super::{refused, Refused};
+        use serde_json::json;
+        assert!(matches!(refused(400, &json!({ "description": "Bad Request: PHOTO_INVALID_DIMENSIONS" })), Refused::Picture(_)));
+        assert!(matches!(refused(400, &json!({ "description": "Bad Request: chat not found" })), Refused::No(_)));
+        assert!(matches!(refused(429, &json!({ "parameters": { "retry_after": 7 } })), Refused::Later(d) if d.as_secs() == 7));
     }
 
     #[test]
