@@ -63,6 +63,7 @@ export function AccountPicker(props: {
     setOpen(false);
     if (props.onPick) return props.onPick(id === "auto" ? props.accountId : id);
     setState("accountPick", (m) => ({ ...(m ?? {}), [props.space]: id }));
+    if (state.modelPick?.[props.space]) setState("modelPick", props.space, undefined!);
   };
   const Logos = (p: { id: string }) => (
     <For each={[...new Set((state.accounts.find((x) => x.id === p.id)?.providers ?? []).map(service))]}>{(x) => <Logo name={x === "Claude" ? "claude" : x} size={12} />}</For>

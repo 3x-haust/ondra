@@ -15,7 +15,7 @@ import { nowText } from "../engine/describe";
 import { rememberPickedFiles } from "../engine/pickedFiles";
 import { farError, farMemAdd, HostCtx, listFiles, sendFiles } from "../engine/far";
 import { discarded, endTime, pausedAt, planCount, taskDiff, workedMs } from "../state/progress";
-import { rawStats, prOf, renameTask, finishTask, markRead, stopTask, resumeTask, startTask, setTaskAccount, setTaskModel, setTaskPermission, steerQueued, dropQueued, editQueued, moveQueued, tell, decide } from "../engine/tasks";
+import { autoRouted, modelPool, pickFor, rawStats, prOf, renameTask, finishTask, markRead, stopTask, resumeTask, startTask, setTaskAccount, setTaskModel, setTaskPermission, steerQueued, dropQueued, editQueued, moveQueued, tell, decide } from "../engine/tasks";
 import { agoIn, compact, IssueTag, now, statusLabel, taskTitle } from "../ui/bits";
 import { DecisionCard } from "../ui/DecisionCard";
 import { Composer } from "../ui/Composer";
@@ -512,6 +512,7 @@ export function TaskView(props: { id: string }) {
                       up
                       remote={task().host ? remoteModels(hostAccount({ host: task().host! }, task().space, task().accountId)) : undefined}
                       accountId={task().accountId}
+                      accounts={!task().host && task().status !== "running" && task().status !== "waiting" && autoRouted(task()) ? modelPool(task().space, pickFor(task())) : undefined}
                       model={task().model ?? ""}
                       thinking={task().thinking || effortFor(task().accountId, task().model) || ""}
                       onChange={(m, th) => void setTaskModel(task().id, m, th)}

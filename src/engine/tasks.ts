@@ -37,8 +37,8 @@ import { crosscheckMessage, isPlan, lensesOf, lensKids, planKids, lensText, REVI
 import { readMemoryCheck, settleMemory } from "./memcheck";
 import { addMemory, KINDS, markUsed, memoryLines } from "./memory";
 import { recallNow, stepThings } from "./stepRecall";
-import { effortFor, failedModelIn, modelFor, nextModel } from "./models";
-import { ensureModel } from "./modelList";
+import { effortFor, failedModelIn, modelFor, nextModel, setModelEffort } from "./models";
+import { ensureModel, offers } from "./modelList";
 import { canUseTools, connModel, isDirect, toolsRefused } from "./connections";
 import { hostedToolEvents } from "./hostedSearch";
 import { handoffPrompt, playbookOf, relatedMemory, relatedQuery, taskPrompt, taskSystem } from "./prompts";
@@ -142,7 +142,9 @@ export function chooseAccount(space: Task["space"], topic: string, pick = state.
   if (!pool.length) return "";
   if (pick && !isAutoPick(pick) && pool.some((a) => a.id === pick)) return pick;
   if (pool.length === 1) return pool[0].id;
-  const auto = autoPool(space, pick);
+  const wanted = state.modelPick?.[space];
+  const having = wanted ? havingModel(space, wanted, pick).filter((a) => !accountFull(a.id)) : [];
+  const auto = having.length ? having : autoPool(space, pick);
   if (auto.length === 1) return auto[0].id;
   const open = auto.filter((a) => !accountFull(a.id));
   const roomy = open.filter((a) => load(a.id) < 85);
@@ -169,6 +171,24 @@ const autoPool = (space: Task["space"], pick?: string) => {
   const routed = pool.filter((a) => !isDirect(a));
   return routed.length ? routed : pool;
 };
+export const modelPool = (space: Task["space"], pick = state.accountPick?.[space]): string[] => {
+  const all = loggedIn(space);
+  const only = all.filter((a) => fitsPick(servicesOf(a), pick));
+  return (only.length ? only : all).map((a) => a.id);
+};
+function havingModel(space: Task["space"], model: string, pick?: string) {
+  const routed = autoPool(space, pick).filter((a) => offers(a.id, model));
+  if (routed.length) return routed;
+  const ids = modelPool(space, pick);
+  return loggedIn(space).filter((a) => ids.includes(a.id) && offers(a.id, model));
+}
+export function pickSpaceModel(space: Task["space"], accountId: string, model: string, effort: string) {
+  if (!isAutoPick(state.accountPick?.[space]) || !model) return updateAccount(accountId, (x) => setModelEffort(x, model, effort));
+  for (const id of modelPool(space)) if (offers(id, model)) updateAccount(id, (x) => setModelEffort(x, model, effort));
+  setState("modelPick", (m) => ({ ...(m ?? {}), [space]: model }));
+  const able = havingModel(space, model, state.accountPick?.[space]);
+  if (able.length && able.every((a) => accountFull(a.id))) toast(tr("이 모델을 쓰는 계정이 한도에 닿아서, 풀릴 때까지 다른 모델로 해요"));
+}
 const load = (id: string) => Math.max(0, ...usageOf(id).map((l) => l.used));
 
 const limitedUntil = new Map<string, number>();
@@ -3274,6 +3294,21 @@ const restartBeforeNext = new Set<string>();
 export async function setTaskModel(id: string, model: string, thinking: string) {
   { const r = far(id, "setTaskModel", [id, model, thinking]); if (r) return r as never; }
   const before = taskById(id);
+  if (before && model && autoRouted(before) && !offers(before.accountId, model)) {
+    const able = havingModel(before.space, model, pickFor(before));
+    const open = able.filter((a) => !accountFull(a.id));
+    const to = [...(open.length ? open : able)].sort((a, b) => load(a.id) - load(b.id))[0];
+    if (to) {
+      if (before.status === "running" || before.status === "waiting") return void toast(tr("작업이 멈춘 뒤에 다른 서비스 모델로 바꿀 수 있어요"), "bad");
+      if (isAlive(agentOf(id))) await stopEngine(agentOf(id));
+      return void updateTask(id, (t) => {
+        t.accountId = to.id;
+        t.model = model;
+        t.thinking = thinking || undefined;
+        push(t, { kind: "note", text: `모델 → ${model.split("/").pop()}${thinking ? ` · ${thinking}` : ""}` });
+      });
+    }
+  }
   const was = before ? before.model || modelFor(before.accountId) : undefined;
   updateTask(id, (t) => {
     t.model = model || undefined;

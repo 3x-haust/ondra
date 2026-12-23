@@ -2,7 +2,7 @@ import { createEffect, createResource, createSignal, For, onCleanup, Show } from
 import { accountById } from "../state/store";
 import { ignoredKey, noModifiers } from "../lib/shortcuts";
 import type { Permission } from "../state/types";
-import { ensureModel, modelsNow, rankModels, refreshModels } from "../engine/modelList";
+import { ensureModel, modelsNow, offers, rankModels, refreshModels } from "../engine/modelList";
 import { Icon } from "./Icon";
 import { accountName } from "./AccountPicker";
 import { canUseTools, connectionOf, connModelLabel, effortLevels, effortShown } from "../engine/connections";
@@ -88,6 +88,7 @@ export interface RemoteModels {
 
 export function ModelPicker(props: {
   accountId: string;
+  accounts?: string[];
   model: string;
   thinking: string;
   onChange: (model: string, thinking: string) => void;
@@ -96,31 +97,36 @@ export function ModelPicker(props: {
   remote?: RemoteModels;
 }) {
   const [open, setOpen] = usePop();
-  const [asked] = createResource(() => (open() && !props.remote ? props.accountId : false), (id) => refreshModels(id as string));
-  const models = () => (props.remote ? props.remote.models : (modelsNow(props.accountId) ?? asked()));
+  const ids = () => [...new Set([props.accountId, ...(props.accounts ?? [])])].filter(Boolean);
+  const union = (lists: (string[] | undefined)[]) => (lists.some(Boolean) ? [...new Set(lists.flatMap((l) => l ?? []))] : undefined);
+  const [asked] = createResource(() => (open() && !props.remote ? ids().join(" ") : false), async (k) => union(await Promise.all((k as string).split(" ").map((id) => refreshModels(id)))));
+  const models = () => (props.remote ? props.remote.models : (union(ids().map(modelsNow)) ?? asked()));
+  const owner = (m: string) => ids().find((id) => offers(id, m)) ?? props.accountId;
   const loading = () => !models() && asked.loading;
   const [showOld, setShowOld] = createSignal(false);
   const [q, setQ] = createSignal("");
   const auto = () => (props.remote ? props.remote.auto : accountById(props.accountId)?.model);
-  const direct = () => (props.remote ? !!props.remote.names : !!connectionOf(props.accountId));
-  const nameOf = (m: string) => (props.remote ? props.remote.names?.[m] : connModelLabel(props.accountId, m)) ?? prettyModel(m);
+  const direct = (m: string) => (props.remote ? !!props.remote.names?.[m] : !!connectionOf(owner(m)));
+  const nameOf = (m: string) => (props.remote ? props.remote.names?.[m] : connModelLabel(owner(m), m)) ?? prettyModel(m);
   const label = () => (props.model ? nameOf(props.model) : auto() ? nameOf(auto()!) : t("모델 선택"));
-  const noTools = (m: string) => (props.remote ? false : !canUseTools(props.accountId, m));
+  const noTools = (m: string) => (props.remote ? false : !canUseTools(owner(m), m));
   const current = () => props.model || auto() || "";
   createEffect(() => !props.remote && !current() && props.accountId && void ensureModel(props.accountId));
-  const levels = () => (props.remote ? props.remote.levels?.[current()] : effortLevels(props.accountId, current()));
+  const levels = () => (props.remote ? props.remote.levels?.[current()] : effortLevels(owner(current()), current()));
   const effort = () => {
-    if (!props.remote) return effortShown(props.accountId, current(), effortOf(props.thinking));
+    if (!props.remote) return effortShown(owner(current()), current(), effortOf(props.thinking));
     const l = levels();
     const e = effortOf(props.thinking);
     return !l ? e : !l.length ? "" : l.includes(e) ? e : l[l.length - 1];
   };
   const all = () => models() ?? [];
-  const ranked = () => rankModels(all());
-  const long = () => all().length > 6 && !direct();
+  const routed = () => all().filter((m) => !direct(m));
+  const ranked = () => rankModels(routed());
+  const long = () => routed().length > 6;
+  const byProvider = (list: string[]): [string, string[]][] => [...new Set(list.map((m) => m.split("/")[0]))].map((pv) => [pv, list.filter((m) => m.split("/")[0] === pv)]);
   const often = () => (long() ? ranked().often : []);
   const groups = (): [string, string[]][] =>
-    long() ? ranked().latest : [...new Set(all().map((m) => m.split("/")[0]))].map((pv) => [pv, all().filter((m) => m.split("/")[0] === pv)]);
+    long() ? [...ranked().latest, ...byProvider(all().filter(direct))] : byProvider(all());
   const older = () => (long() ? ranked().older : []);
   const found = () => {
     const k = q().trim().toLowerCase();
@@ -128,7 +134,7 @@ export function ModelPicker(props: {
   };
   const PROVIDER: Record<string, string> = { "openai-codex": "OpenAI · ChatGPT 계정", openai: "OpenAI", anthropic: "Anthropic · Claude 계정", google: "Google" };
   const provider = (id: string) => (PROVIDER[id] ? t(PROVIDER[id]) : id);
-  const heading = (id: string) => (groups().length <= 1 && (props.remote ? props.remote.name : accountName(props.accountId))) || provider(id);
+  const heading = (id: string, m: string) => (((groups().length <= 1 && ids().length <= 1) || (!props.remote && direct(m))) && (props.remote ? props.remote.name : accountName(owner(m)))) || provider(id);
   const Item = (p: { m: string }) => (
     <button type="button" class="pop-item" classList={{ on: current() === p.m }} onClick={() => (props.onChange(p.m, props.effortOf ? props.effortOf(p.m) : effort()), setOpen(false))}>
       <span class="pop-item-main">{nameOf(p.m)}</span>
@@ -179,7 +185,7 @@ export function ModelPicker(props: {
                     <For each={groups()}>
                       {([id, list]) => (
                         <>
-                          <div class="pop-label">{heading(id)}</div>
+                          <div class="pop-label">{heading(id, list[0])}</div>
                           <For each={list}>{(m) => <Item m={m} />}</For>
                         </>
                       )}

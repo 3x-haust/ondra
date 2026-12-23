@@ -612,6 +612,7 @@ export interface AppState {
   suggest?: Record<string, { at: number; items: { text: string; why: string }[] }>;
   absorbed?: Record<string, string>;
   accountPick?: Record<string, string>;
+  modelPick?: Record<string, string>;
   ruleSweep?: { day: string; sorted: number; made: number };
   memoryTidy?: { at: number; merged: number; retired: number; learned: number; keyed: number; tasks: string[]; cursor?: number; skills?: number;  held?: number };
   memoryConflicts?: MemoryConflict[];

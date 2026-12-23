@@ -8,9 +8,9 @@ import { skillAsk } from "../ui/Aside";
 import { holdScroll, keepBottom, toBottomSent } from "../ui/stick";
 import { inSpace, kept, peek, put } from "../state/viewState";
 import { AnsweredCard, answerOf, DecisionCard } from "../ui/DecisionCard";
-import { chooseAccount, createTask, decide, finishTask, NO_ACCOUNT } from "../engine/tasks";
+import { chooseAccount, createTask, decide, finishTask, modelPool, NO_ACCOUNT, pickSpaceModel } from "../engine/tasks";
 import { createEffect, createMemo, createResource, createRoot, onCleanup, For, type JSX, Match, on, Show, Switch } from "solid-js";
-import { accountById, accountsIn, addProject, allDecisions, allTasks, decisionFor, projectById, projectsShown, tasksShown, repoHome, setState, spaceById, kidsOf, state, taskById, updateAccount } from "../state/store";
+import { accountById, accountsIn, addProject, allDecisions, allTasks, decisionFor, projectById, projectsShown, tasksShown, repoHome, setState, spaceById, kidsOf, state, taskById } from "../state/store";
 import { ProjectBadge } from "../ui/ProjectBadge";
 import { switchSpace } from "../state/workspace";
 import { discarded } from "../state/progress";
@@ -38,7 +38,9 @@ import { Composer, hasDraft } from "../ui/Composer";
 import { Icon } from "../ui/Icon";
 import { Markdown } from "../ui/Markdown";
 import { ModelPicker, PermissionPicker, usePop } from "../ui/ModelPicker";
-import { effortFor, setModelEffort } from "../engine/models";
+import { effortFor } from "../engine/models";
+import { offers } from "../engine/modelList";
+import { isAutoPick } from "../state/autoPick";
 import { notesPath, notesVersion, readNotes } from "../engine/notes";
 import { MsgActions, UserMsg } from "../ui/MsgActions";
 import { StatusLine, UsageLine } from "../ui/Usage";
@@ -477,6 +479,8 @@ function Picks(props: { project?: string; wait?: boolean }) {
   );
 }
 
+const ownerOf = (accountId: string, m: string) => [accountId, ...modelPool(state.space)].find((id) => offers(id, m)) ?? accountId;
+
 function AccountModel(props: { accountId: string; up?: boolean; rest?: string }) {
   return (
     <ModelPicker
@@ -484,8 +488,9 @@ function AccountModel(props: { accountId: string; up?: boolean; rest?: string })
       accountId={props.accountId}
       model={accountById(props.accountId)?.model ?? ""}
       thinking={effortFor(props.accountId) || props.rest || ""}
-      effortOf={(m) => effortFor(props.accountId, m) || props.rest || ""}
-      onChange={(m, t) => updateAccount(props.accountId, (x) => setModelEffort(x, m, t))}
+      accounts={isAutoPick(state.accountPick?.[state.space]) ? modelPool(state.space) : undefined}
+      effortOf={(m) => effortFor(ownerOf(props.accountId, m), m) || props.rest || ""}
+      onChange={(m, t) => pickSpaceModel(state.space, props.accountId, m, t)}
     />
   );
 }
