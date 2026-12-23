@@ -225,6 +225,7 @@ export function dropSpace(id: SpaceId, to: SpaceId) {
   for (const k of keys(state.prWatch, (_k, w) => tasks.has(w.task))) setState("prWatch", k, undefined!);
   for (const k of keys(state.chatCleared, (k) => k === id || k.startsWith(`${id}~`))) setState("chatCleared", k, undefined!);
   if (state.accountPick?.[id] !== undefined) setState("accountPick", id, undefined!);
+  if (state.modelPick?.[id] !== undefined) setState("modelPick", id, undefined!);
   if (state.sent?.[id] !== undefined) setState("sent", id, undefined!);
   if (state.settings.computers?.[id]) setState("settings", "computers", id, undefined!);
   if (state.settings.reviewersBySpace?.[id]) setState("settings", "reviewersBySpace", id, undefined!);

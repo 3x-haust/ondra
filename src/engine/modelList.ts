@@ -84,6 +84,8 @@ export function readModelList(accountId: string, force = false): Promise<string[
 
 export const modelsNow = (accountId: string): string[] | undefined => lists[accountId];
 
+export const offers = (accountId: string, model: string): boolean => accountById(accountId)?.model === model || !!modelsNow(accountId)?.includes(model);
+
 export async function modelsOf(accountId: string): Promise<string[]> {
   const have = lists[accountId];
   if (have?.length) {

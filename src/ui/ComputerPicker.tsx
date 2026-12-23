@@ -37,16 +37,23 @@ export function setComputer(mine: string, p: Omit<Place, "space"> | undefined) {
   else setState("settings", "computers", mine, reconcile({ host: p.host, account: p.account, model: p.model, thinking: p.thinking }));
 }
 
+function hostPool(p: Place, mine: string): HostAccount[] {
+  const sp = p.space ?? hostSpace(p.host, mine);
+  const all = (infoOf(p.host)?.accounts ?? []).filter((a) => !sp || a.space === sp);
+  const fit = all.filter((a) => fitsPick(a.services, p.account));
+  return fit.length ? fit : all;
+}
+
 export function hostAccount(p: Place, mine: string, own?: string): HostAccount | undefined {
   const info = infoOf(p.host);
   if (!info) return undefined;
   if (own) return info.accounts.find((a) => a.id === own);
   const sp = p.space ?? hostSpace(p.host, mine);
-  const all = info.accounts.filter((a) => !sp || a.space === sp);
-  const fit = all.filter((a) => fitsPick(a.services, p.account));
-  const pool = fit.length ? fit : all;
+  const every = hostPool(p, mine);
+  const able = p.model && isAutoPick(p.account) ? every.filter((a) => a.models?.includes(p.model!)) : [];
+  const pool = able.length ? able : every;
   const found = pool.find((a) => a.id === p.account) ?? pool.find((a) => a.id === (sp ? info.pick[sp] : undefined));
-  if (found || !autoOf(p.account)) return found ?? pool[0];
+  if (found || (!autoOf(p.account) && !able.length)) return found ?? pool[0];
   const now = Date.now();
   const load = (a: HostAccount) => Math.max(0, ...a.limits.map((l) => (l.resetsAt && l.resetsAt <= now ? 0 : l.used)));
   return [...pool].sort((a, b) => load(a) - load(b))[0];
@@ -54,6 +61,18 @@ export function hostAccount(p: Place, mine: string, own?: string): HostAccount |
 
 export const remoteModels = (a: HostAccount | undefined): RemoteModels | undefined =>
   a ? { models: a.models ?? [], auto: a.model, name: a.name, levels: a.levels, names: a.names } : undefined;
+
+export function hostModels(p: Place, mine: string): RemoteModels | undefined {
+  const own = remoteModels(hostAccount(p, mine));
+  if (!own || !isAutoPick(p.account)) return own;
+  const pool = hostPool(p, mine);
+  return {
+    ...own,
+    models: [...new Set([...own.models, ...pool.flatMap((a) => a.models ?? [])])],
+    levels: Object.assign({}, ...pool.map((a) => a.levels), own.levels),
+    names: Object.assign({}, ...pool.map((a) => a.names), own.names),
+  };
+}
 
 export const thisComputer = () => (/Macintosh/.test(navigator.userAgent) ? t("이 Mac") : t("이 기기"));
 
@@ -66,7 +85,7 @@ export function HostModel(props: { place: Place; space?: string; up?: boolean; r
         <ModelPicker
           up={props.up}
           accountId={a().id}
-          remote={remoteModels(a())}
+          remote={hostModels(props.place, mine())}
           model={props.place.model ?? ""}
           thinking={props.place.thinking || a().effort || props.rest || ""}
           onChange={(m, th) => setComputer(mine(), { ...props.place, model: m, thinking: th })}

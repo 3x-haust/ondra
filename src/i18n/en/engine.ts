@@ -250,6 +250,8 @@ export default {
   "충돌이 있어서 병합하지 못했어요": "Couldn't merge: conflicts",
   "병합하지 못했어요 · {why}": "Couldn't merge · {why}",
   "권한을 바꾸지 못했어요 · {why}": "Couldn't change permissions · {why}",
+  "이 모델을 쓰는 계정이 한도에 닿아서, 풀릴 때까지 다른 모델로 해요": "Accounts with this model are at their limit, so another model is used until it resets",
+  "작업이 멈춘 뒤에 다른 서비스 모델로 바꿀 수 있어요": "You can switch to another service's model once the task stops",
   "모델을 바꾸지 못했어요 · {why}": "Couldn't change model · {why}",
   "압축할 대화가 없어요": "Nothing to compact",
   "대화 압축 중": "Compacting conversation",

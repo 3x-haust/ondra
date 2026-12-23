@@ -31,6 +31,7 @@ import { addMemory, chatMemories, isLive, KINDS, memoryLines, namedSpaces, recal
 import { skillScope } from "./skillPick";
 import { guardEnv, guardLines, setGuard, settleChecks, unheld } from "./ruleGuards";
 import { loadLocalChecks, localChecks } from "./localChecks";
+import { offers } from "./modelList";
 import { effortFor, failedModelIn, modelFor, nextModel } from "./models";
 import { digestJob } from "./digest";
 import { CAPTAIN_SYSTEM, forHost, instructions, notTheUser, projectRules, spaceRules } from "./prompts";
@@ -561,6 +562,11 @@ const wantedAccount = (space: string): string | undefined => {
   if (!isAutoPick(pick) && accountById(pick)?.space === sp(space)) return pick;
   const cur = accountOf.get(space);
   const a = cur ? accountById(cur) : undefined;
+  const wanted = state.modelPick?.[sp(space)];
+  if (cur && wanted && !offers(cur, wanted)) {
+    const to = chooseAccount(sp(space), projectOf(space)?.name ?? "", pick);
+    if (to && offers(to, wanted)) return to;
+  }
   if (!autoOf(pick) || (a && fitsPick(servicesOf(a), pick))) return cur;
   return chooseAccount(sp(space), projectOf(space)?.name ?? "", pick) || cur;
 };
