@@ -173,6 +173,7 @@ export const fsGrep = (cwd: string, query: string, scoped = false) =>
     { path: "src/auth/session.ts", line: 12, text: "export async function restore() {" },
   ]);
 export const fsWrite = (path: string, text: string, expect?: number) => call<number>("fs_write", { path, text, expect: expect ?? null }, Date.now());
+export const fsKeep = (path: string, text: string) => call<number>("fs_write", { path, text, create: true }, Date.now());
 export const mcpServers = (space: string) => call<Record<string, any>>("mcp_servers", { space }, {});
 export const mcpSave = (space: string, servers: Record<string, any>) => call<void>("mcp_save", { space, servers });
 export const mcpCli = (space: string, args: string[]) => call<{ code: number; out: string }>("mcp_cli", { space, args }, { code: 0, out: '{"servers":[],"errors":[]}' });
