@@ -6,7 +6,9 @@ signer="${3:--}"
 test "$(uname -sm)" = "Darwin arm64"
 test "$(sw_vers -productVersion | cut -d. -f1)" -ge 14
 test -x "$source_dir/python/bin/python3.13"
-for dir in python model qwen-asr whisper transport; do
+parts="python transport"
+test "${ONDRA_VOICE_RUNTIME_ONLY:-0}" = 1 || parts="$parts model qwen-asr whisper"
+for dir in $parts; do
     test -d "$source_dir/$dir" && test ! -L "$source_dir/$dir" || exit 1
 done
 test -f "$source_dir/transport/yamnet.tflite"
@@ -16,7 +18,7 @@ helpers="$(cd "$(dirname "$0")/../src-tauri/helpers" && pwd)"
 mkdir -p "$(dirname "$dest")"
 stage="$(mktemp -d "$(dirname "$dest")/.voice.XXXXXXXX")"
 trap 'rm -rf "$stage"' EXIT
-for dir in python model qwen-asr whisper transport; do
+for dir in $parts; do
     cp -cR "$source_dir/$dir" "$stage/"
 done
 cat "$helpers"/{window_frames,lab_share}.swift | xcrun swiftc -O -swift-version 5 -target arm64-apple-macos14.0 - -o "$stage/lab-share"

@@ -58,7 +58,7 @@ const manifestFile = join(app, "Contents/Resources/components.json");
 if (!existsSync(manifestFile)) die(`${manifestFile} is missing`);
 const manifest = JSON.parse(readFileSync(manifestFile, "utf8"));
 if (!manifest.components?.length) die("the app was built without components (a development bundle?)");
-const trees = manifest.components.map((c) => {
+const trees = manifest.components.filter((c) => !c.lazy).map((c) => {
   const tree = join(cacheDir(), `${c.name}-${c.version}`);
   if (!existsSync(tree)) die(`no built ${c.name} ${c.version} in ${cacheDir()}`);
   return { c, tree };
