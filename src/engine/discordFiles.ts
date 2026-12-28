@@ -1,20 +1,38 @@
 import { farStat, discordSend, discordSendFile } from "../lib/native";
 import { fetchFile } from "./far";
 import { expand } from "./rpc";
+import { whyNot } from "./messengers/common";
 import { taskById } from "../state/store";
 import type { Task } from "../state/types";
 
 const OPEN = "ondra:open:";
 
-export function localPath(target: string): string | undefined {
+const LABEL = String.raw`(?:[^\[\]\n]|\[[^\[\]\n]*\])*`;
+const TARGET = String.raw`<[^>\n]+>|(?:file:\/\/|~?\/)(?:[^()\n]|\([^()\n]*\))+|[^)\s]+`;
+const links = () => new RegExp(String.raw`(!?)\[(${LABEL})\]\(\s*(${TARGET})\s*\)`, "gi");
+
+export function takePictures(text: string): { text: string; paths: string[] } {
+  const paths: string[] = [];
+  const left = text.replace(links(), (all, pic: string, _label: string, target: string) => (pic ? (paths.push(bare(target)), "") : all));
+  return { text: left, paths };
+}
+
+function bare(target: string): string {
   const t = target.trim().replace(/^<|>$/g, "");
-  if (/^file:\/\//i.test(t)) {
-    try {
-      return decodeURI(t.replace(/^file:\/\/(localhost)?/i, ""));
-    } catch {
-      return t.replace(/^file:\/\/(localhost)?/i, "");
-    }
+  if (!/^file:\/\//i.test(t)) return t;
+  return decoded(t.replace(/^file:\/\/(localhost)?/i, ""));
+}
+
+function decoded(path: string): string {
+  try {
+    return decodeURIComponent(path);
+  } catch {
+    return path;
   }
+}
+
+export function localPath(target: string): string | undefined {
+  const t = bare(target);
   return /^(\/|~\/)/.test(t) ? expand(t) : undefined;
 }
 
@@ -30,7 +48,7 @@ export type Local = { text: string; files: string[]; open: { label: string; path
 
 export async function localLinks(text: string, kind: (p: string) => Promise<Kind> = kindOf): Promise<Local> {
   const found: { all: string; label: string; path: string; pic?: boolean }[] = [];
-  for (const m of text.matchAll(/(!?)\[([^\]\n]*)\]\(\s*(<[^>]+>|[^)\s]+)\s*\)/g)) {
+  for (const m of text.matchAll(links())) {
     const path = localPath(m[3]);
     if (path && (m[1] || m[2])) found.push({ all: m[0], label: m[2] || nameOf(path), path, pic: !!m[1] });
   }
@@ -40,7 +58,12 @@ export async function localLinks(text: string, kind: (p: string) => Promise<Kind
   }
   const out: Local = { text, files: [], open: [] };
   for (const f of found) {
-    const k = await kind(f.path);
+    let k = await kind(f.path);
+    if (k === "none" && decoded(f.path) !== f.path) {
+      const other = decoded(f.path);
+      k = await kind(other);
+      if (k !== "none") f.path = other;
+    }
     let said = f.label;
     if (k === "file") {
       out.files.push(f.path);
@@ -49,14 +72,14 @@ export async function localLinks(text: string, kind: (p: string) => Promise<Kind
     else if (k === "none") said = `${f.label} (첨부할 파일을 읽지 못했어요)`;
     else if (out.open.length < 5) out.open.push({ label: f.label, path: f.path });
     else said = f.label;
-    out.text = out.text.replace(f.all, said);
+    out.text = out.text.replace(f.all, () => said);
   }
   if (found.some((f) => f.pic)) out.text = out.text.replace(/\n{3,}/g, "\n\n").trim();
   return out;
 }
 
 export type Grab = (path: string) => Promise<string | undefined>;
-export const grabFrom = (host: string): Grab => async (p) => fetchFile(host, p.trim().replace(/^<|>$/g, "").replace(/^file:\/\/(localhost)?/i, "")).catch(() => undefined);
+export const grabFrom = (host: string): Grab => async (p) => fetchFile(host, bare(p)).catch(() => undefined);
 
 export const grabNear = (host: string): Grab => async (p) => {
   const here = localPath(p);
@@ -88,15 +111,7 @@ export async function grabAll(paths: string[], grab: Grab): Promise<string[]> {
 }
 
 export async function attachmentFailed(channel: string, error: unknown): Promise<string[]> {
-  const message = error instanceof Error ? error.message : String(error);
-  const why = /413|too large|too big|too many bytes|size limit|용량|크기 초과|파일이 너무 커/i.test(message)
-    ? "메신저의 파일 용량 제한을 넘었어요."
-    : /403|permission|forbidden|권한/i.test(message)
-    ? "이 대화에 파일을 올릴 권한을 확인해 주세요."
-    : /429|잠시 막|rate limit/i.test(message)
-    ? "메신저가 요청을 잠시 제한했어요."
-    : "파일을 읽거나 메신저에 전송할 수 없었어요.";
-  return discordSend(channel, `첨부 실패 · ${why}`).catch(() => []);
+  return discordSend(channel, `첨부 실패 · ${whyNot(error)}`).catch(() => []);
 }
 
 export const sendAttachment = (channel: string, path: string) =>

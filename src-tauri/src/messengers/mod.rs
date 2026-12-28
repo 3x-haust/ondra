@@ -1,3 +1,4 @@
+pub mod clip;
 pub mod imessage;
 pub mod slack;
 pub mod telegram;

@@ -1,14 +1,16 @@
-import { engineInfo, fsKeep, fsRead, modalFor, telegramApi, telegramSaveFile, telegramSendAlbum, telegramSendFile, telegramStart, telegramStop, type ChatRoute, type DiscordChannel, type DiscordMessage } from "../../lib/native";
+import { engineInfo, farStat, fsKeep, fsRead, modalFor, telegramApi, telegramSaveFile, telegramSendAlbum, telegramSendFile, telegramStart, telegramStop, type ChatRoute, type DiscordChannel, type DiscordMessage } from "../../lib/native";
 import { seeChannels, seePeople, seeServers } from "../discordPeople";
 import { logInfo, logWarn } from "../../lib/log";
-import { agent, apiPath, bot, buttonRows, cannot, componentsOf, contentOf, ephemeral, give, Keys, personId, pieces, plain, rawPerson, Recent, replyOf, tryClaim, type Btn } from "./common";
+import { agent, apiPath, bot, buttonRows, cannot, componentsOf, contentOf, ephemeral, give, Keys, personId, rawPerson, Recent, replyOf, tryClaim, whyNot, type Btn } from "./common";
+import { part, parts, rich, type Entity, type Rich } from "./telegramText";
 
 type TgUser = { id: number; is_bot?: boolean; first_name?: string; last_name?: string; username?: string };
 type TgChat = { id: number; type: string; title?: string; first_name?: string; is_forum?: boolean };
-type TgFile = { file_id: string; file_name?: string; file_size?: number };
+type TgFile = { file_id: string; file_unique_id?: string; file_name?: string; file_size?: number };
 export type TgMessage = {
   message_id: number;
   message_thread_id?: number;
+  media_group_id?: string;
   is_topic_message?: boolean;
   from?: TgUser;
   sender_chat?: TgChat;
@@ -54,17 +56,17 @@ export const place = (id: string): { chat: string; topic?: number } => {
 export const channelId = (chat: number | string, topic?: number) => `${PREFIX}${chat}${topic ? `~${topic}` : ""}`;
 const nameOf = (u?: TgUser) => [u?.first_name, u?.last_name].filter(Boolean).join(" ") || u?.username || "";
 
-function whoTag(id: string): string | undefined {
-  const p = people.get(id);
-  if (p) return p.user ? `@${p.user}` : p.name;
+function whoTag(id: string): { text: string; id?: number } | undefined {
   const raw = rawPerson("telegram", id);
-  return raw ? people.get(`${PREFIX}${raw}`)?.user : undefined;
+  const p = people.get(id) ?? (raw ? people.get(`${PREFIX}${raw}`) : undefined);
+  if (!p) return undefined;
+  return p.user ? { text: `@${p.user}` } : { text: p.name, ...(raw ? { id: Number(raw) } : {}) };
 }
 const roomTag = (id: string) => {
   const n = topics.get(id) ?? groups.get(id)?.name;
   return n ? `#${n}` : undefined;
 };
-const say = (text: string) => plain(text, whoTag, roomTag);
+const say = (text: string) => rich(text, whoTag, roomTag);
 
 function textWithMentions(text: string, entities: TgMessage["entities"] = []): { text: string; mentions: string[] } {
   const mentions = new Set<string>();
@@ -88,12 +90,27 @@ function textWithMentions(text: string, entities: TgMessage["entities"] = []): {
   return { text: out + text.slice(at), mentions: [...mentions] };
 }
 
+type Own = { path: string; size?: number };
+const own = new Map<string, Own>();
+const ownIds = new Map<string, Own>();
+const capped = <T>(map: Map<string, T>, key: string, v: T) => {
+  map.delete(key);
+  map.set(key, v);
+  if (map.size > 300) map.delete(map.keys().next().value!);
+};
+
+const sentAs = (m: TgMessage): [TgFile, string][] => {
+  const photo = m.photo?.length ? m.photo[m.photo.length - 1] : undefined;
+  const all: [TgFile | undefined, string][] = [[photo, "photo.jpg"], [m.animation, "animation.mp4"], [m.animation ? undefined : m.document, "file"], [m.video, "video.mp4"], [m.voice, "voice.ogg"], [m.audio, "audio.mp3"], [m.video_note, "video.mp4"]];
+  return all.filter((x): x is [TgFile, string] => !!x[0]);
+};
+
 function filesOf(m: TgMessage): string[] {
-  const out: string[] = [];
-  const big = m.photo?.length ? m.photo[m.photo.length - 1] : undefined;
-  if (big) out.push(`tg-file:${big.file_id}:photo.jpg`);
-  for (const f of [m.animation ?? m.document, m.video, m.voice, m.audio, m.video_note]) if (f) out.push(`tg-file:${f.file_id}:${f.file_name ?? "file"}`);
-  return out;
+  return sentAs(m).map(([f, name]) => {
+    const mine = f.file_unique_id ? own.get(f.file_unique_id) : undefined;
+    if (mine) capped(ownIds, f.file_id, mine);
+    return `tg-file:${f.file_id}:${f.file_name ?? name}`;
+  });
 }
 
 function quotedOf(r: TgMessage, part?: string): NonNullable<DiscordMessage["quoted"]> {
@@ -180,6 +197,8 @@ function keepMine(channel: string, id: string, content: string, files: string[] 
 const leafOf = (path: string) => path.split("/").pop() || path;
 function sentFile(channel: string, m: Partial<TgMessage>, path: string, caption = "") {
   if (!m.message_id) return;
+  const [f] = sentAs(m as TgMessage)[0] ?? [];
+  if (f?.file_unique_id && !m.photo) capped(own, f.file_unique_id, { path, size: f.file_size });
   const got = filesOf(m as TgMessage)[0];
   keepMine(channel, String(m.message_id), caption, [got ? `${got.split(":").slice(0, 2).join(":")}:${leafOf(path)}` : leafOf(path)]);
 }
@@ -194,7 +213,7 @@ async function store() {
   keeping = undefined;
   if (!restored) return;
   const rows = recent.dump();
-  const body = JSON.stringify({ v: 1, recent: rows, people: [...people], groups: [...groups], topics: [...topics] });
+  const body = JSON.stringify({ v: 1, recent: rows, people: [...people], groups: [...groups], topics: [...topics], own: [...own] });
   await storePath().then((p) => fsKeep(p, body)).catch((e) => logWarn("agent", `telegram history: ${e instanceof Error ? e.message : String(e)}`));
 }
 function keep() {
@@ -210,6 +229,7 @@ export async function restore(): Promise<void> {
     for (const [k, v] of got.people ?? []) if (!people.has(k)) people.set(k, v);
     for (const [k, v] of got.groups ?? []) if (!groups.has(k)) groups.set(k, v);
     for (const [k, v] of got.topics ?? []) if (!topics.has(k)) topics.set(k, v);
+    for (const [k, v] of got.own ?? []) if (!own.has(k)) own.set(k, v);
   } catch (e) {
     logWarn("agent", `telegram history: ${e instanceof Error ? e.message : String(e)}`);
   }
@@ -222,26 +242,37 @@ export async function forget(): Promise<void> {
   recent.clear();
 }
 
+const refusedMarks = (e: unknown) => /entit/i.test(e instanceof Error ? e.message : String(e));
+
+async function withMarks(method: string, body: Record<string, unknown>, entities: Entity[]): Promise<any> {
+  if (!entities.length) return telegramApi(method, body);
+  return telegramApi(method, { ...body, entities }).catch((e) => (refusedMarks(e) ? telegramApi(method, body) : Promise.reject(e)));
+}
+
 async function sendText(channel: string, text: string, o: { reply?: string; components?: unknown } = {}): Promise<string[]> {
+  return sendRich(channel, say(text), o);
+}
+
+async function sendRich(channel: string, words: Rich, o: { reply?: string; components?: unknown } = {}): Promise<string[]> {
   const { chat, topic } = place(channel);
   const markup = keyboard(o.components);
-  const parts = pieces(say(text) || (markup ? "·" : ""), MAX);
+  const all = parts(words.text ? words : { text: markup ? "·" : "", entities: [] }, MAX);
   const ids: string[] = [];
-  for (const [i, part] of parts.entries()) {
-    const last = i === parts.length - 1;
-    const sent = await telegramApi("sendMessage", {
+  for (const [i, p] of all.entries()) {
+    const last = i === all.length - 1;
+    const sent = await withMarks("sendMessage", {
       chat_id: chat,
-      text: part,
+      text: p.text,
       ...(topic ? { message_thread_id: topic } : {}),
       ...(i === 0 && o.reply ? { reply_parameters: { message_id: Number(o.reply), allow_sending_without_reply: true } } : {}),
       ...(last && markup ? { reply_markup: markup } : {}),
-    });
+    }, p.entities);
     if (sent?.message_id) {
       const id = String(sent.message_id);
       ids.push(id);
-      texts.set(`${channel}|${id}`, part);
+      texts.set(`${channel}|${id}`, p.text);
       if (last && markup) boards.set(`${channel}|${id}`, buttonRows(o.components));
-      keepMine(channel, id, part);
+      keepMine(channel, id, p.text);
     }
   }
   return ids;
@@ -254,9 +285,10 @@ async function editMessage(channel: string, message: string, body: unknown) {
   if (comps !== undefined) boards.set(`${channel}|${message}`, buttonRows(comps));
   const content = (body as { content?: string }).content;
   if (content !== undefined) {
-    const text = say(content).slice(0, MAX) || "·";
+    const words = part(say(content), 0, MAX);
+    const text = words.text || "·";
     texts.set(`${channel}|${message}`, text);
-    await telegramApi("editMessageText", { chat_id: chat, message_id: Number(message), text, ...(markup ? { reply_markup: markup } : {}) });
+    await withMarks("editMessageText", { chat_id: chat, message_id: Number(message), text, ...(markup ? { reply_markup: markup } : {}) }, words.entities);
   } else if (markup) {
     await telegramApi("editMessageReplyMarkup", { chat_id: chat, message_id: Number(message), reply_markup: markup });
   }
@@ -289,9 +321,10 @@ async function api(method: string, path: string, body?: unknown, files?: string[
     }
     case "post": {
       const board = componentsOf(body);
-      const ids = files?.length && !keyboard(board)
-        ? await sendFiles(p.channel, files, contentOf(body), replyOf(body))
-        : [...(files?.length ? await sendFiles(p.channel, files) : []), ...(await sendText(p.channel, contentOf(body), { reply: replyOf(body), components: board }))];
+      const alone = !!files?.length && !keyboard(board);
+      const got = files?.length ? await sendEach(p.channel, files, alone ? contentOf(body) : "", alone ? replyOf(body) : undefined) : { ids: [], failed: [] };
+      const ids = alone ? got.ids : [...got.ids, ...(await sendText(p.channel, contentOf(body), { reply: replyOf(body), components: board }))];
+      if (got.failed.length) throw new Error(`글과 나머지 파일은 올렸어요. 못 올린 파일만 다시 보내 주세요: ${got.failed.map((f) => `${leafOf(f.path)} (${whyNot(f.error)})`).join(", ")}`);
       return { id: ids[ids.length - 1] };
     }
     case "edit":
@@ -325,45 +358,62 @@ async function api(method: string, path: string, body?: unknown, files?: string[
   }
 }
 
-async function sendFile(channel: string, path: string, text?: string, replyTo?: string): Promise<string[]> {
+const CAPTION = 1024;
+type Words = { caption?: string; entities?: Entity[] };
+const wordsOf = (r?: Rich): Words => (r?.text ? { caption: r.text, ...(r.entities.length ? { entities: r.entities } : {}) } : { caption: undefined });
+
+async function sendOne(channel: string, path: string, words?: Rich, replyTo?: string): Promise<string[]> {
   const { chat, topic } = place(channel);
-  const caption = text ? say(text) : undefined;
-  const m = await telegramSendFile(chat, path, { caption, thread: topic, ...(replyTo ? { replyTo: Number(replyTo) } : {}) });
-  if (m) sentFile(channel, m, path, caption);
+  const m = await telegramSendFile(chat, path, { ...wordsOf(words), thread: topic, ...(replyTo ? { replyTo: Number(replyTo) } : {}) });
+  if (m) sentFile(channel, m, path, words?.text);
   return m?.message_id ? [String(m.message_id)] : [];
 }
 
-const CAPTION = 1024;
+const seen = (path: string) => /\.(png|jpe?g|webp|mp4|m4v|mov)$/i.test(path);
 
-const seen = (path: string) => /\.(png|jpe?g|webp|mp4|mov)$/i.test(path);
+type Sent = { ids: string[]; failed: { path: string; error: unknown }[] };
 
-async function sendGroup(channel: string, paths: string[], caption?: string, replyTo?: string): Promise<string[]> {
-  if (!paths.length) return [];
+async function sendEach(channel: string, paths: string[], text = "", replyTo?: string): Promise<Sent> {
+  const words = say(text);
   const { chat, topic } = place(channel);
-  if (paths.length > 1) {
-    const album = await telegramSendAlbum(chat, paths, { caption: caption ? say(caption) : undefined, thread: topic, ...(replyTo ? { replyTo: Number(replyTo) } : {}) }).catch((e) => (logWarn("agent", `telegram album: ${e instanceof Error ? e.message : String(e)}`), undefined));
-    if (album) {
-      album.forEach((m, i) => sentFile(channel, m as Partial<TgMessage>, paths[i], i === 0 && caption ? say(caption) : ""));
-      return album.flatMap((m) => (m.message_id ? [String(m.message_id)] : []));
+  const long = words.text.length > CAPTION;
+  const out: Sent = { ids: long ? await sendRich(channel, words, { reply: replyTo }) : [], failed: [] };
+  let caption = long || !words.text ? undefined : words;
+  let reply = long ? undefined : replyTo;
+  const went = (ids: string[]) => {
+    out.ids.push(...ids);
+    caption = undefined;
+    reply = undefined;
+  };
+  for (const kind of [paths.filter(seen), paths.filter((p) => !seen(p))]) {
+    for (let i = 0; i < kind.length; i += 10) {
+      const some = kind.slice(i, i + 10);
+      if (some.length > 1) {
+        const album = await telegramSendAlbum(chat, some, { ...wordsOf(caption), thread: topic, ...(reply ? { replyTo: Number(reply) } : {}) }).catch((e) => (logWarn("agent", `telegram album: ${e instanceof Error ? e.message : String(e)}`), undefined));
+        if (album) {
+          album.forEach((m, k) => sentFile(channel, m as Partial<TgMessage>, some[k], k === 0 ? caption?.text : ""));
+          went(album.flatMap((m) => (m.message_id ? [String(m.message_id)] : [])));
+          continue;
+        }
+      }
+      for (const path of some) {
+        try {
+          went(await sendOne(channel, path, caption, reply));
+        } catch (error) {
+          logWarn("agent", `telegram file: ${error instanceof Error ? error.message : String(error)}`);
+          out.failed.push({ path, error });
+        }
+      }
     }
   }
-  const ids: string[] = [];
-  for (const [i, p] of paths.entries()) ids.push(...(await sendFile(channel, p, i === 0 ? caption : undefined, i === 0 ? replyTo : undefined)));
-  return ids;
+  if (caption) went(await sendRich(channel, caption, { reply }));
+  if (!out.ids.length && out.failed.length) throw out.failed[0].error;
+  return out;
 }
 
 async function sendFiles(channel: string, paths: string[], text = "", replyTo?: string): Promise<string[]> {
-  const long = say(text).length > CAPTION;
-  const ids = long ? await sendText(channel, text, { reply: replyTo }) : [];
-  let caption = long || !text ? undefined : text;
-  let reply = long ? undefined : replyTo;
-  for (const kind of [paths.filter(seen), paths.filter((p) => !seen(p))]) {
-    for (let i = 0; i < kind.length; i += 10) {
-      ids.push(...(await sendGroup(channel, kind.slice(i, i + 10), caption, reply)));
-      caption = undefined;
-      reply = undefined;
-    }
-  }
+  const { ids, failed } = await sendEach(channel, paths, text, replyTo);
+  if (failed.length) await sendText(channel, failed.map((f) => `첨부 실패 · ${leafOf(f.path)} · ${whyNot(f.error)}`).join("\n")).catch(() => {});
   return ids;
 }
 
@@ -382,7 +432,7 @@ async function reply(id: string, body: unknown): Promise<any> {
   const raw = id.slice(PREFIX.length);
   const p = pending.get(raw);
   const text = contentOf(body);
-  if (ephemeral(body) && answer(raw, say(text))) return { id: "" };
+  if (ephemeral(body) && answer(raw, say(text).text)) return { id: "" };
   answer(raw);
   const where = p ? channelId(p.chat, p.topic) : undefined;
   if (!where || (!text.trim() && !componentsOf(body))) return { id: "" };
@@ -462,6 +512,9 @@ function clicked(q: TgCallback) {
   give({ kind: "interaction", interaction: { id, kind: "component", channel, guild, user, message, custom_id: b.id } });
 }
 
+const albums = new Map<string, { m: TgMessage; d: DiscordMessage; timer: ReturnType<typeof setTimeout> }>();
+export const ALBUM = { ms: 1000 };
+
 export function onUpdate(u: TgUpdate) {
   if (u.callback_query) return clicked(u.callback_query);
   if (u.edited_message) {
@@ -473,6 +526,18 @@ export function onUpdate(u: TgUpdate) {
   see(m);
   if (m.forum_topic_created || m.forum_topic_edited) return;
   const d = incoming(m);
+  if (!m.media_group_id) return arrived(m, d);
+  const key = `${m.chat.id}|${m.media_group_id}`;
+  const had = albums.get(key);
+  if (had) clearTimeout(had.timer);
+  const whole = had
+    ? { ...had.d, content: [had.d.content, d.content].filter(Boolean).join("\n"), mentions: [...new Set([...had.d.mentions, ...d.mentions])], files: [...had.d.files, ...d.files] }
+    : d;
+  const first = had?.m ?? m;
+  albums.set(key, { m: first, d: whole, timer: setTimeout(() => (albums.delete(key), arrived(first, whole)), ALBUM.ms) });
+}
+
+function arrived(m: TgMessage, d: DiscordMessage) {
   seePeople([d]);
   recent.add(d);
   keep();
@@ -483,6 +548,14 @@ export function onUpdate(u: TgUpdate) {
   if (typedAnswer(d)) return;
   if (m.chat.type !== "private") logInfo("agent", `telegram ${m.chat.type} message${d.mentions.includes(bot()) ? " mentioning me" : ""}${me?.username ? "" : " (my username is unknown)"}`);
   give({ kind: "message", message: d });
+}
+
+async function saveFile(url: string): Promise<string> {
+  const [, file, ...name] = url.split(":");
+  const mine = ownIds.get(file);
+  const there = mine ? await farStat(mine.path).catch(() => null) : null;
+  if (mine && there && !there.dir && !there.sensitive && there.size === mine.size) return mine.path;
+  return telegramSaveFile(file, name.join(":") || undefined);
 }
 
 export function setMe(x: Me | undefined) {
@@ -497,7 +570,7 @@ export const reactionOf = (emoji: string) => {
 
 export const route: ChatRoute = {
   send: (channel, text, replyTo) => sendText(channel, text, { reply: replyTo }),
-  sendFile,
+  sendFile: (channel, path, text) => sendFiles(channel, [path], text),
   sendFiles,
   react: (channel, message, emoji) => telegramApi("setMessageReaction", { chat_id: place(channel).chat, message_id: Number(message), reaction: [{ type: "emoji", emoji: reactionOf(emoji) }] }),
   unreact: (channel, message) => telegramApi("setMessageReaction", { chat_id: place(channel).chat, message_id: Number(message), reaction: [] }),
@@ -514,10 +587,7 @@ export const route: ChatRoute = {
   search: async (guild, q) => recent.search(guild, q),
   api,
   reply,
-  saveFile: (url) => {
-    const [, file, ...name] = url.split(":");
-    return telegramSaveFile(file, name.join(":") || undefined);
-  },
+  saveFile,
   servers: async () => [...groups].map(([id, g]) => ({ id, name: g.name })),
   channels: async (guild): Promise<DiscordChannel[]> => {
     const g = groups.get(guild);
@@ -541,6 +611,8 @@ export const stop = () => {
   me = undefined;
   for (const p of pending.values()) clearTimeout(p.timer);
   pending.clear();
+  for (const x of albums.values()) clearTimeout(x.timer);
+  albums.clear();
   asking.clear();
   return telegramStop();
 };
