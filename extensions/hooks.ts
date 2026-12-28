@@ -92,6 +92,24 @@ export function guardTamper(tool: string, input: unknown, root: string): boolean
   return (tool === "bash" || tool === "monitor") && (CHANGES.test(String((input as { command?: string })?.command ?? "").replace(/\d?>&\d|\d?>\s*\/dev\/null/g, "")) || text.includes("check.json"));
 }
 
+function registeredCheck(root: string, command: unknown, project: string): boolean {
+  if (!project || typeof command !== "string" || !/^\/bin\/bash "\/[\w .@/()-]+\.sh"$/.test(command)) return false;
+  let names: string[];
+  try { names = readdirSync(root); } catch { return false; }
+  for (const name of names) {
+    const dir = join(root, name);
+    try {
+      const check = JSON.parse(readFileSync(join(dir, "check.json"), "utf8"));
+      if (!check.guard && check.off !== true && typeof check.rule === "string" && check.rule.trim() &&
+          typeof check.project === "string" && full(check.project.trim()) === full(project) &&
+          typeof check.run === "string" && check.run.trim().split("{dir}").join(dir) === command) return true;
+    } catch {
+      continue;
+    }
+  }
+  return false;
+}
+
 export const guardSays = (why: string, rule: string) =>
   `${why.trim() || "사용자가 켠 규칙에 걸려서 막았어요."}\n[사용자가 켠 막음] ${rule}\n다른 명령으로 돌아가지 말고 규칙에 맞는 방법으로 계속하세요. 이 경우는 막히면 안 되는 것 같으면, 직접 끄지 말고 무엇이 막혔는지 사용자에게 물어보세요.`;
 
@@ -143,7 +161,10 @@ export default function (pi: any) {
 
   pi.on("tool_call", async (event: any, ctx: any) => {
     const root = checksRoot();
-    if (process.env.ONDRA_CHECK_JOB !== "1" && guardTamper(event.toolName, event.input, root)) return { block: true, reason: "사용자가 켠 막음과 검사는 작업이 고치거나 끌 수 없어요. 바꿔야 하면 무엇을 왜 바꿔야 하는지 사용자에게 물어보세요." };
+    if (process.env.ONDRA_CHECK_JOB !== "1" && guardTamper(event.toolName, event.input, root) &&
+        !(event.toolName === "bash" && registeredCheck(root, event.input?.command, process.env.ONDRA_PROJECT_DIR || ctx.cwd))) {
+      return { block: true, reason: "사용자가 켠 막음과 검사는 작업이 고치거나 끌 수 없어요. 바꿔야 하면 무엇을 왜 바꿔야 하는지 사용자에게 물어보세요." };
+    }
     for (const g of guardsIn(root, process.env.ONDRA_SPACE_KEY ?? "")) {
       if (!matches({ matcher: g.tool }, event.toolName) || !inProject(g.project, ctx.cwd, process.env.ONDRA_PROJECT_DIR ?? "", event.input)) continue;
       const b = base("before_tool", ctx.cwd, event.toolName);
