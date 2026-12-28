@@ -4759,6 +4759,28 @@ func putBack(_ p: CGPoint, last: CGPoint?, screens: [CGRect]) -> CGPoint {
     return CGPoint(x: min(max(p.x, s.minX), s.maxX - 1), y: min(max(p.y, s.minY), s.maxY - 1))
 }
 
+func rescued(_ p: CGPoint, home: CGPoint?, off: [CGRect], screens: [CGRect]) -> CGPoint? {
+    guard !screens.isEmpty, off.contains(where: { $0.contains(p) }) else { return nil }
+    if let home, screens.contains(where: { $0.contains(home) }) { return home }
+    return nearestUserPoint(p, in: screens)
+}
+
+func rescuePointer() {
+    if let t = keeperTap, !CGEvent.tapIsEnabled(tap: t) { CGEvent.tapEnable(tap: t, enable: true) }
+    guard let p = CGEvent(source: nil)?.location else { return }
+    let displays = onlineDisplays()
+    let off = displays.filter(Backdrop.isOurs).map { CGDisplayBounds($0) }
+    let screens = displays.filter { !Backdrop.isOurs($0) && CGDisplayIsActive($0) != 0 }.map { CGDisplayBounds($0) }
+    guard let back = rescued(p, home: keeperHome, off: off, screens: screens) else {
+        if screens.contains(where: { $0.contains(p) }), !off.contains(where: { $0.contains(p) }) { keeperHome = p }
+        return
+    }
+    CGWarpMouseCursorPosition(back)
+    CGAssociateMouseAndMouseCursorPosition(1)
+    keeperLast = (back, nowMs())
+    dbgLog("keeper: pointer left at \(Int(p.x)),\(Int(p.y)) brought back to \(Int(back.x)),\(Int(back.y))")
+}
+
 func clearedOrigin(_ f: CGRect, off: [CGRect], screen: CGRect) -> CGPoint? {
     guard off.contains(where: { $0.intersects(f) }) else { return nil }
     var o = f.origin
@@ -4809,6 +4831,9 @@ func keepUserOffBackdrop() -> Never {
     } else {
         dbgLog("keeper: no event tap")
     }
+    let rescue = Timer(timeInterval: 0.25, repeats: true) { _ in rescuePointer() }
+    rescue.tolerance = 0.05
+    RunLoop.main.add(rescue, forMode: .common)
     Thread.detachNewThread {
         while true {
             sleep(1)
@@ -4821,6 +4846,7 @@ func keepUserOffBackdrop() -> Never {
 }
 var keeperTap: CFMachPort?
 var keeperLast: (p: CGPoint, at: Double)?
+var keeperHome: CGPoint?
 
 func pullBackWindows(of pid: pid_t) {
     guard !isJobCopy(pid) else { return }
