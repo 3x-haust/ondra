@@ -383,6 +383,7 @@ pub(crate) struct Upload {
     pub name: String,
     pub mime: &'static str,
     pub size: u64,
+    pub path: std::path::PathBuf,
     pub file: tokio::fs::File,
 }
 
@@ -413,7 +414,7 @@ pub(crate) async fn load_file(path: &str) -> Result<Upload, String> {
         "jpg" | "jpeg" => "image/jpeg",
         "gif" => "image/gif",
         "webp" => "image/webp",
-        "mp4" => "video/mp4",
+        "mp4" | "m4v" => "video/mp4",
         "mov" => "video/quicktime",
         "pdf" => "application/pdf",
         "txt" | "md" | "log" => "text/plain",
@@ -421,7 +422,7 @@ pub(crate) async fn load_file(path: &str) -> Result<Upload, String> {
         "zip" => "application/zip",
         _ => "application/octet-stream",
     };
-    Ok(Upload { name, mime, size, file })
+    Ok(Upload { name, mime, size, path: real, file })
 }
 
 static INTERACTIONS: Mutex<Vec<(String, String, String, std::time::Instant)>> = Mutex::new(Vec::new());

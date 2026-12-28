@@ -51,6 +51,7 @@ async fn call_with(http: &reqwest::Client, token: &str, method: &str, body: &Val
         return Err(match status {
             401 | 404 => Failed::Fatal("텔레그램 봇 토큰이 맞지 않아요".into()),
             409 => Failed::Fatal("다른 곳에서 이 봇을 받고 있어요. 그쪽을 끄고 다시 켜 주세요".into()),
+            400 if why.contains("file is too big") => Failed::Again("텔레그램 봇은 20MB가 넘는 파일을 받을 수 없어요".into()),
             _ => Failed::Again(format!("텔레그램이 거절했어요 ({status}): {why}")),
         });
     }
@@ -101,18 +102,58 @@ pub fn send_kind(name: &str, mime: &str, size: u64) -> (&'static str, &'static s
     }
 }
 
+const MOST: u64 = 50 * 1024 * 1024;
+
+async fn ready(path: &str) -> Result<crate::discord::Upload, String> {
+    let upload = crate::discord::load_file(path).await?;
+    fits(&upload.name, upload.size)?;
+    Ok(upload)
+}
+
+pub fn fits(name: &str, size: u64) -> Result<(), String> {
+    if size > MOST {
+        return Err(format!("텔레그램 봇은 50MB까지만 올릴 수 있어요 ({name}, {}MB)", size.div_ceil(1024 * 1024)));
+    }
+    Ok(())
+}
+
+fn shaped(mut form: reqwest::multipart::Form, clip: &super::clip::Clip) -> Result<reqwest::multipart::Form, String> {
+    form = form.text("supports_streaming", "true");
+    if let Some(s) = clip.shape {
+        form = form.text("width", s.width.to_string()).text("height", s.height.to_string()).text("duration", s.seconds.to_string());
+    }
+    if let Some(c) = &clip.cover {
+        form = form.text("thumbnail", "attach://still").part("still", cover_part(c)?);
+    }
+    Ok(form)
+}
+
+fn cover_part(jpeg: &[u8]) -> Result<reqwest::multipart::Part, String> {
+    reqwest::multipart::Part::bytes(jpeg.to_vec()).file_name("cover.jpg").mime_str("image/jpeg").map_err(|e| e.to_string())
+}
+
 #[tauri::command]
-pub async fn telegram_send_file(chat: String, path: String, caption: Option<String>, thread: Option<i64>, reply_to: Option<i64>) -> Result<Value, String> {
+pub async fn telegram_send_file(chat: String, path: String, caption: Option<String>, entities: Option<Value>, thread: Option<i64>, reply_to: Option<i64>) -> Result<Value, String> {
     let token = crate::secrets::off_main(token).await??;
     let caption = caption_of(caption);
+    let mut clip: Option<super::clip::Clip> = None;
     let mut plain = false;
     let mut tries = 0u64;
     loop {
-        let upload = crate::discord::load_file(&path).await?;
+        let upload = ready(&path).await?;
         let (method, field) = if plain { ("sendDocument", "document") } else { send_kind(&upload.name, upload.mime, upload.size) };
+        if field == "video" && clip.is_none() {
+            clip = Some(super::clip::read(&upload.path).await);
+        }
         let mut form = reqwest::multipart::Form::new().text("chat_id", chat.clone()).part(field, upload.part()?);
+        if let (true, Some(c)) = (field == "video", &clip) {
+            form = shaped(form, c)?;
+        }
         if let Some(c) = &caption {
             form = form.text("caption", c.clone());
+            if let Some(e) = &entities {
+                form = form.text("caption_entities", e.to_string());
+            }
         }
         form = placed(form, thread, reply_to);
         match send_form(&token, method, form).await {
@@ -121,7 +162,7 @@ pub async fn telegram_send_file(chat: String, path: String, caption: Option<Stri
                 tries += 1;
                 tokio::time::sleep(wait).await;
             }
-            Err(Refused::Picture(_)) if !plain => plain = true,
+            Err(Refused::AsFile(_)) if field != "document" => plain = true,
             Err(e) => return Err(e.words()),
         }
     }
@@ -146,12 +187,13 @@ pub fn album_ok(fields: &[&str]) -> bool {
 }
 
 #[tauri::command]
-pub async fn telegram_send_album(chat: String, paths: Vec<String>, caption: Option<String>, thread: Option<i64>, reply_to: Option<i64>) -> Result<Value, String> {
+pub async fn telegram_send_album(chat: String, paths: Vec<String>, caption: Option<String>, entities: Option<Value>, thread: Option<i64>, reply_to: Option<i64>) -> Result<Value, String> {
     let token = crate::secrets::off_main(token).await??;
     let caption = caption_of(caption);
+    let mut clips: Vec<super::clip::Clip> = Vec::new();
     let mut tries = 0u64;
     loop {
-        let form = album(&chat, &paths, &caption, thread, reply_to).await?;
+        let form = album(&chat, &paths, &mut clips, &caption, &entities, thread, reply_to).await?;
         match send_form(&token, "sendMediaGroup", form).await {
             Ok(v) => return Ok(v),
             Err(Refused::Later(wait)) if tries < 3 => {
@@ -163,34 +205,54 @@ pub async fn telegram_send_album(chat: String, paths: Vec<String>, caption: Opti
     }
 }
 
-async fn album(chat: &str, paths: &[String], caption: &Option<String>, thread: Option<i64>, reply_to: Option<i64>) -> Result<reqwest::multipart::Form, String> {
+async fn album(chat: &str, paths: &[String], clips: &mut Vec<super::clip::Clip>, caption: &Option<String>, entities: &Option<Value>, thread: Option<i64>, reply_to: Option<i64>) -> Result<reqwest::multipart::Form, String> {
     let mut loaded = Vec::new();
     for p in paths {
-        loaded.push(crate::discord::load_file(p).await?);
+        loaded.push(ready(p).await?);
     }
     let fields: Vec<&str> = loaded.iter().map(|upload| send_kind(&upload.name, upload.mime, upload.size).1).collect();
-    if !album_ok(&fields) {
+    if !album_ok(&fields) || loaded.iter().map(|u| u.size).sum::<u64>() > MOST {
         return Err("이 파일들은 한 묶음으로 보낼 수 없어요".into());
     }
-    let media: Vec<Value> = fields
-        .iter()
-        .enumerate()
-        .map(|(i, f)| match (i, caption) {
-            (0, Some(c)) => json!({ "type": f, "media": format!("attach://f{i}"), "caption": c }),
-            _ => json!({ "type": f, "media": format!("attach://f{i}") }),
-        })
-        .collect();
+    for (f, upload) in fields.iter().zip(&loaded).skip(clips.len()) {
+        clips.push(if *f == "video" { super::clip::read(&upload.path).await } else { Default::default() });
+    }
+    let media: Vec<Value> = fields.iter().zip(clips.iter()).enumerate().map(|(i, (f, clip))| media_item(i, f, clip, caption, entities)).collect();
     let mut form = placed(reqwest::multipart::Form::new().text("chat_id", chat.to_string()).text("media", Value::Array(media).to_string()), thread, reply_to);
     for (i, upload) in loaded.into_iter().enumerate() {
-        let part = upload.part()?;
-        form = form.part(format!("f{i}"), part);
+        form = form.part(format!("f{i}"), upload.part()?);
+        if let Some(c) = &clips[i].cover {
+            form = form.part(format!("c{i}"), cover_part(c)?);
+        }
     }
     Ok(form)
 }
 
+pub fn media_item(i: usize, field: &str, clip: &super::clip::Clip, caption: &Option<String>, entities: &Option<Value>) -> Value {
+    let mut item = json!({ "type": field, "media": format!("attach://f{i}") });
+    if field == "video" {
+        item["supports_streaming"] = json!(true);
+        if let Some(s) = clip.shape {
+            item["width"] = json!(s.width);
+            item["height"] = json!(s.height);
+            item["duration"] = json!(s.seconds);
+        }
+        if clip.cover.is_some() {
+            item["thumbnail"] = json!(format!("attach://c{i}"));
+        }
+    }
+    if let (0, Some(c)) = (i, caption) {
+        item["caption"] = json!(c);
+        if let Some(e) = entities {
+            item["caption_entities"] = e.clone();
+        }
+    }
+    item
+}
+
 pub enum Refused {
     Later(Duration),
-    Picture(String),
+    AsFile(String),
     No(String),
 }
 
@@ -198,7 +260,7 @@ impl Refused {
     fn words(self) -> String {
         match self {
             Refused::Later(_) => "텔레그램에 닿지 못했거나 잠시 막혔어요. 조금 뒤에 다시 해 주세요".into(),
-            Refused::Picture(s) | Refused::No(s) => s,
+            Refused::AsFile(s) | Refused::No(s) => s,
         }
     }
 }
@@ -212,8 +274,9 @@ pub fn refused(status: u16, body: &Value) -> Refused {
     }
     let why = body["description"].as_str().unwrap_or("");
     let said = format!("텔레그램이 파일을 거절했어요: {why}");
-    if ["PHOTO_INVALID_DIMENSIONS", "IMAGE_PROCESS_FAILED", "PHOTO_SAVE_FILE_INVALID"].iter().any(|w| why.contains(w)) {
-        return Refused::Picture(said);
+    let elsewhere = ["chat not found", "thread not found", "TOPIC_", "kicked", "blocked", "upgraded to a supergroup"].iter().any(|w| why.contains(w));
+    if status == 400 && !elsewhere {
+        return Refused::AsFile(said);
     }
     Refused::No(said)
 }
@@ -333,8 +396,10 @@ mod tests {
     fn a_refused_picture_can_go_as_a_file_and_a_busy_answer_waits() {
         use super::{refused, Refused};
         use serde_json::json;
-        assert!(matches!(refused(400, &json!({ "description": "Bad Request: PHOTO_INVALID_DIMENSIONS" })), Refused::Picture(_)));
+        assert!(matches!(refused(400, &json!({ "description": "Bad Request: PHOTO_INVALID_DIMENSIONS" })), Refused::AsFile(_)));
+        assert!(matches!(refused(400, &json!({ "description": "Bad Request: not enough rights to send videos to the chat" })), Refused::AsFile(_)));
         assert!(matches!(refused(400, &json!({ "description": "Bad Request: chat not found" })), Refused::No(_)));
+        assert!(matches!(refused(403, &json!({ "description": "Forbidden: bot was kicked" })), Refused::No(_)));
         assert!(matches!(refused(429, &json!({ "parameters": { "retry_after": 7 } })), Refused::Later(d) if d.as_secs() == 7));
     }
 
@@ -345,6 +410,26 @@ mod tests {
         assert_eq!(super::send_kind("a.gif", "image/gif", 1000).0, "sendAnimation");
         assert_eq!(super::send_kind("a.mp4", "video/mp4", 1000).0, "sendVideo");
         assert_eq!(super::send_kind("a.pdf", "application/pdf", 1000).0, "sendDocument");
+    }
+
+    #[test]
+    fn a_file_past_the_bot_limit_is_refused_before_it_goes_up() {
+        assert!(super::fits("a.mp4", 50 * 1024 * 1024).is_ok());
+        assert_eq!(super::fits("a.mp4", 77 * 1024 * 1024).unwrap_err(), "텔레그램 봇은 50MB까지만 올릴 수 있어요 (a.mp4, 77MB)");
+    }
+
+    #[test]
+    fn a_video_in_an_album_tells_its_shape_and_the_words_go_on_the_first() {
+        use super::super::clip::{Clip, Shape};
+        use serde_json::json;
+        let clip = Clip { shape: Some(Shape { width: 1080, height: 1920, seconds: 17 }), cover: Some(vec![1]) };
+        let words = Some("완성".to_string());
+        let marks = Some(json!([{ "type": "bold", "offset": 0, "length": 2 }]));
+        assert_eq!(
+            super::media_item(0, "video", &clip, &words, &marks),
+            json!({ "type": "video", "media": "attach://f0", "supports_streaming": true, "width": 1080, "height": 1920, "duration": 17, "thumbnail": "attach://c0", "caption": "완성", "caption_entities": [{ "type": "bold", "offset": 0, "length": 2 }] })
+        );
+        assert_eq!(super::media_item(1, "photo", &Clip::default(), &words, &marks), json!({ "type": "photo", "media": "attach://f1" }));
     }
 
     #[test]

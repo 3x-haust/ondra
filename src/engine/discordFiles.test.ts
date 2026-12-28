@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { farLinks, localLinks, localPath, openClick, openRow } from "./discordFiles";
+import { farLinks, localLinks, localPath, openClick, openRow, takePictures } from "./discordFiles";
 
 const kinds: Record<string, "file" | "folder" | "none"> = {
   "/var/folders/8r/T/ondra-scratch/build/Products/Debug/": "folder",
@@ -29,6 +29,17 @@ describe("this Mac's files and folders in what goes to Discord", () => {
   it("a picture on this Mac goes up and its words go away", async () => {
     const out = await localLinks("아까 판 띄운다 해놓고 안 올렸네\n![](/tmp/metachess/board.png)", async (p) => (p === "/tmp/metachess/board.png" ? "file" : "none"));
     expect(out).toMatchObject({ text: "아까 판 띄운다 해놓고 안 올렸네", files: ["/tmp/metachess/board.png"] });
+  });
+
+  it("a video in a folder with spaces or brackets in its name goes up like a picture does", async () => {
+    const dir = "/Users/me/Library/Application Support/dev.ondra/artifacts/t1";
+    const files = [`${dir}/reel.mp4`, `${dir}/report (1).pdf`, `${dir}/a b.txt`];
+    const has = async (p: string) => (files.includes(p) ? "file" as const : "none" as const);
+    const shown = takePictures(`릴스 완성했어요\n[완성 릴스 MP4](${files[0]})\n![](${dir}/shot.png)\n![](<${dir}/two.png>)`);
+    expect(shown.paths).toEqual([`${dir}/shot.png`, `${dir}/two.png`]);
+    expect(await localLinks(shown.text.trim(), has)).toEqual({ text: "릴스 완성했어요\n완성 릴스 MP4", files: [files[0]], open: [] });
+    expect((await localLinks(`[[초안] 보고서](${files[1]}), [글](${files[2].replace(/ /g, "%20")}) (끝)`, has)).files).toEqual([files[1], files[2]]);
+    expect((await farLinks(`[영상](${files[0]})`, async (p) => (p === files[0] ? "/cache/reel.mp4" : undefined))).files).toEqual(["/cache/reel.mp4"]);
   });
 
   it("a bare file:// link too", async () => {

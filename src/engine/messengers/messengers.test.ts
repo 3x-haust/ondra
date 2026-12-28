@@ -132,7 +132,7 @@ describe("Telegram", () => {
     const album = vi.spyOn(native, "telegramSendAlbum").mockResolvedValue([{ message_id: 61 }, { message_id: 62 }]);
     const api = vi.spyOn(native, "telegramApi").mockResolvedValue({ message_id: 60 });
     expect(await telegram.route.sendFiles("tg:-100~3", ["/a.png", "/b.mp4"], "**끝났어요**\n시안 두 개예요")).toEqual(["61", "62"]);
-    expect(album).toHaveBeenCalledWith("-100", ["/a.png", "/b.mp4"], { caption: "끝났어요\n시안 두 개예요", thread: 3 });
+    expect(album).toHaveBeenCalledWith("-100", ["/a.png", "/b.mp4"], { caption: "끝났어요\n시안 두 개예요", entities: [{ type: "bold", offset: 0, length: 4 }], thread: 3 });
     expect(api).not.toHaveBeenCalled();
     const one = vi.spyOn(native, "telegramSendFile").mockResolvedValue({ message_id: 63 });
     expect(await telegram.route.sendFiles("tg:-100~3", ["/a.png"], "끝났어요")).toEqual(["63"]);
@@ -192,6 +192,47 @@ describe("Telegram", () => {
       await telegram.forget();
       vi.useRealTimers();
     }
+  });
+
+  it("a file that cannot go up takes neither the words nor the other files with it", async () => {
+    vi.spyOn(native, "telegramSendAlbum").mockRejectedValue("이 파일들은 한 묶음으로 보낼 수 없어요");
+    const one = vi.spyOn(native, "telegramSendFile").mockImplementation(async (_c, path) => (path === "/big.mp4" ? Promise.reject("텔레그램 봇은 50MB까지만 올릴 수 있어요 (big.mp4, 77MB)") : { message_id: 90 }));
+    const api = vi.spyOn(native, "telegramApi").mockResolvedValue({ message_id: 91 });
+    expect(await telegram.route.sendFiles("tg:5", ["/big.mp4", "/a.png"], "완성했어요")).toEqual(["90"]);
+    expect(last(one.mock.calls)).toEqual(["5", "/a.png", { caption: "완성했어요", thread: undefined }]);
+    expect(api).toHaveBeenCalledWith("sendMessage", { chat_id: "5", text: "첨부 실패 · big.mp4 · 텔레그램은 파일 하나에 50MB까지만 올릴 수 있어요." });
+    api.mockClear();
+    expect(await telegram.route.sendFiles("tg:5", ["/big.mp4"], "완성했어요")).toEqual(["91"]);
+    expect((api.mock.calls[0][1] as any).text).toBe("완성했어요");
+    await expect(telegram.route.sendFiles("tg:5", ["/big.mp4"])).rejects.toContain("50MB");
+    await expect(telegram.route.api("POST", "/channels/tg:5/messages", { content: "여기요" }, ["/big.mp4", "/a.png"])).rejects.toThrow("못 올린 파일만 다시 보내 주세요: big.mp4");
+  });
+
+  it("several pictures sent at once are one message, whichever of them carries the words", async () => {
+    vi.useFakeTimers();
+    try {
+      const from = { id: 5, first_name: "HR" };
+      telegram.onUpdate({ update_id: 1, message: { message_id: 41, media_group_id: "g", from, chat, date: 1, photo: [{ file_id: "A" }], caption: "@metamong_bot 이걸로 만들어줘", caption_entities: [{ type: "mention", offset: 0, length: 13 }] } });
+      telegram.onUpdate({ update_id: 2, message: { message_id: 42, media_group_id: "g", from, chat, date: 1, video: { file_id: "B" } } });
+      expect(got).toHaveLength(0);
+      vi.advanceTimersByTime(telegram.ALBUM.ms);
+      expect(got).toHaveLength(1);
+      expect((got[0] as any).message).toMatchObject({ id: "41", mentions: [SELF], files: ["tg-file:A:photo.jpg", "tg-file:B:video.mp4"] });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("opens its own video from this Mac when someone replies to it, and fetches it when the file has changed since", async () => {
+    vi.spyOn(native, "telegramSendFile").mockResolvedValue({ message_id: 95, video: { file_id: "SENT", file_unique_id: "U1", file_size: 30_000_000 } });
+    const fetched = vi.spyOn(native, "telegramSaveFile").mockResolvedValue("/data/reel.mp4");
+    const stat = vi.spyOn(native, "farStat").mockResolvedValue({ size: 30_000_000, modified: 1, dir: false });
+    await telegram.route.sendFiles("tg:-100", ["/out/reel.mp4"], "완성");
+    const m = telegram.incoming({ message_id: 96, from: { id: 5 }, chat, date: 2, text: "이게 최종본?", reply_to_message: { message_id: 95, from: { id: 999 }, chat, date: 1, video: { file_id: "AGAIN", file_unique_id: "U1", file_name: "reel.mp4" } } });
+    expect(await telegram.route.saveFile(m.quoted!.files[0])).toBe("/out/reel.mp4");
+    stat.mockResolvedValue({ size: 5, modified: 2, dir: false });
+    expect(await telegram.route.saveFile(m.quoted!.files[0])).toBe("/data/reel.mp4");
+    expect(fetched).toHaveBeenCalledWith("AGAIN", "reel.mp4");
   });
 
   it("reacts with an emoji Telegram takes", () => {

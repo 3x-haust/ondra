@@ -182,19 +182,6 @@ export class Keys {
   }
 }
 
-export function pieces(text: string, most: number): string[] {
-  const out: string[] = [];
-  let rest = text.trim();
-  while (rest.length > most) {
-    const head = rest.slice(0, most);
-    const at = head.lastIndexOf("\n") > most / 2 ? head.lastIndexOf("\n") : most;
-    out.push(rest.slice(0, at).trimEnd());
-    rest = rest.slice(at).trimStart();
-  }
-  if (rest) out.push(rest);
-  return out;
-}
-
 export const ephemeral = (body: unknown) => ((body as { flags?: number } | undefined)?.flags ?? 0) & 64;
 export const contentOf = (body: unknown) => String((body as { content?: unknown } | undefined)?.content ?? "");
 export const componentsOf = (body: unknown) => (body as { components?: unknown } | undefined)?.components;
@@ -230,3 +217,12 @@ export function apiPath(method: string, path: string, body?: unknown): ApiPath {
 }
 
 export const cannot = (via: Via, what: string) => Promise.reject(new Error(`${APP[via].ko}에서는 ${what}`));
+
+export function whyNot(error: unknown): string {
+  const message = error instanceof Error ? error.message : String(error);
+  if (/50MB/.test(message)) return "텔레그램은 파일 하나에 50MB까지만 올릴 수 있어요.";
+  if (/413|too large|too big|too many bytes|size limit|용량|크기 초과|파일이 너무 커/i.test(message)) return "메신저의 파일 용량 제한을 넘었어요.";
+  if (/403|permission|forbidden|not enough rights|권한/i.test(message)) return "이 대화에 파일을 올릴 권한을 확인해 주세요.";
+  if (/429|잠시 막|rate limit/i.test(message)) return "메신저가 요청을 잠시 제한했어요.";
+  return "파일을 읽거나 메신저에 전송할 수 없었어요.";
+}

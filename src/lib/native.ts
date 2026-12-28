@@ -683,9 +683,9 @@ export const discordTokenHas = () => call<boolean>("discord_token_has", undefine
 export const telegramStart = () => call<void>("telegram_start");
 export const telegramStop = () => call<void>("telegram_stop", undefined, undefined);
 export const telegramApi = (method: string, body?: unknown) => call<any>("telegram_api", { method, body });
-export const telegramSendFile = (chat: string, path: string, o: { caption?: string; thread?: number; replyTo?: number } = {}) =>
-  call<any>("telegram_send_file", { chat, path, caption: o.caption, thread: o.thread, replyTo: o.replyTo });
-export const telegramSendAlbum = (chat: string, paths: string[], o: { caption?: string; thread?: number; replyTo?: number } = {}) => call<{ message_id?: number }[]>("telegram_send_album", { chat, paths, caption: o.caption, thread: o.thread, replyTo: o.replyTo });
+export const telegramSendFile = (chat: string, path: string, o: { caption?: string; entities?: unknown[]; thread?: number; replyTo?: number } = {}) =>
+  call<any>("telegram_send_file", { chat, path, caption: o.caption, entities: o.entities, thread: o.thread, replyTo: o.replyTo });
+export const telegramSendAlbum = (chat: string, paths: string[], o: { caption?: string; entities?: unknown[]; thread?: number; replyTo?: number } = {}) => call<{ message_id?: number }[]>("telegram_send_album", { chat, paths, caption: o.caption, entities: o.entities, thread: o.thread, replyTo: o.replyTo });
 export const telegramSaveFile = (file: string, name?: string) => call<string>("telegram_save_file", { file, name });
 export const telegramTokenSet = (token: string) => call<void>("telegram_token_set", { token });
 export const telegramTokenHas = () => call<boolean>("telegram_token_has", undefined, false);

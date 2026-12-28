@@ -36,7 +36,7 @@ import { DEFAULT_VOICE } from "./agentVoice";
 import { formNote, formNow, isDitto, back as popBack, keepTime, sayAsForm } from "./agentForm";
 import { forThem, nonLatin } from "./tongue";
 import { allowed, placeOf, roomName, seeChannels, seePeople, seeServers, tagged } from "./discordPeople";
-import { attachmentFailed, sendAttachment, farLinks, grabAll, grabFrom, grabNear, jobHost, localLinks, openClick, openRow } from "./discordFiles";
+import { attachmentFailed, sendAttachment, farLinks, grabAll, grabFrom, grabNear, jobHost, localLinks, openClick, openRow, takePictures } from "./discordFiles";
 import { agentHome, placeFor, placeNote } from "./agentPlaces";
 import { agentTasks, decisionById, jobAgent, jobDecisions, setJobAgent } from "./agentJobs";
 import { hostName, onFarMainSaid } from "./hosts";
@@ -438,7 +438,7 @@ export function chatRules(a: AgentSettings, server: boolean, ended = false): str
   ];
 }
 
-export const FILES_UP = "To hand over a file (a video, a PDF, a report, a picture), link it in your line as [its name](its absolute path), a picture as ![](its path): it goes up as an attachment from whichever Mac it is on, the path not shown. For this chat the bot handles delivery. Do not open a messenger app or look for bot credentials. Keep the link from the job's report and do not claim delivery before confirmation.";
+export const FILES_UP = "To hand over a file (a video, a PDF, a report, a picture), link it in your line as [its name](its absolute path), a picture as ![](its path): it goes up as an attachment from whichever Mac it is on, the path not shown. For this chat the bot handles delivery. Do not open a messenger app or look for bot credentials. Keep the link from the job's report and do not claim delivery before confirmation. Telegram takes up to 50 MB a file: for a bigger one, link a smaller copy or parts of it.";
 
 export const oneOf = (text: string): { text: string; one: boolean } => {
   const m = /^\s*(\(dm\)[ \t]*\n?\s*)?\(one\)[ \t]*\n?/i.exec(text);
@@ -996,7 +996,7 @@ function keepTyping(channel: string) {
   void discordTyping(channel).catch(() => {});
   if (typingIn.has(channel)) return;
   const from = Date.now();
-  typingIn.set(channel, setInterval(() => (Date.now() - from > 180_000 ? stopTyping(channel) : void discordTyping(channel).catch(() => {})), 8000));
+  typingIn.set(channel, setInterval(() => (Date.now() - from > 180_000 ? stopTyping(channel) : void discordTyping(channel).catch(() => {})), viaOf(channel) === "telegram" ? 4500 : 8000));
 }
 function stopTyping(channel: string) {
   clearInterval(typingIn.get(channel));
@@ -1337,8 +1337,10 @@ async function mainSaid(replyId: string) {
   const shaped = oneOf(sayOf(msg, asks));
   const host = far?.host ?? jobHost(shaped.text, ended);
   const grab = far ? grabFrom(far.host) : host ? grabNear(host) : undefined;
-  const words = shaped.text.replace(/!\[[^\]]*\]\(([^)]+)\)/g, (_, p: string) => (grab ? farPics.push(p) : pics.push(expand(p)), ""));
-  const local = grab ? await farLinks(words, grab) : await localLinks(words);
+  const shown = takePictures(shaped.text);
+  if (grab) farPics.push(...shown.paths);
+  else pics.push(...shown.paths.map(expand));
+  const local = grab ? await farLinks(shown.text, grab) : await localLinks(shown.text);
   if (grab) {
     pics.push(...(await grabAll(farPics, grab)));
     if (pics.length < farPics.length) local.text = [local.text, "첨부할 파일을 다른 기기에서 가져오지 못했어요."].filter(Boolean).join("\n");
