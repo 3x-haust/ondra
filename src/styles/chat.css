@@ -2213,6 +2213,10 @@
   text-align: left;
 }
 
+.file-row + .file-row {
+  margin-top: calc(-1 * var(--s-8));
+}
+
 .file-row:not(:disabled):hover {
   background: var(--hover);
 }
@@ -5256,6 +5260,12 @@ button.pf-ref {
 
 @container (max-width: 320px) {
   .app .tray-seg b {
+    display: none;
+  }
+}
+
+@container (max-width: 380px) {
+  .app:lang(en) .tray-seg b {
     display: none;
   }
 }

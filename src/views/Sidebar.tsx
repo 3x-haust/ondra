@@ -1,4 +1,5 @@
 import { Mark, openJobs, Working } from "./WorkTabs";
+import { JobPeek, peekJob, peekProject } from "./JobPeek";
 import { routineOf } from "../engine/routines";
 import { messagesIn } from "../state/shared";
 import { UpdateButton } from "../ui/UpdateButton";
@@ -15,7 +16,7 @@ import { pickFolder, revealPath, revealLabel } from "../lib/native";
 import { revealOn } from "../engine/far";
 import { expand } from "../engine/rpc";
 import { confirmAsk, ctxFor, onRename, openMenuAt, openTaskMenu, type MenuEntry } from "../ui/taskMenu";
-import type { Task } from "../state/types";
+import type { Project, Task } from "../state/types";
 import { paneTyped, workTabs, goMain, hoverTask, openTask, hoverOn, setPaletteMode, setPaletteOpen, setSidebarHidden, openView, setView, showSidebar, sidebarAway, toast, view } from "../state/ui";
 import { hideHostProject, showHostProject } from "../engine/hosts";
 import { primaryKey, shortcutHint, type ShortcutId } from "../lib/shortcuts";
@@ -137,6 +138,21 @@ export function stateMeta(x: Task, kid = false): { text: string; tone: "bad" | "
   return { text: ago(endTime(x)), tone: "done" };
 }
 
+function JobActs(props: { t: Task }) {
+  const pin = () => (props.t.pinned ? tr("고정 해제") : tr("고정"));
+  const file = () => (props.t.archived ? tr("보관 해제") : tr("보관"));
+  return (
+    <span class="sb-acts">
+      <span class="sb-act" classList={{ on: !!props.t.pinned }} role="button" aria-pressed={!!props.t.pinned} title={pin()} aria-label={pin()} onClick={(e) => (e.stopPropagation(), togglePin(props.t.id))}>
+        <Icon name="pin" size={14} fill={!!props.t.pinned} />
+      </span>
+      <span class="sb-act" role="button" title={file()} aria-label={file()} onClick={(e) => (e.stopPropagation(), archiveTask(props.t.id, !props.t.archived))}>
+        <Icon name="archive" size={14} />
+      </span>
+    </span>
+  );
+}
+
 function Row(props: { t: Task; kid?: boolean; follow?: boolean; index: number }) {
   const t = () => props.t;
   const kids = () => [...kidsOf(t().id)].sort((a, b) => a.createdAt - b.createdAt);
@@ -158,14 +174,8 @@ function Row(props: { t: Task; kid?: boolean; follow?: boolean; index: number })
     if (!kids().length) return tr("이어진 작업 {n}개", { n: ups().length });
     return `${tr("이어진 작업 {n}개", { n: ups().length })} · ${tr("서브에이전트 {n}개", { n: kids().length })}`;
   };
-  const b = () => bucket(t());
   const tone = () => stateMeta(face(), props.kid).tone;
   const meta = () => stateMeta(face(), props.kid).text;
-  const tip = () => {
-    const d = changes(t());
-    if (face() !== t()) return `${t().title} → ${face().title}`;
-    return b() === "review" && (d.add || d.del) ? `${t().title} · +${d.add} −${d.del}` : t().title;
-  };
   return (
     <>
       <button
@@ -180,7 +190,7 @@ function Row(props: { t: Task; kid?: boolean; follow?: boolean; index: number })
           e.preventDefault();
           openTaskMenu(t().id, e);
         }}
-        title={tip()}
+        {...peekJob(face)}
       >
         <Show when={!((props.kid || props.follow) && glyphOf(face()) === "done")} fallback={<span class="sb-glyph sb-glyph-none" aria-hidden="true" />}>
           <Glyph t={face()} />
@@ -209,14 +219,7 @@ function Row(props: { t: Task; kid?: boolean; follow?: boolean; index: number })
             {meta()}
           </span>
           <Show when={!props.kid}>
-            <span class="sb-acts">
-              <span class="sb-act" classList={{ on: !!t().pinned }} role="button" aria-pressed={!!t().pinned} title={t().pinned ? tr("고정 해제") : tr("고정")} aria-label={t().pinned ? tr("고정 해제") : tr("고정")} onClick={(e) => (e.stopPropagation(), togglePin(t().id))}>
-                <Icon name="pin" size={14} fill={!!t().pinned} />
-              </span>
-              <span class="sb-act" role="button" title={tr("보관")} aria-label={tr("보관")} onClick={(e) => (e.stopPropagation(), archiveTask(t().id))}>
-                <Icon name="archive" size={14} />
-              </span>
-            </span>
+            <JobActs t={t()} />
           </Show>
         </span>
       </button>
@@ -232,6 +235,11 @@ function Row(props: { t: Task; kid?: boolean; follow?: boolean; index: number })
       </Show>
     </>
   );
+}
+
+function reveal(p: Project) {
+  const far = splitProjectId(p.id);
+  void (far ? revealOn(far.host, p.folder) : revealPath(expand(p.folder)));
 }
 
 function projectMenu(id: string): MenuEntry[] {
@@ -253,14 +261,14 @@ function projectMenu(id: string): MenuEntry[] {
           toast(tr("{name} 프로젝트를 숨겼어요", { name: p.name }), "info", { label: tr("다시 보이기"), run: () => showHostProject(far.host, far.id) });
         },
       },
-      { id: "finder", label: tr("그 기기에서 위치 보기"), icon: "folder", run: () => void revealOn(far.host, p.folder) },
+      { id: "finder", label: tr("그 기기에서 위치 보기"), icon: "folder", run: () => reveal(p) },
     ];
   return [
     { id: "open", label: tr("열기"), icon: "arrow", run: () => goMain(p.id) },
     { id: "new", label: tr("새 대화"), icon: "compose", run: () => void import("./MainView").then((m) => m.startNewTask(p.id)) },
     "sep",
     { id: "rename", label: tr("이름 바꾸기"), icon: "pencil", run: () => setRenamingProject(p.id) },
-    { id: "finder", label: revealLabel(), icon: "folder", run: () => void revealPath(expand(p.folder)) },
+    { id: "finder", label: revealLabel(), icon: "folder", run: () => reveal(p) },
     "sep",
     {
       id: "remove",
@@ -508,14 +516,17 @@ function TalkRow(props: { t: Task }) {
       classList={{ on: on(), menu: ctxFor() === `task:${target().id}` }}
       aria-current={on() ? "page" : undefined}
       data-task={target().id}
-      title={taskTitle(props.t)}
+      {...peekJob(target, () => taskTitle(props.t))}
       onClick={(e) => (e.altKey || primaryKey(e) ? void openInSplit(target().id) : openTask(target().id))}
       onPointerDown={(e) => startTaskDrag(e, target().id)}
       onContextMenu={(e) => (e.preventDefault(), openTaskMenu(target().id, e))}
     >
       <Show when={props.t.pinned}><Icon name="pin" size={12} class="sb-talk-pin" /></Show>
       <span class="wtab-name">{taskTitle(props.t)}</span>
-      <span class="wtab-end"><Mark t={face()} /></span>
+      <span class="sb-trail acts">
+        <span class="sb-meta"><span class="wtab-end"><Mark t={face()} /></span></span>
+        <JobActs t={props.t} />
+      </span>
     </button>
   );
 }
@@ -657,6 +668,10 @@ export function Sidebar() {
                     class="sb-row sb-proj"
                     classList={{ on: curProject() === p.id && !newTaskOpen(), has: all() > 0, open: open(), menu: ctxFor() === `project:${p.id}`, away: !!p.host && mirror.hosts[p.host]?.status !== "ok", dragging: dragProj()?.id === p.id, "drop-above": dropAt(p.id) === "above", "drop-below": dropAt(p.id) === "below" }}
                     data-project={p.id}
+                    {...peekProject(
+                      () => ({ project: p, jobs: all(), waiting: jobs().filter((t) => needsYou(faceOf(t))).length, reveal: () => reveal(p), rename: p.host ? undefined : () => setRenamingProject(p.id) }),
+                      () => renamingProject() === p.id || !!dragProj(),
+                    )}
                     onPointerDown={(e) => projDown(e, p.id)}
                     onMouseDown={(e) => renamingProject() !== p.id && e.preventDefault()}
                     onPointerMove={projMove}
@@ -696,9 +711,6 @@ export function Sidebar() {
                         </Show>
                       </span>
                       <span class="sb-acts">
-                        <span class="sb-act" role="button" title={tr("새 대화")} aria-label={tr("새 대화")} onClick={(e) => (e.stopPropagation(), void import("./MainView").then((m) => m.startNewTask(p.id)))}>
-                          <Icon name="plus" size={14} />
-                        </span>
                         <span
                           class="sb-act"
                           role="button"
@@ -710,6 +722,9 @@ export function Sidebar() {
                           }}
                         >
                           <Icon name="more" size={14} />
+                        </span>
+                        <span class="sb-act" role="button" title={tr("새 대화")} aria-label={tr("새 대화")} onClick={(e) => (e.stopPropagation(), void import("./MainView").then((m) => m.startNewTask(p.id)))}>
+                          <Icon name="compose" size={14} />
                         </span>
                       </span>
                     </span>
@@ -749,6 +764,7 @@ export function Sidebar() {
         <UpdateButton />
       </div>
       </div>
+      <JobPeek />
     </aside>
   );
 }

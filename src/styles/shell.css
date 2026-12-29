@@ -1525,10 +1525,6 @@ body.resizing .panel,
   }
 }
 
-.sb-projects .sb-talks {
-  padding-top: var(--s-4);
-}
-
 .sb-proj .sb-title,
 .app .sidebar .sb-proj .sb-title {
   font-weight: var(--fw-regular);
@@ -3005,6 +3001,10 @@ body.resizing .panel,
 }
 
 .app .sidebar .sb-col .sb-head {
+  margin: var(--s-24) 0 var(--s-4);
+}
+
+.app .sidebar .sb-col .sb-start + .sb-head {
   margin-top: var(--s-16);
 }
 
@@ -3017,7 +3017,7 @@ body.resizing .panel,
 }
 
 .app .sidebar .sb-col .sb-projects > .sb-proj:not(:first-child) {
-  margin-top: var(--s-8);
+  margin-top: var(--s-4);
 }
 
 .app .sidebar .sb-col .sb-proj .sb-title {
@@ -3068,19 +3068,180 @@ body.resizing .panel,
   background: none;
 }
 
-.app .sidebar .sb-col .sb-home:hover,
-.app .sidebar .sb-col .sb-row:not(.on):hover,
-:root[data-theme="dark"] .app .sidebar .sb-col .sb-row:not(.on):hover,
-.sb-talk:not(.on):hover,
-.sb-talk.menu,
+.app .sidebar .sb-col .sb-row.menu:not(.on),
 .nt-row.on,
 .nt-row:hover {
   background: var(--hover);
 }
 
+.app .sidebar .sb-col .sb-row:not(.on, .menu):hover,
+.app .sidebar .sb-col .sb-older:hover,
+.app .sidebar .sb-col .sb-row .sb-act:hover {
+  background: none;
+}
+
 .app .sidebar .sb-col .sb-home.on,
 .app .sidebar .sb-col .sb-row.on:hover {
   background: var(--row-selected);
+}
+
+.app .sidebar .sb-col .sb-row .sb-title,
+.app .sidebar .sb-col .sb-row .wtab-name {
+  text-overflow: clip;
+  mask-image: linear-gradient(to left, transparent, var(--ink) var(--s-16));
+}
+
+.job-peek {
+  position: fixed;
+  z-index: var(--z-pop);
+  width: 300px;
+  border-radius: var(--r-xl);
+  background: var(--card);
+  box-shadow: var(--shadow-pop);
+  color: var(--ink-2);
+  font-size: var(--fs-sm);
+  line-height: 20px;
+  pointer-events: none;
+}
+
+.jp-main {
+  display: grid;
+  gap: var(--s-4);
+  padding: var(--s-12) var(--s-16);
+}
+
+.jp-head {
+  display: flex;
+  align-items: baseline;
+  gap: var(--s-12);
+}
+
+.jp-head b {
+  flex: 1;
+  min-width: 0;
+  color: var(--ink);
+  font-size: var(--fs-md);
+  font-weight: var(--fw-medium);
+  overflow-wrap: anywhere;
+}
+
+.jp-head time {
+  flex: none;
+  color: var(--ink-3);
+  font-size: var(--fs-xs);
+}
+
+.jp-main p {
+  display: -webkit-box;
+  margin: 0;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.jp-rows {
+  display: grid;
+  gap: var(--s-8);
+  padding: var(--s-8) var(--s-16) var(--s-12);
+  border-top: 1px solid var(--line-soft);
+  font-size: var(--fs-xs);
+}
+
+.jp-rows > div {
+  display: flex;
+  align-items: center;
+  gap: var(--s-8);
+  min-width: 0;
+}
+
+.jp-rows .icon,
+.jp-rows .wtab-end {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  color: var(--ink-3);
+}
+
+.jp-rows .add {
+  color: var(--ok-ink);
+}
+
+.jp-rows .del {
+  color: var(--bad-ink);
+}
+
+.job-peek.touch {
+  pointer-events: auto;
+}
+
+.job-peek.touch::before {
+  content: "";
+  position: absolute;
+  inset: 0 100% 0 calc(-1 * var(--s-12));
+}
+
+.jp-proj {
+  display: grid;
+  padding: var(--s-8);
+}
+
+.jp-proj hr {
+  width: auto;
+  height: 1px;
+  margin: var(--s-4) var(--s-8);
+  border: 0;
+  background: var(--line-soft);
+}
+
+.jp-item {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--s-8);
+  min-width: 0;
+  padding: var(--s-4) var(--s-8);
+  border-radius: var(--r-md);
+  color: var(--ink-2);
+  font-size: var(--fs-sm);
+  line-height: 20px;
+  text-align: left;
+}
+
+.jp-item > b,
+.jp-item > span:not(.wtab-end) {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.jp-item > .icon,
+.jp-item > .wtab-end {
+  flex: none;
+  width: 16px;
+  height: 20px;
+  color: var(--ink-3);
+}
+
+.jp-name b {
+  color: var(--ink);
+  font-weight: var(--fw-medium);
+}
+
+button.jp-item:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .job-peek:not(.warm) {
+    animation: peek-in 0.12s var(--ease);
+  }
+}
+
+@keyframes peek-in {
+  from {
+    opacity: 0;
+    translate: calc(-1 * var(--s-4)) 0;
+  }
 }
 
 .app .sidebar .sb-col .sb-home .sb-title {
@@ -3093,6 +3254,10 @@ body.resizing .panel,
   .app .sidebar .sb-col .fold {
     transition: grid-template-rows 0.24s cubic-bezier(0.23, 1, 0.32, 1), opacity 0.16s var(--ease);
   }
+}
+
+.app .sidebar .sb-col .sb-talks {
+  gap: 0;
 }
 
 .app .sidebar .sb-col .sb-talks .sb-talk,

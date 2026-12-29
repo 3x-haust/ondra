@@ -152,6 +152,7 @@ export default {
   "작업 정보": "Overview",
   "닫은 탭 다시 열기": "Reopen closed tab",
   "확인할 일": "To check",
+  "확인할 일 {n}": "{n} to check",
   "다음 질문": "Next question",
   "PR 찾기": "Find a pull request",
   "찾는 PR이 없어요": "No matching pull requests",
