@@ -16,6 +16,7 @@ export const shortcuts = {
   new: cmd("KeyN"),
   settings: cmd("Comma"),
   sidebar: cmd("KeyB"),
+  activity: { code: "KeyU", meta: true, alt: true },
   board: cmd("KeyB", true),
   memory: cmd("KeyM", true),
   results: cmd("KeyE", true),

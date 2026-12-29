@@ -13,7 +13,8 @@ import { Icon } from "../ui/Icon";
 import { linkMenu, linkMenuItems, openLink } from "../ui/links";
 import { confirmAsk, type MenuEntry } from "../ui/taskMenu";
 import { NoteBox, Thread } from "../ui/PrPane";
-import { CheckIcon, checkWord, Face, Labels, Section } from "../ui/PullBits";
+import { CheckIcon, Face, Labels, Section } from "../ui/PullBits";
+import { CheckRow } from "../ui/PullChecks";
 import { DiffCard, parsePatch, type Line } from "../ui/Review";
 import { t } from "../i18n";
 import { startNewTask } from "./MainView";
@@ -225,10 +226,7 @@ export function Pull(props: { url: string }) {
                 <Show when={v()!.checks.length} fallback={<p class="pl-none">{t("검사가 없어요")}</p>}>
                   <For each={[...v()!.checks].sort((a, b) => ORDER[a.state] - ORDER[b.state])}>
                     {(c) => (
-                      <div class="pl-check">
-                        <button disabled={!c.url} onClick={(e) => c.url && void openLink(c.url, { event: e })} onContextMenu={linkMenu(c.url)}><CheckIcon state={c.state} /><span>{c.name}</span><em>{checkWord(c.state)}</em></button>
-                        <Show when={c.state === "bad"}><button class="pl-fix" onClick={() => talk(`${c.name} ${t("검사가 실패해요. 고쳐 주세요.")}${c.url ? `\n${c.url}` : ""}`)}><Icon name="hammer" size={13} />{t("대화로 고치기")}</button></Show>
-                      </div>
+                      <CheckRow c={c} space={space} fix={() => talk(`${c.name} ${t("검사가 실패해요. 고쳐 주세요.")}${c.url ? `\n${c.url}` : ""}`)} />
                     )}
                   </For>
                 </Show>

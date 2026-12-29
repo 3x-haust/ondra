@@ -150,7 +150,12 @@ const [zone, setZone] = createSignal<Zone | null>(null);
 let zoneAt: (x: number, y: number) => Zone | null = () => null;
 export const setZoneAt = (f: typeof zoneAt) => void (zoneAt = f);
 export { drag, zone, setAlone };
-export function startTaskDrag(e: PointerEvent, id: string) {
+export type SideDrop = { kind: "pin"; to: number } | { kind: "project"; id: string } | { kind: "unpin" };
+const [sideDrop, setSideDrop] = createSignal<SideDrop | null>(null, { equals: (a, b) => JSON.stringify(a) === JSON.stringify(b) });
+let sidebar: { at: (id: string, x: number, y: number) => SideDrop | null; drop: (id: string, to: SideDrop) => void } | undefined;
+export const setSidebarDrop = (f: typeof sidebar) => void (sidebar = f);
+export { sideDrop };
+export function startTaskDrag(e: PointerEvent, id: string, shows = id) {
   if (e.button !== 0 || e.metaKey || e.altKey || e.ctrlKey || e.shiftKey) return;
   const x0 = e.clientX;
   const y0 = e.clientY;
@@ -162,23 +167,36 @@ export function startTaskDrag(e: PointerEvent, id: string) {
     document.body.classList.add("pane-dragging");
     setDrag({ id, title, x: m.clientX, y: m.clientY });
     setZone(zoneAt(m.clientX, m.clientY));
+    setSideDrop(sidebar?.at(id, m.clientX, m.clientY) ?? null);
   };
   const swallow = (c: MouseEvent) => (c.preventDefault(), c.stopPropagation());
+  const cancel = (k: KeyboardEvent) => {
+    if (k.key !== "Escape" || !on) return;
+    k.preventDefault();
+    k.stopPropagation();
+    setZone(null);
+    setSideDrop(null);
+    up();
+  };
   const up = () => {
     window.removeEventListener("pointermove", move, true);
     window.removeEventListener("pointerup", up, true);
     window.removeEventListener("pointercancel", up, true);
+    window.removeEventListener("keydown", cancel, true);
     if (!on) return;
     window.addEventListener("click", swallow, { capture: true, once: true });
     setTimeout(() => window.removeEventListener("click", swallow, true), 0);
     document.body.classList.remove("pane-dragging");
     const z = zone();
+    const side = sideDrop();
     setDrag(null);
     setZone(null);
+    setSideDrop(null);
+    if (side) return sidebar?.drop(id, side);
     if (!z) return;
-    const v: View = { name: "task", id };
+    const v: View = { name: "task", id: shows };
     if (z.side === "middle") {
-      const other = Object.keys(layout().panes).find((p) => p !== z.pane && layout().panes[p].view.name === "task" && (layout().panes[p].view as { id: string }).id === id);
+      const other = Object.keys(layout().panes).find((p) => p !== z.pane && layout().panes[p].view.name === "task" && (layout().panes[p].view as { id: string }).id === shows);
       if (other) return focusPane(other);
       focusPane(z.pane);
       setPaneView(z.pane, v);
@@ -187,4 +205,5 @@ export function startTaskDrag(e: PointerEvent, id: string) {
   window.addEventListener("pointermove", move, true);
   window.addEventListener("pointerup", up, true);
   window.addEventListener("pointercancel", up, true);
+  window.addEventListener("keydown", cancel, true);
 }

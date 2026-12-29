@@ -44,9 +44,6 @@
   background: var(--hover);
   font-size: var(--fs-xs);
 }
-.sp-job:hover {
-  background: var(--active);
-}
 .sp-job-title {
   overflow: hidden;
   max-width: 220px;

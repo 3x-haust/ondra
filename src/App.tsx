@@ -14,7 +14,7 @@ import type { SpaceId, Task } from "./state/types";
 import type { View } from "./state/ui";
 import { TopRow } from "./views/WorkTabs";
 import { shellMotion } from "./ui/shellMotion";
-import { panelLeaving, closePanel, openPanel, panelTab, panelWide, setPanelWide, layout, paletteOpen, paneCount, paneEl, panelShown, setJumpMsg, setView, sidebarAway, toast, toasts, dropToast, holdToast, releaseToast, view } from "./state/ui";
+import { setDive, panelLeaving, closePanel, openPanel, panelTab, panelWide, setPanelWide, layout, paletteOpen, paneCount, paneEl, panelShown, setJumpMsg, setView, sidebarAway, toast, toasts, dropToast, holdToast, releaseToast, view } from "./state/ui";
 import { keepPanes } from "./state/panes";
 import { setLive } from "./state/viewState";
 import { Panes } from "./views/Panes";
@@ -76,6 +76,22 @@ export default function App() {
     if (v.name !== "settings") lastView = v;
   });
   const back = () => setView(lastView);
+  onMount(() => {
+    const dive = (e: Event) => {
+      if (e instanceof KeyboardEvent && e.key !== "Enter") return setDive(false);
+      const el = e.target instanceof Element ? e.target : null;
+      setDive(!!el?.closest(".main, .panel") && !el.closest(".wtabs-up"));
+    };
+    for (const ev of ["click", "keydown"]) document.addEventListener(ev, dive, true);
+    const byKeys = (e: Event) => {
+      const root = document.documentElement;
+      if (e.type === "pointerdown") delete root.dataset.keys;
+      else if (/^(Tab|Arrow\w+|Home|End)$/.test((e as KeyboardEvent).key)) root.dataset.keys = "";
+    };
+    for (const ev of ["pointerdown", "keydown"]) document.addEventListener(ev, byKeys, true);
+    onCleanup(() => ["pointerdown", "keydown"].forEach((ev) => document.removeEventListener(ev, byKeys, true)));
+    onCleanup(() => ["click", "keydown"].forEach((ev) => document.removeEventListener(ev, dive, true)));
+  });
   onMount(() => onCleanup(installAppMenu()));
   onMount(() => watchDevices(() => Object.values(layout().panes).some((p) => p.view.name === "devices")));
   onMount(() => {

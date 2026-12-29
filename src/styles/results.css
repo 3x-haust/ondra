@@ -207,11 +207,6 @@
   color: var(--ink-3);
 }
 
-.res-act:hover {
-  background: var(--active);
-  color: var(--ink);
-}
-
 .res-prev {
   margin: 0;
   display: -webkit-box;
@@ -340,11 +335,6 @@
   border-radius: var(--r-md);
   color: var(--ink-3);
   transition: background var(--dur-fast), color var(--dur-fast);
-}
-
-.res-tool:hover {
-  background: var(--hover);
-  color: var(--ink);
 }
 
 .res-tool.on {

@@ -177,10 +177,7 @@ export function DecisionCard(props: { d: Decision; showTask?: boolean; crumb?: b
       <FormFields form={form()} values={values} set={setValues} missing={lacking()} idBase={props.d.id} />
     </Show>
   );
-  const toggle = () => {
-    setOpen(!open());
-    if (open()) setTimeout(() => card?.scrollIntoView({ block: "nearest", behavior: "smooth" }), 180);
-  };
+  const toggle = () => void setOpen(!open());
   const crumb = () => (props.showTask !== false && props.crumb !== false ? t() : undefined);
   const Crumb = (p: { x: Task }) => (
     <button class="decision-src" onClick={() => openTask(p.x.id)} title={lineHead(p.x).title}>
@@ -292,7 +289,7 @@ export function DecisionCard(props: { d: Decision; showTask?: boolean; crumb?: b
         <div class="decision-chips"><button class="decision-chip open" onClick={toggle}>{tr("답하기")}</button></div>
       </Show>
           <Show when={!shut()}>
-          <div class="decision-chips" classList={{ rows: roomy() }} role="group" aria-label={props.d.question}>
+          <div class="decision-chips" classList={{ rows: roomy(), split: !roomy() && !writing() }} role="group" aria-label={props.d.question}>
             <Show
               when={!writing()}
               fallback={
@@ -318,7 +315,7 @@ export function DecisionCard(props: { d: Decision; showTask?: boolean; crumb?: b
                     <span class="decision-text">
                       <span class="decision-top">
                         <span class="decision-label">{bareLabel(o.label)}</span>
-                        <Show when={o.primary && !form().length && !props.d.ui}><Rec /></Show>
+                        <Show when={o.primary && roomy() && !form().length && !props.d.ui}><Rec /></Show>
                       </span>
                       <Show when={o.note}><span class="decision-note">{o.note}</span></Show>
                     </span>

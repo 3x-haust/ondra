@@ -33,7 +33,6 @@ import { mirror } from "../state/mirror";
 import { reconnect } from "../engine/hosts";
 import { liveVerb, Transcript } from "../ui/Transcript";
 import { Glyph, renaming, setRenaming, SidebarToggle } from "./Sidebar";
-import { StatusIcon } from "../ui/ForkCard";
 import { TaskMenuPanel } from "../ui/taskMenu";
 import { t as tr } from "../i18n";
 import { upFrom } from "./WorkTabs";
@@ -370,9 +369,7 @@ export function TaskView(props: { id: string }) {
             </Show>
             <Show when={task().status !== "done" && !discarded(task())}>
               <span class={`status-chip ${task().status}`}>
-                <Show when={task().status === "running"} fallback={<Glyph t={task()} />}>
-                  <StatusIcon t={task()} size="sm" />
-                </Show>
+                <Glyph t={task()} />
                 <Show when={task().status === "running"} fallback={tr(statusLabel[task().status])}>
                   <span class="chip-step" title={step()}>{step()}</span>
                   <Show when={task().plan.length}>

@@ -2,90 +2,30 @@
   display: grid;
   gap: var(--s-4);
   color: var(--ink-3);
-  font-size: var(--fs-2xs);
+  font-size: var(--fs-xs);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
+
 .lim-row {
   display: grid;
-  grid-template-columns: 2.4em 1fr;
+  grid-template-columns: 32px 88px 32px auto;
   align-items: center;
   gap: var(--s-8);
 }
-.lim-bar {
-  position: relative;
-  height: 24px;
-  min-width: 0;
-  border-radius: var(--r-sm);
-  background: color-mix(in srgb, var(--ink) 6%, transparent);
-  cursor: default;
+
+.lim-row b {
+  color: var(--ink-2);
+  font-weight: var(--fw-medium);
+  text-align: right;
 }
-.lim-paint {
-  position: absolute;
-  inset: 0;
-  overflow: hidden;
-  border-radius: var(--r-sm);
+
+.lim-row em {
+  font-style: normal;
 }
-.lim-fill {
-  position: absolute;
-  inset: 0 auto 0 0;
-  border-radius: var(--r-sm);
-  background: var(--lim-color);
-  opacity: 0.35;
-}
-.lim-used {
-  position: absolute;
-  inset: 0 0 0 auto;
-  background-image: repeating-linear-gradient(135deg, transparent 0 1px, var(--lim-color) 1px 2px, transparent 2px 50%);
-  background-size: 7px 7px;
-  opacity: 0.2;
-}
-.lim-row.low .lim-bar {
-  --lim-color: var(--warn);
-}
-.lim-tick {
-  position: absolute;
-  top: -3px;
-  bottom: -3px;
-  width: 1.5px;
-  border-radius: 1px;
-  background: color-mix(in srgb, var(--ink) 55%, transparent);
-  transform: translateX(-50%);
-}
-.lim-text {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  align-items: center;
-  gap: var(--s-8);
-  padding: 0 var(--s-4) 0 var(--s-8);
-  font-size: 12px;
-  line-height: 1;
-}
-.lim-left {
-  color: color-mix(in srgb, var(--ink) 85%, transparent);
-  font-weight: 500;
-}
-.lim-row.low .lim-left {
-  color: var(--warn-ink);
-}
-.lim-reset {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--s-4);
-  margin-left: auto;
-  padding: var(--s-4) var(--s-8);
-  border-radius: var(--r-xs);
-  background: color-mix(in srgb, var(--bg) 85%, transparent);
-  color: var(--ink);
-  min-height: 20px;
-}
-.lim-bars .lim-credits {
-  padding-left: calc(2.4em + var(--s-8));
-}
+
 .acc-pop .lim-bars {
-  width: 240px;
-  margin-top: var(--s-8);
+  margin-top: var(--s-4);
 }
 
 .lim-line {
@@ -120,11 +60,11 @@
   background: var(--lim-color);
 }
 
-.lim-line.low .lim-line-bar i {
+:is(.lim-line, .lim-row).low .lim-line-bar i {
   background: var(--warn);
 }
 
-.lim-line.low b {
+:is(.lim-line, .lim-row).low b {
   color: var(--warn-ink);
 }
 

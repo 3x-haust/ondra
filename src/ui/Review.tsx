@@ -69,14 +69,14 @@ export function DiffCard(props: { f: DiffFile; root: string; open: boolean; togg
             {(open) => (
               <button
                 class="dv-open"
-                title={tr("크게 보기|diff")}
-                aria-label={tr("크게 보기|diff")}
+                title={tr("편집하기")}
+                aria-label={tr("편집하기")}
                 onClick={(e) => {
                   e.stopPropagation();
                   open()();
                 }}
               >
-                <Icon name="zoom" size={13} />
+                <Icon name="pencil" size={13} />
               </button>
             )}
           </Show>
@@ -139,10 +139,10 @@ export function ChangesPane(props: { t: Task; top?: any }) {
   const allOpen = () => files().every((f) => isOpen(f.path));
   const refs = new Map<string, HTMLElement>();
   createEffect(
-    on([panelFile, files], ([pf]) => {
+    on([panelFile, files, data], ([pf]) => {
       if (!pf || pf.mode !== "diff") return;
       const f = files().find((x) => x.path === pf.path || pf.path.endsWith(`/${x.path}`) || x.path.endsWith(pf.path));
-      if (!f) return;
+      if (!f) return void (data() && pf.path.startsWith("/") && previewFile(pf.path));
       setClosed((s) => {
         const n = new Set(s);
         n.delete(f.path);
@@ -167,7 +167,7 @@ export function ChangesPane(props: { t: Task; top?: any }) {
               <Show when={d().cut}><span class="rv-cut muted" title={tr("앞부분만 표시")}>{tr("일부만")}</span></Show>
               <span class="spacer" />
               <Show when={files().length}>
-                <button class="icon-btn sm" title={withHint(tr("크게 보기|diff"), "changesEditor")} aria-label={tr("크게 보기|diff")} onClick={() => openChanges(props.t.id)}><Icon name="zoom" size={14} /></button>
+                <button class="btn ghost sm rv-edit" title={withHint(tr("편집하기"), "changesEditor")} onClick={() => openChanges(props.t.id)}><Icon name="pencil" size={14} />{tr("편집하기")}</button>
               </Show>
               <button class="icon-btn sm" title={tr("더 보기")} aria-label={tr("더 보기")} aria-haspopup="menu" onClick={(e) => openMenuAt("rv", barItems, e.currentTarget.getBoundingClientRect(), e.detail === 0)}><Icon name="more" size={14} /></button>
             </div>

@@ -19,61 +19,10 @@
   display: none;
 }
 
-.dev-section {
-  margin: var(--s-24) 0 var(--s-8);
-  font-size: var(--fs-xs);
-  font-weight: var(--fw-medium);
-  line-height: var(--lh-sm);
-  color: var(--ink-3);
-}
-
-.dev-section:first-child {
-  margin-top: var(--s-8);
-}
-
 .dev-sub {
   font-size: var(--fs-xs);
   color: var(--ink-3);
   white-space: nowrap;
-}
-
-.dev-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
-  gap: var(--s-24);
-}
-
-.dev-card {
-  display: flex;
-  gap: var(--s-16);
-  min-width: 0;
-}
-
-.dev-screen {
-  flex: none;
-  display: grid;
-  place-items: center;
-  width: 120px;
-  aspect-ratio: 9 / 19.5;
-  padding: 0;
-  overflow: hidden;
-  border: 1px solid var(--line);
-  border-radius: var(--r-xl);
-  background: var(--muted);
-}
-
-.dev-screen.android {
-  aspect-ratio: 9 / 20;
-}
-
-.dev-screen img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-
-.dev-screen:hover {
-  border-color: var(--line-strong);
 }
 
 .dev-wait {
@@ -85,32 +34,6 @@
   display: grid;
   gap: var(--s-4);
   text-align: center;
-}
-
-.dev-info {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: var(--s-4);
-  padding: var(--s-4) 0;
-}
-
-.dev-info > b {
-  font-size: var(--fs-md);
-  font-weight: var(--fw-medium);
-}
-
-.dev-info .dev-acts {
-  margin-top: auto;
-}
-
-.dev-acts {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  gap: var(--s-4);
 }
 
 .dev-job {
@@ -140,42 +63,9 @@
   white-space: nowrap;
 }
 
-.dev-list {
-  margin: 0 calc(-1 * var(--s-12));
-}
-
-.dev-row {
-  display: flex;
-  align-items: center;
-  gap: var(--s-12);
-  height: 44px;
-  padding: 0 var(--s-12);
-  border-radius: var(--r-md);
-  font-size: var(--fs-md);
-}
-
-.dev-row:hover,
-button.dev-pick:hover {
-  background: var(--hover);
-}
-
-.dev-row > .icon {
-  color: var(--ink-3);
-}
-
-.dev-row b,
 .dev-pick b,
 b.dev-pick {
   font-weight: var(--fw-medium);
-}
-
-.dev-row .icon-btn {
-  opacity: 0;
-}
-
-.dev-row:hover .icon-btn,
-.dev-row .icon-btn:focus-visible {
-  opacity: 1;
 }
 
 .dev-setup {
@@ -327,4 +217,122 @@ b.dev-pick {
   font: inherit;
   font-size: var(--fs-sm);
   color: var(--ink);
+}
+
+.dev-section {
+  margin: var(--s-32) 0 var(--s-12);
+  color: var(--ink-3);
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-medium);
+}
+
+.dev-section:first-child {
+  margin-top: var(--s-8);
+}
+
+.dev-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(208px, 1fr));
+  gap: var(--s-24) var(--s-16);
+}
+
+.dev-card {
+  display: grid;
+  align-content: start;
+  gap: var(--s-8);
+  min-width: 0;
+}
+
+.dev-screen {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 336px;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: var(--r-2xl);
+  background: var(--muted);
+}
+
+.dev-screen img {
+  height: 288px;
+  border-radius: var(--r-2xl);
+  outline: 4px solid var(--device);
+}
+
+.dev-info {
+  display: flex;
+  align-items: center;
+  gap: var(--s-4);
+  min-height: 40px;
+  padding: 0 var(--s-4);
+}
+
+.dev-name {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+}
+
+.dev-name b,
+.dev-on b {
+  overflow: hidden;
+  font-size: var(--fs-md);
+  font-weight: var(--fw-medium);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dev-card .dev-job {
+  padding: 0 var(--s-4);
+}
+
+.dev-list {
+  margin: 0;
+}
+
+.dev-row {
+  display: flex;
+  align-items: center;
+  gap: var(--s-8);
+  min-height: 44px;
+  color: var(--ink-2);
+}
+
+.dev-row + .dev-row {
+  border-top: 1px solid var(--line-soft);
+}
+
+.dev-on {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: var(--s-12);
+  min-width: 0;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  text-align: left;
+}
+
+.dev-row .icon {
+  color: var(--ink-3);
+}
+
+.dev-row :is(.dev-act, .icon-btn) {
+  opacity: 0;
+  transition: opacity var(--dur-fast) var(--ease);
+}
+
+.dev-act {
+  color: var(--accent-text);
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-medium);
+}
+
+.dev-row:is(:hover, :focus-within) :is(.dev-act, .icon-btn) {
+  opacity: 1;
 }

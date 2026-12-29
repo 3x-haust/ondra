@@ -55,10 +55,6 @@
   transition: background var(--dur-fast) var(--ease);
 }
 
-.cx-part-head:hover {
-  background: var(--hover);
-}
-
 .cx-part.nested > .cx-part-head {
   min-height: var(--h-md);
   padding-left: var(--s-12);

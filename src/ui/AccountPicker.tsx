@@ -88,12 +88,6 @@ export function AccountPicker(props: {
       </button>
       <Show when={open()}>
         <div class="pop acc-pop" classList={{ up: room().up }} style={{ "max-height": `${room().max}px`, "overflow-y": "auto" }}>
-          <div class="pop-label">
-            {t("계정")}
-            <button type="button" class="icon-btn sm acc-renew" classList={{ busy: renewing() }} title={t("사용량 새로고침")} aria-label={t("사용량 새로고침")} disabled={renewing()} onClick={() => void renew()}>
-              <Icon name="refresh" size={12} />
-            </button>
-          </div>
           <Show when={!props.onPick}>
             <button type="button" class="pop-item" onClick={() => choose("auto")}>
               <span class="pop-item-main">{t("자동")}</span>
@@ -107,6 +101,7 @@ export function AccountPicker(props: {
                 </button>
               )}
             </For>
+            <div class="pop-sep" />
           </Show>
           <For each={pool()}>
             {(x) => (
@@ -126,9 +121,14 @@ export function AccountPicker(props: {
             )}
           </For>
           <div class="pop-sep" />
-          <button type="button" class="pop-item" onClick={() => (setOpen(false), setView({ name: "settings", tab: "accounts" }))}>
-            <span class="pop-item-main">{t("계정 관리")}</span>
-          </button>
+          <div class="acc-foot">
+            <button type="button" class="pop-item" onClick={() => (setOpen(false), setView({ name: "settings", tab: "accounts" }))}>
+              <span class="pop-item-main">{t("계정 관리")}</span>
+            </button>
+            <button type="button" class="icon-btn sm acc-renew" classList={{ busy: renewing() }} title={t("사용량 새로고침")} aria-label={t("사용량 새로고침")} disabled={renewing()} onClick={() => void renew()}>
+              <Icon name="refresh" size={14} />
+            </button>
+          </div>
         </div>
       </Show>
     </div>
@@ -150,7 +150,6 @@ export function FarAccountPicker(props: { accounts: FarAccount[]; current?: FarA
       </button>
       <Show when={open()}>
         <div class="pop acc-pop" classList={{ up: room().up }} style={{ "max-height": `${room().max}px`, "overflow-y": "auto" }}>
-          <div class="pop-label">{t("계정")}</div>
           <button type="button" class="pop-item" onClick={() => choose(undefined)}>
             <span class="pop-item-main">{t("자동")}</span>
             <Show when={props.auto && !props.only}><Icon name="check" size={14} /></Show>
@@ -163,6 +162,7 @@ export function FarAccountPicker(props: { accounts: FarAccount[]; current?: FarA
               </button>
             )}
           </For>
+          <div class="pop-sep" />
           <For each={props.accounts}>
             {(x) => (
               <button type="button" class="pop-item" onClick={() => choose(x.id)}>

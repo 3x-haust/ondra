@@ -319,7 +319,7 @@ export default {
   "파일|proof": "File",
   "실행 중|bg": "running",
 
-  "크게 보기|diff": "View larger",
+  "편집하기": "Edit",
   "변경 사항 에디터": "Changes editor",
   "작업이 없어요": "This job is gone",
   "버린 작업이라 볼 변경 사항이 없어요": "This job was discarded, so there are no changes to show",

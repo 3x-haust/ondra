@@ -32,10 +32,14 @@ async function act(label: string, f: () => Promise<unknown>) {
   setTimeout(() => void refreshDevices(), 800);
 }
 
-const toggle = (d: Device) =>
-  d.booted
-    ? act(t("{name} 껐어요", { name: d.name }), () => deviceShutdown(d))
-    : act(t("{name} 켜는 중…", { name: d.name }), () => deviceBoot(d));
+const [moving, setMoving] = createSignal<string[]>([]);
+const toggle = async (d: Device) => {
+  if (moving().includes(d.id)) return;
+  setMoving([...moving(), d.id]);
+  await act(d.booted ? t("{name} 껐어요", { name: d.name }) : t("{name} 켰어요", { name: d.name }), () => (d.booted ? deviceShutdown(d) : deviceBoot(d)));
+  await refreshDevices();
+  setMoving(moving().filter((x) => x !== d.id));
+};
 
 const ownDevice = (d: Device) => /^ondra-/.test(d.name) || /^ondra-/.test(d.id);
 
@@ -72,17 +76,6 @@ function manageItems(d: Device): MenuEntry[] {
 const More = (props: { id: string; items: () => MenuEntry[] }) => (
   <Show when={props.items().length}><MoreButton lg id={`dev:${props.id}`} items={props.items} /></Show>
 );
-
-function Manage(props: { d: Device }) {
-  return (
-    <span class="dev-acts">
-      <Show when={!props.d.booted || props.d.kind !== "phone"}>
-        <button class="btn sm" onClick={() => void toggle(props.d)}>{props.d.booted ? t("끄기") : t("켜기")}</button>
-      </Show>
-      <More id={props.d.id} items={() => manageItems(props.d)} />
-    </span>
-  );
-}
 
 function UsedBy(props: { d: Device }) {
   const job = createMemo(() => {
@@ -494,11 +487,13 @@ function LiveCard(props: { d: Device; hidden: boolean; onOpen: () => void }) {
     <div class="dev-card">
       <Thumb d={props.d} hidden={props.hidden} onOpen={props.onOpen} />
       <div class="dev-info">
-        <b>{props.d.name}</b>
-        <span class="dev-sub">{t(props.d.runtime)}</span>
-        <UsedBy d={props.d} />
-        <Manage d={props.d} />
+        <span class="dev-name"><b>{props.d.name}</b><span class="dev-sub">{t(props.d.runtime)}</span></span>
+        <Show when={props.d.kind !== "phone"}>
+          <button class="icon-btn sm" title={t("끄기")} aria-label={t("끄기")} disabled={moving().includes(props.d.id)} onClick={() => void toggle(props.d)}><Icon name="off" size={16} /></button>
+        </Show>
+        <More id={props.d.id} items={() => manageItems(props.d)} />
       </div>
+      <UsedBy d={props.d} />
     </div>
   );
 }
@@ -648,12 +643,15 @@ export function Devices() {
           <div class="dev-list">
             <For each={off()}>
               {(d) => (
-                <div class="dev-row">
-                  <Icon name="phone" size={16} />
-                  <b>{d.name}</b>
-                  <span class="dev-sub">{t(d.runtime)}</span>
-                  <span class="spacer" />
-                  <Manage d={d} />
+                <div class="dev-row" classList={{ busy: moving().includes(d.id) }}>
+                  <button class="dev-on" disabled={moving().includes(d.id)} onClick={() => void toggle(d)}>
+                    <Icon name="phone" size={16} />
+                    <b>{d.name}</b>
+                    <span class="dev-sub">{t(d.runtime)}</span>
+                    <span class="spacer" />
+                    <Show when={moving().includes(d.id)} fallback={<span class="dev-act">{t("켜기")}</span>}><span class="spin" /></Show>
+                  </button>
+                  <More id={d.id} items={() => manageItems(d)} />
                 </div>
               )}
             </For>

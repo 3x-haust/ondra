@@ -1,4 +1,6 @@
 :root {
+  --lift-3: var(--ink-2);
+  --lift-4: var(--ink-3);
   color-scheme: light;
   --sidebar: #fafafa;
   --card: #ffffff;

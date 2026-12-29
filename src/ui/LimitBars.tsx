@@ -28,32 +28,14 @@ export function resetsIn(ms: number): string {
 function view(l: Limit, now: number) {
   const left = Math.round(100 - Math.max(0, Math.min(100, l.used)));
   const e = elapsedOf(l, now);
-  const even = e === undefined ? undefined : Math.round((1 - e) * 100);
   const reset = l.resetsAt ? resetsIn(l.resetsAt - now) : "";
   const title = [
     t("{w} {n}% 남음", { w: windowLabel(l.window), n: left }),
     ...(reset ? [t("{t} 후 초기화", { t: reset })] : []),
-    ...(even === undefined ? [] : [t("세로선: 고르게 썼다면 지금쯤 {n}% 남아 있었을 거예요", { n: even })]),
   ].join("\n");
   const pace = paceOf(l, now);
   const paceText = pace && e !== undefined ? t(PACE[pace], { w: spanOf(l.window), p: resetsIn(e * l.window * 60_000), u: 100 - left }) : undefined;
-  return { left, even, reset, title, paceText, low: left <= LOW };
-}
-
-function Bar(p: { v: ReturnType<typeof view> }) {
-  return (
-    <span class="lim-bar" role="img" aria-label={p.v.title} title={p.v.title}>
-      <span class="lim-paint">
-        <span class="lim-fill" style={{ width: `${p.v.left}%` }} />
-        <span class="lim-used" style={{ width: `${100 - p.v.left}%` }} />
-      </span>
-      <Show when={p.v.even !== undefined}><span class="lim-tick" style={{ left: `clamp(1px, ${p.v.even}%, calc(100% - 1px))` }} /></Show>
-      <span class="lim-text">
-        <span class="lim-left">{p.v.left > 0 ? `${p.v.left}%` : t("다 씀")}</span>
-        <Show when={p.v.reset}><span class="lim-reset"><Icon name="rotate" size={11} stroke={2} />{p.v.reset}</span></Show>
-      </span>
-    </span>
-  );
+  return { left, reset, title, paceText, low: left <= LOW };
 }
 
 const Credits = (p: { credits?: string }) => (
@@ -77,9 +59,11 @@ export function LimitBars(props: { limits: Limit[]; service?: string; now?: numb
           {(l) => {
             const v = () => view(l, now());
             return (
-              <div class="lim-row" classList={{ low: v().low }}>
-                <span class="lim-name">{windowLabel(l.window)}</span>
-                <Bar v={v()} />
+              <div class="lim-row" classList={{ low: v().low }} title={v().title}>
+                <span>{windowLabel(l.window)}</span>
+                <span class="lim-line-bar"><i style={{ width: `${v().left}%` }} /></span>
+                <b>{v().left > 0 ? `${v().left}%` : t("다 씀")}</b>
+                <Show when={v().low && v().reset}><em>{t("{t} 후 초기화", { t: v().reset })}</em></Show>
               </div>
             );
           }}

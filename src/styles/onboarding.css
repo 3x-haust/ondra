@@ -202,10 +202,6 @@
   transition: background var(--dur-fast) var(--ease);
 }
 
-.onb-pick:hover:not(:disabled) {
-  background: var(--hover);
-}
-
 .onb-pick:focus-visible {
   outline-offset: -2px;
 }
@@ -224,11 +220,6 @@
 .onb-counts.ok b,
 .onb-note.ok {
   color: var(--ink-2);
-}
-
-.onb-state.ok .st-icon,
-.onb-note.ok .st-icon {
-  animation: onb-check var(--dur-drawer) var(--ease-drawer) both;
 }
 
 .onb-counts {

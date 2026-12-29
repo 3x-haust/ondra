@@ -611,6 +611,7 @@ pub fn run() {
             git::gh_watch,
             git::gh_issue,
             git::gh_run_view,
+            git::gh_run_log,
             git::gh_run_list,
             git::gh_pr_checks,
             tools::browser_stream_port,

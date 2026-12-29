@@ -325,8 +325,10 @@ export const accountEmail = (accountId: string) => call<string | null>("account_
 export const gitCommit = (cwd: string, message: string, env: Env = []) => call<string>("git_commit", { cwd, message, env }, "abc1234");
 export const gitPush = (cwd: string, env: Env = []) => call<string>("git_push", { cwd, env }, "task/demo");
 export const ghPrState = (url: string, env: Env = []) => call<string>("gh_pr_state", { url, env }, "");
+const demoPulls = () => import("../state/fixturePulls");
 export const ghRunView = (cwd: string, run: string, repo: string | undefined, fields: string, env: Env = []) =>
-  call<string>("gh_run_view", { cwd, run, repo: repo ?? null, fields, env }, "");
+  inTauri ? call<string>("gh_run_view", { cwd, run, repo: repo ?? null, fields, env }, "") : demoPulls().then((m) => m.ciRun(run));
+export const ghRunLog = (job: string, repo: string, env: Env = []) => (inTauri ? call<string>("gh_run_log", { job, repo, env }, "") : demoPulls().then((m) => m.ciLog()));
 export const ghRunList = (cwd: string, workflow: string, repo: string | undefined, env: Env = []) =>
   call<string>("gh_run_list", { cwd, workflow, repo: repo ?? null, env }, "[]");
 export const ghPrChecks = (cwd: string, pr: string, repo: string | undefined, env: Env = []) =>
@@ -339,7 +341,6 @@ export const ghIssues = (cwd: string, search: string, env: Env = []) =>
   ]));
 export const ghIssue = (cwd: string, number: number, env: Env = []) =>
   call<string>("gh_issue", { cwd, number, env }, JSON.stringify({ number, title: "로그인 후 대시보드로 가지 않아요", state: "OPEN", body: "로그인하면 `/login`에 그대로 머물러요.\n\n- 크롬, 사파리 둘 다\n- 새로고침하면 대시보드로 가요", labels: [{ name: "bug", color: "d73a4a" }], assignees: [], author: { login: "mina" }, url: `https://github.com/acme/web/issues/${number}`, comments: [{ author: { login: "jun" }, body: "저도 같아요. 세션을 되살리기 전에 화면이 먼저 넘어가는 것 같아요.", createdAt: new Date(Date.now() - 1.8e6).toISOString() }] }));
-const demoPulls = () => import("../state/fixturePulls");
 export const ghPrView = (url: string, env: Env = []) => (inTauri ? call<string>("gh_pr_view", { url, env }, "") : demoPulls().then((m) => m.view(url)));
 export const ghPrList = (cwds: string[], env: Env = [], state = "open") => (inTauri ? call<string>("gh_pr_list", { cwds, env, state }, "") : demoPulls().then((m) => m.list(state)));
 export const ghPrReview = (url: string, review: PrReview, env: Env = []) => (inTauri ? call<string>("gh_pr_review", { url, review, env }, "") : demoPulls().then((m) => m.review(url, review)));

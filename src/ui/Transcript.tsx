@@ -4,9 +4,9 @@ import { kept, ofJob, spot } from "../state/viewState";
 import { openImage } from "./Lightbox";
 import { srcOf, useHost } from "../engine/far";
 import { Fold } from "./Fold";
-import { createEffect, onCleanup, onMount, createMemo, createSignal, For, Index, type JSX, Match, on, Show, Switch, untrack } from "solid-js";
+import { createEffect, onCleanup, onMount, createMemo, createSignal, For, Index, type JSX, Match, on, Show, Switch, untrack, useContext } from "solid-js";
 import type { Block, Entry, Shell, Task, ToolCall, Usage } from "../state/types";
-import { live, previewFile } from "../state/ui";
+import { live, openPanel, previewFile } from "../state/ui";
 import { kidsOf, queueWith, taskById } from "../state/store";
 import { editTurn, startTask } from "../engine/tasks";
 import { describeBrowser, describeCommand, describeComputer, mainCommand } from "../engine/describe";
@@ -24,6 +24,7 @@ import { costDetail, jobCost } from "./cost";
 import { Glyph } from "../views/Sidebar";
 import { t as tr } from "../i18n";
 import { SiteIcons } from "./SiteBits";
+import { Term } from "./Term";
 import { CiProgress, JobCtx } from "./CiProgress";
 import { waitsOnCi } from "../engine/ciRun";
 
@@ -455,7 +456,7 @@ function CallGroup(props: { tools: ToolEntry[]; shells: Shell[]; stopped?: boole
         </Show>
         <span class="tool-verb" classList={{ shimmer: !!live() }}>{summary()}</span>
         <Show when={fam() === "browser"}><SiteIcons hosts={hosts()} /></Show>
-        <span class="tool-target" classList={{ cmd: fam() === "run" }}>{detail()}</span>
+        <span class="tool-target" classList={{ cmd: fam() === "run" }}>{fam() === "explore" && open() ? "" : detail()}</span>
         <span class="tool-end">
           <Show when={step() || fam() === "computer"}><span class="tool-count">{tr("{n}단계|count", { n: props.tools.length })}</span></Show>
           <Show when={failed()}><span class="tool-fail">{tr("실패 {n}", { n: failed() })}</span></Show>
@@ -560,16 +561,23 @@ function ToolLine(props: { e: Entry & { kind: "tool" }; shells: Shell[]; stopped
   const what = () =>
     isComputer(t()) ? (computerSaid(t()).target ?? t().app ?? "") : ((b) => (b && b.action !== "other" ? (b.target ?? "") : shortName(t())))(browser());
   const [open, setOpen] = folded(() => `fold/tool/${props.e.id}`);
-  const canOpen = () => !!shell() || t().kind === "other" || t().kind === "search" || !!t().note;
+  const canOpen = () => !!t().note || (shell() ? !shell()!.endedAt || !!shell()!.tail?.trim() : (t().kind === "other" || t().kind === "search") && !!t().detail?.trim());
+  const file = () => (t().detail?.startsWith("/") ? t().detail!.split("\n")[0] : undefined);
+  const live = () => canOpen() || !!file();
+  const job = useContext(JobCtx);
   const click = () => {
     if (canOpen()) setOpen(!open());
-    else if (t().detail?.startsWith("/")) previewFile(t().detail!.split("\n")[0]);
+    else if (t().kind === "edit" && file() && job()) openPanel("changes", file(), "diff");
+    else if (file()) previewFile(file()!);
   };
-  let pre: HTMLPreElement | undefined;
-  createEffect(on(() => shell()?.tail, () => queueMicrotask(() => pre && (pre.scrollTop = pre.scrollHeight))));
+  const ended = () => {
+    const s = shell();
+    if (!s?.endedAt) return undefined;
+    return `${props.halt ? tr("멈춤|tool") : s.stopped ? tr("중단됨") : s.ok === false ? tr("실패") : tr("완료")} · ${long(s.endedAt - s.startedAt)}`;
+  };
   return (
     <div class="tool" classList={{ bad: t().ok === false && !props.halt, halted: !!props.halt }}>
-      <button class="tool-row click" onClick={click} title={t().detail}>
+      <button class="tool-row" classList={{ click: live() }} disabled={!live()} onClick={click} title={t().detail}>
         <Show when={running()} fallback={<Icon name={ICON[t().kind]} size={14} />}>
           <span class="spin" />
         </Show>
@@ -607,21 +615,8 @@ function ToolLine(props: { e: Entry & { kind: "tool" }; shells: Shell[]; stopped
           <button class="btn sm ghost" onClick={() => t().detail && previewFile(t().detail!.split("\n")[0])}>{tr("파일 열기")}</button>
         </div>
       </Fold>
-      <Fold open={open() && !t().note}>
-        <pre class="tool-out" ref={pre}>
-          <Show when={shell()} fallback={t().detail}>
-            {(s) => (
-              <>
-                {s().tail.trim() || (s().endedAt ? tr("출력 없음") : tr("출력 대기 중…"))}
-                <Show when={s().endedAt}>
-                  <span class="exit" classList={{ bad: s().ok === false && !props.halt, cut: !!s().stopped || !!props.halt }}>
-                    {props.halt ? tr("멈춤|tool") : s().stopped ? tr("중단됨") : s().ok === false ? tr("실패") : tr("완료")} · {long((s().endedAt ?? 0) - s().startedAt)}
-                  </span>
-                </Show>
-              </>
-            )}
-          </Show>
-        </pre>
+      <Fold open={open() && canOpen() && !t().note}>
+        <Term text={shell()?.tail ?? t().detail ?? ""} empty={tr("출력 대기 중…")} end={ended()} bad={shell()?.ok === false && !props.halt && !shell()?.stopped} />
       </Fold>
     </div>
   );

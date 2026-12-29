@@ -162,12 +162,6 @@
   color: var(--ink-3);
 }
 
-.dv-open:hover,
-.ft-row:hover {
-  background: var(--hover);
-  color: var(--ink);
-}
-
 .dv-body {
   overflow-x: auto;
   font-family: var(--mono);
@@ -1145,7 +1139,6 @@
   color: var(--ink-3);
 }
 
-.scm-row:hover,
 .scm-tree:focus-visible .scm-row.focus:not(.sel) {
   background: var(--hover);
 }
@@ -1256,11 +1249,6 @@
   color: var(--ink-3);
 }
 
-.eg-tab-x:hover {
-  background: var(--hover);
-  color: var(--ink);
-}
-
 .eg-note {
   padding: var(--s-4) var(--s-16);
   background: var(--warn-soft);
@@ -1353,10 +1341,6 @@
   gap: var(--s-8);
   font-size: var(--fs-sm);
   color: var(--ink);
-}
-
-.ow button:hover {
-  background: var(--hover);
 }
 
 .ow-main {
@@ -1529,4 +1513,9 @@ button.dv-gap:hover {
 
 .files .ft-ic.chev {
   margin: 0 1px;
+}
+
+.rv-edit.btn {
+  height: 28px;
+  padding: 0 var(--s-8);
 }

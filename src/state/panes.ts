@@ -35,7 +35,9 @@ function paneFrom(x: unknown, exists: (v: View) => boolean): PaneState | null {
   if (!ok(p.view)) return null;
   const list = (l: unknown) => (Array.isArray(l) ? l.filter(ok).slice(-20) : []);
   const draft = p.draft && typeof p.draft === "object" ? { project: typeof p.draft.project === "string" ? p.draft.project : undefined, from: ok(p.draft.from) ? p.draft.from : undefined, permission: ["ask", "auto", "full"].includes(p.draft.permission ?? "") ? p.draft.permission : undefined } : null;
-  return { view: p.view, past: list(p.past), ahead: list(p.ahead), draft, fresh: !!p.fresh && !!draft };
+  const past = list(p.past);
+  const depth = typeof p.depth === "number" ? Math.max(0, Math.min(Math.floor(p.depth) || 0, past.length)) : 0;
+  return { view: p.view, past, ahead: list(p.ahead), draft, fresh: !!p.fresh && !!draft, ...(depth ? { depth } : {}) };
 }
 function storable(l: PaneLayout): PaneLayout {
   const panes = Object.fromEntries(

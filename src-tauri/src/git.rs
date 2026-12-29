@@ -856,6 +856,21 @@ pub async fn gh_run_view(cwd: String, run: String, repo: Option<String>, fields:
 }
 
 #[tauri::command]
+pub async fn gh_run_log(job: String, repo: String, env: Option<Vec<(String, String)>>) -> Result<String, String> {
+    if job.is_empty() || !job.chars().all(|c| c.is_ascii_digit()) {
+        return Err(format!("not a job id: {job}"));
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        let (dir, place) = ci_place("", &Some(repo))?;
+        let mut args: Vec<&str> = vec!["run", "view", "--job", &job, "--log-failed"];
+        args.extend(place.iter().map(String::as_str));
+        self::run(&dir, "gh", &args, &env.unwrap_or_default())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
 pub async fn gh_run_list(cwd: String, workflow: String, repo: Option<String>, env: Option<Vec<(String, String)>>) -> Result<String, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let (dir, place) = ci_place(&cwd, &repo)?;

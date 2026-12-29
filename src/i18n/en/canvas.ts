@@ -254,7 +254,6 @@ export default {
     "This computer can't use KVM. Turn on virtualization (VT-x/AMD-V) in the BIOS, install KVM, run sudo usermod -aG kvm $USER and log in again.",
   "켜기": "Turn on",
   "끄기": "Turn off",
-  "{name} 켜는 중…": "Starting {name}…",
   "{name} 껐어요": "Turned off {name}",
   "{name} 삭제했어요": "Deleted {name}",
   "불러오는 중": "Loading",

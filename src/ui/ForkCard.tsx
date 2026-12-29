@@ -9,24 +9,6 @@ import { Glyph, glyphOf } from "../views/Sidebar";
 import { costDetail, jobCost } from "./cost";
 import { t as tr } from "../i18n";
 
-export function StatusIcon(props: { t: Task; size?: "sm" | "md" }) {
-  const g = () => glyphOf(props.t);
-  return (
-    <span class={`st-icon ${g()} ${props.size ?? "md"}`}>
-      <Show
-        when={g() === "running"}
-        fallback={
-          <Show when={g() === "done"} fallback={<i />}>
-            <Icon name="check" size={props.size === "sm" ? 10 : 12} stroke={2.75} />
-          </Show>
-        }
-      >
-        <span class="spin" />
-      </Show>
-    </span>
-  );
-}
-
 export function plain(text: string): string {
   return text
     .replace(/(최종\s*)?커밋[은는:]?\s*\(?`?\b[0-9a-f]{7,40}\b`?\)?\s*(입니다|이에요|예요)?/g, "커밋까지 했어요")

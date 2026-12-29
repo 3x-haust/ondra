@@ -17,6 +17,7 @@ import "./styles/viz.css";
 import "./styles/onboarding.css";
 import "./styles/devices.css";
 import App from "./App";
+import "./styles/hover.css";
 import { keepStrayKeysOut } from "./lib/strayKeys";
 import { installTooltips } from "./ui/tooltip";
 import { Capture } from "./views/Capture";

@@ -251,14 +251,8 @@
   color: var(--ink-4);
 }
 
-.cn-add:hover,
 .settings-side .set-hit.first,
-.sp-pick:hover,
-.cb-src:hover,
-.cb-src.on,
-.tl-head:hover,
-.sk-row:hover,
-.login-row:hover {
+.cb-src.on {
   background: var(--hover);
 }
 
@@ -551,19 +545,9 @@ dl.hk-doc dt {
   white-space: nowrap;
 }
 
-.settings-inner .kb-reset:hover,
 .settings-inner .prov-row.ctx .prov-more,
-.settings-inner .prov-more:hover,
-.settings-inner .prov-add:hover:not(:disabled),
 .settings-inner .prov-add.ctx,
-.settings-inner .ag-chip-x:hover,
-.settings-inner .ag-chip-add:hover,
-.settings-inner .svc-row:hover,
-.pet-card-more:hover,
-.cb-acc:hover,
-.cb-acc.on,
-.keysheet-head .icon-btn:hover,
-.hk-more:hover {
+.cb-acc.on {
   background: var(--hover);
   color: var(--ink);
 }
@@ -774,10 +758,6 @@ dl.hk-doc dt {
 .settings-inner .theme-win.system .tw-line {
   background: #8e8e96;
   opacity: 0.55;
-}
-
-.settings-inner .theme-opt:hover .theme-win {
-  box-shadow: 0 0 0 1px var(--line-strong);
 }
 
 .settings-inner .theme-opt.on .theme-win {
@@ -2372,11 +2352,6 @@ dl.hk-doc {
   cursor: pointer;
 }
 
-.settings-inner .set-more:hover,
-.settings-inner .acc-line.more:hover {
-  background: var(--hover);
-}
-
 .settings-inner .set-more > .set-note {
   min-width: 0;
   overflow: hidden;
@@ -2487,10 +2462,13 @@ dl.hk-doc {
   font-weight: var(--fw-strong);
 }
 
-.ag-hero-name:hover,
 .ag-hero-name:focus {
   outline: 0;
   background: var(--hover);
+}
+
+.ag-hero-name:hover {
+  outline: 0;
 }
 
 .pet-new {
@@ -2501,7 +2479,6 @@ dl.hk-doc {
   color: var(--ink-3);
 }
 
-.pet-new:hover,
 .pet-new.ctx {
   background: var(--hover);
   color: var(--ink);

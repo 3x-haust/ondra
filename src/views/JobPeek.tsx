@@ -117,22 +117,18 @@ function ProjectCard(props: ProjectPeek) {
   const act = (run: () => void) => () => (hide(), run());
   return (
     <div class="jp-proj">
-      <div class="jp-item jp-name"><Icon name="folder" size={16} /><b>{props.project.name}</b></div>
-      <div class="jp-item"><Icon name="message" size={16} /><span>{tr("작업 {n}개", { n: props.jobs })}</span></div>
-      <Show when={props.waiting}>
-        <div class="jp-item"><span class="wtab-end"><i class="wtab-dot" data-tone="ask" /></span><span>{tr("확인할 일 {n}", { n: props.waiting })}</span></div>
-      </Show>
-      <Show when={props.project.host}>{(h) => <div class="jp-item"><Icon name="monitor" size={16} /><span>{props.project.hostName ?? hostName(h())}</span></div>}</Show>
-      <hr />
-      <button class="jp-item" tabindex="-1" onClick={act(props.reveal)}><Icon name="folderOpen" size={16} /><span>{tilde(props.project.folder)}</span></button>
-      <Show when={props.rename}>
-        {(run) => (
-          <>
-            <hr />
-            <button class="jp-item" tabindex="-1" onClick={act(run())}><Icon name="pencil" size={16} /><span>{tr("이름 바꾸기")}</span></button>
-          </>
-        )}
-      </Show>
+      <h3>{props.project.name}</h3>
+      <p>
+        {tr("작업 {n}개", { n: props.jobs })}
+        <Show when={props.waiting}> · <b>{tr("확인할 일 {n}", { n: props.waiting })}</b></Show>
+        <Show when={props.project.host}>{(h) => <> · {props.project.hostName ?? hostName(h())}</>}</Show>
+      </p>
+      <div class="jp-acts">
+        <button class="jp-item" tabindex="-1" onClick={act(props.reveal)}><Icon name="folderOpen" size={14} /><span>{tilde(props.project.folder)}</span></button>
+        <Show when={props.rename}>
+          {(run) => <button class="jp-item" tabindex="-1" onClick={act(run())}><Icon name="pencil" size={14} /><span>{tr("이름 바꾸기")}</span></button>}
+        </Show>
+      </div>
     </div>
   );
 }

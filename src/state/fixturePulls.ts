@@ -87,7 +87,7 @@ export const view = (u: string) => {
     me: "me", diff: d.patch, cut: false, lines: d.lines ?? [],
     pr: {
       number: d.n, title: d.title, url: u, state: d.state ?? "OPEN", isDraft: !!d.draft, mergeable: "MERGEABLE", baseRefName: "main", headRefName: d.head, headRefOid: `${d.n}abcdef`, author: { login: d.author }, reviewDecision: d.decision ?? "",
-      statusCheckRollup: d.checks.map(([name, c]) => ({ name, status: c ? "COMPLETED" : "IN_PROGRESS", conclusion: c })), comments: [], body: d.body ?? "", reviews: d.reviews ?? [], labels: (d.labels ?? []).map(([name, color]) => ({ name, color })), commits: (d.commits ?? [["첫 커밋", d.h]]).map(([messageHeadline, h], i) => ({ oid: `${d.n}c${i}f3a9d1`, messageHeadline, committedDate: at(h), authors: [{ login: d.author }] })), reviewRequests: d.group === "review" && !d.reviews?.length ? [{ login: "me" }] : [], createdAt: at(d.h + 4), updatedAt: at(d.h), mergedAt: d.state === "MERGED" ? at(d.h) : "", files, additions: count(d, "+"), deletions: count(d, "-"),
+      statusCheckRollup: d.checks.map(([name, c], i) => ({ name, detailsUrl: name === "preview" ? "https://preview.example.com" : `https://github.com/${d.repo ?? "acme/app"}/actions/runs/${d.n}/job/${d.n}${i}${c === "FAILURE" ? 1 : 0}`, status: c ? "COMPLETED" : "IN_PROGRESS", conclusion: c })), comments: [], body: d.body ?? "", reviews: d.reviews ?? [], labels: (d.labels ?? []).map(([name, color]) => ({ name, color })), commits: (d.commits ?? [["첫 커밋", d.h]]).map(([messageHeadline, h], i) => ({ oid: `${d.n}c${i}f3a9d1`, messageHeadline, committedDate: at(h), authors: [{ login: d.author }] })), reviewRequests: d.group === "review" && !d.reviews?.length ? [{ login: "me" }] : [], createdAt: at(d.h + 4), updatedAt: at(d.h), mergedAt: d.state === "MERGED" ? at(d.h) : "", files, additions: count(d, "+"), deletions: count(d, "-"),
     },
   });
 };
@@ -110,3 +110,11 @@ export const merge = (u: string) => {
   Object.assign(find(u)!, { state: "MERGED", h: 0 });
   return u;
 };
+
+export const ciRun = (run: string) => {
+  const steps = (bad: boolean) =>
+    ([["Set up job", 2], ["Run actions/checkout@v5", 3], ["Install", 21], ["Test", 34], ["Post Run actions/checkout@v5", 0]] as const).map(([name, s], i) => ({ name, status: "completed", conclusion: bad && i === 3 ? "failure" : bad && i > 3 ? "skipped" : "success", startedAt: at(1), completedAt: new Date(Date.parse(at(1)) + s * 1000).toISOString() }));
+  return JSON.stringify({ jobs: [0, 1, 2].flatMap((i) => [0, 1].map((bad) => ({ databaseId: `${run}${i}${bad}`, name: "test", status: "completed", conclusion: bad ? "failure" : "success", steps: steps(!!bad) }))) });
+};
+export const ciLog = () =>
+  [" RUN  v4.1.0", "", " ✓ src/cart.test.ts (8)", " ✗ src/copy.test.ts (3)", "   ✓ keeps the title", "   ✗ says it in plain words", "AssertionError: expected 'PAYMENT_DECLINED' to be '카드가 거절됐어요'", "  at src/copy.test.ts:14:22", "", " Tests  1 failed | 10 passed (11)", "##[error]Process completed with exit code 1."].map((l) => `test\tTest\t2026-12-29T01:02:03.0000000Z ${l}`).join("\n");

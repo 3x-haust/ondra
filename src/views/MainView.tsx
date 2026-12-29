@@ -10,7 +10,7 @@ import { skillAsk } from "../ui/Aside";
 import { holdScroll, keepBottom, toBottomSent } from "../ui/stick";
 import { inSpace, kept, peek, put } from "../state/viewState";
 import { AnsweredCard, answerOf, DecisionCard } from "../ui/DecisionCard";
-import { chooseAccount, createTask, decide, finishTask, modelPool, NO_ACCOUNT, pickSpaceModel } from "../engine/tasks";
+import { chooseAccount, createTask, decide, finishTask, modelPool, NO_ACCOUNT, pickSpaceModel, togglePin } from "../engine/tasks";
 import { batch, createEffect, createMemo, createResource, createSignal, createRoot, onCleanup, For, type JSX, Match, on, Show, Switch } from "solid-js";
 import { accountById, accountsIn, addProject, allDecisions, allTasks, decisionFor, projectById, projectsShown, tasksShown, repoHome, spaceById, kidsOf, state, taskById } from "../state/store";
 import { ProjectBadge } from "../ui/ProjectBadge";
@@ -23,7 +23,7 @@ import { splitProjectId } from "../state/mirror";
 import { jobShot, resultOfTask } from "../engine/results";
 import { expand, tilde } from "../engine/rpc";
 import type { CaptainMessage, Decision, Permission, Status, Task } from "../state/types";
-import { selectTab, addTab, blankPane, closePane, closeTab, setTyped, stepView, workTabs, focusId, focusPane, hoverTask, inPane, jumpMsg, layout, newTaskOpen, openPanel, openTask, paneCount, paneDraft, paneState, hoverOn, setJumpMsg, setNewTaskOpen, setPaneDraft, setPaneView, setView, splitPane, toast, view, type Draft, type View, previewFile } from "../state/ui";
+import { deeper, selectTab, addTab, blankPane, closePane, closeTab, setTyped, stepView, workTabs, focusId, focusPane, hoverTask, inPane, jumpMsg, layout, newTaskOpen, openPanel, openTask, paneCount, paneDraft, paneState, hoverOn, setJumpMsg, setNewTaskOpen, setPaneDraft, setPaneView, setView, splitPane, toast, view, type Draft, type View, previewFile } from "../state/ui";
 import { usePane, usePaneFocused, useView } from "../state/panes";
 import { chatKey, editMain, inChat, mainDraft, mainThought, resetMain, retryMain, STEP_MARK, thoughtOf, stopMain, throwThought, warmMain } from "../engine/captain";
 import { messagesIn } from "../state/shared";
@@ -38,6 +38,7 @@ import { agoIn, compact, endedAt, midTrim, now, short, soon, statusLabel, titleO
 import { BlockView } from "../ui/Blocks";
 import { Composer, hasDraft } from "../ui/Composer";
 import { handComposer } from "../ui/glide";
+import { Fold } from "../ui/Fold";
 import { Icon } from "../ui/Icon";
 import { Markdown } from "../ui/Markdown";
 import { ModelPicker, PermissionPicker, usePop } from "../ui/ModelPicker";
@@ -524,26 +525,26 @@ function closeNewTask(pane = focusId()) {
   setPaneDraft(pane, null);
   if (from) setPaneView(pane, from);
 }
-export function startNewTask(preset?: string, text?: string) {
+export function startNewTask(preset?: string, text?: string, pinned?: boolean) {
   const v = view();
   const pane = focusId();
   const p = preset ? projectById(preset) : undefined;
   if (p && p.space !== state.space) switchSpace(p.space, { name: "main" });
   const kept = preset === undefined && hasDraft(newKey(pane)) && lastDraft.has(newKey(pane));
   const project = preset ?? (kept ? lastDraft.get(newKey(pane))!.project : v.name === "main" ? v.project : v.name === "task" ? taskById(v.id)?.project : undefined);
-  const draft = { project: project && projectById(project)?.space === state.space ? project : undefined, permission: kept ? lastDraft.get(newKey(pane))!.permission : undefined };
+  const draft = { project: project && projectById(project)?.space === state.space ? project : undefined, permission: kept ? lastDraft.get(newKey(pane))!.permission : undefined, pinned };
   if (v.name === "settings") stepView(-1, (x) => x.name !== "settings");
   const waiting = preset === undefined && !text && !newTaskOpen() ? workTabs().find((x) => Object.values(x.layout.panes).some((p) => p.draft)) : undefined;
   if (waiting) {
     selectTab(waiting.id);
     focusPane(Object.keys(waiting.layout.panes).find((id) => waiting.layout.panes[id].draft)!);
-  } else if (text) batch(() => (addTab({ ...blankPane(), draft, fresh: true }), setDraft(newKey(focusId()), text)));
+  } else if (text) batch(() => (addTab({ ...blankPane(), ...deeper(paneState(pane)), draft, fresh: true }), setDraft(newKey(focusId()), text)));
   else if (newTaskOpen() && paneCount() < 2 && !hasDraft(newKey(focusId()))) preset !== undefined && setNewTaskOpen(draft);
-  else addTab({ ...blankPane(), draft, fresh: true });
+  else addTab({ ...blankPane(), ...deeper(paneState(pane)), draft, fresh: true });
   setTimeout(() => inPane<HTMLTextAreaElement>("#new-task-input")?.focus(), 30);
 }
 
-function ProjectPick(props: { value?: string; onChange: (id?: string) => void; back: () => void }) {
+function ProjectPick(props: { value?: string; onChange: (id?: string) => void; back: () => void; word?: boolean }) {
   const [open, setOpen] = usePop();
   const [find, setFind] = createSignal("");
   const [at, setAt] = createSignal(0);
@@ -584,9 +585,9 @@ function ProjectPick(props: { value?: string; onChange: (id?: string) => void; b
     }
   };
   return (
-    <div class="picker" data-pops="up" onClick={(e) => e.stopPropagation()}>
-      <button type="button" class="proj-tab" classList={{ on: open() }} aria-haspopup="dialog" aria-expanded={open()} onClick={toggle}>
-        <Icon name="folder" size={16} />
+    <div class="picker" data-pops={props.word ? "down" : "up"} onClick={(e) => e.stopPropagation()}>
+      <button type="button" class={props.word ? "proj-word" : "proj-tab"} classList={{ on: open() }} aria-haspopup="dialog" aria-expanded={open()} onClick={toggle}>
+        <Show when={!props.word}><Icon name="folder" size={16} /></Show>
         <span class="proj-chip-name">{cur()?.name ?? t("프로젝트 선택")}</span>
       </button>
       <Show when={open()}>
@@ -625,7 +626,8 @@ function ProjectPick(props: { value?: string; onChange: (id?: string) => void; b
   );
 }
 
-function NewTask(props: { project?: string; onProject: (id?: string) => void; permission?: Permission; onPermission: (p: Permission) => void; pane: string }) {
+function NewTask(props: { project?: string; onProject: (id?: string) => void; permission?: Permission; onPermission: (p: Permission) => void; pane: string; pinned?: boolean }) {
+  const back = () => inPane<HTMLTextAreaElement>("#new-task-input", props.pane)?.focus();
   const p = () => (props.project ? projectById(props.project) : undefined);
   const account = () => chooseAccount(state.space, p()?.name ?? "");
   const computer = () => (p() ? (p()!.host ? { host: p()!.host! } : undefined) : chosenComputer());
@@ -648,6 +650,7 @@ function NewTask(props: { project?: string; onProject: (id?: string) => void; pe
       hostAccount: computer() ? hostAccount(computer()!, state.space)?.id : undefined,
       ...(computer() ? hostPick(computer()!) : {}),
     });
+    if (props.pinned) togglePin(id);
     void rememberPickedFiles("task", id, files);
     handComposer(inPane(".composer", props.pane));
     batch(() => {
@@ -656,15 +659,21 @@ function NewTask(props: { project?: string; onProject: (id?: string) => void; pe
     });
   };
   return (
-    <div class="page hero-page new-task-page">
-      <div class="hero">
+    <div class="page new-task-page">
+      <h2 class="new-title">
+        <Show when={p()} fallback={t("무엇을 만들까요?")}>
+          <For each={t("{p}에서 무엇을 만들까요?", { p: "\u0000" }).split(/(\u0000)/)}>
+            {(x) => (x === "\u0000" ? <ProjectPick word value={props.project} onChange={props.onProject} back={back} /> : x)}
+          </For>
+        </Show>
+      </h2>
+      <div class="new-foot">
         <Composer
           id="new-task-input"
           draftKey={newKey(props.pane)}
           big
-          popDown
           autofocus
-          shelf={<ProjectPick value={props.project} onChange={props.onProject} back={() => inPane<HTMLTextAreaElement>("#new-task-input", props.pane)?.focus()} />}
+          shelf={<ProjectPick value={props.project} onChange={props.onProject} back={back} />}
           placeholder={t("메시지 보내기|input")}
           files={() => (computer() ? (p() ? listFiles(computer()!.host, p()!.folder).catch(() => []) : Promise.resolve([])) : fsFiles(expand(p()?.folder || spaceById(state.space).folder || "~")))}
           upload={computer() ? (f) => sendFiles(computer()!.host, f) : undefined}
@@ -841,7 +850,7 @@ export function MainView() {
               </Show>
               <PaneControls />
             </header></Show>
-            <NewTask pane={pid} project={d().project} onProject={(id) => setDrafting({ ...drafting()!, project: id })} permission={d().permission} onPermission={(p) => setDrafting({ ...drafting()!, permission: p })} />
+            <NewTask pane={pid} project={d().project} pinned={d().pinned} onProject={(id) => setDrafting({ ...drafting()!, project: id })} permission={d().permission} onPermission={(p) => setDrafting({ ...drafting()!, permission: p })} />
           </>
         )}
       </Show>
@@ -1016,7 +1025,8 @@ try {
 
 function RequestBoard(props: { msgs: CaptainMessage[]; started: (m: CaptainMessage) => Task[]; onJump: (id: string) => void }) {
   const open = boardOpen;
-  const setOpen = setBoardOpen;
+  const setOpen = (v: boolean) => (v || setSpread(undefined), setBoardOpen(v));
+  const [spread, setSpread] = createSignal<string>();
   let board!: HTMLDivElement;
   const away = (e: PointerEvent) => open() && board && !board.contains(e.target as Node) && setOpen(false);
   const esc = (e: KeyboardEvent) => {
@@ -1117,13 +1127,17 @@ function RequestBoard(props: { msgs: CaptainMessage[]; started: (m: CaptainMessa
           <ul class="req-list">
             <For each={reqs()}>
               {(r) => (
-                <li classList={{ "req-paused": rowState(r) === "paused" }}>
-                  <button class="req-row" onClick={() => (r.state === "done" ? props.onJump(resultOf(r) ?? r.id) : openTask(focus(r).id))} onContextMenu={taskContextMenu(focus(r).id)} title={r.text}>
-                    <Switch fallback={<i class={`req-dot ${rowState(r) === "merged" ? "done" : rowState(r)}`} />}>
-                      <Match when={rowState(r) === "discarded"}><GlyphMark g="discarded" class="req-glyph" /></Match>
-                    </Switch>
+                <li classList={{ "req-paused": rowState(r) === "paused", more: r.tasks.length > 1, open: spread() === r.id }}>
+                  <button
+                    class="req-row"
+                    aria-expanded={r.tasks.length > 1 ? spread() === r.id : undefined}
+                    onClick={() => (r.tasks.length > 1 ? setSpread(spread() === r.id ? undefined : r.id) : r.state === "done" ? props.onJump(resultOf(r) ?? r.id) : openTask(focus(r).id))}
+                    onContextMenu={taskContextMenu(focus(r).id)}
+                    title={r.text}
+                  >
                     <span class="req-text">{r.text}</span>
                     <span class={`req-state ${rowState(r)}`}>{tr(REQ_WORD[rowState(r)])}</span>
+                    <span class="req-turn"><Show when={r.tasks.length > 1}><Icon name="chevron" size={12} /></Show></span>
                   </button>
                   <Show when={rowState(r) === "paused"}>
                     <button class="req-end" onClick={() => r.tasks.filter((x) => x.status === "paused").forEach((x) => finishTask(x.id))}>
@@ -1131,14 +1145,16 @@ function RequestBoard(props: { msgs: CaptainMessage[]; started: (m: CaptainMessa
                     </button>
                   </Show>
                   <Show when={r.tasks.length > 1}>
-                    <For each={r.tasks}>
-                      {(x) => (
-                        <button class="req-job" onClick={() => openTask(x.id)} title={x.title}>
-                          <span class="req-job-title">{x.title}</span>
-                          <span class={`req-job-time ${reqState(x)}`}>{when(x)}</span>
-                        </button>
-                      )}
-                    </For>
+                    <Fold open={spread() === r.id}>
+                      <For each={r.tasks}>
+                        {(x) => (
+                          <button class="req-job" onClick={() => openTask(x.id)} title={x.title}>
+                            <span class="req-job-title">{x.title}</span>
+                            <span class={`req-job-time ${reqState(x)}`}>{when(x)}</span>
+                          </button>
+                        )}
+                      </For>
+                    </Fold>
                   </Show>
                 </li>
               )}

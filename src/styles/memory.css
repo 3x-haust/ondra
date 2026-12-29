@@ -22,8 +22,7 @@
   container-type: inline-size;
 }
 
-.mem-view .head .btn.ghost.on,
-.mp-glob button:hover {
+.mem-view .head .btn.ghost.on {
   background: var(--active);
   color: var(--ink);
 }
@@ -87,10 +86,7 @@
   box-shadow: inset 0 0 0 1px var(--accent-line, var(--line));
 }
 
-.mt-row:hover,
-.mt-row:hover:not(.on),
-.mp-glob-add:focus,
-.tl-body:not(:disabled):hover {
+.mp-glob-add:focus {
   background: var(--hover);
 }
 
@@ -577,14 +573,6 @@
   flex-wrap: nowrap;
 }
 
-.md-crumbs button:hover,
-.ms-row:not(:disabled):hover,
-.ms-tags button:hover,
-.ms-piece:hover,
-.ms-now:hover,
-.ms-entry:hover,
-.ms-file:hover,
-.tl-go:hover,
 .tl-go.on {
   color: var(--ink);
   background: var(--hover);
@@ -651,10 +639,6 @@
   font-size: var(--fs-md);
   line-height: var(--lh-md);
   transition: border-color var(--dur-fast) var(--ease);
-}
-
-.md-text:hover {
-  border-color: var(--line);
 }
 
 .md-text:focus {
@@ -861,45 +845,6 @@ body.resizing .mem-resize:active {
   color: var(--ink-2);
 }
 
-:is(.canvas-view, .board-view, .ms-entry) .st-icon {
-  width: 14px;
-  height: 14px;
-  margin: 0;
-}
-
-:is(.canvas-view, .board-view, .ms-entry) .st-icon.paused i {
-  width: 4px;
-  height: 4px;
-}
-
-:is(.canvas-view, .board-view, .ms-entry) .st-icon.done {
-  background: var(--accent-soft);
-  box-shadow: none;
-  color: var(--accent-text);
-}
-
-:is(.canvas-view, .board-view, .ms-entry) .st-icon.inreview {
-  background: transparent;
-  box-shadow: inset 0 0 0 1.5px var(--warn);
-  color: var(--warn);
-}
-
-:is(.canvas-view, .board-view, .ms-entry) .st-icon.inreview i {
-  width: 8px;
-  height: 8px;
-  background: currentColor;
-}
-
-:is(.canvas-view, .board-view, .ms-entry) .st-icon.running {
-  box-shadow: none;
-}
-
-:is(.canvas-view, .board-view, .ms-entry) .st-icon.done.discarded {
-  background: var(--active);
-  box-shadow: none;
-  color: var(--ink-3);
-}
-
 .ms-glyph {
   display: inline-flex;
   flex: none;
@@ -908,14 +853,6 @@ body.resizing .mem-resize:active {
 
 .oc-discarded {
   --oc: var(--ink-4);
-}
-
-.st-icon.inreview,
-.graph .g-glyph.inreview,
-.task-head .status-chip .st-icon.inreview,
-.job-row .sb-glyph.inreview {
-  box-shadow: inset 0 0 0 1.5px currentColor;
-  color: var(--warn);
 }
 
 .mt-n {
@@ -1611,12 +1548,6 @@ body.resizing .mem-resize:active {
   font-size: var(--fs-xs);
   color: var(--ink-2);
   transition: background var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
-}
-
-.md-chip:hover {
-  border-color: var(--line);
-  background: var(--hover);
-  color: var(--ink);
 }
 
 .md-chip i {

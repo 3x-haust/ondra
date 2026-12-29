@@ -110,7 +110,6 @@ export default {
   "{t} 후 초기화": "Resets in {t}",
   "{n}% 남음": "{n}% left",
   "{w} {n}% 남음": "{w}: {n}% left",
-  "세로선: 고르게 썼다면 지금쯤 {n}% 남아 있었을 거예요": "The line: with even spending, about {n}% would be left by now",
   "다 씀": "Used up",
   "남음": "left",
   "사용량": "Usage",

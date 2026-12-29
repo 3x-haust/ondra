@@ -6,7 +6,7 @@ import { mainCommand } from "../engine/describe";
 import { pageSrcOf, srcOf, useHost } from "../engine/far";
 import { holdScroll } from "./stick";
 import { linkMenu, openLink } from "./links";
-import { openChanges, previewFile } from "../state/ui";
+import { openPanel, previewFile } from "../state/ui";
 import { Fold } from "./Fold";
 import { Icon } from "./Icon";
 import { Markdown } from "./Markdown";
@@ -207,7 +207,7 @@ function ProofView(props: { items: Evidence[]; unverified?: string[]; checks?: {
     const prose = proseOf(e);
     const title = titleOf(r);
     return (
-      <div class={`pf-row ${m}`}>
+      <div class={`pf-row ${m}`} classList={{ lone: !e.ref || (prose && title === e.ref) }}>
         <span class="pf-title">{title}</span>
         <Show when={e.ref && !(prose && title === e.ref)}>
           <Show
@@ -252,7 +252,7 @@ function ProofView(props: { items: Evidence[]; unverified?: string[]; checks?: {
       <Show when={built().rest.length}>
         <button class="pf-sum" classList={{ ok: sum().ok, open: more() }} aria-expanded={more()} onClick={(e) => (holdScroll(800, e.currentTarget), setMore(!more()))}>
           <Show when={sum().ok}><Icon name="check" size={13} /></Show>
-          <span>{sum().text}</span>
+          <span>{more() && sum().ok ? t("확인한 것") : sum().text}</span>
           <Icon name="chevron" size={13} class="pf-turn" />
         </button>
         <Fold open={more()}>
@@ -377,7 +377,7 @@ function BlockBody(props: { block: Block; task?: Task }) {
               <div class="blk-label">{t("변경한 파일 {n}개", { n: list().length })}</div>
               <For each={list()}>
                 {(x) => (
-                  <button class="file-row" disabled={!props.task} onClick={() => props.task && openChanges(props.task.id, x.path)}>
+                  <button class="file-row" disabled={!props.task} onClick={() => props.task && openPanel("changes", x.path, "diff")}>
                     <span class="name" title={x.path}>{x.path}</span>
                     <Show
                       when={x.add || x.del}

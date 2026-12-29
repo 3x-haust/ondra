@@ -167,10 +167,6 @@
   text-align: left;
 }
 
-.link-chip:hover {
-  background: var(--hover);
-}
-
 .link-chip-text {
   display: flex;
   flex-direction: column;

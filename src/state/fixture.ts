@@ -25,6 +25,27 @@ export const FIXTURE_HUB_MODELS: FoundModel[] = [
   { id: "gpt-5.6-terra", name: "GPT 5.6 Terra", contextWindow: 921_000, maxTokens: 128_000 },
 ];
 const fxAccount = (id: string, space: string, label: string): Account => ({ id, space, label, providers: ["anthropic"], model: "anthropic/claude-sonnet-4-5", badModels: [], stats: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } });
+const TEAM = ["범위 검토", "실행 검토", "모델·사용량 팀 연결", "스킬·메모리 팀 연결", "팀 복사·지켜보기", "캔버스·영상 팀 연결"];
+const teamTasks = (m: (min: number) => number): Task[] => {
+  const base = { space: "work", topic: "ondra", project: "ondra", cwd: "~/01_Project/01_Projects/ondra", status: "done", priority: 2, weight: "light", accountId: "default", now: "", plan: [], shells: [], inbox: [], archived: true } as const;
+  const day = 39 * 1440;
+  const kid = (title: string, i: number): Task => ({
+    ...base, plan: [], shells: [], inbox: [], id: `team${i}`, parentId: "team", title, ask: title, createdAt: m(day + 50 - i), startedAt: m(day + 50 - i), finishedAt: m(day + 40 - i * 5), summary: `${title}까지 마쳤어요`,
+    legs: [{ startedAt: m(day + 50 - i), endedAt: m(day + 40 - i * 5) }], entries: [{ id: `team${i}u`, at: m(day + 50 - i), kind: "user", text: title }, { id: `team${i}t`, at: m(day + 40 - i * 5), kind: "text", text: `${title}까지 마쳤어요.` }],
+  });
+  return [
+    {
+      ...base, plan: [], shells: [], inbox: [], id: "team", title: "모바일 팀 기능", ask: "모바일에서도 팀 기능 되게 해 줘", createdAt: m(day + 60), startedAt: m(day + 60), finishedAt: m(day), summary: "여섯 갈래로 나눠 모두 붙였어요",
+      legs: [{ startedAt: m(day + 60), endedAt: m(day) }],
+      entries: [
+        { id: "teamu", at: m(day + 60), kind: "user", text: "모바일에서도 팀 기능 되게 해 줘" },
+        { id: "teams", at: m(day + 51), kind: "spawn", childIds: TEAM.map((_, i) => `team${i}`) },
+        { id: "teamt", at: m(day), kind: "text", text: "여섯 갈래로 나눠 모두 붙였어요." },
+      ],
+    },
+    ...TEAM.map(kid),
+  ];
+};
 const usageTask = (id: string, accountId: string, from: number, to: number): Task => {
   const weekly = FIXTURE_USAGE[accountId].limits[1].used;
   const entries: Task["entries"] = Array.from({ length: 24 }, (_, i) => {
@@ -58,6 +79,7 @@ export function fixture(base: AppState): AppState {
     tasks: [
       { id: "ga1", space: "work", topic: "회의록", title: "회의록 요약", ask: "이번 주 회의록 모아서 요약해 줘", cwd: "~", status: "done", priority: 2, weight: "light", accountId: "default", createdAt: m(50), startedAt: m(50), finishedAt: m(48), now: "", summary: "회의 세 번을 한 장으로 묶었어요", plan: [], legs: [{ startedAt: m(50), endedAt: m(48) }], entries: [{ id: "gu1", at: m(50), kind: "user", text: "이번 주 회의록 모아서 요약해 줘" }], shells: [], inbox: [], agent: {} },
       { id: "ga2", space: "work", topic: "ondra", title: "실패한 테스트 원인 찾기", ask: "어제 실패한 테스트 원인 찾아 줘", cwd: "~", status: "running", priority: 2, weight: "light", accountId: "default", createdAt: m(6), startedAt: m(6), now: "로그 읽는 중", plan: [], legs: [{ startedAt: m(6) }], entries: [{ id: "gu2", at: m(6), kind: "user", text: "어제 실패한 테스트 원인 찾아 줘" }], shells: [], inbox: [], project: "ondra", agent: {} },
+      ...teamTasks(m),
       { ...usageTask("fx-u1", "fx-claude-1", 60, 0.5), archived: true },
       { ...usageTask("fx-u2", "fx-claude-2", 40, 2), archived: true },
       {

@@ -23,6 +23,7 @@ export interface Draft {
   project?: string;
   from?: View;
   permission?: Permission;
+  pinned?: boolean;
 }
 export interface PaneState {
   view: View;
@@ -30,6 +31,7 @@ export interface PaneState {
   ahead: View[];
   draft?: Draft | null;
   fresh?: boolean;
+  depth?: number;
 }
 export type PaneLayout = L.Layout<PaneState>;
 export const blankPane = (v: View = { name: "main" }): PaneState => ({ view: v, past: [], ahead: [] });
@@ -125,6 +127,11 @@ function updatePane(id: string, f: (p: PaneState) => PaneState) {
 }
 
 const HISTORY = 50;
+const DIVE = 400;
+let dovAt = -DIVE;
+export const setDive = (inside: boolean) => void (dovAt = inside ? performance.now() : -DIVE);
+const diving = () => performance.now() - dovAt < DIVE;
+export const deeper = (p?: PaneState): Partial<PaneState> => (diving() && p ? { past: [...p.past, p.view].slice(-HISTORY), depth: (p.depth ?? 0) + 1 } : {});
 const samePlace = (a: View, b: View) =>
   a.name === b.name && (a.name === "task" || a.name === "main" ? JSON.stringify(a) === JSON.stringify(b) : a.name === "changes" ? a.id === (b as { id: string }).id : true);
 export function setPaneView(id: string, v: View) {
@@ -134,7 +141,9 @@ export function setPaneView(id: string, v: View) {
   updatePane(id, (p) =>
     samePlace(prev, v)
       ? { ...p, view: v, draft: null, fresh: false }
-      : { ...p, view: v, past: [...p.past, prev].slice(-HISTORY), ahead: [], draft: null, fresh: false },
+      : p.draft && p.fresh && p.depth
+        ? { ...p, view: v, ahead: [], draft: null, fresh: false }
+        : { ...p, view: v, past: [...p.past, prev].slice(-HISTORY), ahead: [], draft: null, fresh: false, depth: diving() && !p.draft ? (p.depth ?? 0) + 1 : 0 },
   );
 }
 export function shownIn(v: View, except = layout().focus): string | undefined {
@@ -182,7 +191,7 @@ export function openView(v: View) {
     return setPaneView(pane, v);
   }
   const id = layout().focus;
-  if (keepsTab(id, layout().panes[id], v)) addTab(blankPane(v));
+  if (keepsTab(id, layout().panes[id], v)) addTab({ ...blankPane(v), ...deeper(layout().panes[id]) });
   else setPaneView(id, v);
 }
 export function stepView(dir: -1 | 1, ok: (v: View) => boolean = () => true) {
@@ -195,8 +204,8 @@ export function stepView(dir: -1 | 1, ok: (v: View) => boolean = () => true) {
   const rest = from.slice(0, i);
   updatePane(id, (p) =>
     dir < 0
-      ? { ...p, view: from[i], past: rest, ahead: [...p.ahead, p.view], draft: null, fresh: false }
-      : { ...p, view: from[i], ahead: rest, past: [...p.past, p.view].slice(-HISTORY), draft: null, fresh: false },
+      ? { ...p, view: from[i], past: rest, ahead: [...p.ahead, p.view], draft: null, fresh: false, depth: Math.max(0, (p.depth ?? 0) - 1) }
+      : { ...p, view: from[i], ahead: rest, past: [...p.past, p.view].slice(-HISTORY), draft: null, fresh: false, depth: p.depth ? p.depth + 1 : 0 },
   );
   return true;
 }

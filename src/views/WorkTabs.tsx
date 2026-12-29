@@ -2,11 +2,11 @@ import { unseen } from "../state/needs";
 import { pullTitle } from "../state/pulls";
 import { issueRow, isIssue } from "../state/issues";
 import { createMemo, createRoot, Show } from "solid-js";
-import { sidebarAway, openTask, openView, setView, workTab, workTabs, type PaneState, type WorkTab } from "../state/ui";
+import { blankPane, goMain, sidebarAway, openTask, openView, setView, stepView, workTab, workTabs, type PaneState, type View, type WorkTab } from "../state/ui";
 import * as L from "../state/layout";
 import { agentName } from "../state/agentName";
 import { devices } from "../state/devices";
-import { projectById, taskById } from "../state/store";
+import { projectById, state, taskById } from "../state/store";
 import type { Task } from "../state/types";
 import { taskTitle } from "../ui/bits";
 import { withHint } from "../lib/shortcuts";
@@ -51,14 +51,29 @@ export function Mark(props: { t: Task }) {
 export function upFrom(job: Task | undefined): { title: string; go: () => void } | undefined {
   const parent = job?.parentId ? taskById(job.parentId) : undefined;
   if (parent) return { title: taskTitle(parent), go: () => openTask(parent.id) };
-  return job?.agent ? { title: agentName(), go: () => openView({ name: "agent" }) } : undefined;
+  if (job?.agent) return { title: agentName(), go: () => openView({ name: "agent" }) };
+  const project = job?.project ? projectById(job.project) : undefined;
+  return project && project.space === state.space ? { title: project.name, go: () => goMain(project.id) } : undefined;
+}
+
+const here = (v: View) => (v.name === "task" || v.name === "changes" ? !!taskById(v.id) : v.name === "main" && v.project ? !!projectById(v.project) : v.name !== "settings");
+function goBack(p: PaneState) {
+  const to = p.past[p.past.length - 1];
+  const same = JSON.stringify(to);
+  const open = workTabs().some((x) => Object.values(x.layout.panes).some((q) => q !== p && !q.draft && JSON.stringify(q.view) === same));
+  if (p.draft || open) openView(to);
+  else stepView(-1);
 }
 
 export function TopRow() {
   const pane = () => leadOf(workTabs().find((x) => x.id === workTab())!);
   const lead = () => faceOf(pane());
   const up = createMemo(() => {
-    const v = pane().view;
+    const p = pane();
+    const from = p.depth ? p.past[p.past.length - 1] : undefined;
+    if (from && here(from)) return { title: faceOf(blankPane(from)).title, go: () => goBack(p) };
+    const v = p.view;
+    if (p.draft) return undefined;
     return v.name === "devices" && v.device && deviceName(v.device) ? { title: t("디바이스"), go: () => setView({ name: "devices" }) } : upFrom(jobOf(pane()));
   });
   return (

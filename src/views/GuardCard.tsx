@@ -45,26 +45,21 @@ export function GuardCard(props: { route: Guard; space: SpaceId }) {
         </div>
       }
     >
-      <section class="rt-card guard-card" aria-label={title()}>
-        <div class="rt-card-head">
-          <Icon name="shield" size={14} />
+      <section class="guard-card" aria-label={title()}>
+        <header>
           <b>{title()}</b>
-          <Show when={g().where}><span class="rt-sub">{g().where}</span></Show>
-        </div>
-        <div class="guard-flow">
-          <p class="guard-said">{g().rule}</p>
-          <span class="guard-arrow" aria-hidden="true"><Icon name="arrow" size={14} /></span>
-          <Show when={!offer()} fallback={<p class="guard-made">{g().how === "check" ? t("일을 끝내기 전에 제가 확인해요") : t("린트나 테스트로 만들어 PR로 올려요")}</p>}>
+          <Show when={g().where}><span>{g().where}</span></Show>
+        </header>
+        <p class="guard-said">{g().rule}</p>
+        <Show when={!offer()} fallback={<p class="guard-made">{g().how === "check" ? t("일을 끝내기 전에 제가 확인해요") : t("린트나 테스트로 만들어 PR로 올려요")}</p>}>
           <ul class="guard-ends">
-            <Show when={g().blocks}><li class="stop"><Icon name="x" size={13} /><span><b>{t("막혀요")}</b> {g().blocks}</span></li></Show>
-            <Show when={g().passes}><li class="pass"><Icon name="check" size={13} /><span><b>{t("그대로 돼요")}</b> {g().passes}</span></li></Show>
+            <Show when={g().blocks}><li class="stop"><Icon name="x" size={14} /><b>{t("막혀요")}</b><span>{g().blocks}</span></li></Show>
+            <Show when={g().passes}><li class="pass"><Icon name="check" size={14} /><b>{t("그대로 돼요")}</b><span>{g().passes}</span></li></Show>
           </ul>
-          </Show>
-        </div>
-        <div class="rt-card-acts">
-          <button class="btn primary sm" disabled={busy()} onClick={() => void pick(true)}>{busy() ? t("바꾸는 중…") : offer() ? t("만들기") : t("켜기")}</button>
-          <span class="spacer" />
-          <button class="btn ghost sm" disabled={busy()} onClick={() => void pick(false)}>{offer() ? t("메모리에만 두기") : t("안 막기")}</button>
+        </Show>
+        <div class="halves">
+          <button class="btn" disabled={busy()} onClick={() => void pick(false)}>{offer() ? t("메모리에만 두기") : t("안 막기")}</button>
+          <button class="btn primary" disabled={busy()} onClick={() => void pick(true)}>{busy() ? t("바꾸는 중…") : offer() ? t("만들기") : t("막기")}</button>
         </div>
       </section>
     </Show>

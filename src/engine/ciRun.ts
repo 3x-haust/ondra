@@ -74,6 +74,7 @@ export interface CiStep {
   completedAt?: number;
 }
 export interface CiJob {
+  id: string;
   name: string;
   status: string;
   conclusion: string;
@@ -104,6 +105,7 @@ export function parseRun(raw: string): CiRun | undefined {
   }
   if (!j || typeof j !== "object") return undefined;
   const jobs = (Array.isArray(j.jobs) ? j.jobs : []).map((x: Record<string, any>) => ({
+    id: String(x.databaseId ?? ""),
     name: String(x.name ?? ""),
     status: low(x.status),
     conclusion: low(x.conclusion),
@@ -126,6 +128,25 @@ export function stepName(s: string): string {
   return s
     .replace(/^(Post )?Run ([\w.-]+\/[\w./-]+)@\S+$/, (_, post, action) => `${post ?? ""}${action}`)
     .trim();
+}
+
+export function stepLog(raw: string, step: CiStep, keep = 400): string {
+  const all = raw.split("\n").flatMap((l) => {
+    const [, name, ...rest] = l.split("\t");
+    if (!rest.length) return [];
+    const [, time, text] = /^\uFEFF?(?:(\d{4}-\d\d-\d\dT[\d:.]+Z) ?)?([^]*)$/.exec(rest.join("\t"))!;
+    return [{ name, at: time ? Date.parse(time) : NaN, text: text.replace(/\x1b\[[\d;]*[A-Za-z]/g, "").replace(/^##\[error\]/, "Error: ").trimEnd() }];
+  });
+  const named = all.filter((l) => l.name === step.name);
+  const from = step.startedAt ?? 0;
+  const to = (step.completedAt ?? Infinity) + 1000;
+  const mine = named.length ? named : all.filter((l) => l.at >= from && l.at < to);
+  const end = mine.map((l) => l.text.startsWith("Error: Process completed")).lastIndexOf(true);
+  return (end < 0 ? mine : mine.slice(0, end + 1))
+    .filter((l) => !/^##\[(group|endgroup)\]/.test(l.text))
+    .slice(-keep)
+    .map((l) => l.text)
+    .join("\n");
 }
 
 export interface JobLine {
