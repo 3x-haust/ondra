@@ -1164,7 +1164,7 @@
   padding-right: 0;
 }
 
-.decision.dock.small > .decision-head,
+.decision.dock > :is(.decision-head, .decision-crumb),
 .fb-preview > summary,
 .call-model-row label {
   cursor: pointer;
@@ -6500,16 +6500,23 @@ pre ~ .term-end {
   overflow: auto;
 }
 
-.new-title {
+.new-head {
   display: flex;
   flex: 1;
-  flex-wrap: wrap;
+  flex-direction: column;
   align-items: center;
-  align-content: center;
   justify-content: center;
-  min-height: 160px;
-  margin: 0;
+  gap: var(--s-20);
+  min-height: 200px;
   padding: 0 var(--s-24);
+}
+
+.new-title {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  max-width: 100%;
+  margin: 0;
   color: var(--ink);
   font-size: var(--fs-2xl);
   font-weight: var(--fw-strong);
@@ -6562,4 +6569,8 @@ pre ~ .term-end {
 
 .tool-row > .tool-target:empty {
   display: none;
+}
+
+.decision.dock:has(> :is(.decision-head, .decision-crumb):hover) .decision-tuck {
+  color: var(--ink);
 }

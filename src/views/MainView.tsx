@@ -40,6 +40,7 @@ import { Composer, hasDraft } from "../ui/Composer";
 import { handComposer } from "../ui/glide";
 import { Fold } from "../ui/Fold";
 import { Icon } from "../ui/Icon";
+import { OndraMark } from "../ui/OndraMark";
 import { Markdown } from "../ui/Markdown";
 import { ModelPicker, PermissionPicker, usePop } from "../ui/ModelPicker";
 import { effortFor } from "../engine/models";
@@ -660,13 +661,16 @@ function NewTask(props: { project?: string; onProject: (id?: string) => void; pe
   };
   return (
     <div class="page new-task-page">
-      <h2 class="new-title">
-        <Show when={p()} fallback={t("무엇을 만들까요?")}>
-          <For each={t("{p}에서 무엇을 만들까요?", { p: "\u0000" }).split(/(\u0000)/)}>
-            {(x) => (x === "\u0000" ? <ProjectPick word value={props.project} onChange={props.onProject} back={back} /> : x)}
-          </For>
-        </Show>
-      </h2>
+      <div class="new-head">
+        <OndraMark size={48} />
+        <h2 class="new-title">
+          <Show when={p()} fallback={t("무엇을 만들까요?")}>
+            <For each={t("{p}에서 무엇을 만들까요?", { p: "\u0000" }).split(/(\u0000)/)}>
+              {(x) => (x === "\u0000" ? <ProjectPick word value={props.project} onChange={props.onProject} back={back} /> : x)}
+            </For>
+          </Show>
+        </h2>
+      </div>
       <div class="new-foot">
         <Composer
           id="new-task-input"

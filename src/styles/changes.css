@@ -388,14 +388,6 @@
   background: var(--code-surface);
 }
 
-.fv-body.editing {
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-  overflow: hidden;
-  padding: 0;
-}
-
 .fv-body > .dv-file {
   margin: var(--s-12);
 }
@@ -864,23 +856,8 @@
   color: var(--accent);
 }
 
-.cm-host {
-  flex: 1;
-  min-height: 0;
-}
-
-.cm-host .cm-editor,
 .cg-cm > .cm-editor {
   height: 100%;
-}
-
-.fv-dirty {
-  flex: none;
-  width: 8px;
-  height: 8px;
-  margin-left: var(--s-8);
-  border-radius: 50%;
-  background: var(--ink-3);
 }
 
 .grep-count {
@@ -1515,7 +1492,11 @@ button.dv-gap:hover {
   margin: 0 1px;
 }
 
-.rv-edit.btn {
+.rv-big.btn {
   height: 28px;
   padding: 0 var(--s-8);
+}
+
+.wtabs .cg-here {
+  display: none;
 }

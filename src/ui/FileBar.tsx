@@ -76,7 +76,7 @@ export function OpenWith(props: { path: string; host?: Where }) {
   );
 }
 
-export function FileBar(props: { root: string; path: string; host?: Where; dirty?: boolean; children?: JSX.Element; tree?: { on: boolean; toggle: () => void } }) {
+export function FileBar(props: { root: string; path: string; host?: Where; children?: JSX.Element; tree?: { on: boolean; toggle: () => void } }) {
   const full = () => `${props.root}/${props.path}`;
   const parts = () => props.path.split("/");
   return (
@@ -85,7 +85,6 @@ export function FileBar(props: { root: string; path: string; host?: Where; dirty
         <For each={parts().slice(0, -1)}>{(p) => <span class="fb-dir">{p}</span>}</For>
         <span class="fb-name">{parts()[parts().length - 1]}</span>
       </button>
-      <Show when={props.dirty}><i class="fv-dirty" title={t("저장 안 됨")} /></Show>
       <span class="spacer" />
       {props.children}
       <OpenWith path={full()} host={props.host} />

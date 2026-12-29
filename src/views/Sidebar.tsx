@@ -47,7 +47,7 @@ export function changes(t: Task) {
 
 const openId = () => {
   const v = view();
-  return v.name === "task" ? v.id : undefined;
+  return v.name === "task" || v.name === "changes" ? v.id : undefined;
 };
 const openTop = () => {
   let t = openId() ? taskById(openId()!) : undefined;

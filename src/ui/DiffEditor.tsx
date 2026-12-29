@@ -6,7 +6,7 @@ import { languages } from "@codemirror/language-data";
 import { highlightSelectionMatches, search, searchKeymap } from "@codemirror/search";
 import { defaultKeymap } from "@codemirror/commands";
 import { Chunk } from "@codemirror/merge";
-import { colors, theme } from "./Editor";
+import { colors, theme } from "./codeTheme";
 import { hiddenPart, stepChange, unchangedRegions, type Region } from "./diffModel";
 import { weave } from "./weave";
 import { lang, t } from "../i18n";

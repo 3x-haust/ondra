@@ -74,6 +74,8 @@ export function TopRow() {
     if (from && here(from)) return { title: faceOf(blankPane(from)).title, go: () => goBack(p) };
     const v = p.view;
     if (p.draft) return undefined;
+    const job = jobOf(p);
+    if (v.name === "changes" && job) return { title: faceOf(p).title, go: () => openTask(job.id) };
     return v.name === "devices" && v.device && deviceName(v.device) ? { title: t("디바이스"), go: () => setView({ name: "devices" }) } : upFrom(jobOf(pane()));
   });
   return (
@@ -93,7 +95,7 @@ export function TopRow() {
         )}
       </Show>
       <Show when={up()}><span class="wtabs-sep" aria-hidden="true">/</span></Show>
-      <span class="wtabs-title" data-tauri-drag-region>{lead().title}</span>
+      <span class="wtabs-title" data-tauri-drag-region>{!pane().draft && pane().view.name === "changes" ? t("변경 사항") : lead().title}</span>
       <div class="wtabs-end" data-tauri-drag-region ref={setTabsEnd} />
     </div>
   );

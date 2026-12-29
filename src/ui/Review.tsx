@@ -1,10 +1,10 @@
-import { createEffect, createMemo, createResource, createSignal, For, type JSX, lazy, Match, on, Show, Suspense, Switch } from "solid-js";
+import { createEffect, createMemo, createResource, createSignal, For, type JSX, Match, on, Show, Switch } from "solid-js";
 import type { Task } from "../state/types";
-import { openChanges, panelFile, previewFile, previewPath, previewPlace, setPanelFile, setPanelTab, toast } from "../state/ui";
+import { openChanges, panelFile, previewFile, previewPath, previewPlace, setPanelFile, setPanelTab } from "../state/ui";
 import { Markdown } from "./Markdown";
 import { expand } from "../engine/rpc";
 import { pdfSrc, type GitChanges } from "../lib/native";
-import { changesIn, farError, grepFiles, HostCtx, listFiles, localCopy, pageSrcOf, pageTooBig, readText, srcOf, tooBig, writeText, type Cut, type Where } from "../engine/far";
+import { changesIn, farError, grepFiles, HostCtx, listFiles, localCopy, pageSrcOf, pageTooBig, readText, srcOf, tooBig, type Cut, type Where } from "../engine/far";
 import { taskById } from "../state/store";
 import { splitProjectId } from "../state/mirror";
 import { Fold } from "./Fold";
@@ -13,7 +13,7 @@ import { Icon } from "./Icon";
 import { GlyphMark } from "../views/Sidebar";
 import { langOf, tokenize } from "./highlight";
 import { t as tr } from "../i18n";
-import { chordLabel, primaryChord, withHint } from "../lib/shortcuts";
+import { withHint } from "../lib/shortcuts";
 import { discarded, rememberDiff } from "../state/progress";
 
 import { parsePatch, type DiffFile, type Line } from "./diffModel";
@@ -69,14 +69,14 @@ export function DiffCard(props: { f: DiffFile; root: string; open: boolean; togg
             {(open) => (
               <button
                 class="dv-open"
-                title={tr("편집하기")}
-                aria-label={tr("편집하기")}
+                title={tr("크게 보기|diff")}
+                aria-label={tr("크게 보기|diff")}
                 onClick={(e) => {
                   e.stopPropagation();
                   open()();
                 }}
               >
-                <Icon name="pencil" size={13} />
+                <Icon name="splitRight" size={13} />
               </button>
             )}
           </Show>
@@ -137,7 +137,12 @@ export function ChangesPane(props: { t: Task; top?: any }) {
       return n;
     });
   const allOpen = () => files().every((f) => isOpen(f.path));
+  let root!: HTMLDivElement;
   const refs = new Map<string, HTMLElement>();
+  const facing = () => {
+    const top = root.closest(".panel-body")?.getBoundingClientRect().top ?? 0;
+    return files().find((f) => (refs.get(f.path)?.getBoundingClientRect().bottom ?? 0) > top + 48)?.path;
+  };
   createEffect(
     on([panelFile, files, data], ([pf]) => {
       if (!pf || pf.mode !== "diff") return;
@@ -156,7 +161,7 @@ export function ChangesPane(props: { t: Task; top?: any }) {
     { id: "again", label: tr("새로고침"), icon: "refresh", run: () => void refetch() },
   ];
   return (
-    <div class="review">
+    <div class="review" ref={root}>
       {props.top}
       <Show when={!discarded(props.t)}>
       <Show when={data()} fallback={<Empty />}>
@@ -167,7 +172,7 @@ export function ChangesPane(props: { t: Task; top?: any }) {
               <Show when={d().cut}><span class="rv-cut muted" title={tr("앞부분만 표시")}>{tr("일부만")}</span></Show>
               <span class="spacer" />
               <Show when={files().length}>
-                <button class="btn ghost sm rv-edit" title={withHint(tr("편집하기"), "changesEditor")} onClick={() => openChanges(props.t.id)}><Icon name="pencil" size={14} />{tr("편집하기")}</button>
+                <button class="btn ghost sm rv-big" title={withHint(tr("크게 보기|diff"), "changesEditor")} onClick={() => openChanges(props.t.id, facing())}><Icon name="splitRight" size={14} />{tr("크게 보기|diff")}</button>
               </Show>
               <button class="icon-btn sm" title={tr("더 보기")} aria-label={tr("더 보기")} aria-haspopup="menu" onClick={(e) => openMenuAt("rv", barItems, e.currentTarget.getBoundingClientRect(), e.detail === 0)}><Icon name="more" size={14} /></button>
             </div>
@@ -307,14 +312,11 @@ function tree(paths: string[]): Node {
 }
 
 const IMG = /\.(png|jpe?g|gif|webp|svg|avif|ico)$/i;
-const Editor = lazy(() => import("./Editor").then((m) => ({ default: m.Editor })));
 
 function Viewer(props: { root: string; path: string; host?: Where; changed?: DiffFile; startDiff: boolean; line?: number; tree?: { on: boolean; toggle: () => void } }) {
   const full = () => `${props.root}/${props.path}`;
-  const [mode, setMode] = createSignal<"file" | "diff" | "edit">(props.startDiff && props.changed ? "diff" : "file");
-  const [dirty, setDirty] = createSignal(false);
-  let editor: { save: () => void } | undefined;
-  const [text, { refetch }] = createResource(
+  const [mode, setMode] = createSignal<"file" | "diff">(props.startDiff && props.changed ? "diff" : "file");
+  const [text] = createResource(
     () => (IMG.test(props.path) ? null : full()),
     async (p) => {
       try {
@@ -330,55 +332,14 @@ function Viewer(props: { root: string; path: string; host?: Where; changed?: Dif
     ([code, path]) => tokenize(code, langOf(path)),
   );
   const name = split(props.path)[1];
-  let seen = 0;
-  createEffect(() => {
-    const m = (text() as { modified?: number } | undefined)?.modified;
-    if (m && mode() !== "edit") seen = m;
-  });
-  const write = async (body: string, force = false): Promise<boolean> => {
-    try {
-      seen = await writeText(props.host, full(), body, force ? undefined : seen);
-      toast(tr("저장했어요"));
-      return true;
-    } catch (e) {
-      if (String(e).includes("CHANGED")) {
-        toast(tr("그사이 파일이 바뀌었어요"), "bad", { label: tr("덮어쓰기"), run: () => void write(body, true).then((ok) => ok && setDirty(false)) });
-      } else toast(tr("저장하지 못했어요 · {err}", { err: String(e) }), "bad");
-      return false;
-    }
-  };
-  const close = () => {
-    setDirty(false);
-    setMode("file");
-    void refetch();
-  };
-  const leave = () => (dirty() ? toast(tr("저장하지 않은 변경이 있어요"), "info", { label: tr("버리고 닫기"), run: close }) : close());
   return (
     <div class="fv">
-      <FileBar root={props.root} path={props.path} host={props.host} dirty={dirty()} tree={props.tree}>
-        <Show
-          when={mode() === "edit"}
-          fallback={
-            <>
-              <Show when={props.changed}>
-                <Seg sm value={mode()} options={[["file", tr("파일")], ["diff", tr("변경|diff")]]} pick={setMode} />
-              </Show>
-              <Show when={text()?.text != null}>
-                <button class="icon-btn sm" title={tr("편집")} aria-label={tr("편집")} onClick={() => setMode("edit")}><Icon name="pencil" size={16} /></button>
-              </Show>
-            </>
-          }
-        >
-          <button class="btn sm primary" disabled={!dirty()} title={chordLabel(primaryChord("KeyS"))} onClick={() => editor?.save()}>{tr("저장")}</button>
-          <button class="btn sm ghost" onClick={leave}>{tr("닫기")}</button>
+      <FileBar root={props.root} path={props.path} host={props.host} tree={props.tree}>
+        <Show when={props.changed}>
+          <Seg sm value={mode()} options={[["file", tr("파일")], ["diff", tr("변경|diff")]]} pick={setMode} />
         </Show>
       </FileBar>
-      <div class="fv-body" classList={{ editing: mode() === "edit" }}>
-        <Show when={mode() !== "edit"} fallback={
-          <Suspense fallback={<Empty />}>
-            <Editor path={props.path} text={text()?.text ?? ""} onSave={(b) => write(b)} onDirty={setDirty} ref={(api) => (editor = api)} />
-          </Suspense>
-        }>
+      <div class="fv-body">
         <Show
           when={mode() === "file"}
           fallback={<DiffCard f={props.changed!} root={props.root} open toggle={() => setMode("file")} />}
@@ -404,7 +365,6 @@ function Viewer(props: { root: string; path: string; host?: Where; changed?: Dif
               )}
             </Show>
           </Show>
-        </Show>
         </Show>
       </div>
     </div>

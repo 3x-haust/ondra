@@ -80,6 +80,10 @@ export function DecisionCard(props: { d: Decision; showTask?: boolean; crumb?: b
   const long = () => !!props.dock && form().length > 2 && !props.d.taskId.startsWith("main:");
   const shut = () => long() && !open();
   const small = () => !!props.dock && tucked().has(props.d.id);
+  const headClick = (e: MouseEvent) => {
+    const at = e.target as HTMLElement;
+    if (props.dock && at.closest(".decision-head, .decision-crumb") && !at.closest("button, a") && !getSelection()?.toString()) tuck();
+  };
   const tuck = () => setTucked((was) => {
     const next = new Set(was);
     if (!next.delete(props.d.id)) next.add(props.d.id);
@@ -243,7 +247,7 @@ export function DecisionCard(props: { d: Decision; showTask?: boolean; crumb?: b
     </>
   );
   return (
-    <div class="decision" ref={card} classList={{ stalled: props.d.kind === "stalled", dock: !!props.dock, open: open(), small: small(), form: form().length > 0 }}>
+    <div class="decision" ref={card} classList={{ stalled: props.d.kind === "stalled", dock: !!props.dock, open: open(), small: small(), form: form().length > 0 }} onClick={headClick}>
       <Show
         when={props.dock}
         fallback={
@@ -262,7 +266,7 @@ export function DecisionCard(props: { d: Decision; showTask?: boolean; crumb?: b
         <button class="icon-btn sm decision-tuck" aria-expanded={!small()} title={small() ? tr("펼치기") : tr("접기")} aria-label={small() ? tr("펼치기") : tr("접기")} onClick={tuck}>
           <Icon name="chevron" size={14} />
         </button>
-        <div class="decision-head" onClick={() => small() && tuck()}>
+        <div class="decision-head">
           <span class="decision-q-text">{props.d.question}</span>
           <Meta />
         </div>
