@@ -9,6 +9,7 @@ import { uid } from "../state/store";
 import { RoutinesPage, type RoutineSource } from "./Routines";
 import { PageHead } from "./Settings";
 import { FarSettingsPage } from "./FarSettingsPage";
+import { GroupNote } from "../ui/kit";
 
 const older = (e: unknown) => (e instanceof Error ? e.message : String(e)).startsWith("unknown:");
 
@@ -77,7 +78,7 @@ export function FarRoutines(props: { host: string }) {
       fallback={
         <Show when={!st.older} fallback={<FarSettingsPage host={props.host} tab="routines" />}>
           <PageHead tab="routines" />
-          <div class="set-group"><div class="empty-line">{t("불러오는 중…")}</div></div>
+          <GroupNote>{t("불러오는 중…")}</GroupNote>
         </Show>
       }
     >

@@ -1,6 +1,8 @@
 import { Chunk } from "@codemirror/merge";
 import { Text } from "@codemirror/state";
-import type { FileAt, GitChanges, GitFile, Merged } from "../lib/native";
+import { sampleFiles, type FileAt, type GitChanges, type GitFile, type Merged } from "../lib/native";
+
+sampleFiles.set("public/logo.png", "/src-tauri/icons/icon.png");
 
 const lines = (n: number, f: (i: number) => string) => Array.from({ length: n }, (_, i) => f(i + 1)).join("\n") + "\n";
 

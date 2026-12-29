@@ -1,6 +1,6 @@
 import { createSignal, onCleanup, Show } from "solid-js";
 import * as L from "../state/layout";
-import { canSwapPane, closePane, equalizePanes, focusPane, layout, paneCount, paneRoom, panelOpen, setPaneView, splitPane, swapPane, togglePanel, toggleZoom, view, type View } from "../state/ui";
+import { canCloseTab, canSwapPane, closePane, closeTab, panelLeaving, panelShown, equalizePanes, focusPane, layout, paneCount, paneRoom, setPaneView, splitPane, swapPane, togglePanel, toggleZoom, view, type View } from "../state/ui";
 import { withHint } from "../lib/shortcuts";
 import { usePane } from "../state/panes";
 import { projectById, state, taskById } from "../state/store";
@@ -23,10 +23,11 @@ export function splitNew(dir: L.Dir) {
 export const openInSplit = (id: string, dir: L.Dir = "right") => splitPane(dir, { view: { name: "task", id } });
 
 const inPanel = () => !!document.activeElement?.closest?.(".panel");
-export const canClosePane = () => paneCount() > 1 && view().name !== "settings" && !inPanel();
+const canCloseSplit = () => paneCount() > 1 && view().name !== "settings" && !inPanel();
+export const canClosePane = () => canCloseSplit() || (paneCount() < 2 && view().name !== "settings" && !panelShown() && canCloseTab());
 let closedAt = 0;
 export function closeFocused() {
-  if (closePane()) closedAt = Date.now();
+  if (paneCount() > 1 ? closePane() : closeTab()) closedAt = Date.now();
 }
 const ownClose = new Set<() => boolean>();
 export function claimClose(f: () => boolean) {
@@ -71,14 +72,14 @@ export function nextAttention() {
 }
 
 const [alone, setAlone] = createSignal(false);
-export function PanelButton(props: { on: boolean }) {
+export function PanelButton(props: { within?: boolean }) {
   const pane = usePane();
   const split = () => !!pane && paneCount() > 1;
   return (
-    <Show when={!split() || pane!.edge()}>
+    <Show when={props.within || ((!panelShown() || panelLeaving()) && (!split() || pane!.edge()))}>
       <button
         class="icon-btn panel-btn"
-        classList={{ on: split() ? panelOpen() : props.on }}
+        classList={{ on: !!props.within }}
         data-shortcut="panel"
         data-keep-focus={split() || undefined}
         title={withHint(t("패널"), "panel")}

@@ -1,40 +1,45 @@
 import { nowText } from "../engine/describe";
-import { Fold } from "../ui/Fold";
 import { Markdown } from "../ui/Markdown";
 import { createEffect, createMemo, createSignal, For, Match, on, onCleanup, onMount, Show, Switch, untrack } from "solid-js";
-import { accountById, homeDir, kidsOf, projectById, projectsIn, state, taskById } from "../state/store";
+import { accountById, homeDir, kidsOf, projectById, projectsIn, spaceById, state, taskById } from "../state/store";
 import { kept, ofJob, scrollKept } from "../state/viewState";
 import { hostAccount } from "../ui/ComputerPicker";
-import { mirror } from "../state/mirror";
-import type { Priority, Shell, Task } from "../state/types";
+import { mirror, splitSpaceId } from "../state/mirror";
+import type { Priority, Task } from "../state/types";
 import { animating, BrowserView, matchCorners } from "./Browser";
 import { chromeReady } from "./ChromeTools";
-import { useBrowserStream } from "../ui/browserStream";
+import { paintStill, useBrowserStream } from "../ui/browserStream";
 import { openLink } from "../ui/links";
-import { toast, paletteOpen, sheetsOpen, isMainPlace, panelWide, setPanelWide, activeTab, closePanelTab, newPanelTab, panelShared, setBrowserPage, setBrowserTarget, panelTab, previewPlace, ptabs, setActiveTab, setPanelLeave, setPanelShared, setPanelTab, setPtabs, setTabFits, type PanelTab } from "../state/ui";
+import { panelGone } from "../ui/shellMotion";
+import { view, toast, paletteOpen, sheetsOpen, isMainPlace, panelWide, setPanelWide, activeTab, closePanelTab, newPanelTab, panelShared, setBrowserPage, setBrowserTarget, panelTab, previewPlace, ptabs, setActiveTab, setPanelLeave, setPanelShared, setPanelTab, setPtabs, setTabFits, type PanelTab } from "../state/ui";
 import { gitEnv, prOf, setPriority, setTaskAccount, setWeight } from "../engine/tasks";
 import { expand, tilde } from "../engine/rpc";
-import { browserHold, browserTabAlive, browserTabHide, browserTabShow, chromeDim, chromeSnapshot, gitCommit, gitPr, gitPush, openExternal, openInTerminal, pageSrc, pdfSrc, revealLabel } from "../lib/native";
-import { farError, farShell, farTerm, HostCtx, localCopy, onMac, pageSrcOf, pageTooBig, readText, revealOn, setFarShell, srcOf, tooBig } from "../engine/far";
-import { Xterm } from "../ui/Xterm";
+import { browserHold, browserTabAlive, browserTabHide, browserTabShow, chromeDim, chromeSnapshot, gitCommit, gitPr, gitPush, openExternal, pageSrc, pdfSrc, revealLabel } from "../lib/native";
+import { farError, HostCtx, localCopy, onMac, pageSrcOf, pageTooBig, readText, revealOn, srcOf, tooBig } from "../engine/far";
+import { ShellPane } from "../ui/ShellPane";
+import { shellName, type ShellPlace } from "../ui/shells";
+import { PanelButton } from "./PaneControls";
+import { NewTab, type Tool } from "./NewTab";
 import { artifacts, kindOf, loadArtifacts } from "../state/artifacts";
 import { openImage } from "../ui/Lightbox";
-import { ago, compact, now, priorityLabel, short } from "../ui/bits";
+import { ago, now, priorityLabel, short } from "../ui/bits";
 import { discarded, ended, legTimes, planCount, workedMs } from "../state/progress";
 import { Icon } from "../ui/Icon";
 import { PlanList } from "../ui/PlanList";
 import { anyPop, prettyModel, usePop } from "../ui/ModelPicker";
 import { SideChat } from "../ui/Aside";
 import { Flow } from "./Flow";
+import { DevicePane } from "./Devices";
 import { ReversePane } from "./Reverse";
 import { usesReverse } from "../engine/reverse";
 import { lastPage } from "../engine/lastPage";
 import { ChangesPane, DiscardGlyph, FilesPane, PreviewPane } from "../ui/Review";
 import { IssuesPane } from "../ui/IssuesPane";
 import { PrPane } from "../ui/PrPane";
-import { ignoredKey, noModifiers, shortcutHint, viewKey, withHint, type ShortcutId } from "../lib/shortcuts";
+import { ignoredKey, noModifiers, viewKey, withHint } from "../lib/shortcuts";
 import { lang, t as tr } from "../i18n";
 import { accountName } from "../ui/AccountPicker";
+import { Empty, Seg } from "../ui/kit";
 
 function BranchCard(props: { t: Task }) {
   return <Show when={props.t.worktree}>{(wt) => <BranchCardIn t={props.t} w={wt()} />}</Show>;
@@ -82,7 +87,7 @@ function NoPr(props: { t: Task }) {
   const branch = () => props.t.worktree?.state === "open";
   const working = () => props.t.status === "running" || props.t.status === "queued";
   return (
-    <div class="pane-empty">
+    <Empty>
       <span>{tr("PR 없음")}</span>
       <Show when={branch()}>
         <button
@@ -104,7 +109,7 @@ function NoPr(props: { t: Task }) {
           {busy() ? tr("PR 만드는 중") : tr("PR 만들기")}
         </button>
       </Show>
-    </div>
+    </Empty>
   );
 }
 
@@ -193,7 +198,7 @@ function Overview(props: { t: Task }) {
             <div class="now-text">{t().summary || nowText(t().now)}</div>
           </div>
         </Match>
-        <Match when={t().status === "running" && nowText(t().now)}>
+        <Match when={t().status === "running" && !t().plan.length && nowText(t().now)}>
           <div class="now-box">
             <div class="pane-title">{tr("지금")}</div>
             <div class="now-text">{nowText(t().now)}</div>
@@ -208,7 +213,7 @@ function Overview(props: { t: Task }) {
       </Show>
       <Show when={t().legs.length > 1}>
         <div>
-          <div class="pane-title" title={tr("컨텍스트가 차면 새 세션에서 이어 가요")}>{tr("실행 기록")} <span class="pane-count">{t().legs.length}</span></div>
+          <div class="pane-title">{tr("실행 기록")} <span class="pane-count">{t().legs.length}</span></div>
           <div class="legs">
             <For each={t().legs}>
               {(l, i) => (
@@ -233,18 +238,11 @@ function Overview(props: { t: Task }) {
           <Show when={t().status !== "done"}>
           <dt>{tr("우선순위")}</dt>
           <dd>
-            <div class="seg">
-              <For each={[0, 1, 2, 3] as Priority[]}>
-                {(p) => <button classList={{ on: t().priority === p }} onClick={() => setPriority(t().id, p)}>{tr(priorityLabel[p])}</button>}
-              </For>
-            </div>
+            <Seg value={t().priority} options={([0, 1, 2, 3] as Priority[]).map((p) => [p, tr(priorityLabel[p])] as const)} pick={(p) => setPriority(t().id, p)} />
           </dd>
           <dt>{tr("크기")}</dt>
           <dd>
-            <div class="seg">
-              <button classList={{ on: t().weight === "light" }} onClick={() => setWeight(t().id, "light")}>{tr("보통|size")}</button>
-              <button classList={{ on: t().weight === "heavy" }} onClick={() => setWeight(t().id, "heavy")}>{tr("큼")}</button>
-            </div>
+            <Seg value={t().weight} options={[["light", tr("보통|size")], ["heavy", tr("큼")]]} pick={(w) => setWeight(t().id, w)} />
           </dd>
           </Show>
           <dt>{tr("계정|one")}</dt>
@@ -263,83 +261,6 @@ function Overview(props: { t: Task }) {
             <dd class="muted"><span class="path">{tilde(t().origin!.path)}</span></dd>
           </Show>
         </dl>
-      </div>
-    </div>
-  );
-}
-
-function ShellCard(props: { s: Shell; open: boolean; toggle: () => void }) {
-  let pre: HTMLPreElement | undefined;
-  createEffect(on(() => props.s.tail, () => queueMicrotask(() => pre && (pre.scrollTop = pre.scrollHeight))));
-  return (
-    <div class="shell" classList={{ bad: props.s.ok === false }}>
-      <button class="shell-head" onClick={props.toggle}>
-        <span class="shell-state">
-          <Show when={props.s.endedAt} fallback={<span class="tk-run" />}>
-            <Icon name={props.s.ok === false ? "x" : "check"} size={12} />
-          </Show>
-        </span>
-        <span class="shell-cmd" title={props.s.command}>{props.s.command}</span>
-        <Show when={props.s.background}><span class="shell-tag">{tr("백그라운드")}</span></Show>
-        <span class="shell-time">{props.s.endedAt ? short(props.s.endedAt - props.s.startedAt) : compact(now() - props.s.startedAt)}</span>
-      </button>
-      <Fold open={props.open}>
-        <pre class="shell-out" ref={pre}>{props.s.tail.replace(/^\n+/, "").trimEnd() || (props.s.endedAt ? tr("출력 없음") : tr("출력 대기 중"))}</pre>
-      </Fold>
-    </div>
-  );
-}
-
-function FarShell(props: { t: Task }) {
-  const id = `${props.t.id}-${Math.random().toString(36).slice(2, 8)}`;
-  const io = farTerm(props.t.host!, props.t.id, id);
-  return <Xterm id={id} io={io} open={(cols, rows) => io.open(cols, rows)} />;
-}
-
-function TerminalPane(props: { t: Task }) {
-  const [shell, setShell] = createSignal(false);
-  createEffect(() => {
-    if (props.t.host && farShell() === props.t.id) (setShell(true), setFarShell(null));
-  });
-  const [toggled, setToggled] = kept<Record<string, boolean>>(() => ofJob(props.t.id, "shells"), {});
-  const [past, setPast] = kept(() => ofJob(props.t.id, "shells.past"), false);
-  const running = () => [...props.t.shells].reverse().filter((s) => !s.endedAt);
-  const ended = () => [...props.t.shells].reverse().filter((s) => s.endedAt);
-  const isOpen = (s: Shell) => toggled()[s.id] ?? !s.endedAt;
-  const card = (s: Shell) => <ShellCard s={s} open={isOpen(s)} toggle={() => setToggled((o) => ({ ...o, [s.id]: !isOpen(s) }))} />;
-  return (
-    <div class="term-pane">
-      <div class="term-sub">
-        <span class="term-count">{running().length ? tr("실행 중 {n}", { n: running().length }) : tr("실행 중인 명령 없음")}</span>
-        <Show
-          when={props.t.host}
-          fallback={
-            <button class="btn sm ghost" onClick={() => void gitEnv(props.t).then((env) => openInTerminal(expand(props.t.cwd), env))} title={props.t.cwd}>
-              <Icon name="shell" size={14} />
-              {tr("터미널에서 열기")}
-            </button>
-          }
-        >
-          <button class="btn sm ghost" classList={{ on: shell() }} onClick={() => setShell(!shell())} title={props.t.cwd}>
-            <Icon name="shell" size={14} />
-            {shell() ? tr("터미널 닫기") : tr("그 기기의 터미널")}
-          </button>
-        </Show>
-      </div>
-      <Show when={props.t.host && shell()}>
-        <FarShell t={props.t} />
-      </Show>
-      <div class="shells">
-        <For each={running()}>{card}</For>
-        <Show when={ended().length}>
-          <button class="sb-older shells-past" classList={{ open: past() }} onClick={() => setPast(!past())}>
-            <Icon name="chevron" size={12} class="sb-older-chev" />
-            {tr("끝난 명령 {n}개", { n: ended().length })}
-          </button>
-          <Fold open={past()}>
-            <div class="shells-past-list"><For each={ended()}>{card}</For></div>
-          </Fold>
-        </Show>
       </div>
     </div>
   );
@@ -411,17 +332,7 @@ function BrowserPane(props: { t: Task }) {
       const off = () => void (soft ? chromeDim(true).catch(() => browserTabHide()) : browserTabHide());
       if (!native()) return void browserTabHide();
       if (!was || was === "hidden") return off();
-      const swap = (src: string) => {
-        const im = new Image();
-        im.src = src;
-        return im
-          .decode()
-          .catch(() => {})
-          .then(() => {
-            if (seq === shot) setStill(src);
-            return new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done())));
-          });
-      };
+      const swap = (src: string) => paintStill(src, () => seq === shot && setStill(src));
       if (cached && now - cached.at < 1500 && !covered) return void swap(cached.src).then(() => seq === shot && off());
       let gone = false;
       const done = () => !gone && seq === shot && ((gone = true), off());
@@ -506,13 +417,13 @@ function BrowserPane(props: { t: Task }) {
           <span>{shown().replace(/^https?:\/\//, "") || tr("열린 페이지 없음")}</span>
         </div>
         <Show when={acting() && !held()}>
-          <span class="bacting" title={tr("AI가 이 탭을 조작하고 있어요")}>
+          <span class="bacting">
             <span class="bdot live" />
             {tr("AI 조작 중")}
           </span>
         </Show>
         <Show when={held() || ((!!native() || !!frame()) && props.t.status === "running")}>
-          <button class="bhold" classList={{ on: held() }} title={held() ? tr("AI가 이어서 하게 돌려줘요") : tr("내가 직접 조작해요 · AI는 기다려요")} onClick={() => hold(!held())}>
+          <button class="bhold" classList={{ on: held() }} onClick={() => hold(!held())}>
             <Icon name={held() ? "play" : "hand"} size={13} />
             {held() ? tr("AI에게 돌려주기") : tr("직접 하기")}
           </button>
@@ -541,7 +452,7 @@ function BrowserPane(props: { t: Task }) {
             </Show>
           }
         >
-          {(f) => <img class="click" src={f()} alt="" onClick={click} draggable={false} title={tr("눌러서 조작")} />}
+          {(f) => <img class="click" src={f()} alt="" onClick={click} draggable={false} />}
         </Show>
       </div>
     </div>
@@ -577,7 +488,7 @@ function ArtifactsPane(props: { t: Task }) {
   const icon = (name: string) => (kindOf(name) === "page" ? "globe" : kindOf(name) === "video" ? "video" : "file");
   return (
     <div class="apane">
-      <Show when={list().length} fallback={<div class="pane-empty">{tr("결과물 없음")}</div>}>
+      <Show when={list().length} fallback={<Empty>{tr("결과물 없음")}</Empty>}>
         <Show
           when={cur()}
           keyed
@@ -585,7 +496,7 @@ function ArtifactsPane(props: { t: Task }) {
             <>
               <div class="abar">
                 <span class="acount">{tr("{n}개", { n: list().length })}</span>
-                <button class="icon-btn sm" title={props.t.host ? tr("그 기기에서 위치 보기") : revealLabel()} onClick={() => void revealOn(props.t.host, list()[0].path.replace(/\/[^/]*$/, ""))}>
+                <button class="icon-btn sm" title={props.t.host ? tr("그 기기에서 보기") : revealLabel()} onClick={() => void revealOn(props.t.host, list()[0].path.replace(/\/[^/]*$/, ""))}>
                   <Icon name="open" size={14} />
                 </button>
               </div>
@@ -621,19 +532,19 @@ function ArtifactsPane(props: { t: Task }) {
                   <button class="icon-btn sm" title={`${tr("이전")} (←)`} onClick={() => step(-1)}><Icon name="back" size={14} /></button>
                   <button class="icon-btn sm" title={`${tr("다음")} (→)`} onClick={() => step(1)}><Icon name="arrow" size={14} /></button>
                 </Show>
-                <button class="icon-btn sm" title={props.t.host ? tr("그 기기에서 위치 보기") : revealLabel()} onClick={() => void revealOn(props.t.host, a.path)}><Icon name="open" size={14} /></button>
+                <button class="icon-btn sm" title={props.t.host ? tr("그 기기에서 보기") : revealLabel()} onClick={() => void revealOn(props.t.host, a.path)}><Icon name="open" size={14} /></button>
               </div>
               <div class="aview">
-                <Switch fallback={<div class="pane-empty">{tr("미리 볼 수 없음")}</div>}>
-                  <Match when={kindOf(a.name) !== "text" && tooBig(a.path, props.t.host)}><div class="pane-empty">{tr("파일이 너무 커서 그 기기에서 가져오지 않았어요")}</div></Match>
-                  <Match when={kindOf(a.name) === "page" && pageTooBig(a.path, props.t.host)}><div class="pane-empty">{tr("파일이 너무 커서 그 기기에서 가져오지 않았어요")}</div></Match>
+                <Switch fallback={<Empty>{tr("미리 볼 수 없음")}</Empty>}>
+                  <Match when={kindOf(a.name) !== "text" && tooBig(a.path, props.t.host)}><Empty>{tr("파일이 너무 커서 그 기기에서 가져오지 않았어요")}</Empty></Match>
+                  <Match when={kindOf(a.name) === "page" && pageTooBig(a.path, props.t.host)}><Empty>{tr("파일이 너무 커서 그 기기에서 가져오지 않았어요")}</Empty></Match>
                   <Match when={kindOf(a.name) === "page"}>
                     <Show when={/\.pdf$/i.test(a.path)} fallback={
-                      <Show when={props.t.host ? pageSrcOf(a.path, props.t.host) : `${pageSrc(a.path)}?v=${a.modified}`} fallback={<div class="pane-empty" />}>
+                      <Show when={props.t.host ? pageSrcOf(a.path, props.t.host) : `${pageSrc(a.path)}?v=${a.modified}`} fallback={<Empty />}>
                         {(src) => <iframe class="aframe" src={src()} sandbox="allow-scripts allow-popups allow-forms" title={a.name} />}
                       </Show>
                     }>
-                      <Show when={props.t.host ? localCopy(a.path, props.t.host) : a.path} fallback={<div class="pane-empty" />}>
+                      <Show when={props.t.host ? localCopy(a.path, props.t.host) : a.path} fallback={<Empty />}>
                         {(at) => <iframe class="aframe" src={pdfSrc(at(), a.modified)} title={a.name} />}
                       </Show>
                     </Show>
@@ -661,38 +572,29 @@ function ArtifactsPane(props: { t: Task }) {
   );
 }
 
-const TOOLS: { kind: PanelTab; label: string; icon: string; keys?: ShortcutId; job?: boolean }[] = [
+const TOOLS: Tool[] = [
   { kind: "flow", label: "작업 흐름", icon: "branch", keys: "flow" },
   { kind: "side", label: "사이드 채팅", icon: "message", keys: "side" },
   { kind: "artifacts", label: "결과물", icon: "inbox", keys: "artifacts", job: true },
   { kind: "changes", label: "변경 사항", icon: "diff", keys: "changes", job: true },
   { kind: "pr", label: "PR", icon: "pr", keys: "pr", job: true },
   { kind: "issues", label: "이슈", icon: "issue" },
-  { kind: "terminal", label: "터미널", icon: "shell", keys: "terminal", job: true },
+  { kind: "terminal", label: "터미널", icon: "shell", keys: "terminal" },
   { kind: "files", label: "파일", icon: "file", keys: "files", job: true },
   { kind: "browser", label: "브라우저", icon: "globe", keys: "browser" },
+  { kind: "device", label: "디바이스", icon: "phone" },
   { kind: "overview", label: "작업 정보", icon: "list", keys: "overview", job: true },
   { kind: "reverse", label: "바이너리 분석", icon: "binary", job: true },
   { kind: "preview", label: "미리보기", icon: "monitor" },
 ];
-const toolOf = (k: PanelTab) => TOOLS.find((x) => x.kind === k) ?? { kind: "new" as PanelTab, label: "새 탭", icon: "" };
+const toolOf = (k: PanelTab): Tool => TOOLS.find((x) => x.kind === k) ?? { kind: "new", label: "새 탭", icon: "plus" };
 
-function NewTab(props: { t?: Task }) {
-  return (
-    <div class="nt">
-      <div class="nt-head">{tr("새 탭")}</div>
-      <For each={TOOLS.filter((x) => !x.job || props.t)}>
-        {(x) => (
-          <button class="nt-row" data-shortcut={x.kind} onClick={() => setPanelTab(x.kind)}>
-            <Icon name={x.icon} size={16} />
-            <span class="nt-label">{tr(x.label)}</span>
-            <Show when={ptabs().some((p) => p.kind === x.kind)}><span class="nt-open">{tr("열림")}</span></Show>
-            <Show when={x.keys && shortcutHint(x.keys)}>{(k) => <kbd class="nt-keys">{k()}</kbd>}</Show>
-          </button>
-        )}
-      </For>
-    </div>
-  );
+function placeHere(t?: Task): ShellPlace {
+  if (t) return { dir: expand(homeDir(t) || t.cwd), space: t.space, host: t.host, task: t.id };
+  const v = view();
+  const p = v.name === "main" && v.project ? projectById(v.project, state.space) : undefined;
+  const far = splitSpaceId(state.space)?.host;
+  return { dir: expand(p?.folder || spaceById(state.space).folder || "~"), space: state.space, host: p?.host ?? far };
 }
 
 const jobOnly = (k: PanelTab) => !!TOOLS.find((x) => x.kind === k)?.job;
@@ -708,30 +610,13 @@ setTabFits((place, kind) => {
   return "use";
 });
 
-let panelGoneAt = 0;
-const DRAWER = "cubic-bezier(.32,.72,0,1)";
-const reduced = () => typeof matchMedia !== "undefined" && matchMedia("(prefers-reduced-motion: reduce)").matches;
-
 export function Panel(props: { t?: Task; onClose: () => void }) {
   let el!: HTMLElement;
-  const entering = Date.now() - panelGoneAt > 160;
-  onMount(() => {
-    if (entering && !reduced()) {
-      const w = el.offsetWidth;
-      el.animate([{ marginRight: `${-w}px`, opacity: 0.4 }, { marginRight: "0px", opacity: 1 }], { duration: 340, easing: DRAWER });
-    }
-    setPanelLeave(() => {
-      if (reduced()) return Promise.resolve();
-      const w = el.offsetWidth;
-      return el.animate([{ marginRight: "0px", opacity: 1 }, { marginRight: `${-w}px`, opacity: 0.4 }], { duration: 240, easing: "cubic-bezier(.4,0,1,1)", fill: "forwards" }).finished;
-    });
-  });
-  onCleanup(() => {
-    panelGoneAt = Date.now();
-    setPanelLeave(null);
-  });
-  const running = () => props.t?.shells.filter((s) => !s.endedAt).length ?? 0;
-  const usable = (x: { kind: PanelTab }) => !!props.t || !jobOnly(x.kind);
+  onMount(() => setPanelLeave(panelGone));
+  onCleanup(() => setPanelLeave(null));
+  const place = createMemo(() => placeHere(props.t), undefined, { equals: (a, b) => JSON.stringify(a) === JSON.stringify(b) });
+  const usable = (x: { kind: PanelTab }) => !!props.t || (x.kind === "terminal" ? !place().host : !jobOnly(x.kind));
+  const nameOf = (kind: PanelTab) => (kind === "terminal" ? shellName(place().dir) : tr(toolOf(kind).label));
   createEffect(
     on([() => !!props.t, activeTab], ([job, cur]) => {
       const at = ptabs().find((x) => x.id === cur);
@@ -824,7 +709,7 @@ export function Panel(props: { t?: Task; onClose: () => void }) {
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", up);
   };
-  const needsJob = () => !props.t && tab() !== "flow" && tab() !== "new" && tab() !== "side" && tab() !== "browser";
+  const needsJob = () => !props.t && !usable({ kind: tab() });
   const probe = createMemo(() => (props.t?.browser && tab() === "browser" && chromeReady() ? `${props.t.id}\n${props.t.space ?? ""}` : ""));
   const [alive, setAlive] = createSignal<boolean | null>(null);
   createEffect(
@@ -851,7 +736,7 @@ export function Panel(props: { t?: Task; onClose: () => void }) {
   });
   return (
     <>
-    <div class="panel-resize" title={tr("끌어서 폭 바꾸기 · 두 번 눌러 넓게 보기")} onPointerDown={drag} onDblClick={() => setPanelWide(!panelWide())} />
+    <div class="panel-resize" onPointerDown={drag} onDblClick={() => setPanelWide(!panelWide())} />
     <HostCtx.Provider value={() => props.t?.host}>
     <aside class="panel" ref={el} classList={{ "flow-only": !props.t && tab() === "flow" }}>
       <div class="panel-bar" data-tauri-drag-region>
@@ -880,14 +765,13 @@ export function Panel(props: { t?: Task; onClose: () => void }) {
                   onAuxClick={(e) => e.button === 1 && closePanelTab(x.id)}
                 >
                   <Show when={tool().icon}><Icon name={tool().icon} size={14} /></Show>
-                  <span class="ptab-label">{tr(tool().label)}</span>
-                  <Show when={x.kind === "terminal" && running()}><span class="badge">{running()}</span></Show>
+                  <span class="ptab-label">{nameOf(x.kind)}</span>
                   <Show when={x.kind === "browser" && props.t?.browser && props.t?.status === "running"}><span class="screen-live" /></Show>
                   <button
                     class="ptab-x"
                     data-shortcut={activeTab() === x.id ? "closeTab" : undefined}
                     title={activeTab() === x.id ? withHint(tr("탭 닫기"), "closeTab") : tr("탭 닫기")}
-                    aria-label={tr("{name} 닫기", { name: tr(tool().label) })}
+                    aria-label={tr("{name} 닫기", { name: nameOf(x.kind) })}
                     onClick={(e) => {
                       e.stopPropagation();
                       closePanelTab(x.id);
@@ -920,13 +804,12 @@ export function Panel(props: { t?: Task; onClose: () => void }) {
                     <div class="ptab-menu-row" role="none">
                       <button role="menuitem" onClick={() => (setActiveTab(x.id), setMore(false))}>
                         <Show when={toolOf(x.kind).icon}><Icon name={toolOf(x.kind).icon} size={16} class="muted" /></Show>
-                        <span class="row-title">{tr(toolOf(x.kind).label)}</span>
-                        <Show when={x.kind === "terminal" && running()}><span class="badge">{running()}</span></Show>
-                      </button>
+                        <span class="row-title">{nameOf(x.kind)}</span>
+                            </button>
                       <button
                         class="ptab-menu-x"
                         title={tr("탭 닫기")}
-                        aria-label={tr("{name} 닫기", { name: tr(toolOf(x.kind).label) })}
+                        aria-label={tr("{name} 닫기", { name: nameOf(x.kind) })}
                         onClick={(e) => (e.stopPropagation(), closePanelTab(x.id), hidden().length || setMore(false))}
                       >
                         <Icon name="x" size={12} />
@@ -953,13 +836,16 @@ export function Panel(props: { t?: Task; onClose: () => void }) {
         >
           <Icon name={panelWide() ? "compact" : "zoom"} size={14} />
         </button>
+        <PanelButton within />
       </div>
       <div class="panel-body" ref={scrollKept(() => (props.t ? ofJob(props.t.id, `panel/${tab()}`) : `panel/${tab()}`))}>
         <Switch>
-          <Match when={tab() === "new"}><NewTab t={props.t} /></Match>
+          <Match when={tab() === "new" || needsJob()}><NewTab t={props.t} place={place()} tools={TOOLS} /></Match>
+          <Match when={tab() === "terminal"}><ShellPane t={props.t} place={place()} /></Match>
           <Match when={tab() === "flow"}><div class="flow-pane"><Flow /></div></Match>
           <Match when={tab() === "side"}><SideChat /></Match>
           <Match when={tab() === "preview"}><PreviewPane /></Match>
+          <Match when={tab() === "device"}><DevicePane /></Match>
           <Match when={shared()}>
             <div class="pbrowser">
               <Show when={props.t?.browser && !gone()}>
@@ -971,7 +857,6 @@ export function Panel(props: { t?: Task; onClose: () => void }) {
             </div>
           </Match>
           <Match when={tab() === "issues"}><IssuesPane t={props.t} /></Match>
-          <Match when={needsJob()}><NewTab t={props.t} /></Match>
           <Match when={props.t}>
             {(t) => (
               <Switch>
@@ -983,7 +868,6 @@ export function Panel(props: { t?: Task; onClose: () => void }) {
                   </Show>
                 </Match>
                 <Match when={tab() === "files"}><FilesPane t={t()} /></Match>
-                <Match when={tab() === "terminal"}><TerminalPane t={t()} /></Match>
                 <Match when={tab() === "browser"}><BrowserPane t={t()} /></Match>
                 <Match when={tab() === "artifacts"}><ArtifactsPane t={t()} /></Match>
                 <Match when={tab() === "reverse"}><ReversePane t={t()} /></Match>

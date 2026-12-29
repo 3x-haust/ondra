@@ -217,7 +217,7 @@ export async function askBtw(scope: string, question: string, files: string[] = 
       : q;
     await request(agent, { type: "prompt", message: btwPrompt(scope, shown, logs) });
     await done;
-    patch(id, { answer: prose(text) || text, pending: false, error: !text.trim() ? explain(err || tr("응답이 비어 있어요")) : undefined });
+    patch(id, { answer: prose(text) || text, pending: false, error: !text.trim() ? sideStopped.has(scope) ? tr("멈췄어요") : explain(err || tr("응답이 비어 있어요")) : undefined });
   } catch (e) {
     patch(id, { pending: false, error: explain(e instanceof Error ? e.message : String(e)) });
   } finally {
@@ -317,9 +317,28 @@ async function ensureSide(scope: string) {
   sideRecap.set(scope, true);
 }
 
+const sideRun = new Map<string, Promise<void>>();
+const sideStopped = new Set<string>();
+export async function stopSide(scope: string) {
+  if (!sideBusy.has(scope)) return;
+  sideStopped.add(scope);
+  sideSettled.get(scope)?.();
+  agentKill(sideAgent(scope));
+  markDead(sideAgent(scope));
+  sideAttached.delete(scope);
+  await sideRun.get(scope);
+}
+
 export async function sendSide(scope: string, text: string) {
   const t = text.trim();
-  if (!t || sideBusy.has(scope)) return;
+  if (!t) return;
+  if (sideBusy.has(scope)) await stopSide(scope);
+  const run = runSide(scope, t);
+  sideRun.set(scope, run);
+  await run;
+}
+
+async function runSide(scope: string, t: string) {
   const space = spaceOfScope(scope);
   const before = sideOf(scope).filter((m) => !m.pending && !m.error);
   const me: SideMessage = { id: uid("s"), space, scope, at: Date.now(), from: "me", text: t };
@@ -329,6 +348,7 @@ export async function sendSide(scope: string, text: string) {
   try {
     void logsOf(space);
     await ensureSide(scope);
+    if (sideStopped.has(scope)) throw new Error(tr("멈췄어요"));
     const agent = sideAgent(scope);
     sideText.set(scope, "");
     sideErr.delete(scope);
@@ -349,10 +369,12 @@ export async function sendSide(scope: string, text: string) {
     await done;
     const out = prose(sideText.get(scope) ?? "") || (sideText.get(scope) ?? "");
     const err = sideErr.get(scope);
-    setState("side", (m) => m.id === reply.id, { text: out, pending: false, error: !out.trim() ? explain(err || tr("응답이 비어 있어요")) : undefined, at: Date.now() });
+    setState("side", (m) => m.id === reply.id, { text: out, pending: false, error: !out.trim() ? sideStopped.has(scope) ? tr("멈췄어요") : explain(err || tr("응답이 비어 있어요")) : undefined, at: Date.now() });
   } catch (e) {
-    setState("side", (m) => m.id === reply.id, { pending: false, error: explain(e instanceof Error ? e.message : String(e)) });
+    setState("side", (m) => m.id === reply.id, { pending: false, error: sideStopped.has(scope) ? tr("멈췄어요") : explain(e instanceof Error ? e.message : String(e)) });
   } finally {
+    sideStopped.delete(scope);
+    sideSettled.delete(scope);
     sideBusy.delete(scope);
   }
 }

@@ -48,12 +48,9 @@ export function DotGrid(props: { pan: { x: number; y: number }; zoom: number; on
     ro.observe(el);
     const mo = new MutationObserver(measure);
     mo.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme", "class", "style"] });
-    const mq = window.matchMedia("(prefers-color-scheme: dark)");
-    mq.addEventListener("change", measure);
     onCleanup(() => {
       ro.disconnect();
       mo.disconnect();
-      mq.removeEventListener("change", measure);
       cancelAnimationFrame(frame);
     });
   });

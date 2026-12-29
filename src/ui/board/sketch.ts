@@ -44,10 +44,6 @@ export function box(x: number, y: number, w: number, h: number): string {
   return `M${r1(x + r)} ${r1(y)}H${r1(x + w - r)}A${r} ${r} 0 0 1 ${r1(x + w)} ${r1(y + r)}V${r1(y + h - r)}A${r} ${r} 0 0 1 ${r1(x + w - r)} ${r1(y + h)}H${r1(x + r)}A${r} ${r} 0 0 1 ${r1(x)} ${r1(y + h - r)}V${r1(y + r)}A${r} ${r} 0 0 1 ${r1(x + r)} ${r1(y)}Z`;
 }
 
-export function ring(cx: number, cy: number, r: number): string {
-  return `M${r1(cx)} ${r1(cy - r)}A${r} ${r} 0 1 1 ${r1(cx - 0.01)} ${r1(cy - r)}Z`;
-}
-
 export function head(from: Pt, to: Pt, size = 10): string {
   const a = Math.atan2(to[1] - from[1], to[0] - from[0]);
   const at = (s: number): Pt => [to[0] + Math.cos(a + Math.PI + s * 0.5) * size, to[1] + Math.sin(a + Math.PI + s * 0.5) * size];
@@ -55,6 +51,3 @@ export function head(from: Pt, to: Pt, size = 10): string {
   return `M${r1(l[0])} ${r1(l[1])}L${r1(to[0])} ${r1(to[1])}L${r1(rr[0])} ${r1(rr[1])}`;
 }
 
-export function swipe(x: number, y: number, w: number, h: number): string {
-  return `M${r1(x - 2)} ${r1(y + h / 2)}L${r1(x + w + 2)} ${r1(y + h / 2)}`;
-}

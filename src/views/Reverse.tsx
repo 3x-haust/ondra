@@ -6,6 +6,7 @@ import type { Task } from "../state/types";
 import { tokenize, type Tok } from "../ui/highlight";
 import { now } from "../ui/bits";
 import { lang as uiLang, t } from "../i18n";
+import { Empty } from "../ui/kit";
 
 const COLS = 64;
 const ROWS = 16;
@@ -96,7 +97,7 @@ export function ReversePane(props: { t: Task }) {
 
   return (
     <div class="rv">
-      <Show when={bin()} fallback={<div class="pane-empty">{running() ? t(DOING[running()!.op]) : t("바이너리 분석 기록 없음")}</div>}>
+      <Show when={bin()} fallback={<Empty>{running() ? t(DOING[running()!.op]) : t("바이너리 분석 기록 없음")}</Empty>}>
         {(b) => (
           <>
             <Head b={b()} running={running()} bins={trace().bins} pick={(f) => (setPick(f), setChosen(undefined))} />

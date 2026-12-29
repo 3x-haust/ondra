@@ -1,4 +1,5 @@
-import { createSignal, onCleanup } from "solid-js";
+import type { Permission } from "./types";
+import { batch, createSignal, onCleanup, untrack } from "solid-js";
 import { createStore } from "solid-js/store";
 import * as L from "./layout";
 import { logWarn } from "../lib/log";
@@ -8,6 +9,7 @@ export type View =
   | { name: "task"; id: string }
   | { name: "board" }
   | { name: "devices"; device?: string }
+  | { name: "prs"; url?: string }
   | { name: "memory" }
   | { name: "results"; id?: string }
   | { name: "agent" }
@@ -15,11 +17,12 @@ export type View =
   | { name: "settings"; tab?: SettingsTab };
 
 export type SettingsTab = "general" | "shortcuts" | "accounts" | "import" | "skills" | "agent-tools" | "hooks" | "tools" | "remote" | "secrets" | "routines" | "pet" | "agent" | "services";
-export type PanelTab = "new" | "flow" | "side" | "artifacts" | "changes" | "pr" | "files" | "terminal" | "browser" | "overview" | "preview" | "reverse" | "issues";
+export type PanelTab = "new" | "flow" | "side" | "artifacts" | "changes" | "pr" | "files" | "terminal" | "browser" | "overview" | "preview" | "reverse" | "issues" | "device";
 
 export interface Draft {
   project?: string;
   from?: View;
+  permission?: Permission;
 }
 export interface PaneState {
   view: View;
@@ -35,6 +38,16 @@ export const newPaneId = () => `p${Date.now().toString(36)}${(++paneSeq).toStrin
 const [layout, setLayoutShown] = createSignal<PaneLayout>(L.single("p1", blankPane()));
 const [view, setViewShown] = createSignal<View>({ name: "main" });
 export { layout, view };
+
+export interface WorkTab {
+  id: string;
+  layout: PaneLayout;
+}
+let workSeq = 1;
+const newWorkId = () => `w${Date.now().toString(36)}${(++workSeq).toString(36)}`;
+const [workTabs, setWorkTabsShown] = createSignal<WorkTab[]>([{ id: "w1", layout: layout() }]);
+const [workTab, setWorkTabShown] = createSignal("w1");
+export { workTab, workTabs };
 export const focusId = () => layout().focus;
 export const paneCount = () => Object.keys(layout().panes).length;
 export const paneState = (id: string): PaneState | undefined => layout().panes[id];
@@ -45,8 +58,65 @@ export function setLayout(l: PaneLayout) {
   if (to !== before || l.focus !== was.focus) {
     enterPlace(to);
   }
-  setLayoutShown(l);
-  setViewShown(to);
+  batch(() => {
+    setLayoutShown(l);
+    setViewShown(to);
+    setWorkTabsShown((list) => list.map((x) => (x.id === workTab() ? { ...x, layout: l } : x)));
+  });
+}
+export function setWorkTabs(list: WorkTab[], active: string) {
+  const on = list.find((x) => x.id === active) ?? list[0];
+  if (!on) return;
+  usedAt.set(on.id, ++use);
+  batch(() => {
+    setWorkTabsShown(list);
+    setWorkTabShown(on.id);
+    setLayout(on.layout);
+  });
+}
+export const selectTab = (id: string) => id !== workTab() && setWorkTabs(workTabs(), id);
+const TABS = 8;
+const usedAt = new Map<string, number>();
+let use = 0;
+function roomFor(list: WorkTab[]): WorkTab[] {
+  if (list.length < TABS) return list;
+  const spare = list.filter((x) => x.id !== workTab() && Object.keys(x.layout.panes).length < 2 && !Object.values(x.layout.panes).some((p) => p.draft));
+  const drop = new Set(spare.sort((a, b) => (usedAt.get(a.id) ?? 0) - (usedAt.get(b.id) ?? 0)).slice(0, list.length - TABS + 1).map((x) => x.id));
+  return list.filter((x) => !drop.has(x.id));
+}
+export function addTab(p: PaneState, l: PaneLayout = L.single(newPaneId(), p)): string {
+  const list = workTabs();
+  const id = newWorkId();
+  setWorkTabs([...roomFor(list), { id, layout: l }], id);
+  return id;
+}
+const closedTabs: PaneLayout[] = [];
+export const canReopenTab = () => closedTabs.length > 0;
+export function reopenTab() {
+  const l = closedTabs.pop();
+  if (l) addTab(blankPane(), l);
+}
+const emptyTab = (l: PaneLayout) => Object.values(l.panes).every((p) => !!p.draft);
+export const canCloseTab = () => workTabs().length > 1 || !emptyTab(layout());
+export function closeTab(id = workTab()) {
+  const list = workTabs();
+  const i = list.findIndex((x) => x.id === id);
+  if (i < 0) return false;
+  const gone = list[i].layout;
+  if (list.length < 2 && emptyTab(gone)) return false;
+  if (!emptyTab(gone)) closedTabs.push(gone);
+  if (closedTabs.length > 20) closedTabs.shift();
+  const rest = list.filter((x) => x.id !== id);
+  if (!rest.length) {
+    const next = newWorkId();
+    setWorkTabs([{ id: next, layout: L.single(newPaneId(), { ...blankPane(), draft: {}, fresh: true }) }], next);
+  } else setWorkTabs(rest, id === workTab() ? rest[Math.min(i, rest.length - 1)].id : workTab());
+  return true;
+}
+export function stepTab(dir: 1 | -1) {
+  const list = workTabs();
+  const i = list.findIndex((x) => x.id === workTab());
+  selectTab(list[(i + dir + list.length) % list.length].id);
 }
 function updatePane(id: string, f: (p: PaneState) => PaneState) {
   const l = layout();
@@ -84,6 +154,36 @@ export function setView(v: View) {
     return setPaneView(other, v);
   }
   setPaneView(layout().focus, v);
+}
+function paneIn(l: PaneLayout, v: View): string | undefined {
+  const same = (p: PaneState) => {
+    if (p.draft) return false;
+    const have = v.name === "task" && p.view.name === "changes" ? ({ name: "task", id: p.view.id } as const) : p.view;
+    return have.name === v.name && samePlace(have, v);
+  };
+  return same(l.panes[l.focus]) ? l.focus : L.leaves(l.root).find((id) => same(l.panes[id]));
+}
+let sameTalk: (from: View, to: View) => boolean = () => false;
+export const setSameTalk = (f: typeof sameTalk) => void (sameTalk = f);
+let typed: (pane: string) => boolean = () => false;
+export const setTyped = (f: typeof typed) => void (typed = f);
+export const paneTyped = (pane: string) => typed(pane);
+const keepsTab = (id: string, p: PaneState, v: View) =>
+  p.draft ? typed(id) : (p.view.name === "task" || p.view.name === "changes" || p.view.name === "main") && !sameTalk(p.view, v);
+export function openView(v: View) {
+  if (v.name === "settings") return setView(v);
+  if (view().name === "settings") stepView(-1, (x) => x.name !== "settings");
+  const here = workTabs().find((x) => x.id === workTab())!;
+  for (const x of [here, ...workTabs().filter((x) => x !== here)]) {
+    const pane = paneIn(x.layout, v);
+    if (!pane) continue;
+    selectTab(x.id);
+    focusPane(pane);
+    return setPaneView(pane, v);
+  }
+  const id = layout().focus;
+  if (keepsTab(id, layout().panes[id], v)) addTab(blankPane(v));
+  else setPaneView(id, v);
 }
 export function stepView(dir: -1 | 1, ok: (v: View) => boolean = () => true) {
   const id = layout().focus;
@@ -185,23 +285,35 @@ export interface PTab {
   kind: PanelTab;
 }
 let tabSeq = 1;
+const nextTab = () => (tabSeq = Math.max(tabSeq, ...untrack(ptabs).map((t) => t.id)) + 1);
 export const [ptabs, setPtabs] = createSignal<PTab[]>([{ id: 1, kind: "new" }]);
 export const [activeTab, setActiveTab] = createSignal(1);
 export const panelTab = (): PanelTab => ptabs().find((t) => t.id === activeTab())?.kind ?? "new";
 export function setPanelTab(kind: PanelTab) {
+  const cur = ptabs().find((t) => t.id === activeTab());
+  if (cur?.kind === kind) return;
   const have = ptabs().find((t) => t.kind === kind);
   if (have) return setActiveTab(have.id);
-  const cur = ptabs().find((t) => t.id === activeTab());
   if (cur?.kind === "new" && kind !== "new") {
     setPtabs((l) => l.map((t) => (t.id === cur.id ? { ...t, kind } : t)));
     return;
   }
-  const id = ++tabSeq;
+  const id = nextTab();
   setPtabs((l) => [...l, { id, kind }]);
   setActiveTab(id);
 }
+export function turnPanelTab(kind: PanelTab) {
+  const cur = ptabs().find((t) => t.id === activeTab());
+  aim(kind);
+  if (kind !== "terminal" || cur?.kind !== "new") return setPanelTab(kind);
+  setPtabs((l) => l.map((t) => (t.id === cur.id ? { ...t, kind } : t)));
+}
+export const [panelAim, setPanelAim] = createSignal<{ kind: PanelTab; at: number }>({ kind: "new", at: 0 });
+const aim = (kind: PanelTab) => setPanelAim({ kind, at: Date.now() });
+export const [agentShells, setAgentShells] = createSignal(false);
 export function newPanelTab() {
   setPanelTab("new");
+  aim("new");
   setPanelOpen(true);
 }
 export function closePanelTab(id: number) {
@@ -210,11 +322,14 @@ export function closePanelTab(id: number) {
   if (i < 0) return;
   const rest = list.filter((t) => t.id !== id);
   if (!rest.length) {
+    const fresh = () => {
+      const id = nextTab();
+      setPtabs([{ id, kind: "new" }]);
+      setActiveTab(id);
+    };
+    if (list[i].kind !== "new") return fresh();
     closePanel();
-    setTimeout(() => {
-      setPtabs([{ id: ++tabSeq, kind: "new" }]);
-      setActiveTab(tabSeq);
-    }, 300);
+    setTimeout(fresh, 300);
     return;
   }
   setPtabs(rest);
@@ -240,10 +355,11 @@ function enterPlace(v: View) {
   if (place) lastTab.set(place, panelTab());
   if (place) openAt.set(place, panelOpen());
   place = to;
+  setPanelLeaving(false);
   setPanelOpen(openAt.get(to) ?? false);
   const cur = ptabs().find((t) => t.id === activeTab());
   const keep = ptabs().filter((t) => t.kind === "new" || tabFits(to, t.kind) !== "drop");
-  if (keep.length !== ptabs().length) setPtabs(keep.length ? keep : [{ id: ++tabSeq, kind: "new" }]);
+  if (keep.length !== ptabs().length) setPtabs(keep.length ? keep : [{ id: nextTab(), kind: "new" }]);
   const back = lastTab.get(to);
   if (back && back !== "new" && tabFits(to, back) === "use") return setPanelTab(back);
   if (cur && keep.includes(cur) && (cur.kind === "new" || tabFits(to, cur.kind) === "use")) return;
@@ -254,7 +370,9 @@ let fileSeq = 0;
 export const [panelShared, setPanelShared] = createSignal(false);
 export function openPanel(tab: PanelTab, file?: string, mode: "diff" | "file" = tab === "files" ? "file" : "diff") {
   if (tab === "browser") setPanelShared(false);
+  aim(tab);
   setPanelTab(tab);
+  setPanelLeaving(false);
   setPanelOpen(true);
   if (file) setPanelFile({ path: file, mode, n: ++fileSeq });
 }
@@ -285,7 +403,8 @@ export const [sidebarHidden, setSidebarHidden] = createSignal(false);
 export const [roomy, setRoomy] = createSignal(typeof window === "undefined" || window.innerWidth >= 1200);
 if (typeof window !== "undefined") window.addEventListener("resize", () => setRoomy(window.innerWidth >= 1200));
 export const panelShown = () => panelOpen() && placeOf(view()) !== null;
-export const sidebarAway = () => sidebarHidden() || (crowded() && panelShown());
+export const [panelLeaving, setPanelLeaving] = createSignal(false);
+export const sidebarAway = () => sidebarHidden() || (crowded() && panelShown() && !panelLeaving());
 export const [splitNeed, setSplitNeed] = createSignal(0);
 const [winW, setWinW] = createSignal(typeof window === "undefined" ? 1440 : window.innerWidth);
 if (typeof window !== "undefined") window.addEventListener("resize", () => setWinW(window.innerWidth));
@@ -310,13 +429,17 @@ export function toggleSidebar() {
   else setSidebarHidden(true);
 }
 
-export const openTask = (id: string) => setView({ name: "task", id });
+const [front, setFront] = createSignal(typeof document === "undefined" || !document.hasFocus || document.hasFocus());
+export { front as windowFront };
+if (typeof window !== "undefined" && typeof document !== "undefined" && document.hasFocus) for (const e of ["focus", "blur"]) window.addEventListener(e, () => setFront(document.hasFocus()));
+
+export const openTask = (id: string) => openView({ name: "task", id });
 export const openChanges = (id: string, path?: string) => setView(path ? { name: "changes", id, path } : { name: "changes", id });
 export const goMain = (project?: string) => {
   const v: View = project ? { name: "main", project } : { name: "main" };
   const p = layout().panes[layout().focus];
-  if (p.draft && !shownIn(v) && samePlace(p.view, v)) setPaneDraft(layout().focus, null);
-  setView(v);
+  if (p.draft && !typed(layout().focus) && !workTabs().some((x) => paneIn(x.layout, v)) && samePlace(p.view, v)) setPaneDraft(layout().focus, null);
+  openView(v);
   setTimeout(() => inPane<HTMLTextAreaElement>("#main-input")?.focus(), 30);
 };
 
@@ -361,12 +484,18 @@ let leave: (() => Promise<unknown>) | null = null;
 export const setPanelLeave = (f: (() => Promise<unknown>) | null) => (leave = f);
 export const [panelWide, setPanelWide] = createSignal(false);
 export async function closePanel() {
-  setPanelWide(false);
-  if (!panelOpen()) return;
+  if (!panelOpen()) return void setPanelWide(false);
+  if (panelLeaving()) return;
   const f = leave;
-  leave = null;
-  if (f) await f().catch(() => undefined);
-  setPanelOpen(false);
+  if (f) {
+    setPanelLeaving(true);
+    await f().catch(() => undefined);
+  }
+  batch(() => {
+    if (!f || panelLeaving()) setPanelOpen(false);
+    setPanelLeaving(false);
+    setPanelWide(false);
+  });
 }
 export function togglePanel() {
   if (panelOpen() && Date.now() - movedAt < 350) return;

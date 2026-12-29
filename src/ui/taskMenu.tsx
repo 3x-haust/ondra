@@ -6,7 +6,7 @@ import { archiveTask, duplicateTask, finishTask, removeTask, resumeTask, startTa
 import { expand } from "../engine/rpc";
 import { discarded } from "../state/progress";
 import { openInEditor, revealPath, revealLabel } from "../lib/native";
-import { editorOn, revealOn, setFarShell } from "../engine/far";
+import { editorOn, revealOn } from "../engine/far";
 import { ignoredKey, noModifiers, onWindows } from "../lib/shortcuts";
 import { anyPop, closePops } from "./ModelPicker";
 import { Icon } from "./Icon";
@@ -17,6 +17,7 @@ export interface MenuItem {
   label: string;
   icon: string;
   kbd?: string;
+  image?: JSX.Element;
   danger?: boolean;
   checked?: boolean;
   run: () => void;
@@ -73,7 +74,7 @@ export function taskMenuItems(id: string): MenuEntry[] {
           [
             { id: "editor", label: t("그 기기의 편집기에서 열기"), icon: "external", run: () => void editorOn(x.host, expand(x.cwd)) },
             { id: "finder", label: t("그 기기에서 위치 보기"), icon: "folder", run: () => void revealOn(x.host, expand(x.cwd)) },
-            { id: "terminal", label: t("터미널 열기"), icon: "shell", run: () => (setFarShell(id), openTask(id), openPanel("terminal")) },
+            { id: "terminal", label: t("터미널 열기"), icon: "shell", run: () => (openTask(id), openPanel("terminal")) },
           ]
         : [
           { id: "editor", label: t("편집기에서 열기"), icon: "external", run: () => void openInEditor(expand(x.cwd)) },
@@ -112,7 +113,7 @@ function MenuList(props: { items: MenuEntry[]; done: () => void }) {
             classList={{ danger: !!it.danger, check: it.checked !== undefined }}
             onClick={() => (props.done(), it.run())}
           >
-            <Show when={it.checked !== undefined} fallback={<Icon name={it.icon} size={16} />}>
+            <Show when={it.checked !== undefined} fallback={it.image ?? <Icon name={it.icon} size={16} />}>
               <span class="menu-check"><Show when={it.checked}><Icon name="check" size={16} /></Show></span>
             </Show>
             <span class="row-title">{it.label}</span>

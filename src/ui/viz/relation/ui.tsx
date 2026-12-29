@@ -39,7 +39,6 @@ function watchTheme() {
   watching = true;
   const bump = () => setThemeTick((t) => t + 1);
   new MutationObserver(bump).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme", "class", "style"] });
-  window.matchMedia?.("(prefers-color-scheme: dark)").addEventListener?.("change", bump);
 }
 const resolve = (css: CSSStyleDeclaration, c: string, depth = 0): string => {
   const m = c.trim().match(/^var\((--[\w-]+)\)$/);

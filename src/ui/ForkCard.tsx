@@ -68,7 +68,7 @@ export function ForkCard(props: { id: string; compact?: boolean }) {
     const l = line(x).trim();
     const word = tr(statusLabel[x.status]);
     const same = [word, tr("대기 중"), tr("일시정지"), tr("실패"), tr("응답 대기 중"), tr("완료")].some((w) => w.toLowerCase() === l.toLowerCase());
-    return x.status !== "running" && x.status !== "done" && same ? "" : l;
+    return x.status === "running" || (x.status !== "done" && same) ? "" : l;
   };
   return (
     <Show when={t()} fallback={<div class="fork-card gone">{tr("삭제된 작업")}</div>}>
@@ -78,7 +78,7 @@ export function ForkCard(props: { id: string; compact?: boolean }) {
           <span class="fork-main">
             <span class="fork-title">{taskTitle(x())}</span>
             <Show when={sub()}>
-              <span class="fork-line" classList={{ shimmer: x().status === "running" }}>{sub()}</span>
+              <span class="fork-line">{sub()}</span>
             </Show>
           </span>
           <span class="fork-side">

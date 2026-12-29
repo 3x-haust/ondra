@@ -2,7 +2,7 @@ import { createMemo, createResource, createSignal, For, Show } from "solid-js";
 import { kept } from "../state/viewState";
 import { setState, state } from "../state/store";
 import { tokens } from "../ui/bits";
-import { PageHead } from "./Settings";
+import { FoldRow, GroupTitle, PageHead, Switch_ } from "./Settings";
 import { createStore } from "solid-js/store";
 import { askHost } from "../engine/hosts";
 import { farFail, older } from "./farData";
@@ -11,6 +11,7 @@ import { Icon } from "../ui/Icon";
 import { t } from "../i18n";
 import { loadWorkerTools, type EngineContext } from "./contextData";
 import { canSwitchOff, enabledToolTokens, enabledTools, firstSentence, isKorean, isOff, skillSource, skillTokens, toolLine, toolMore, toolSource } from "../engine/agentTools";
+import { GroupNote } from "../ui/kit";
 
 export { firstSentence, isKorean, skillSource, skillTokens, toolLine, toolMore, toolSource } from "../engine/agentTools";
 
@@ -137,6 +138,12 @@ function ToolsPage(props: { src: ToolSource }) {
       .map((g) => ({ ...g, rows: g.rows.filter((r) => !k || `${r.name} ${r.line} ${r.full} ${r.source}`.toLowerCase().includes(k)) }))
       .filter((g) => g.rows.length);
   });
+  const switchable = (r: Row) => !!r.tool && (!!r.optional || !!r.mcp);
+  const part = (own: boolean) => groups().map((g) => ({ ...g, rows: g.rows.filter((r) => switchable(r) === own) })).filter((g) => g.rows.length);
+  const mine = createMemo(() => part(true));
+  const fixed = createMemo(() => part(false));
+  const [all, setAll] = kept("settings.tools.all", false);
+  const shortName = (r: Row) => (r.mcp ? r.name.replace(/^mcp__.+?__/, "") : r.name);
   const toggle = (key: string) => {
     if (window.getSelection()?.toString()) return;
     setOpen(open() === key ? null : key);
@@ -144,9 +151,6 @@ function ToolsPage(props: { src: ToolSource }) {
   return (
     <>
       <PageHead tab="agent-tools">
-        <Show when={data()}>
-          {(c) => <span class="tl-total" title={t("켜진 도구가 요청마다 쓰는 토큰")}>{t("켜진 도구 {n}개 · {tok} 토큰", { n: c().n, tok: tokens(c().tok) })}</span>}
-        </Show>
         <button class="btn sm" disabled={src.loading()} onClick={() => src.refresh()}>
           <Icon name="refresh" size={14} />{t("새로고침")}
         </button>
@@ -155,54 +159,19 @@ function ToolsPage(props: { src: ToolSource }) {
         <Icon name="search" size={14} />
         <input placeholder={t("검색")} aria-label={t("도구 검색")} value={q()} onInput={(e) => setQ(e.currentTarget.value)} />
       </label>
-      <Show when={!src.error()} fallback={<div class="set-group"><div class="empty-line">{t("불러오지 못했어요")} · {String((src.error() as Error)?.message ?? src.error())}</div></div>}>
+      <Show when={!src.error()} fallback={<GroupNote>{t("불러오지 못했어요")} · {String((src.error() as Error)?.message ?? src.error())}</GroupNote>}>
         <Show when={data()} fallback={<div class="set-group"><div class="empty-line tl-wait">{t("불러오는 중…")}</div></div>}>
-          <For each={groups()} fallback={<div class="set-group"><div class="empty-line">{t("결과 없음")}</div></div>}>
-            {(g, i) => (
+          <Show when={!groups().length}><GroupNote>{t("결과 없음")}</GroupNote></Show>
+          <For each={mine()}>
+            {(g) => (
               <>
-                <div class="set-group-title tl-gtitle">
-                  {t(g.title)}
-                  <Show when={g.hint}><span class="tl-ghint">{g.hint}</span></Show>
-                  <Show when={i() === 0}>
-                    <span class="spacer" />
-                    <span class="tl-unit">{t("토큰")}</span>
-                  </Show>
-                </div>
-                <div class="set-group tl-group">
+                <GroupTitle title={t(g.title)} />
+                <div class="set-group">
                   <For each={g.rows}>
                     {(r) => (
-                      <div class="tl-row" classList={{ off: !src.on(r), open: open() === r.key, still: r.tool }}>
-                        <div class="tl-head" onClick={() => !r.tool && toggle(r.key)}>
-                          <Show when={!r.tool} fallback={<span class="tl-open"><span class="tl-name">{r.name}</span></span>}>
-                            <button class="tl-open" aria-expanded={open() === r.key} onClick={(e) => (e.stopPropagation(), setOpen(open() === r.key ? null : r.key))}>
-                              <span class="tl-name">{r.name}</span>
-                            </button>
-                          </Show>
-                          <div class="tl-desc">
-                            <div class="tl-fold tl-short"><span class="tl-line" classList={{ en: !r.ko }}>{r.line}</span></div>
-                            <div class="tl-fold tl-more"><p class="selectable">{r.full}</p></div>
-                          </div>
-                          <span class="tl-size" title={r.found ? t("필요할 때 찾아 써요") : t("{k} 토큰", { n: r.size, k: tokens(r.size) })}>{r.found ? t("필요 시") : tokens(r.size)}</span>
-                          <span class="tl-sw">
-                            <Show when={r.tool && (r.optional || r.mcp)}>
-                              <button
-                                class="switch"
-                                classList={{ on: src.on(r) }}
-                                role="switch"
-                                aria-checked={src.on(r)}
-                                aria-label={r.name}
-                                onClick={(e) => (e.stopPropagation(), src.turn(r, !src.on(r)))}
-                              >
-                                <i />
-                              </button>
-                            </Show>
-                            <Show when={r.tool && !r.optional && !r.mcp}>
-                              <span class="tl-lock" title={t("항상 켜짐")} aria-label={t("항상 켜짐")} role="img">
-                                <Icon name="lock" size={14} />
-                              </span>
-                            </Show>
-                          </span>
-                        </div>
+                      <div class="set-row tl-turn" title={[r.name, r.found ? t("필요 시") : t("{k} 토큰", { n: r.size, k: tokens(r.size) })].join("\n")}>
+                        <span class="set-label"><b class="tl-name">{shortName(r)}</b></span>
+                        <Switch_ label={r.name} on={src.on(r)} set={(on) => src.turn(r, on)} />
                       </div>
                     )}
                   </For>
@@ -210,6 +179,36 @@ function ToolsPage(props: { src: ToolSource }) {
               </>
             )}
           </For>
+          <Show when={fixed().length}>
+            <div class="set-group">
+              <FoldRow title={t("항상 켜진 도구")} value={String(fixed().reduce((n, g) => n + g.rows.length, 0))} open={all() || !!q().trim() || !mine().length} set={setAll}>
+                <For each={fixed()}>
+                  {(g, i) => (
+                    <>
+                      <div class="tl-part"><span>{t(g.title)}</span><Show when={i() === 0}><span>{t("토큰")}</span></Show></div>
+                      <For each={g.rows}>
+                        {(r) => (
+                          <div class="tl-row" classList={{ off: !src.on(r), open: open() === r.key, still: r.tool }}>
+                            <div class="tl-head" onClick={() => !r.tool && toggle(r.key)}>
+                              <Show when={!r.tool} fallback={<span class="tl-open"><span class="tl-name">{r.name}</span></span>}>
+                                <button class="tl-open" aria-expanded={open() === r.key} onClick={(e) => (e.stopPropagation(), setOpen(open() === r.key ? null : r.key))}>
+                                  <span class="tl-name">{r.name}</span>
+                                </button>
+                              </Show>
+                              <div class="tl-desc">
+                                <div class="tl-fold tl-more"><p class="selectable">{r.full}</p></div>
+                              </div>
+                              <span class="tl-size" title={r.found ? undefined : t("{k} 토큰", { n: r.size, k: tokens(r.size) })}>{r.found ? t("필요 시") : tokens(r.size)}</span>
+                            </div>
+                          </div>
+                        )}
+                      </For>
+                    </>
+                  )}
+                </For>
+              </FoldRow>
+            </div>
+          </Show>
         </Show>
       </Show>
     </>

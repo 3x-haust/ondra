@@ -20,7 +20,7 @@ function Row(props: { s: PlanStep; t: Task; sub?: boolean }) {
         </Show>
       </span>
       <Show when={props.s.user}>
-        <span class="todo-user" title={tr("일하는 중에 요청한 일이에요")}>{tr("요청|plan")}</span>
+        <span class="todo-user">{tr("요청|plan")}</span>
       </Show>
     </li>
   );

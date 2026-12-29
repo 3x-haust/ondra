@@ -210,8 +210,6 @@ function Summary(props: { model: Model; id: string; onSel: (id: string) => void 
     return [];
   });
   const kindTarget = (k: MemoryKind) => (info().type === "home" ? kindFolderId(props.id, k) : undefined);
-  const fadedN = () => list().filter((m) => isLive(m) && faded(m)).length;
-  const live = () => list().filter(isLive);
   const recentJobs = () => [...props.model.journal].sort((a, b) => endedAt(b) - endedAt(a)).slice(0, 4);
   const nows = createMemo(() => {
     const i = info();
@@ -231,30 +229,6 @@ function Summary(props: { model: Model; id: string; onSel: (id: string) => void 
       </header>
       <Show when={info().type === "home" && (info() as { path?: string }).path}>
         <div class="md-path">{tilde((info() as { path?: string }).path!)}</div>
-      </Show>
-      <Show
-        when={all()}
-        fallback={
-          <Stats
-            items={[
-              { n: info().type === "past" ? list().length : live().length, label: info().type === "past" ? t("지난 메모리") : t("메모리") },
-              ...(info().type === "topics" ? [{ n: topics().length, label: t("주제") }] : []),
-              ...(info().type !== "past" ? [{ n: live().filter((m) => m.paths?.length).length, label: t("경로 규칙") }] : []),
-              ...(fadedN() ? [{ n: fadedN(), label: t("흐려짐") }] : []),
-              ...(past().length ? [{ n: past().length, label: t("지난") }] : []),
-            ]}
-          />
-        }
-      >
-        <Stats
-          items={[
-            { n: live().length, label: t("적용 중") },
-            { n: past().length, label: t("지난") },
-            { n: props.model.journal.length, label: t("작업 기록"), go: props.model.journal.length ? () => props.onSel(JOURNAL) : undefined },
-            { n: live().filter((m) => m.paths?.length).length, label: t("경로 규칙") },
-            { n: live().filter((m) => m.skill).length, label: t("스킬") },
-          ].filter((x, i) => i === 0 || x.n)}
-        />
       </Show>
       <Show when={nows().length}>
         <H>{t("최근")}</H>

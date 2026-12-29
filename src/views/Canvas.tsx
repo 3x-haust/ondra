@@ -6,28 +6,30 @@ type P = { x: number; y: number };
 import { DecisionCard } from "../ui/DecisionCard";
 import { decisionFor, projectsShown, queueWith, spaceById, kidsOf, state, taskById, tasksShown } from "../state/store";
 import type { Project, Task, ToolKind } from "../state/types";
-import { goMain, live, openPanel, openTask } from "../state/ui";
+import { goMain, live, openChanges, openTask } from "../state/ui";
 import { decide, resumeTask, startTask, tell } from "../engine/tasks";
 import { costDetail, jobCost } from "../ui/cost";
-import { ago, compact, IssueTag, long, soon, statusLabel, taskTitle, tokens } from "../ui/bits";
+import { ago, compact, IssueTag, long, soon, statusLabel, taskTitle, tokens, TOOL_VERB } from "../ui/bits";
 import { browserStreamPort } from "../lib/native";
 import { HostCtx, srcOf } from "../engine/far";
 import { Icon } from "../ui/Icon";
 import { DotGrid } from "../ui/DotGrid";
 import { Markdown } from "../ui/Markdown";
-import { changes, Glyph, SidebarToggle } from "./Sidebar";
-import { discarded, pausedAt, planCount, stepState, taskDiff } from "../state/progress";
+import { Working } from "./WorkTabs";
+import { changes, Glyph } from "./Sidebar";
+import { discarded, pausedAt, stepState, taskDiff } from "../state/progress";
 import { linkMenu, openLink } from "../ui/links";
 import { Board, BoardGroup, cardMenu, Kids, LinesChanged, NewTask, StateGlyph } from "./Board";
 import { ChevronsDownUp, ChevronsUpDown, Map as MapIcon } from "lucide-solid";
 import { viewKey } from "../lib/shortcuts";
 import { lang, t } from "../i18n";
 import { PaneControls } from "./PaneControls";
+import { PageBar } from "./PageBar";
 import { usePaneFocused } from "../state/panes";
 import { inSpace, kept } from "../state/viewState";
 
 const W = { main: 168, proj: 200, job: 288, sub: 236 };
-const H = { main: 84, proj: 84, job: 196, sub: 72, more: 40 };
+const H = { main: 48, proj: 76, act: 128, job: 196, sub: 72, more: 40 };
 const X = { main: 0, proj: 216, job: 472 };
 const GAP = { job: 28, col: 24, sub: 12, proj: 56, lanes: 48 };
 const BUS = 20;
@@ -262,7 +264,7 @@ function measure(title: string, live: string, max: number, k: number): number {
 }
 
 function jobHeight(job: Task, k: number): number {
-  if (!quiet(job)) return H.job;
+  if (!quiet(job)) return liveMode(job) === "act" ? H.act : H.job;
   const ask = askOf(job);
   if (ask) {
     const opts = ask.opts.map((o) => `<button class="cv-ask-opt"><span class="cv-ask-label">${esc(o.label)}</span>${o.rec ? `<span class="cv-ask-rec">${esc(t("추천"))}</span>` : ""}</button>`).join("");
@@ -324,23 +326,11 @@ function BrowserThumb(props: { t: Task }) {
   );
 }
 
-const VERB: Partial<Record<ToolKind, [string, string]>> = {
-  read: ["읽는 중", "읽음"],
-  search: ["찾는 중", "찾음"],
-  edit: ["수정 중", "수정함"],
-  write: ["만드는 중", "만듦"],
-  bash: ["실행 중", "실행함"],
-  browser: ["브라우저 쓰는 중", "브라우저 씀"],
-  desktop: ["앱 조작 중", "앱 조작함"],
-  test: ["테스트 중", "테스트 돌림"],
-  other: ["도구 쓰는 중", "도구 씀"],
-};
-
 function said(e: { tool: { kind: ToolKind; name: string; target: string; detail?: string; note?: boolean; endedAt?: number } }, running = true): { icon: string; label: string; target: string; cmd?: boolean } {
   const x = e.tool;
   const icon = ACT[x.kind]?.icon ?? "tools";
   const past = !!x.endedAt || !running;
-  const verb = (k: ToolKind) => t((VERB[k] ?? VERB.other!)[past ? 1 : 0]);
+  const verb = (k: ToolKind) => t((TOOL_VERB[k] ?? TOOL_VERB.other)[past ? 1 : 0]);
   if (x.kind === "bash") {
     const d = describeCommand(x.detail ?? x.target);
     return { icon, label: past ? d.label : d.now, target: d.target && !d.label.includes(d.target) ? d.target : "", cmd: true };
@@ -361,13 +351,6 @@ function Activity(props: { t: Task }) {
   const job = () => props.t;
   const cur = () => job().plan.findIndex((s) => s.state === "now");
   const head = () => job().intent || job().plan[cur()]?.text || (job().now ? nowText(job().now) : "");
-  const sub = () => (job().intent && cur() >= 0 && job().plan[cur()].text !== job().intent ? job().plan[cur()].text : "");
-  const toolIds = createMemo(() => {
-    const ids: string[] = [];
-    for (let i = job().entries.length - 1; i >= 0 && ids.length < 3; i--) if (job().entries[i].kind === "tool") ids.unshift(job().entries[i].id);
-    return ids;
-  }, undefined, { equals: (a, b) => a.length === b.length && a.every((x, i) => x === b[i]) });
-  const entry = (id: string) => job().entries.find((e) => e.id === id) as Extract<Task["entries"][number], { kind: "tool" }> | undefined;
   return (
     <div class="cv-act">
       <Show when={job().plan.length > 1}>
@@ -375,24 +358,7 @@ function Activity(props: { t: Task }) {
           <For each={job().plan}>{(s) => <i class={s.state} />}</For>
         </div>
       </Show>
-      <Show when={sub()}><span class="cv-act-step">{planCount(job().plan).label} · {sub()}</span></Show>
       <p class="cv-act-head">{head()}</p>
-      <div class="cv-act-feed">
-        <For each={[...toolIds()].reverse()}>
-          {(id) => {
-            const e = () => entry(id);
-            const s = () => (e() ? said(e()!) : { icon: "tools", label: "", target: "" });
-            const open = () => !!e() && !e()!.tool.endedAt;
-            return (
-              <div class="cv-act-row" classList={{ open: open(), bad: e()?.tool.ok === false }}>
-                <Icon name={s().icon} size={11} />
-                <span class="lb">{s().label}</span>
-                <Show when={s().target}><span class="tg" classList={{ cmd: !!s().cmd }} title={s().target}>{s().target}</span></Show>
-              </div>
-            );
-          }}
-        </For>
-      </div>
     </div>
   );
 }
@@ -501,7 +467,6 @@ const endedAt = (task: Task) =>
 
 function StatusRow(props: { t: Task; sheet?: boolean; aside?: string; label?: string }) {
   const tn = () => tone(props.t);
-  const step = () => (props.t.plan.length && props.t.status !== "done" ? planCount(props.t.plan) : undefined);
   const when = () => {
     if (props.aside) return props.aside;
     if (props.t.status === "running" && props.t.startedAt) return compact(soon() - props.t.startedAt);
@@ -528,7 +493,7 @@ function StatusRow(props: { t: Task; sheet?: boolean; aside?: string; label?: st
     for (let k = 1; k <= 4 && cut(); k++) setTight(k);
   };
   createEffect(
-    on([() => statusText(props.t), step, when, () => changes(props.t).add + changes(props.t).del, () => kidsOf(props.t.id).map((k) => k.status).join(), lang, zoomNow, measured], () =>
+    on([() => statusText(props.t), when, () => changes(props.t).add + changes(props.t).del, () => kidsOf(props.t.id).map((k) => k.status).join(), lang, zoomNow, measured], () =>
       queueMicrotask(refit),
     ),
   );
@@ -538,9 +503,6 @@ function StatusRow(props: { t: Task; sheet?: boolean; aside?: string; label?: st
       <span class="cv-status-text" title={props.label}>{props.label ?? t(statusText(props.t))}</span>
       <Show when={!props.sheet && unchecked(props.t)}>
         <span class="unverified-badge" title={props.t.unverified!.join("\n")}>{t("확인 안 됨 {n}", { n: props.t.unverified!.length })}</span>
-      </Show>
-      <Show when={step()}>
-        {(p) => <span class="cv-step">{tight() >= 2 ? `· ${p().done}/${p().total}` : `· ${t("할 일 {done}/{all}", { done: p().done, all: p().total })}`}</span>}
       </Show>
       <Show when={tight() < 4}><Kids t={props.t} class="cv-meta" short={tight() >= 3} /></Show>
       <span class="spacer" />
@@ -625,7 +587,7 @@ function MoreCard(props: { n: Node }) {
     return n > gone ? t("완료 {n}개 · 버림 {m}개", { n: n - gone, m: gone }) : t("버림 {n}개", { n: gone });
   };
   return (
-    <div class="cv-more-row" classList={{ open: open() }} title={open() ? t("접기") : t("펼치기")}>
+    <div class="cv-more-row" classList={{ open: open() }}>
       <Icon name="chevron" size={12} class={`cv-more-chev${open() ? " open" : ""}`} />
       <span>{label()}</span>
     </div>
@@ -641,9 +603,7 @@ function MainCard() {
           <Icon name="message" size={16} />
         </span>
         <span class="cv-title">{t("메인")}</span>
-      </div>
-      <div class="cv-status" classList={{ "s-live": busy() }}>
-        <span class="cv-status-text">{busy() ? t("진행 중") : t("쉬는 중")}</span>
+        <Show when={busy()}><Working /></Show>
       </div>
     </>
   );
@@ -893,7 +853,7 @@ function Drawer(props: { t: Task; onClose: () => void }) {
             <h4>{t("변경")}</h4>
             <ul class="cv-dr-steps">
               <For each={files()}>
-                {(f) => <FileRow path={f.path} add={f.add} del={f.del} onOpen={() => (openTask(job().id), openPanel("changes", f.path))} />}
+                {(f) => <FileRow path={f.path} add={f.add} del={f.del} onOpen={() => openChanges(job().id, f.path)} />}
               </For>
             </ul>
           </section>
@@ -1436,25 +1396,20 @@ export function Canvas() {
   const [mini, setMini] = createSignal(false);
   const [bare, setBare] = createSignal(false);
   let legendEl: HTMLSpanElement | undefined;
-  let headEl: HTMLElement | undefined;
   const fitLegend = () => {
     if (!legendEl?.isConnected) return;
     setBare(false);
     setBare(legendEl.scrollWidth > legendEl.clientWidth + 0.5);
   };
   createEffect(on([counts, lang, mode], () => queueMicrotask(fitLegend)));
-  onMount(() => {
-    if (!headEl) return;
-    const ro = new ResizeObserver(fitLegend);
-    ro.observe(headEl);
-    onCleanup(() => ro.disconnect());
-  });
+  const headSize = new ResizeObserver(fitLegend);
+  const watchHead = (el: HTMLElement) => (headSize.disconnect(), headSize.observe(el));
+  onCleanup(() => headSize.disconnect());
   const empty = () => !tasksShown(space() as Task["space"]).some((x) => !x.parentId && !x.answer && !x.archived);
 
   return (
     <div class="view canvas-view">
-      <header class="head" data-tauri-drag-region ref={headEl}>
-        <SidebarToggle />
+      <PageBar place="canvas-view" ref={(el) => watchHead(el)}>
         <div class="cv-mode" role="tablist" aria-label={t("캔버스")}>
           <button role="tab" aria-selected={mode() === "canvas"} classList={{ on: mode() === "canvas" }} onClick={() => setMode("canvas")}>
             {t("캔버스")}
@@ -1484,7 +1439,7 @@ export function Canvas() {
         <Show when={mode() === "list"}><BoardGroup /></Show>
         <NewTask project={() => (mode() === "canvas" ? selProject() : undefined)} />
         <PaneControls />
-      </header>
+      </PageBar>
 
       <Show when={mode() === "canvas"} fallback={<Board embedded />}>
         <div class="cv-frame">
@@ -1573,7 +1528,7 @@ export function Canvas() {
               </button>
               <i class="cv-ctrl-sep" />
               <button title={t("축소 (−)")} aria-label={t("축소")} disabled={zoom() <= LADDER[0] + 0.001} onClick={() => step(-1)}><Icon name="minus" size={14} /></button>
-              <button class="cv-zoom" title={t("전체 보기 (⇧1) · 100% (⇧0)")} aria-label={t("전체 보기")} onClick={onPct}>{Math.round(zoom() * 100)}%</button>
+              <button class="cv-zoom" title={`${t("전체 보기")} (⇧1)`} aria-label={t("전체 보기")} onClick={onPct}>{Math.round(zoom() * 100)}%</button>
               <button title={t("확대 (+)")} aria-label={t("확대")} disabled={!stepIn()} onClick={() => step(1)}><Icon name="plus" size={14} /></button>
               <i class="cv-ctrl-sep" />
               <button title={t("다시 정렬")} aria-label={t("다시 정렬")} onClick={resetLayout}><Icon name="tidy" size={14} /></button>

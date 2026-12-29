@@ -2,7 +2,8 @@ import { createResource, createSignal, For, Show } from "solid-js";
 import { farPiece, fileSrc, petExport, petImport, petList, pickFiles, revealPath, revealLabel } from "../lib/native";
 import { PET_SIZE, petConfig, pickPet, removePet, wearPet, type PetConfig } from "../engine/pet";
 import { askHost, hostName } from "../engine/hosts";
-import { farData, farFail, FarLoaded } from "./farData";
+import { FarGroups } from "./FarSettingsPage";
+import { farData, farFail } from "./farData";
 import { BUILTIN, parseSpec, type PetSpec } from "../pet/spec";
 import { setState, state } from "../state/store";
 import { goMain, toast } from "../state/ui";
@@ -11,7 +12,7 @@ import { chatKey } from "../engine/captain";
 import { confirmAsk, ctxFor, openMenuAt } from "../ui/taskMenu";
 import { Icon } from "../ui/Icon";
 import { t } from "../i18n";
-import { GroupTitle, PageHead, Row, Switch_ } from "./Settings";
+import { GroupTitle, Row, Switch_ } from "./Settings";
 
 const PET_SKILL = "/skill:pet-maker ";
 export const petWords = () => t("나에 대해 아는 걸 바탕으로 어울리는 펫을 만들어서 화면에 띄워 줘");
@@ -82,8 +83,12 @@ export function PetSettings() {
 
 export interface FarPetsRead { cfg: PetConfig; pets: { id: string; name: string; idle: string }[] }
 
-export function FarPets(props: { host: string }) {
-  const far = farData<FarPetsRead>(props.host, "pet");
+export type FarPetData = ReturnType<typeof farPets>;
+export const farPets = (host: string) => farData<FarPetsRead>(host, "pet");
+export const farFace = (far: FarPetData) => far.data()?.pets.find((p) => p.id === far.data()!.cfg.ids[0] && p.id !== BUILTIN.id)?.idle ?? BUILTIN.actions.idle;
+
+export function FarPets(props: { host: string; far: FarPetData }) {
+  const far = props.far;
   const cfg = () => far.data()?.cfg ?? { on: false, ids: ["default"], size: PET_SIZE };
   const write = (op: Record<string, unknown>, shown?: (c: PetConfig) => PetConfig) => {
     if (shown) far.show((v) => ({ ...v, cfg: shown(v.cfg) }));
@@ -101,9 +106,9 @@ export function FarPets(props: { host: string }) {
     make: () => makeOn(props.host),
   };
   return (
-    <FarLoaded host={props.host} tab="pet" ready={!!far.data()} older={far.older()}>
+    <Show when={far.data()} fallback={<Show when={far.older()}><FarGroups host={props.host} tab="pet" /></Show>}>
       <PetPage src={src} />
-    </FarLoaded>
+    </Show>
   );
 }
 
@@ -178,12 +183,13 @@ function PetPage(props: { src: PetSource }) {
 
   return (
     <>
-      <PageHead tab="pet" />
+      <GroupTitle title={t("모습")} />
+      <Choose />
       <div class="set-group">
-        <Row title={t("화면에 펫 띄우기")} desc={t("화면 위를 돌아다니다가, 작업이 끝나거나 물어볼 게 생기면 알려 줘요")}>
+        <Row title={t("화면에 펫 띄우기")}>
           <Switch_ label={t("화면에 펫 띄우기")} on={!!src.cfg().on} set={(v) => set({ on: v })} />
         </Row>
-        <For each={src.cfg().ids}>
+        <For each={src.cfg().on ? src.cfg().ids : []}>
           {(id) => {
             const name = () => {
               const p = (pets() ?? [BUILTIN]).find((x) => x.id === id);
@@ -201,9 +207,12 @@ function PetPage(props: { src: PetSource }) {
           }}
         </For>
       </div>
+    </>
+  );
 
-      <GroupTitle title={t("펫 고르기")} />
-      <div class="pet-list" role="group" aria-label={t("펫 고르기")}>
+  function Choose() {
+    return (
+      <div class="pet-list" data-set={t("펫 고르기")} role="group" aria-label={t("펫 고르기")}>
         <For each={pets() ?? [BUILTIN]}>
           {(p) => {
             const on = () => src.cfg().ids.includes(p.id);
@@ -226,7 +235,7 @@ function PetPage(props: { src: PetSource }) {
             };
             return (
               <div class="pet-card" classList={{ on: on(), ctx: ctxFor() === `pet:${p.id}` }} onContextMenu={menu}>
-                <button class="pet-card-pick" aria-pressed={on()} title={on() ? t("화면에서 내리기") : t("화면에 띄우기")} onClick={() => src.pick(p.id)}>
+                <button class="pet-card-pick" aria-pressed={on()} aria-label={`${petName(p)} ${on() ? t("화면에서 내리기") : t("화면에 띄우기")}`} onClick={() => src.pick(p.id)}>
                   <img src={p.actions.idle} alt="" draggable={false} />
                   <Show when={on()}>
                     <span class="pet-card-on" aria-hidden="true">
@@ -264,23 +273,22 @@ function PetPage(props: { src: PetSource }) {
             );
           }}
         </For>
+        <button
+          class="pet-card pet-new"
+          classList={{ ctx: ctxFor() === "pet-new" }}
+          data-set={t("새 펫 만들기")}
+          aria-label={t("새 펫 만들기")}
+          aria-haspopup="menu"
+          onClick={(e) =>
+            openMenuAt("pet-new", () => [
+              { id: "make", label: t("새 펫 만들기"), icon: "pet", run: () => src.make() },
+              { id: "take", label: t("파일에서 가져오기"), icon: "open", run: () => void take() },
+            ], e.currentTarget.getBoundingClientRect())
+          }
+        >
+          <Icon name="plus" size={16} />
+        </button>
       </div>
-
-      <GroupTitle title={t("새 펫 만들기")} />
-      <div class="set-group">
-        <Row title={t("새 펫 만들기")} desc={t("입력창에 펫 만들기 스킬과 할 말이 채워져요. 캐릭터 이름으로 바꿔 보내면 작업이 그림을 찾아 펫으로 만들어요 (픽셀로도 돼요)")}>
-          <button class="btn sm" onClick={() => src.make()}>
-            <Icon name="pet" size={14} />
-            {t("만들기")}
-          </button>
-        </Row>
-        <Row title={t("파일에서 가져오기")} desc={t("다른 사람이 보낸 펫 파일(.ondrapet)을 펫으로 추가해요. 펫은 ⋯ 메뉴의 「파일로 내보내기」로 보낼 수 있어요")}>
-          <button class="btn sm" onClick={() => void take()}>
-            <Icon name="open" size={14} />
-            {t("가져오기")}
-          </button>
-        </Row>
-      </div>
-    </>
-  );
+    );
+  }
 }

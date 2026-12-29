@@ -31,14 +31,14 @@
 .ch-seg { stroke: var(--card); stroke-width: 2px; }
 .ch-track { fill: var(--viz-grid); }
 
-.ch-tip { display: grid; gap: 2px; white-space: normal; }
-.ch-tip-title { color: var(--ink-3); margin-bottom: 2px; }
-.ch-tip-row { display: flex; align-items: center; gap: var(--s-6); }
+.ch-tip { display: grid; gap: var(--s-2); white-space: normal; }
+.ch-tip-title { color: var(--ink-3); margin-bottom: var(--s-2); }
+.ch-tip-row { display: flex; align-items: center; gap: var(--s-8); }
 .ch-tip-row b { font-weight: 600; color: var(--ink); font-variant-numeric: tabular-nums; }
 .ch-tip-row span { color: var(--ink-3); }
-.ch-tip-foot { color: var(--ink-3); margin-top: 2px; }
+.ch-tip-foot { color: var(--ink-3); margin-top: var(--s-2); }
 .ch-key { flex: none; width: 10px; height: 2px; border-radius: 1px; background: var(--c); }
-.ch-key.box { height: 8px; width: 8px; border-radius: 2px; }
+.ch-key.box { height: 8px; width: 8px; border-radius: var(--r-bar); }
 .ch-key.dash { background: repeating-linear-gradient(90deg, var(--c) 0 3px, transparent 3px 5px); }
 
 .ch-arrow { flex: none; fill: currentColor; }
@@ -53,18 +53,10 @@
 :root[data-theme="dark"] .viz.ch .viz-svg text.ch-in.dk,
 :root[data-theme="dark"] .viz.ch .viz-svg text.ch-in.seq5, :root[data-theme="dark"] .viz.ch .viz-svg text.ch-in.seq6,
 :root[data-theme="dark"] .viz.ch .viz-svg text.ch-in.seq7 { fill: #0b0b0b; }
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) .viz.ch .viz-svg text.ch-in.lt,
-  :root:not([data-theme="light"]) .viz.ch .viz-svg text.ch-in.seq1, :root:not([data-theme="light"]) .viz.ch .viz-svg text.ch-in.seq2,
-  :root:not([data-theme="light"]) .viz.ch .viz-svg text.ch-in.seq3, :root:not([data-theme="light"]) .viz.ch .viz-svg text.ch-in.seq4 { fill: #ffffff; }
-  :root:not([data-theme="light"]) .viz.ch .viz-svg text.ch-in.dk,
-  :root:not([data-theme="light"]) .viz.ch .viz-svg text.ch-in.seq5, :root:not([data-theme="light"]) .viz.ch .viz-svg text.ch-in.seq6,
-  :root:not([data-theme="light"]) .viz.ch .viz-svg text.ch-in.seq7 { fill: #0b0b0b; }
-}
 
 .ch-htable-scroll { overflow-x: auto; }
 .ch-htable table, .ch-sparks table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: var(--fs-xs); }
-.ch-htable th, .ch-htable td, .ch-sparks th, .ch-sparks td { padding: var(--s-6) var(--s-8); text-align: right; white-space: nowrap; }
+.ch-htable th, .ch-htable td, .ch-sparks th, .ch-sparks td { padding: var(--s-4) var(--s-8); text-align: right; white-space: nowrap; }
 .ch-htable thead th, .ch-sparks thead th { color: var(--ink-3); font-weight: var(--fw-medium); border-bottom: 1px solid var(--line); vertical-align: bottom; white-space: normal; }
 .ch-htable tbody th, .ch-sparks tbody th { text-align: left; color: var(--ink-2); font-weight: var(--fw-medium); max-width: 12em; overflow: hidden; text-overflow: ellipsis; }
 .ch-htable td { color: var(--ink); font-variant-numeric: tabular-nums; border-radius: var(--r-xs); border: 1px solid var(--card); }
@@ -91,20 +83,20 @@
 .ch-vs { color: var(--ink-3); font-size: var(--fs-xs); }
 .ch-delta .ch-vs { margin-left: var(--s-2); }
 
-.ch-kpi-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: var(--s-8); }
-.ch-kpi { display: grid; align-content: start; gap: var(--s-4); min-width: 0; padding: var(--s-10) var(--s-12); border: 1px solid var(--line); border-radius: var(--r-md); background: var(--card); }
+.ch-kpi-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(152px, 1fr)); gap: var(--s-8); }
+.ch-kpi { display: grid; align-content: start; gap: var(--s-4); min-width: 0; padding: var(--s-12) var(--s-12); border: 1px solid var(--line); border-radius: var(--r-md); background: var(--card); }
 .ch-kpi-label { font-size: var(--fs-xs); color: var(--ink-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ch-kpi-value { font-size: var(--fs-xl); font-weight: var(--fw-strong); letter-spacing: -0.02em; color: var(--ink); line-height: 1.2; overflow-wrap: anywhere; }
-.ch-kpi-value small, .ch-hero small { font-size: 0.55em; font-weight: var(--fw-medium); color: var(--ink-3); margin-left: 3px; letter-spacing: 0; }
+.ch-kpi-value small, .ch-hero small { font-size: 0.55em; font-weight: var(--fw-medium); color: var(--ink-3); margin-left: var(--s-4); letter-spacing: 0; }
 .ch-kpi .ch-spark { margin-top: var(--s-2); max-width: 100%; }
-.ch-kpi-target { display: grid; gap: 3px; font-size: 12px; color: var(--ink-3); }
+.ch-kpi-target { display: grid; gap: var(--s-4); font-size: 12px; color: var(--ink-3); }
 
-.ch-meter { display: block; height: 4px; border-radius: 2px; background: color-mix(in srgb, var(--viz-1) 18%, transparent); overflow: hidden; }
-.ch-meter.lg { height: 8px; border-radius: 4px; }
+.ch-meter { display: block; height: 4px; border-radius: var(--r-bar); background: color-mix(in srgb, var(--viz-1) 18%, transparent); overflow: hidden; }
+.ch-meter.lg { height: 8px; border-radius: var(--r-xs); }
 .ch-meter i { display: block; height: 100%; border-radius: inherit; background: var(--viz-1); }
 
 .ch-goals { gap: var(--s-12); }
-.ch-goal { display: grid; gap: var(--s-6); }
+.ch-goal { display: grid; gap: var(--s-8); }
 .ch-goal-top { display: flex; align-items: baseline; gap: var(--s-8); min-width: 0; font-size: var(--fs-sm); }
 .ch-goal-label { color: var(--ink); font-weight: var(--fw-medium); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .ch-goal-note { color: var(--ink-3); font-size: var(--fs-xs); white-space: nowrap; }
@@ -113,7 +105,7 @@
 .ch-goal-top b { min-width: 3.2em; text-align: right; font-variant-numeric: tabular-nums; color: var(--ink); }
 .ch-goal.done .ch-meter i { background: var(--viz-good); }
 
-.ch-big { gap: var(--s-6); }
+.ch-big { gap: var(--s-8); }
 .ch-hero { font-size: 52px; font-weight: var(--fw-strong); letter-spacing: -0.03em; line-height: 1.05; color: var(--ink); overflow-wrap: anywhere; }
 .ch-big-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-4) var(--s-12); }
 .ch-big .ch-spark { margin-top: var(--s-4); max-width: 100%; }

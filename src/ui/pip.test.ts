@@ -39,7 +39,11 @@ describe("the floating browser", () => {
   });
   it("sits clear of the title bar, the composer and the sides", () => {
     expect(cornerSpot("tl", 1200, 800, 320, 200)).toEqual({ x: 16, y: 60 });
-    expect(cornerSpot("br", 1200, 800, 320, 200)).toEqual({ x: 864, y: 496 });
+    expect(cornerSpot("br", 1200, 800, 320, 200)).toEqual({ x: 864, y: 584 });
+    const around = { left: 240, input: { left: 300, right: 1000, top: 600 } };
+    expect(cornerSpot("br", 1200, 800, 320, 200, around)).toEqual({ x: 864, y: 384 });
+    expect(cornerSpot("tl", 1200, 800, 320, 200, around)).toEqual({ x: 256, y: 60 });
+    expect(cornerSpot("br", 1600, 800, 320, 200, around)).toEqual({ x: 1264, y: 584 });
     expect(cornerSpot("br", 300, 200, 320, 200)).toEqual({ x: 16, y: 60 });
   });
   it("is thrown on by how fast it was let go", () => {

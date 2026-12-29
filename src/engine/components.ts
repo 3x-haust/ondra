@@ -5,7 +5,7 @@ import { dropToast, toast } from "../state/ui";
 import { t } from "../i18n";
 
 const [list, setList] = createSignal<ComponentStatus[]>([]);
-export const components = list;
+
 export const componentOf = (name: string) => list().find((c) => c.name === name);
 export const coming = (c: ComponentStatus | undefined) => !!c && (c.state === "queued" || c.state === "copying" || c.state === "downloading");
 

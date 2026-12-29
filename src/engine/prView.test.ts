@@ -62,4 +62,13 @@ describe("pr view", () => {
     const body = '## 화면\n<!-- pr-media -->\n<img width="300" alt="after" src="https://github.com/user-attachments/assets/x" />\n<!-- /pr-media -->';
     expect(githubBody(body)).toBe("## 화면\n\n![after](https://github.com/user-attachments/assets/x)");
   });
+  it("reads labels, commits and who still has to review, and copes without them", () => {
+    const j = JSON.parse(raw);
+    expect(parsePrView(raw)).toMatchObject({ labels: [], commits: [], reviewers: [{ who: "kim", state: "CHANGES_REQUESTED" }] });
+    Object.assign(j.pr, { labels: [{ name: "bug", color: "d73a4a" }], reviewRequests: [{ login: "lee" }, { slug: "core" }], commits: [{ oid: "abc", messageHeadline: "first", committedDate: "2026-11-06T00:00:00Z", authors: [{ login: "me" }] }] });
+    const v = parsePrView(JSON.stringify(j));
+    expect(v.reviewers.map((r) => r.who)).toEqual(["kim", "lee", "core"]);
+    expect(v.commits[0]).toMatchObject({ sha: "abc", title: "first", who: "me" });
+    expect(v.labels[0].name).toBe("bug");
+  });
 });

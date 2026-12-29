@@ -1,6 +1,6 @@
 use crate::engine::user_path;
 use serde::Serialize;
-use std::{collections::HashMap, path::Path, process::Command};
+use std::{collections::{BTreeMap, HashMap}, io::Write, path::Path, process::{Command, Stdio}};
 
 const PATCH_CAP: usize = 400 * 1024;
 
@@ -351,6 +351,17 @@ pub async fn git_merged(repo: String, branch: String, into: Option<String>, base
 #[cfg(test)]
 mod tests {
     #[test]
+    fn reads_repos_and_pull_requests() {
+        assert_eq!(super::github_repo("git@github.com:acme/app.git").as_deref(), Some("acme/app"));
+        assert_eq!(super::github_repo("https://github.com/acme/app").as_deref(), Some("acme/app"));
+        assert_eq!(super::github_repo("https://gitlab.com/acme/app"), None);
+        assert_eq!(super::pr_place("https://github.com/acme/app/pull/42"), Ok(("acme/app".into(), "42".into())));
+        for bad in ["https://github.com/acme/app/issues/42", "https://github.com/acme/app/pull/4x", "https://evil.com/acme/app/pull/1", "https://github.com/acme/app/pull/1/files"] {
+            assert!(super::pr_place(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
     #[ignore]
     fn git_real_repo() {
         let dir = std::env::var("ONDRA_GIT_TEST").unwrap_or_else(|_| env!("CARGO_MANIFEST_DIR").to_string());
@@ -504,10 +515,23 @@ mod tests {
 }
 
 fn run(cwd: &str, cmd: &str, args: &[&str], env: &[(String, String)]) -> Result<String, String> {
+    run_fed(cwd, cmd, args, env, None)
+}
+
+fn run_fed(cwd: &str, cmd: &str, args: &[&str], env: &[(String, String)], input: Option<String>) -> Result<String, String> {
     let mut c = crate::engine::background_command(cmd);
     c.args(args).current_dir(cwd).env("GIT_TERMINAL_PROMPT", "0");
     space_env_into(&mut c, env);
-    let out = c.output().map_err(|e| format!("{cmd}: {e}"))?;
+    let out = match input {
+        None => c.output(),
+        Some(text) => c.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().and_then(|mut child| {
+            if let Some(mut pipe) = child.stdin.take() {
+                pipe.write_all(text.as_bytes())?;
+            }
+            child.wait_with_output()
+        }),
+    }
+    .map_err(|e| format!("{cmd}: {e}"))?;
     if out.status.success() {
         Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
     } else {
@@ -602,9 +626,137 @@ pub async fn gh_pr_view(url: String, env: Option<Vec<(String, String)>>) -> Resu
         pr_json(
             &url,
             &env.unwrap_or_default(),
-            "number,title,url,state,isDraft,mergeable,baseRefName,headRefName,headRefOid,author,reviewDecision,statusCheckRollup,comments,reviews,files,additions,deletions",
+            "number,title,body,url,state,isDraft,mergeable,baseRefName,headRefName,headRefOid,author,reviewDecision,statusCheckRollup,comments,reviews,files,additions,deletions,labels,commits,reviewRequests,createdAt,updatedAt,mergedAt",
             true,
         )
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+fn github_repo(origin: &str) -> Option<String> {
+    let at = origin.trim().trim_end_matches('/').trim_end_matches(".git");
+    let rest = at.split_once("github.com").map(|(_, r)| r.trim_start_matches([':', '/']))?;
+    let mut parts = rest.split('/');
+    let (owner, name) = (parts.next()?, parts.next()?);
+    let ok = |s: &str| !s.is_empty() && s.chars().all(|c| c.is_ascii_alphanumeric() || "._-".contains(c));
+    (parts.next().is_none() && ok(owner) && ok(name)).then(|| format!("{owner}/{name}"))
+}
+
+fn pr_place(url: &str) -> Result<(String, String), String> {
+    let bad = || format!("not a pull request: {url}");
+    let rest = url.strip_prefix("https://github.com/").ok_or_else(bad)?;
+    let parts: Vec<&str> = rest.split('/').collect();
+    match parts.as_slice() {
+        [owner, name, "pull", n] if !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()) => {
+            github_repo(&format!("https://github.com/{owner}/{name}")).map(|r| (r, n.to_string())).ok_or_else(bad)
+        }
+        _ => Err(bad()),
+    }
+}
+
+const OPEN_PRS: &str = "is:pr is:open";
+fn pr_state(state: Option<&str>) -> &'static str {
+    match state {
+        Some("closed") => "is:pr is:closed is:unmerged",
+        Some("merged") => "is:pr is:merged",
+        Some("all") => "is:pr",
+        _ => OPEN_PRS,
+    }
+}
+
+const PR_LIST: &str = "query($review:String!,$mine:String!,$rest:String!){viewer{login} review:search(query:$review,type:ISSUE,first:50){nodes{...P}} mine:search(query:$mine,type:ISSUE,first:50){nodes{...P}} rest:search(query:$rest,type:ISSUE,first:50){nodes{...P}}} fragment P on PullRequest{number title url state isDraft createdAt updatedAt additions deletions reviewDecision mergeable author{login} labels(first:5){nodes{name color}} repository{nameWithOwner viewerPermission squashMergeAllowed mergeCommitAllowed rebaseMergeAllowed} commits(last:1){nodes{commit{statusCheckRollup{state}}}}}";
+
+#[tauri::command]
+pub async fn gh_pr_list(cwds: Vec<String>, env: Option<Vec<(String, String)>>, state: Option<String>) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut repos: BTreeMap<String, String> = BTreeMap::new();
+        for cwd in cwds {
+            if let Some(repo) = git(&cwd, &["remote", "get-url", "origin"]).and_then(|u| github_repo(&u)) {
+                repos.entry(repo).or_insert(cwd);
+            }
+        }
+        let is = pr_state(state.as_deref());
+        let asked = if is == OPEN_PRS { "review-requested:@me" } else { "reviewed-by:@me -author:@me" };
+        let rest = if repos.is_empty() {
+            format!("{is} involves:@me sort:updated-desc")
+        } else {
+            format!("{is} sort:updated-desc {}", repos.keys().take(20).map(|r| format!("repo:{r}")).collect::<Vec<_>>().join(" "))
+        };
+        let tmp = std::env::temp_dir();
+        let list = run(
+            &tmp.to_string_lossy(),
+            "gh",
+            &[
+                "api",
+                "graphql",
+                "-f",
+                &format!("query={PR_LIST}"),
+                "-f",
+                &format!("review={is} {asked} sort:updated-desc"),
+                "-f",
+                &format!("mine={is} author:@me sort:updated-desc"),
+                "-f",
+                &format!("rest={rest}"),
+            ],
+            &env.unwrap_or_default(),
+        )?;
+        let repos = serde_json::to_string(&repos).map_err(|e| e.to_string())?;
+        Ok(format!("{{\"repos\":{repos},\"list\":{list}}}"))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn gh_pr_review(url: String, review: serde_json::Value, env: Option<Vec<(String, String)>>) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let (repo, n) = pr_place(&url)?;
+        let tmp = std::env::temp_dir();
+        run_fed(
+            &tmp.to_string_lossy(),
+            "gh",
+            &["api", "--method", "POST", &format!("repos/{repo}/pulls/{n}/reviews"), "--input", "-", "--jq", ".html_url"],
+            &env.unwrap_or_default(),
+            Some(review.to_string()),
+        )
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn gh_pr_reply(url: String, comment: u64, body: String, env: Option<Vec<(String, String)>>) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let (repo, n) = pr_place(&url)?;
+        let tmp = std::env::temp_dir();
+        run_fed(
+            &tmp.to_string_lossy(),
+            "gh",
+            &["api", "--method", "POST", &format!("repos/{repo}/pulls/{n}/comments/{comment}/replies"), "--input", "-", "--jq", ".html_url"],
+            &env.unwrap_or_default(),
+            Some(serde_json::json!({ "body": body }).to_string()),
+        )
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn gh_pr_merge(url: String, how: String, sha: String, env: Option<Vec<(String, String)>>) -> Result<String, String> {
+    let how = match how.as_str() {
+        "squash" => "--squash",
+        "merge" => "--merge",
+        "rebase" => "--rebase",
+        other => return Err(format!("unknown merge method: {other}")),
+    };
+    if sha.len() < 7 || !sha.chars().all(|c| c.is_ascii_hexdigit()) {
+        return Err(format!("not a commit: {sha}"));
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        pr_place(&url)?;
+        let tmp = std::env::temp_dir();
+        run(&tmp.to_string_lossy(), "gh", &["pr", "merge", &url, how, "--match-head-commit", &sha], &env.unwrap_or_default())
     })
     .await
     .map_err(|e| e.to_string())?

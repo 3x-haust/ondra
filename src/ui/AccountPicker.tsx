@@ -26,12 +26,7 @@ export function accountName(account: Account | string | undefined, short = false
   return emails[a.id] || (a.label ? t(a.label) : t("로그인 필요"));
 }
 
-export function AccountPicker(props: {
-  accountId: string;
-  space: string;
-  onPick?: (id: string) => void;
-  running?: boolean;
-}) {
+function useRoomyPop() {
   const [open, setOpen] = usePop();
   const [room, setRoom] = createSignal<{ up: boolean; max: number }>({ up: true, max: 480 });
   const toggle = (el: HTMLElement) => {
@@ -42,6 +37,16 @@ export function AccountPicker(props: {
     }
     setOpen(!open());
   };
+  return { open, setOpen, room, toggle };
+}
+
+export function AccountPicker(props: {
+  accountId: string;
+  space: string;
+  onPick?: (id: string) => void;
+  running?: boolean;
+}) {
+  const { open, setOpen, room, toggle } = useRoomyPop();
   const pool = () => accountsIn(props.space);
   const pick = () => state.accountPick?.[props.space] ?? "auto";
   const auto = () => !props.onPick && isAutoPick(pick());
@@ -133,16 +138,7 @@ export function AccountPicker(props: {
 export interface FarAccount { id: string; name: string; email?: string; services: string[]; usage: string }
 
 export function FarAccountPicker(props: { accounts: FarAccount[]; current?: FarAccount; auto: boolean; only?: string; onPick: (id: string | undefined) => void; onManage: () => void; title?: string }) {
-  const [open, setOpen] = usePop();
-  const [room, setRoom] = createSignal<{ up: boolean; max: number }>({ up: true, max: 480 });
-  const toggle = (el: HTMLElement) => {
-    if (!open()) {
-      const r = el.getBoundingClientRect();
-      const up = r.top > innerHeight - r.bottom;
-      setRoom({ up, max: Math.max(160, (up ? r.top : innerHeight - r.bottom) - 16) });
-    }
-    setOpen(!open());
-  };
+  const { open, setOpen, room, toggle } = useRoomyPop();
   const choose = (id: string | undefined) => (setOpen(false), props.onPick(id));
   const Logos = (p: { a?: FarAccount }) => <For each={p.a?.services ?? []}>{(x) => <Logo name={x === "Claude" ? "claude" : x} size={12} />}</For>;
   return (

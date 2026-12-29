@@ -11,7 +11,7 @@ const searchable = (s: string) => s.toLowerCase().replace(/[\s._-]+/g, "");
 const label = (m: CallModel) => m.name || prettyModel(m.model);
 const limit = (m?: CallModel) => [m?.image === false && t("음성만"), m?.tools === false && t("도구 없음")].filter(Boolean).join(" · ");
 
-export function CallModelPicker(props: { page: CallModelPage; set: (id: string) => void; remote?: boolean; busy?: boolean }) {
+export function CallModelPicker(props: { agent: string; page: CallModelPage; set: (id: string) => void; remote?: boolean; busy?: boolean }) {
   const [open, setOpen] = usePop();
   const [loading, setLoading] = createSignal(false);
   const [query, setQuery] = createSignal("");
@@ -26,13 +26,13 @@ export function CallModelPicker(props: { page: CallModelPage; set: (id: string) 
   const detail = () => {
     const m = selected();
     if (!m) return follows() ? t("연결된 모델 없음") : t("다시 선택해 주세요");
-    return [follows() ? t("에이전트와 동일") : props.page.names[m.account], m.api && t("API 사용"), limit(m)].filter(Boolean).join(" · ");
+    return [follows() ? t("{name}의 모델 그대로", { name: props.agent }) : props.page.names[m.account], m.api && t("API 사용"), limit(m)].filter(Boolean).join(" · ");
   };
   const rows = createMemo(() => {
     const q = searchable(query());
     const list = props.page.choices.filter((m) => !q || [label(m), m.model, props.page.names[m.account]].some((s) => searchable(s).includes(q)));
     return [
-      ...((props.page.choices.length || !follows()) && (!q || searchable(t("에이전트와 동일")).includes(q)) ? [{ id: "auto", account: "", name: t("에이전트와 동일"), sub: props.page.agent ? label(props.page.agent) : t("연결된 모델 없음"), group: "" }] : []),
+      ...((props.page.choices.length || !follows()) && (!q || searchable(t("{name}의 모델 그대로", { name: props.agent })).includes(q)) ? [{ id: "auto", account: "", name: t("{name}의 모델 그대로", { name: props.agent }), sub: props.page.agent ? label(props.page.agent) : t("연결된 모델 없음"), group: "" }] : []),
       ...list.map((m, i) => ({
         id: m.id, account: props.page.names[m.account], name: label(m), sub: limit(m),
         group: list[i - 1]?.account === m.account ? "" : [props.page.names[m.account], m.api && t("API 사용")].filter(Boolean).join(" · "),

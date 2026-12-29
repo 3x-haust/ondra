@@ -8,6 +8,7 @@ import { Logo } from "../ui/Logos";
 import { Icon } from "../ui/Icon";
 import { GroupTitle } from "./Settings";
 import { t } from "../i18n";
+import { Seg } from "../ui/kit";
 
 export const MAX_REVIEWERS = 3;
 const MAX = MAX_REVIEWERS;
@@ -49,9 +50,7 @@ export function ReviewSettings(props: { src?: ReviewSource }) {
     <>
       <GroupTitle title={t("코드 리뷰")}>
         <Show when={src.spaces().length > 1}>
-          <div class="seg sm">
-            <For each={src.spaces()}>{(s) => <button classList={{ on: space() === s.id }} onClick={() => setSpace(s.id)}>{s.label}</button>}</For>
-          </div>
+          <Seg sm value={space()} options={src.spaces().map((s) => [s.id, s.label] as const)} pick={setSpace} />
         </Show>
       </GroupTitle>
       <div class="set-group prov-list rv-list">
@@ -62,7 +61,6 @@ export function ReviewSettings(props: { src?: ReviewSource }) {
               <span class="prov-logo"><Icon name="check" size={16} /></span>
               <div class="prov-text">
                 <span class="prov-title">{t("작업과 같은 모델")}</span>
-                <span class="prov-sub">{t("여러 모델이 같은 변경을 리뷰하고, 결과를 합쳐서 고쳐요")}</span>
               </div>
             </div>
           }
@@ -79,10 +77,9 @@ export function ReviewSettings(props: { src?: ReviewSource }) {
                   </span>
                   <div class="prov-text">
                     <span class="prov-title">{acc()?.label ?? r().account}</span>
-                    <span class="prov-sub">{t("설계 검토 · 코드 검토")}</span>
                   </div>
                   <span class="spacer" />
-                  <ModelPicker accountId={r().account} remote={acc()?.remote} model={r().model} thinking={r().thinking ?? ""} onChange={(m, e) => at(i, { account: r().account, model: m, ...(e ? { thinking: e } : {}) })} />
+                  <ModelPicker brief accountId={r().account} remote={acc()?.remote} model={r().model} thinking={r().thinking ?? ""} onChange={(m, e) => at(i, { account: r().account, model: m, ...(e ? { thinking: e } : {}) })} />
                   <button class="icon-btn sm prov-more" title={t("빼기")} aria-label={t("빼기")} onClick={() => save(list().filter((_, j) => j !== i))}>
                     <Icon name="x" size={14} />
                   </button>

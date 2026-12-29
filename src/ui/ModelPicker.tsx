@@ -1,12 +1,15 @@
-import { createEffect, createResource, createSignal, For, onCleanup, Show } from "solid-js";
+import { batch, createEffect, createResource, createSignal, For, Show } from "solid-js";
 import { accountById } from "../state/store";
 import { ignoredKey, noModifiers } from "../lib/shortcuts";
 import type { Permission } from "../state/types";
 import { ensureModel, modelsNow, offers, rankModels, refreshModels } from "../engine/modelList";
 import { Icon } from "./Icon";
+import { Logo } from "./Logos";
 import { accountName } from "./AccountPicker";
-import { canUseTools, connectionOf, connModelLabel, effortLevels, effortShown } from "../engine/connections";
+import { canUseTools, connectionOf, connModelLabel, effortLevels, effortShown, modeShown, nearLevel, speedsFor } from "../engine/connections";
+import { joinMode, PERSISTENT, splitMode, type Speed } from "../../extensions/lib/modes";
 import { t } from "../i18n";
+import { anyPop, closePops, usePop } from "./pops";
 
 export const EFFORTS: { id: string; label: string; name: string }[] = [
   { id: "low", label: "low", name: "낮음" },
@@ -14,9 +17,19 @@ export const EFFORTS: { id: string; label: string; name: string }[] = [
   { id: "high", label: "high", name: "높음" },
   { id: "xhigh", label: "xhigh", name: "매우 높음" },
   { id: "max", label: "max", name: "최대" },
+  { id: PERSISTENT, label: "persistent", name: "끝까지" },
 ];
 const effortLabel = (id: string) => t(EFFORTS.find((e) => e.id === id)?.name ?? id);
-export const effortOf = (t: string | undefined) => (EFFORTS.some((e) => e.id === t) ? t! : "high");
+export function effortOf(value: string | undefined): string {
+  const { effort, speed } = splitMode(value);
+  return joinMode(EFFORTS.some((e) => e.id === effort) ? effort : "high", speed);
+}
+export const speedLabel = (s: string) => (s === "ultrafast" ? t("초고속") : s === "fast" ? t("빠르게") : t("보통 속도"));
+function speedCost(model: string, speed: string): string {
+  if (speed === "ultrafast") return t("최대 4.5배 빠르게 · 사용량을 훨씬 많이 써요");
+  if (/claude/i.test(model)) return t("최대 2.5배 빠르게 · 추가 요금이 들어요");
+  return /astra|6\.[12]-sol/i.test(model) ? t("2배 빠르게 · 사용량을 더 써요") : t("1.5배 빠르게 · 사용량을 더 써요");
+}
 
 export function prettyModel(m: string): string {
   const id = m.split("/").pop() ?? m;
@@ -30,18 +43,7 @@ export function prettyModel(m: string): string {
 }
 
 
-const [openPop, setOpenPop] = createSignal<symbol | null>(null);
-if (typeof window !== "undefined") {
-  window.addEventListener("click", () => setOpenPop(null));
-  window.addEventListener("keydown", (e) => e.key === "Escape" && !ignoredKey(e) && noModifiers(e) && openPop() && (e.preventDefault(), e.stopPropagation(), setOpenPop(null)), true);
-}
-export const anyPop = () => openPop() !== null;
-export const closePops = () => setOpenPop(null);
-export function usePop(): [() => boolean, (v: boolean) => void] {
-  const me = Symbol();
-  onCleanup(() => openPop() === me && setOpenPop(null));
-  return [() => openPop() === me, (v) => setOpenPop(v ? me : null)];
-}
+export { anyPop, closePops, usePop };
 
 function clipBox(el: HTMLElement) {
   for (let p = el.parentElement; p && p !== document.body; p = p.parentElement) {
@@ -67,7 +69,7 @@ export function placePop(el: HTMLElement) {
   const r = el.getBoundingClientRect();
   const prefer = el.closest<HTMLElement>("[data-pops]")?.dataset.pops;
   const wasUp = prefer === "down" ? false : prefer === "up" ? true : r.bottom <= a.top + 1;
-  const up = wasUp ? h <= above || above >= below : !(h <= below || below >= above);
+  const up = prefer === "up" ? above >= Math.min(h, 240) || above >= below : wasUp ? h <= above || above >= below : !(h <= below || below >= above);
   el.style.top = up ? "auto" : `calc(100% + ${gap}px)`;
   el.style.bottom = up ? `calc(100% + ${gap}px)` : "auto";
   el.classList.toggle("up", up);
@@ -83,6 +85,7 @@ export interface RemoteModels {
   auto?: string;
   name: string;
   levels?: Record<string, string[]>;
+  speeds?: Record<string, string[]>;
   names?: Record<string, string>;
 }
 
@@ -94,6 +97,7 @@ export function ModelPicker(props: {
   onChange: (model: string, thinking: string) => void;
   effortOf?: (model: string) => string;
   up?: boolean;
+  brief?: boolean;
   remote?: RemoteModels;
 }) {
   const [open, setOpen] = usePop();
@@ -112,12 +116,22 @@ export function ModelPicker(props: {
   const noTools = (m: string) => (props.remote ? false : !canUseTools(owner(m), m));
   const current = () => props.model || auto() || "";
   createEffect(() => !props.remote && !current() && props.accountId && void ensureModel(props.accountId));
-  const levels = () => (props.remote ? props.remote.levels?.[current()] : effortLevels(owner(current()), current()));
-  const effort = () => {
-    if (!props.remote) return effortShown(owner(current()), current(), effortOf(props.thinking));
-    const l = levels();
-    const e = effortOf(props.thinking);
-    return !l ? e : !l.length ? "" : l.includes(e) ? e : l[l.length - 1];
+  const levelsFor = (m: string) => {
+    const l = props.remote ? props.remote.levels?.[m] : effortLevels(owner(m), m);
+    return props.brief ? l?.filter((x) => x !== PERSISTENT) : l;
+  };
+  const levels = () => levelsFor(current());
+  const speeds = () => (props.remote ? props.remote.speeds?.[current()] ?? [] : speedsFor(owner(current()), current()));
+  const effortIn = (m: string) => (props.remote || props.brief ? nearLevel(levelsFor(m), splitMode(effortOf(props.thinking)).effort) : effortShown(owner(m), m, effortOf(props.thinking)));
+  const effort = () => effortIn(current());
+  const speed = (): Speed => {
+    const s = splitMode(props.thinking).speed;
+    return effort() && speeds().includes(s) ? s : "";
+  };
+  const picked = (m: string) => {
+    if (!props.effortOf) return m === current() ? joinMode(effort(), speed()) : effortIn(m);
+    const own = props.effortOf(m);
+    return own && !props.remote ? modeShown(owner(m), m, effortOf(own)) : own;
   };
   const all = () => models() ?? [];
   const routed = () => all().filter((m) => !direct(m));
@@ -132,11 +146,23 @@ export function ModelPicker(props: {
     const k = q().trim().toLowerCase();
     return k ? all().filter((m) => m.toLowerCase().includes(k) || nameOf(m).toLowerCase().includes(k)) : null;
   };
-  const PROVIDER: Record<string, string> = { "openai-codex": "OpenAI · ChatGPT 계정", openai: "OpenAI", anthropic: "Anthropic · Claude 계정", google: "Google" };
-  const provider = (id: string) => (PROVIDER[id] ? t(PROVIDER[id]) : id);
-  const heading = (id: string, m: string) => (((groups().length <= 1 && ids().length <= 1) || (!props.remote && direct(m))) && (props.remote ? props.remote.name : accountName(owner(m)))) || provider(id);
+  const PROVIDER: Record<string, string> = { "openai-codex": "ChatGPT", openai: "OpenAI", anthropic: "Claude", google: "Google" };
+  const provider = (id: string) => PROVIDER[id] ?? id;
+  const heading = (id: string, m: string) => (!props.remote && direct(m) && accountName(owner(m), true)) || provider(id);
+  const maker = (m: string) => (/claude/i.test(m) ? "claude" : /gpt|codex|chatgpt|openai/i.test(m) ? "ChatGPT" : /gemini/i.test(m) ? "Gemini" : m.split("/").pop());
+  const [listing, setListing] = createSignal(false);
+  const plain = () => levels()?.length === 0;
+  let pop: HTMLDivElement | undefined;
+  const choose = (m: string) => {
+    const none = levelsFor(m)?.length === 0;
+    props.onChange(m, picked(m));
+    setQ("");
+    if (none) return void setOpen(false);
+    setListing(false);
+    requestAnimationFrame(() => pop?.querySelector<HTMLElement>(".eff-track")?.focus({ preventScroll: true }));
+  };
   const Item = (p: { m: string }) => (
-    <button type="button" class="pop-item" classList={{ on: current() === p.m }} onClick={() => (props.onChange(p.m, props.effortOf ? props.effortOf(p.m) : effort()), setOpen(false))}>
+    <button type="button" class="pop-item" classList={{ on: current() === p.m }} onClick={() => choose(p.m)}>
       <span class="pop-item-main">{nameOf(p.m)}</span>
       <Show when={noTools(p.m)}><span class="model-tag" title={t("도구 없이 대화만 해요")}>{t("도구 없음")}</span></Show>
       <Show when={current() === p.m}><Icon name="check" size={14} /></Show>
@@ -144,19 +170,24 @@ export function ModelPicker(props: {
   );
   return (
     <div class="picker" onClick={(e) => e.stopPropagation()}>
-      <button type="button" class="chip model-chip" classList={{ on: open() }} onClick={() => (setQ(""), setOpen(!open()))} title={current() ? [label(), effort() ? effortLabel(effort()) : "", noTools(current()) ? t("도구 없이 대화만 해요") : ""].filter(Boolean).join(" · ") : t("모델 · 추론 강도")}>
+      <button type="button" class="chip model-chip" classList={{ on: open() }} onClick={() => (setQ(""), setListing(plain() || !current()), setOpen(!open()))} title={current() ? [label(), effort() ? effortLabel(effort()) : "", speed() ? speedLabel(speed()) : "", noTools(current()) ? t("도구 없이 대화만 해요") : ""].filter(Boolean).join(" · ") : t("모델 · 추론 강도")}>
         <span class="model-name">{label()}</span>
         <Show when={current() && noTools(current())}><span class="model-effort">{t("도구 없음")}</span></Show>
         <Show when={current() && effort()}><span class="model-effort">{effortLabel(effort())}</span></Show>
+        <Show when={speed()}><Icon name="bolt" size={12} class={`model-speed ${speed()}`} /></Show>
         <Icon name="down" size={12} class="muted" />
       </button>
       <Show when={open()}>
-        <div class="pop model-pop" classList={{ up: props.up }} role="dialog" aria-label={[t("모델 · 추론 강도"), props.remote ? props.remote.name : accountName(props.accountId)].filter(Boolean).join(" · ")}>
-          <Show when={levels()?.length !== 0}>
-            <EffortSlider value={effort()} levels={levels()} onChange={(id) => props.onChange(props.model, id)} />
-            <div class="pop-sep" />
-          </Show>
-          <Show when={all().length > 8}>
+        <div ref={pop} class="pop model-pop" classList={{ up: props.up }} role="dialog" aria-label={[t("모델 · 추론 강도"), props.remote ? props.remote.name : accountName(props.accountId)].filter(Boolean).join(" · ")}>
+          <Show when={listing()} fallback={
+            <EffortCard value={effort()} levels={levels()} speed={speed()} speeds={speeds()} cost={(s) => speedCost(current(), s)} model={label()} toModels={() => setListing(true)} onChange={(e, s) => props.onChange(props.model, joinMode(e, s))} />
+          }>
+          <div class="model-list-head">
+            <Show when={!plain() && current()} fallback={<span class="model-list-title">{t("모델 선택")}</span>}>
+              <button type="button" class="model-list-title" onClick={() => setListing(false)}><Icon name="back" size={13} />{t("모델 선택")}</button>
+            </Show>
+          </div>
+          <Show when={all().length > 12}>
             <div class="model-find">
               <Icon name="search" size={14} />
               <input
@@ -166,7 +197,7 @@ export function ModelPicker(props: {
                 onInput={(e) => setQ(e.currentTarget.value)}
                 onKeyDown={(e) => {
                   const f = found();
-                  if (e.key === "Enter" && f?.length) (props.onChange(f[0], props.effortOf ? props.effortOf(f[0]) : effort()), setOpen(false));
+                  if (e.key === "Enter" && f?.length) choose(f[0]);
                 }}
                 ref={(el) => setTimeout(() => el.focus(), 0)}
               />
@@ -185,7 +216,7 @@ export function ModelPicker(props: {
                     <For each={groups()}>
                       {([id, list]) => (
                         <>
-                          <div class="pop-label">{heading(id, list[0])}</div>
+                          <Show when={groups().length > 1}><div class="pop-label"><Logo name={maker(list[0])} size={13} />{heading(id, list[0])}</div></Show>
                           <For each={list}>{(m) => <Item m={m} />}</For>
                         </>
                       )}
@@ -209,16 +240,17 @@ export function ModelPicker(props: {
               </Show>
             </Show>
           </div>
+          </Show>
         </div>
       </Show>
     </div>
   );
 }
 
-export const PERMISSIONS: { id: Permission; label: string; icon: string; desc: string }[] = [
-  { id: "ask", label: "매번 묻기", icon: "lock", desc: "수정 전에 확인" },
-  { id: "auto", label: "자동 판단", icon: "bolt", desc: "AI가 판단해서 위험한 것만 물어봐요" },
-  { id: "full", label: "전체 권한", icon: "shield", desc: "확인 없이 모두 실행" },
+export const PERMISSIONS: { id: Permission; label: string; icon: string }[] = [
+  { id: "ask", label: "매번 묻기", icon: "lock" },
+  { id: "auto", label: "자동 판단", icon: "bolt" },
+  { id: "full", label: "전체 권한", icon: "shield" },
 ];
 
 export function PermissionPicker(props: { value: Permission; onChange: (p: Permission) => void }) {
@@ -226,7 +258,7 @@ export function PermissionPicker(props: { value: Permission; onChange: (p: Permi
   const cur = () => PERMISSIONS.find((p) => p.id === props.value) ?? PERMISSIONS[1];
   return (
     <div class="picker" onClick={(e) => e.stopPropagation()}>
-      <button type="button" class="chip perm-chip" classList={{ [`p-${cur().id}`]: true, on: open(), full: cur().id === "full" }} onClick={() => setOpen(!open())} title={t("권한")}>
+      <button type="button" class="chip perm-chip" classList={{ [`p-${cur().id}`]: true, on: open(), full: cur().id === "full" }} onClick={() => setOpen(!open())} aria-label={`${t("권한")} ${t(cur().label)}`}>
         <Icon name={cur().icon} size={14} />
         {t(cur().label)}
       </button>
@@ -240,7 +272,6 @@ export function PermissionPicker(props: { value: Permission; onChange: (p: Permi
                   {t(p.label)}
                   <Show when={p.id === cur().id}><Icon name="check" size={14} class="perm-check" /></Show>
                 </span>
-                <span class="perm-desc">{t(p.desc)}</span>
               </button>
             )}
           </For>
@@ -250,35 +281,105 @@ export function PermissionPicker(props: { value: Permission; onChange: (p: Permi
   );
 }
 
-function EffortSlider(props: { value: string; levels?: string[]; onChange: (id: string) => void }) {
-  const list = () => (props.levels ? EFFORTS.filter((e) => props.levels!.includes(e.id)) : EFFORTS);
-  const n = () => list().length;
-  const at = () => Math.max(0, list().findIndex((e) => e.id === props.value));
-  const set = (i: number) => {
-    const id = list()[Math.min(n() - 1, Math.max(0, i))].id;
-    if (id !== props.value) props.onChange(id);
+function EffortCard(props: { value: string; levels?: string[]; speed: Speed; speeds: string[]; cost: (speed: string) => string; model: string; toModels: () => void; onChange: (effort: string, speed: Speed) => void }) {
+  let track!: HTMLDivElement;
+  const canPersist = () => !!props.levels?.includes(PERSISTENT);
+  const steps = () => EFFORTS.filter((e) => e.id !== PERSISTENT && (!props.levels || props.levels.includes(e.id)));
+  const all = () => (canPersist() ? EFFORTS.filter((e) => e.id === PERSISTENT || steps().includes(e)) : steps());
+  const [before, setBefore] = createSignal("");
+  const endless = () => props.value === PERSISTENT;
+  const toggle = () => {
+    if (!endless()) setBefore(props.value);
+    pick(endless() ? before() || "medium" : PERSISTENT);
   };
+  const turn = () => {
+    const order = ["", ...props.speeds];
+    props.onChange(props.value, order[(order.indexOf(props.speed) + 1) % order.length] as Speed);
+  };
+  const [held, setHeld] = createSignal<number>();
+  const [pressed, setPressed] = createSignal(false);
+  const [over, setOver] = createSignal<number>();
+  let from = 0;
+  let grip = 0;
+  const last = () => steps().length - 1;
+  const at = () => (endless() ? last() : Math.max(0, steps().findIndex((e) => e.id === props.value)));
+  const share = () => held() ?? (last() ? at() / last() : 1);
+  const near = () => (held() === undefined ? undefined : steps()[Math.round(held()! * last())]?.id);
+  const shown = () => near() ?? all().find((e) => e.id === props.value)?.id ?? all()[0]?.id ?? props.value;
+  const place = () => Math.max(0, all().findIndex((e) => e.id === shown()));
+  const pick = (id: string | undefined) => id && id !== props.value && props.onChange(id, props.speed);
+  const read = (e: PointerEvent) => {
+    const r = track.getBoundingClientRect();
+    return Math.min(1, Math.max(0, (e.clientX - r.left - r.height / 2) / (r.width - r.height)));
+  };
+  const down = (e: PointerEvent) => {
+    if (e.button !== 0 || !last()) return;
+    track.setPointerCapture(e.pointerId);
+    from = e.clientX;
+    const off = share() - read(e);
+    grip = Math.abs(off) * last() < 0.5 ? off : 0;
+    setOver(undefined);
+    setPressed(true);
+  };
+  const move = (e: PointerEvent) => {
+    if (!pressed()) return void (e.pointerType === "mouse" && setOver(Math.round(read(e) * last())));
+    if (held() !== undefined || Math.abs(e.clientX - from) > 3) setHeld(Math.min(1, Math.max(0, read(e) + grip)));
+  };
+  const up = (e: PointerEvent) => {
+    if (!pressed()) return;
+    const id = near() ?? steps()[Math.round(read(e) * last())]?.id;
+    letGo();
+    pick(id);
+  };
+  const letGo = () => batch(() => (setHeld(undefined), setPressed(false)));
   const key = (e: KeyboardEvent) => {
     if (ignoredKey(e) || !noModifiers(e)) return;
     const d = e.key === "ArrowRight" || e.key === "ArrowUp" ? 1 : e.key === "ArrowLeft" || e.key === "ArrowDown" ? -1 : 0;
-    if (e.key === "Home") return e.preventDefault(), set(0);
-    if (e.key === "End") return e.preventDefault(), set(n() - 1);
-    if (d) e.preventDefault(), set(at() + d);
+    const end = all().length - 1;
+    const to = e.key === "Home" ? 0 : e.key === "End" ? end : d ? Math.min(end, Math.max(0, place() + d)) : -1;
+    if (to < 0) return;
+    e.preventDefault();
+    pick(all()[to].id);
   };
   return (
-    <div class="eff">
-      <div class="eff-head">
-        <span>{t("추론 강도")}</span>
+    <div class="eff" style={{ "--at": share(), "--heat": all().length > 1 ? place() / (all().length - 1) : 1 }}>
+      <div class="eff-names">
+        <Show when={props.speeds.length}>
+          <button type="button" class="eff-speed" classList={{ on: !!props.speed, ultra: props.speed === "ultrafast" }} aria-pressed={!!props.speed} aria-label={`${t("속도")} · ${speedLabel(props.speed)}`} title={props.speed ? speedLabel(props.speed) : props.cost("fast")} onClick={turn}><Icon name="bolt" size={16} /></button>
+        </Show>
+        <span class="eff-name">{effortLabel(shown())}</span>
+        <button type="button" class="eff-model" onClick={props.toModels}><span>{props.model}</span><Icon name="chevron" size={12} /></button>
       </div>
-      <div class="eff-seg" role="radiogroup" tabindex="0" aria-label={t("추론 강도")} onKeyDown={key}>
-        <For each={list()}>
-          {(x, i) => (
-            <button type="button" role="radio" tabindex="-1" aria-checked={i() === at()} classList={{ on: i() === at() }} onClick={() => set(i())}>
-              {t(x.name)}
-            </button>
-          )}
-        </For>
+      <div class="eff-row">
+        <div
+          ref={track}
+          class="eff-track"
+          classList={{ held: held() !== undefined, pressed: pressed() }}
+          role="slider"
+          tabindex="0"
+          aria-label={t("추론 강도")}
+          aria-valuemin={0}
+          aria-valuemax={all().length - 1}
+          aria-valuenow={place()}
+          aria-valuetext={effortLabel(shown())}
+          onPointerDown={down}
+          onPointerMove={move}
+          onPointerLeave={() => setOver(undefined)}
+          onPointerUp={up}
+          onPointerCancel={letGo}
+          onKeyDown={key}
+        >
+          <span class="eff-in">
+            <span class="eff-fill" />
+            <For each={steps()}>{(_, i) => <i classList={{ on: (last() ? i() / last() : 1) <= share(), near: over() === i() }} style={{ "--dot": last() ? i() / last() : 1 }} />}</For>
+          </span>
+          <span class="eff-knob" />
+        </div>
+        <Show when={canPersist()}>
+          <button type="button" class="eff-max" classList={{ on: endless() }} aria-pressed={endless()} title={t("끝까지 계속")} aria-label={t("끝까지 계속")} onClick={toggle}><Icon name="infinity" size={18} /></button>
+        </Show>
       </div>
+      <Show when={props.speed}><span class="eff-cost">{props.cost(props.speed)}</span></Show>
     </div>
   );
 }

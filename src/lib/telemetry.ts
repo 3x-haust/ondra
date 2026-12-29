@@ -8,12 +8,12 @@ export const canSendFeedback = !!KEY && !!SURVEY;
 const inTauri = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 const ID = "ondra.telemetry.id";
 
-export const VIEWS = ["main", "task", "board", "devices", "memory", "results", "changes", "settings", "agent"] as const;
-export const PANEL_TABS = ["new", "flow", "side", "artifacts", "changes", "pr", "files", "terminal", "browser", "overview", "preview", "reverse", "issues"] as const;
+export const VIEWS = ["main", "task", "board", "devices", "prs", "memory", "results", "changes", "settings", "agent"] as const;
+export const PANEL_TABS = ["new", "flow", "side", "artifacts", "changes", "pr", "files", "terminal", "browser", "overview", "preview", "reverse", "issues", "device"] as const;
 export const KINDS = ["job", "subagent", "review", "answer"] as const;
 const PROVIDERS = ["anthropic", "openai", "openai-codex", "google", "openrouter", "xai", "groq", "mistral", "deepseek", "github-copilot", "bedrock", "vertex", "azure", "ollama", "other", "none"] as const;
 const MODELS = ["claude-fable", "claude-mythos", "claude-opus", "claude-sonnet", "claude-haiku", "claude", "gpt-6", "gpt-5", "gpt", "o-series", "gemini-pro", "gemini-flash", "gemini", "grok", "deepseek", "qwen", "llama", "mistral", "kimi", "glm", "other", "none"] as const;
-export const EFFORTS = ["auto", "off", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
+export const EFFORTS = ["auto", "off", "minimal", "low", "medium", "high", "xhigh", "max", "persistent"] as const;
 export const PERMISSIONS = ["ask", "auto", "full"] as const;
 export const WEIGHTS = ["light", "heavy"] as const;
 export const THEMES = ["system", "dark", "light"] as const;

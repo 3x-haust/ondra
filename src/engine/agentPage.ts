@@ -1,3 +1,4 @@
+import { freshAgent } from "../lib/freshAgent";
 import { state } from "../state/store";
 import { mirror } from "../state/mirror";
 import type { AgentSettings } from "../state/types";
@@ -29,7 +30,7 @@ export async function agentPage(l: Lang): Promise<FarAgentPage> {
   const messengers = await messengersPage(discordStatus);
   const token = canRun(messengers);
   return inLang(l, () => {
-    const cur = state.settings.agent ?? { on: false, name: "메타몽" };
+    const cur = state.settings.agent ?? freshAgent();
     const { hub: _h, claimAt: _c, ...a } = cur as AgentSettings & { hub?: unknown; claimAt?: unknown };
     const h = knownHub();
     const s = agentStatus();

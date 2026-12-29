@@ -14,9 +14,9 @@
 }
 .lim-bar {
   position: relative;
-  height: 22px;
+  height: 24px;
   min-width: 0;
-  border-radius: 6px;
+  border-radius: var(--r-sm);
   background: color-mix(in srgb, var(--ink) 6%, transparent);
   cursor: default;
 }
@@ -24,12 +24,12 @@
   position: absolute;
   inset: 0;
   overflow: hidden;
-  border-radius: 6px;
+  border-radius: var(--r-sm);
 }
 .lim-fill {
   position: absolute;
   inset: 0 auto 0 0;
-  border-radius: 6px;
+  border-radius: var(--r-sm);
   background: var(--lim-color);
   opacity: 0.35;
 }
@@ -57,8 +57,8 @@
   inset: 0;
   display: flex;
   align-items: center;
-  gap: var(--s-6);
-  padding: 0 3px 0 var(--s-8);
+  gap: var(--s-8);
+  padding: 0 var(--s-4) 0 var(--s-8);
   font-size: 12px;
   line-height: 1;
 }
@@ -72,105 +72,76 @@
 .lim-reset {
   display: inline-flex;
   align-items: center;
-  gap: 3px;
+  gap: var(--s-4);
   margin-left: auto;
-  padding: 3px 6px;
-  border-radius: 4px;
+  padding: var(--s-4) var(--s-8);
+  border-radius: var(--r-xs);
   background: color-mix(in srgb, var(--bg) 85%, transparent);
   color: var(--ink);
+  min-height: 20px;
 }
 .lim-bars .lim-credits {
   padding-left: calc(2.4em + var(--s-8));
 }
 .acc-pop .lim-bars {
   width: 240px;
-  margin-top: var(--s-6);
+  margin-top: var(--s-8);
 }
-.lim-cards {
+
+.lim-line {
   display: grid;
+  grid-template-columns: auto 88px 40px 96px;
+  flex: none;
+  align-items: center;
   gap: var(--s-8);
   color: var(--ink-3);
+  font-size: var(--fs-sm);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
-  container-type: inline-size;
 }
-.lim-card {
-  display: grid;
-  grid-template-columns: 11rem minmax(0, 1fr);
-  align-items: center;
-  gap: var(--s-12) var(--s-24);
-  padding: var(--s-16);
-  border: 1px solid color-mix(in srgb, var(--line) 70%, transparent);
-  border-radius: 10px;
-}
-.lim-head {
-  display: grid;
-  gap: var(--s-4);
-}
-.lim-card-name {
+
+.lim-line b {
   color: var(--ink);
-  font-size: var(--fs-sm);
   font-weight: 500;
+  text-align: right;
 }
-.lim-big {
-  display: inline-flex;
-  align-items: baseline;
-  gap: var(--s-8);
-  color: var(--ink-3);
-  font-size: var(--fs-sm);
+
+.lim-line-bar {
+  height: 4px;
+  overflow: hidden;
+  border-radius: var(--r-pill);
+  background: color-mix(in srgb, var(--ink) 12%, transparent);
 }
-.lim-big b {
-  color: var(--ink);
-  font-size: 30px;
-  font-weight: 600;
-  line-height: 1;
-  letter-spacing: -0.01em;
+
+.lim-line-bar i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--lim-color);
 }
-.lim-card.low .lim-big b {
+
+.lim-line.low .lim-line-bar i {
+  background: var(--warn);
+}
+
+.lim-line.low b {
   color: var(--warn-ink);
 }
-.lim-unit {
+
+.lim-line-reset {
   display: inline-flex;
   align-items: center;
-  gap: var(--s-6);
+  gap: var(--s-4);
+  padding-left: var(--s-8);
 }
-.lim-pace {
-  display: inline-flex;
-  color: var(--ink-3);
-}
-.lim-pace.ahead {
-  color: var(--warn-ink);
-}
-.lim-card .lim-bar {
-  height: 32px;
-  border-radius: 8px;
-}
-.lim-card .lim-paint,
-.lim-card .lim-fill {
-  border-radius: 8px;
-}
-.lim-card .lim-text {
-  padding: 0 4px 0 var(--s-10);
-  font-size: var(--fs-xs);
-}
-.lim-card.low .lim-bar {
-  --lim-color: var(--warn);
-}
-.lim-cards .lim-credits {
-  padding-left: var(--s-4);
-  font-size: var(--fs-xs);
-}
-.settings-inner .prov-row.has-lim {
-  flex-wrap: wrap;
-  row-gap: var(--s-12);
-  padding-bottom: var(--s-16);
-}
-.settings-inner .prov-row > .lim-cards {
-  flex: 1 0 100%;
-  padding-left: calc(24px + var(--s-12));
-}
-@container (max-width: 520px) {
-  .lim-card {
-    grid-template-columns: 1fr;
+
+@media (max-width: 960px) {
+  .lim-line {
+    grid-template-columns: 64px 40px;
+  }
+
+  .lim-line-name,
+  .lim-line-reset {
+    display: none;
   }
 }

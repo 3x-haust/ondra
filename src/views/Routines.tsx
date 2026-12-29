@@ -57,7 +57,6 @@ const localRoutines: RoutineSource = {
   },
 };
 const Source = createContext<RoutineSource>(localRoutines);
-export const RoutineSourceOf = Source.Provider;
 
 function Editor(props: { r: Routine; onDone: () => void }) {
   const src = useContext(Source);
@@ -195,7 +194,7 @@ export function RoutineRow(props: { r: Routine }) {
         <Switch_ on={r().enabled} set={(on) => src.save(r().id, { enabled: on })} label={r().enabled ? t("켜짐") : t("꺼짐")} />
         <button class="rt-main" onClick={() => setEditing(r().id)} title={r().prompt}>
           <b><Show when={r().alarm}><Icon name="bell" size={13} class="rt-bell" /></Show>{r().title}</b>
-          <span class="rt-sub">{[r().alarm ? t("알람") : "", describeWhen(r().when), r().alarm ? "" : where(), src.line(r())].filter(Boolean).join(" · ")}</span>
+          <span class="rt-sub">{[describeWhen(r().when), r().alarm ? "" : where(), src.line(r())].filter(Boolean).join(" · ")}</span>
         </button>
         <Show
           when={!confirm()}
@@ -207,12 +206,12 @@ export function RoutineRow(props: { r: Routine }) {
           }
         >
           <Show when={!r().alarm && last()}>
-            <button class="icon-btn sm" title={t("최근 실행 보기")} aria-label={t("최근 실행 보기")} onClick={() => last()?.()}><Icon name="history" size={14} /></button>
+            <button class="icon-btn sm" title={t("실행 기록")} aria-label={t("최근 실행 보기")} onClick={() => last()?.()}><Icon name="history" size={14} /></button>
           </Show>
           <Show when={!r().alarm}>
             <button class="icon-btn sm" title={t("지금 실행")} aria-label={t("지금 실행")} onClick={() => src.run(r().id)}><Icon name="play" size={14} /></button>
           </Show>
-          <button class="icon-btn sm" title={t("삭제")} aria-label={t("삭제")} onClick={() => setConfirm(true)}><Icon name="trash" size={14} /></button>
+          <button class="icon-btn sm rt-del" title={t("삭제")} aria-label={t("삭제")} onClick={() => setConfirm(true)}><Icon name="trash" size={14} /></button>
         </Show>
       </div>
     </Show>
@@ -250,7 +249,7 @@ export function RoutinesPage(props: { src: RoutineSource }) {
         <For
           each={list()}
           fallback={
-            <EmptyState icon="repeat" title={t("루틴 없음")} desc={t("정해진 시간에 알려 주거나, 시간이나 GitHub 일에 맞춰 작업을 시작해요. 채팅에서 \"3시에 알려줘\", \"매일 9시에 …\"라고 해도 돼요.")}>
+            <EmptyState icon="repeat" title={t("루틴 없음")}>
               <button class="btn sm" onClick={add}><Icon name="plus" size={14} />{t("루틴 만들기")}</button>
               <button class="btn sm" onClick={addAlarm}><Icon name="bell" size={14} />{t("알람 추가")}</button>
             </EmptyState>

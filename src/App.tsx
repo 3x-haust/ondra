@@ -1,3 +1,6 @@
+import { setTheme } from "./lib/theme";
+import { freshAgent } from "./lib/freshAgent";
+import { splitMode } from "../extensions/lib/modes";
 import { PairAskDialog } from "./views/RemoteSettings";
 import { ring, soundFor } from "./engine/sound";
 import { quietRun, startRoutines } from "./engine/routines";
@@ -9,7 +12,9 @@ import { labBuild, VoiceReview } from "./ui/AgentCalls";
 import { setState, agentWork, selfWork, loaded, loadState, seedProjects, state } from "./state/store";
 import type { SpaceId, Task } from "./state/types";
 import type { View } from "./state/ui";
-import { closePanel, panelTab, panelWide, setPanelWide, layout, paletteOpen, paneCount, paneEl, panelShown, setJumpMsg, setView, sidebarAway, toast, toasts, dropToast, holdToast, releaseToast, view } from "./state/ui";
+import { TopRow } from "./views/WorkTabs";
+import { shellMotion } from "./ui/shellMotion";
+import { panelLeaving, closePanel, openPanel, panelTab, panelWide, setPanelWide, layout, paletteOpen, paneCount, paneEl, panelShown, setJumpMsg, setView, sidebarAway, toast, toasts, dropToast, holdToast, releaseToast, view } from "./state/ui";
 import { keepPanes } from "./state/panes";
 import { setLive } from "./state/viewState";
 import { Panes } from "./views/Panes";
@@ -63,6 +68,7 @@ export default function App() {
   const [appVersion, setAppVersion] = createSignal("");
   const [quitHint, setQuitHint] = createSignal(false);
   keepSpaces();
+  shellMotion();
   let lastView: View = { name: "main" };
   createEffect(() => applyZoom(zoom()));
   createEffect(() => {
@@ -92,11 +98,13 @@ export default function App() {
   onMount(async () => {
     await loadState();
     if (labBuild && !state.onboarded) {
-      setState("settings", { voiceLab: true, telemetry: false, agent: { name: "메타몽", on: false, v: 2 } });
+      setState("settings", { voiceLab: true, telemetry: false, agent: { ...freshAgent(), v: 2 } });
       setState("onboarded", true);
     }
     createRoot(() => keepPanes(() => state.space, (v) => (v.name !== "task" && v.name !== "changes") || !!taskById(v.id)));
     if (labBuild) setView({ name: "settings", tab: "agent" });
+    if (import.meta.env.DEV && location.search.includes("fixture=phone")) (setView({ name: "task", id: "t1" }), openPanel("device"));
+    if (import.meta.env.DEV && location.search.includes("fixture")) void import("./state/fixtureTalk").then((m) => createRoot(() => m.fixtureTalk()));
     setLive({ space: (id) => state.spaces.some((s) => s.id === id), job: (id) => !!taskById(id) });
     if (!labBuild && !location.search.includes("fixture")) seedProjects();
     migrateMemory();
@@ -114,7 +122,7 @@ export default function App() {
     void import("./engine/results").then((m) => m.backfillResults());
     warmModels();
     startBridge();
-    createRoot(() => startPet((t) => switchSpace(t.space, { name: "task", id: t.id }), () => setView({ name: "settings", tab: "pet" })));
+    createRoot(() => startPet((t) => switchSpace(t.space, { name: "task", id: t.id }), () => setView({ name: "settings", tab: "agent" })));
     createEffect(() => {
       for (const m of state.memory) void (m.text, m.invalidAt, m.keys, m.about);
       soonIndex();
@@ -179,7 +187,7 @@ export default function App() {
   const countJob = (t: Task, was: string | undefined) => {
     const kind = t.answer ? "answer" : t.review ? "review" : t.parentId ? "subagent" : "job";
     logInfo("task", `${t.id} ${was ? `${was} → ` : "new, "}${t.status} (${kind}${t.parentId ? ` of ${t.parentId}` : ""}, ${t.model || "account model"}${t.status === "done" && t.unverified?.length ? `, ${t.unverified.length} unverified` : ""})`);
-    const about = { kind, ...modelOf(t.model || state.accounts.find((a) => a.id === t.accountId)?.model), effort: pick(EFFORTS, t.thinking, "auto"), permission: pick(PERMISSIONS, t.permission ?? state.settings.permission, "auto"), weight: pick(WEIGHTS, t.weight, "light") } as const;
+    const about = { kind, ...modelOf(t.model || state.accounts.find((a) => a.id === t.accountId)?.model), effort: pick(EFFORTS, splitMode(t.thinking).effort, "auto"), permission: pick(PERMISSIONS, t.permission ?? state.settings.permission, "auto"), weight: pick(WEIGHTS, t.weight, "light") } as const;
     if (!was) return track("job_started", { ...about, isolated: !!t.worktree, from_issue: !!t.issue });
     if (t.status !== "done" && t.status !== "failed") return;
     const seconds = t.startedAt ? Math.max(0, Math.round(((t.finishedAt ?? Date.now()) - t.startedAt) / 1000)) : 0;
@@ -245,22 +253,20 @@ export default function App() {
   }));
   createEffect(() => {
     document.documentElement.lang = lang();
-    const t = state.settings.theme;
-    if (t === "system") delete document.documentElement.dataset.theme;
-    else document.documentElement.dataset.theme = t;
+    setTheme(state.settings.theme);
   });
 
   createEffect(on(view, () => setPanelWide(false), { defer: true }));
 
   return (
     <Show when={loaded()}>
-      <div class="app" classList={{ "sb-hidden": sidebarAway(), "panel-wide": panelWide() && panelShown() }} inert={!state.onboarded || undefined}>
+      <div class="app" classList={{ "sb-hidden": sidebarAway(), "panel-wide": panelWide() && panelShown() && !panelLeaving() }} inert={!state.onboarded || undefined}>
         <div class="sb-wrap" inert={sidebarAway() || undefined}>
           <Show when={view().name === "settings"} fallback={<Sidebar />}><SettingsNav onBack={back} /></Show>
         </div>
         <main class="main" classList={{ split: paneCount() > 1 && view().name !== "settings" }} inert={(panelWide() && panelShown()) || undefined}>
           <Show when={view().name === "settings"}><SettingsPage onBack={back} /></Show>
-          <Show when={view().name !== "settings"}><Panes /></Show>
+          <Show when={view().name !== "settings"}><Show when={!(view().name === "prs" && paneCount() === 1 && !sidebarAway())}><TopRow /></Show><Panes /></Show>
         </main>
         <Show when={panelShown()}>
           <Panel t={view().name === "task" ? taskById((view() as { id: string }).id) : undefined} onClose={() => void closePanel()} />

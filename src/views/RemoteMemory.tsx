@@ -84,7 +84,7 @@ export function RemoteMemory(props: { id: string }) {
               <span class="spacer" />
               <button class="icon-btn sm" title={t("새로고침")} aria-label={t("새로고침")} onClick={() => refetch()}><Icon name="refresh" size={14} /></button>
             </div>
-            <div class="md-sub">{t("{name}의 메모리 · 그 기기에서 하는 작업이 읽어요", { name: hostName(far()!.host) })}</div>
+            <div class="md-sub">{t("{name}의 메모리", { name: hostName(far()!.host) })}</div>
             <form class="mt-add" onSubmit={(e) => (e.preventDefault(), add())}>
               <input placeholder={t("{where}에 메모리 추가", { where: pr().name })} value={text()} onInput={(e) => setText(e.currentTarget.value)} />
             </form>

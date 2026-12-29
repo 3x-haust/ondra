@@ -2,6 +2,7 @@ import { createEffect, createMemo, createSignal, onCleanup, onMount, Show } from
 import { state } from "../state/store";
 import type { Task } from "../state/types";
 import { openPanel, openTask, panelOpen, panelShared, panelTab, view } from "../state/ui";
+import { lastPage } from "../engine/lastPage";
 import { srcOf } from "../engine/far";
 import { useBrowserStream } from "./browserStream";
 import { cornerOf, cornerSpot, nearestCorner, PIP_W, pipJob, projectRelease, type Corner } from "./pip";
@@ -51,7 +52,8 @@ export function BrowserPip() {
   });
   onCleanup(() => clearTimeout(gone));
   const live = useBrowserStream(() => want(), { fps: 5 });
-  const site = () => live.url().replace(/^https?:\/\//, "").replace(/\/$/, "");
+  const visited = () => lastPage((shown()?.entries ?? []).flatMap((e) => (e.kind === "tool" && e.tool.kind === "browser" ? [e.tool.target] : [])));
+  const site = () => (live.url() || visited() || "").replace(/^https?:\/\//, "").replace(/\/$/, "");
 
   const open = () => {
     const j = shown();
@@ -67,9 +69,12 @@ export function BrowserPip() {
 
   let el: HTMLDivElement | undefined;
   const size = () => ({ w: window.innerWidth, h: window.innerHeight, ph: el?.offsetHeight ?? PIP_W * 0.625 });
+  const inputBox = () => document.querySelector<HTMLElement>(".app .main .composer-wrap");
   const spotOf = (c: Corner) => {
     const s = size();
-    return cornerSpot(c, s.w, s.h, PIP_W, s.ph);
+    const main = document.querySelector(".app .main")?.getBoundingClientRect();
+    const input = inputBox()?.getBoundingClientRect();
+    return cornerSpot(c, s.w, s.h, PIP_W, s.ph, { left: main?.left ?? 0, input: input?.height ? { left: input.left, right: input.right, top: input.top } : undefined });
   };
   let at = { x: 0, y: 0 };
   let anim: Animation | undefined;
@@ -85,11 +90,11 @@ export function BrowserPip() {
     anim?.cancel();
     const d = Math.hypot(to.x - from.x, to.y - from.y);
     anim = el.animate(
-      [{ transform: `translate3d(${from.x}px, ${from.y}px, 0) scale(1.03)` }, { transform: `translate3d(${to.x}px, ${to.y}px, 0) scale(1)` }],
+      [{ transform: `translate3d(${from.x}px, ${from.y}px, 0) scale(1)` }, { transform: `translate3d(${to.x}px, ${to.y}px, 0) scale(1)` }],
       { duration: Math.min(520, 280 + d * 0.35), easing: EASE },
     );
   };
-  const onResize = () => put(spotOf(corner()));
+  const onResize = () => void (dragging() || leaving() || put(spotOf(corner())));
   onMount(() => window.addEventListener("resize", onResize));
   onCleanup(() => window.removeEventListener("resize", onResize));
 
@@ -97,15 +102,22 @@ export function BrowserPip() {
     el = node;
     onMount(() => {
       put(spotOf(corner()));
+      const watch = new ResizeObserver(onResize);
+      watch.observe(node);
+      const box = inputBox();
+      if (box) watch.observe(box);
+      const main = document.querySelector(".app .main");
+      if (main) watch.observe(main);
+      onCleanup(() => watch.disconnect());
       if (calm()) return;
       const p = at;
-      const towardEdge = { x: corner().endsWith("l") ? -10 : 10, y: corner().startsWith("t") ? -10 : 10 };
+      const towardEdge = { x: corner().endsWith("l") ? -4 : 4, y: corner().startsWith("t") ? -4 : 4 };
       node.animate(
         [
-          { opacity: 0, transform: `translate3d(${p.x + towardEdge.x}px, ${p.y + towardEdge.y}px, 0) scale(0.92)` },
+          { opacity: 0, transform: `translate3d(${p.x + towardEdge.x}px, ${p.y + towardEdge.y}px, 0) scale(0.98)` },
           { opacity: 1, transform: `translate3d(${p.x}px, ${p.y}px, 0) scale(1)` },
         ],
-        { duration: 320, easing: EASE },
+        { duration: 220, easing: EASE },
       );
     });
   };
@@ -119,7 +131,7 @@ export function BrowserPip() {
     if (!el || calm()) return;
     const p = at;
     out = el.animate(
-      [{ opacity: 1, transform: `translate3d(${p.x}px, ${p.y}px, 0) scale(1)` }, { opacity: 0, transform: `translate3d(${p.x}px, ${p.y}px, 0) scale(0.92)` }],
+      [{ opacity: 1, transform: `translate3d(${p.x}px, ${p.y}px, 0) scale(1)` }, { opacity: 0, transform: `translate3d(${p.x}px, ${p.y}px, 0) scale(0.98)` }],
       { duration: 180, easing: "cubic-bezier(0.4, 0, 1, 1)", fill: "forwards" },
     );
   });
@@ -173,26 +185,12 @@ export function BrowserPip() {
           role="button"
           tabindex="0"
           aria-label={t("{name} 브라우저 크게 보기", { name: j().title })}
-          title={t("눌러서 크게 보기")}
           onPointerDown={down}
           onPointerMove={move}
           onPointerUp={up}
           onPointerCancel={cancel}
           onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), open())}
         >
-          <div class="pip-head">
-            <span class="pip-live" aria-hidden="true" />
-            <span class="pip-what">
-              <span class="pip-title">{j().title}</span>
-              <Show when={site()}><span class="pip-site">{site()}</span></Show>
-            </span>
-            <button class="pip-btn" title={t("크게 보기")} aria-label={t("크게 보기")} onClick={(e) => (e.stopPropagation(), open())}>
-              <Icon name="fit" size={13} />
-            </button>
-            <button class="pip-btn" title={t("닫기")} aria-label={t("닫기")} onClick={close}>
-              <Icon name="x" size={13} />
-            </button>
-          </div>
           <div class="pip-screen">
             <Show
               when={live.frame()}
@@ -201,6 +199,18 @@ export function BrowserPip() {
               {(f) => <img src={f()} alt="" draggable={false} />}
             </Show>
           </div>
+          <span class="pip-tag" aria-hidden="true">
+            <i class="pip-live" />
+            <span class="pip-title">{site() || t("연결 중")}</span>
+          </span>
+          <span class="pip-acts">
+            <button class="pip-btn" title={t("크게 보기")} aria-label={t("크게 보기")} onClick={(e) => (e.stopPropagation(), open())}>
+              <Icon name="zoom" size={14} />
+            </button>
+            <button class="pip-btn" title={t("닫기")} aria-label={t("닫기")} onClick={close}>
+              <Icon name="x" size={14} />
+            </button>
+          </span>
         </div>
       )}
     </Show>

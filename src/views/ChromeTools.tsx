@@ -257,7 +257,6 @@ function ImportSheet(props: { space: string; onClose: () => void }) {
               <Row k="cookies" label={t("로그인 상태(쿠키)")} n={src()?.cookies} />
               <Row k="passwords" label={t("저장된 비밀번호")} n={src()?.passwords} />
               <Row k="extensions" label={t("확장 프로그램")} n={src()?.extensions} />
-              <p class="cb-note">{t("지금 고른 브라우저 계정으로 들어가요. 처음 한 번은 맥이 키체인 허락을 물어봐요.")}</p>
             </Show>
           </Show>
         </div>
@@ -285,7 +284,7 @@ function ExtensionsSheet(props: { onClose: () => void }) {
           <input class="input" value={input()} placeholder={t("크롬 웹 스토어 주소나 확장 ID")} onInput={(e) => setInput(e.currentTarget.value)} onKeyDown={(e) => e.key === "Enter" && !e.isComposing && add()} />
           <button class="btn primary sm" disabled={!input().trim() || busy()} onClick={add}>{busy() ? t("받는 중…") : t("추가")}</button>
         </div>
-        <Show when={list()?.length} fallback={<p class="cb-note">{t("아직 확장 프로그램이 없어요. 웹 스토어 주소를 붙여 넣거나 다른 브라우저에서 가져오세요.")}</p>}>
+        <Show when={list()?.length} fallback={<p class="cb-note">{t("아직 확장 프로그램이 없어요")}</p>}>
           <div class="cb-list">
             <For each={list()}>
               {(x) => (
@@ -300,7 +299,6 @@ function ExtensionsSheet(props: { onClose: () => void }) {
             </For>
           </div>
         </Show>
-        <p class="cb-note">{t("기본 계정에서 써요. AI가 여는 탭에도 똑같이 켜져요.")}</p>
       </div>
     </Sheet>
   );

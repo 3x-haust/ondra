@@ -120,10 +120,6 @@ export async function signIn(space: string, name: string): Promise<{ ok: boolean
   return { ok: r.code === 0, said: r.out.trim().split("\n").pop() ?? "" };
 }
 
-export async function signOut(space: string, name: string): Promise<void> {
-  await mcpCli(space, ["logout", name]);
-}
-
 export const anyOn = (servers: Record<string, Server>) => Object.values(servers).some((s) => s && s.enabled !== false);
 
 export async function mcpArgs(space: string): Promise<string[]> {

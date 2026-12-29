@@ -1,4 +1,4 @@
-import { createContext, createSignal, useContext } from "solid-js";
+import { createContext, useContext } from "solid-js";
 import { createStore } from "solid-js/store";
 import {
   artifactsList,
@@ -257,7 +257,6 @@ export async function sendFiles(host: string, files: string[]): Promise<string[]
   return out;
 }
 
-export const [farShell, setFarShell] = createSignal<string | null>(null);
 
 export interface TermIO {
   listen: (data: (s: string) => void, exit: (code: number | null) => void) => () => void;

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import * as L from "./layout";
-import { blankPane, canStep, canSwapPane, closePane, equalizePanes, focusPane, gotoPane, layout, newTaskOpen, paneCount, resizePane, setLayout, setPaneRoom, setView, shownIn, splitPane, stepView, swapPane, toggleZoom, view } from "./ui";
-import { keepLayout, layoutOf } from "./panes";
+import { workTab, workTabs, blankPane, canStep, canSwapPane, closePane, equalizePanes, focusPane, gotoPane, layout, newTaskOpen, paneCount, resizePane, setLayout, setPaneRoom, setView, shownIn, splitPane, stepView, swapPane, toggleZoom, view } from "./ui";
+import { keepTabs, tabsOf } from "./panes";
 
 const room: L.Room = { w: 1200, h: 800, gap: 8, minW: 360, minH: 220 };
 const base = () => L.single("a", "A");
@@ -195,12 +195,12 @@ describe("panes in the app", () => {
     setView({ name: "task", id: "kept" });
     splitPane("right", { view: { name: "task", id: "gone" } });
     splitPane("down", { view: { name: "settings" } });
-    keepLayout("personal", layout());
-    const back = layoutOf("personal", (v) => v.name !== "task" || v.id === "kept")!;
-    const views = Object.values(back.panes).map((p) => p.view);
+    keepTabs("personal", workTabs(), workTab());
+    const back = tabsOf("personal", (v) => v.name !== "task" || v.id === "kept")!;
+    const views = Object.values(back.tabs[0].layout.panes).map((p) => p.view);
     expect(views).toContainEqual({ name: "task", id: "kept" });
     expect(views).not.toContainEqual({ name: "task", id: "gone" });
     expect(views.some((v) => v.name === "settings")).toBe(false);
-    expect(layoutOf("company", () => true)).toBeNull();
+    expect(tabsOf("company", () => true)).toBeNull();
   });
 });

@@ -4,8 +4,10 @@ import { homeDir } from "../state/store";
 import { expand, tilde } from "../engine/rpc";
 import { mainCommand } from "../engine/describe";
 import { pageSrcOf, srcOf, useHost } from "../engine/far";
+import { holdScroll } from "./stick";
 import { linkMenu, openLink } from "./links";
-import { previewFile } from "../state/ui";
+import { openChanges, previewFile } from "../state/ui";
+import { Fold } from "./Fold";
 import { Icon } from "./Icon";
 import { Markdown } from "./Markdown";
 import { Arch, Classes, Deps, Er, Flow, States } from "./Charts";
@@ -65,7 +67,7 @@ function Shot(props: { path?: string; caption: string }) {
     <figure class="shot">
       <Show when={props.path} fallback={<div class="ph">{t("이미지 없음")}</div>}>
         {(p) => (
-          <button onClick={() => openImage(p(), [p()], host())} title={t("크게 보기")}>
+          <button onClick={() => openImage(p(), [p()], host())} aria-label={t("크게 보기")}>
             <img src={srcOf(p(), host())} alt={props.caption} loading="lazy" />
           </button>
         )}
@@ -111,7 +113,7 @@ const markOf = (e: Evidence): Mark =>
         : e.check === "self"
           ? "self"
           : "none";
-const MARK_LABEL: Record<Exclude<Mark, "bad">, string> = { ok: "확인됨", exists: "파일 있음", self: "작업이 한 말", none: "기록만 있음" };
+const MARK_LABEL: Partial<Record<Mark, string>> = { self: "작업이 한 말", none: "기록만 있음" };
 
 const words = (s: string) => s.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((w) => w.length >= 2);
 const near = (a: string, b: string) => {
@@ -153,6 +155,7 @@ type Row = { e: Evidence; title?: string };
 function ProofView(props: { items: Evidence[]; unverified?: string[]; checks?: { label: string; done: boolean }[]; task?: Task }) {
   const host = useHost();
   const [allShots, setAllShots] = createSignal(false);
+  const [more, setMore] = createSignal(false);
   const built = () => {
     const items = props.items.filter((e) => e && typeof e.ref === "string");
     const titles = new Map<Evidence, string>();
@@ -188,20 +191,23 @@ function ProofView(props: { items: Evidence[]; unverified?: string[]; checks?: {
   };
   const clickable = (e: Evidence) => /^(https?:\/\/|\/|~)/.test(e.ref);
   const where = (e: Evidence) => (/^https?:\/\//.test(e.ref) ? e.ref.replace(/^https?:\/\/(www\.)?/, "") : relPath(e.ref, props.task));
+  const proseOf = (e: Evidence) => !RUNS.has(e.kind) && !clickable(e) && !EVIDENCE_LABEL[e.kind];
+  const titleOf = ({ e, title }: Row) => title ?? (RUNS.has(e.kind) ? undefined : e.note) ?? (proseOf(e) ? e.ref : EVIDENCE_LABEL[e.kind] ? t(EVIDENCE_LABEL[e.kind]) : e.kind);
+  const sum = () => {
+    const rest = built().rest;
+    const names = [...new Set(rest.filter((r) => markOf(r.e) === "ok").map(titleOf))];
+    if (!names.length) return { ok: false, text: t("기록 {n}개", { n: rest.length }) };
+    const over = names.length - 3;
+    return { ok: true, text: t("{names} 확인됨", { names: names.slice(0, 3).join(", ") + (over > 0 ? ` ${t("외 {n}개", { n: over })}` : "") }) };
+  };
   const row = (r: Row) => {
     const e = r.e;
     const m = markOf(e);
     const runs = RUNS.has(e.kind);
-    const prose = !runs && !clickable(e) && !EVIDENCE_LABEL[e.kind];
-    const title = r.title ?? (runs ? undefined : e.note) ?? (prose ? e.ref : EVIDENCE_LABEL[e.kind] ? t(EVIDENCE_LABEL[e.kind]) : e.kind);
+    const prose = proseOf(e);
+    const title = titleOf(r);
     return (
       <div class={`pf-row ${m}`}>
-        <span class="pf-mark" aria-hidden="true">
-          <Switch fallback={<i />}>
-            <Match when={m === "ok"}><Icon name="check" size={10} stroke={3} /></Match>
-            <Match when={m === "bad"}><Icon name="x" size={10} stroke={3} /></Match>
-          </Switch>
-        </span>
         <span class="pf-title">{title}</span>
         <Show when={e.ref && !(prose && title === e.ref)}>
           <Show
@@ -213,48 +219,56 @@ function ProofView(props: { items: Evidence[]; unverified?: string[]; checks?: {
             }
           >
             <code class="pf-ref" title={e.ref}>{shortCmd(e.ref)}</code>
-            <Show when={e.out}><span class="pf-out">{e.out}</span></Show>
+            <Show when={e.out}><span class="pf-out">{e.out!.replace(/^[✓✔√]\s*/, "")}</span></Show>
           </Show>
         </Show>
         <Show when={runs && !e.out && r.title && e.note}><span class="pf-note">{e.note}</span></Show>
-        <span class="pf-badge">{m === "bad" ? (e.why ? t(e.why) : t("불일치")) : t(MARK_LABEL[m])}</span>
+        <Show when={m === "bad" ? (e.why ?? "불일치") : MARK_LABEL[m]}>{(word) => <span class="pf-badge">{t(word())}</span>}</Show>
       </div>
     );
   };
   return (
     <div class="blk blk-proof">
-      <Show when={built().bad.length || built().shots.length || built().rest.length}>
-        <div class="blk-label">{t("확인|proof")}</div>
-        <For each={built().bad}>{row}</For>
-        <Show when={built().shots.length}>
-          <div class="pf-shots">
-            <Show when={!allShots() && built().shots.length > SHOWN}>
-              <button class="pf-more" onClick={() => setAllShots(true)}>{t("+{n}장", { n: built().shots.length - SHOWN })}</button>
-            </Show>
-            <For each={shots()}>
-              {(r) => (
-                <figure class="pf-shot">
-                  <button onClick={() => open(r.e)} title={r.e.note ?? t("크게 보기")}>
-                    <img src={srcOf(r.e.ref, host())} alt={r.e.note ?? ""} loading="lazy" />
-                  </button>
-                  <figcaption>
-                    <Show when={markOf(r.e) === "ok"} fallback={<span class="pf-badge">{t(MARK_LABEL[markOf(r.e) as Exclude<Mark, "bad">])}</span>}>
-                      <Icon name="check" size={10} stroke={3} />
-                    </Show>
-                    <span>{r.title ?? r.e.note ?? t("화면")}</span>
-                  </figcaption>
-                </figure>
-              )}
-            </For>
-          </div>
-        </Show>
-        <For each={built().rest}>{row}</For>
+      <Show when={built().shots.length}>
+        <div class="pf-shots">
+          <Show when={!allShots() && built().shots.length > SHOWN}>
+            <button class="pf-more" onClick={() => setAllShots(true)}>{t("+{n}장", { n: built().shots.length - SHOWN })}</button>
+          </Show>
+          <For each={shots()}>
+            {(r) => (
+              <figure class="pf-shot">
+                <button onClick={() => open(r.e)} aria-label={r.e.note ?? t("크게 보기")}>
+                  <img src={srcOf(r.e.ref, host())} alt={r.e.note ?? ""} loading="lazy" />
+                </button>
+                <figcaption>
+                  <span>{r.title ?? r.e.note ?? t("화면")}</span>
+                  <Show when={MARK_LABEL[markOf(r.e)]}>{(word) => <span class="pf-badge">{t(word())}</span>}</Show>
+                </figcaption>
+              </figure>
+            )}
+          </For>
+        </div>
+      </Show>
+      <Show when={built().rest.length}>
+        <button class="pf-sum" classList={{ ok: sum().ok, open: more() }} aria-expanded={more()} onClick={(e) => (holdScroll(800, e.currentTarget), setMore(!more()))}>
+          <Show when={sum().ok}><Icon name="check" size={13} /></Show>
+          <span>{sum().text}</span>
+          <Icon name="chevron" size={13} class="pf-turn" />
+        </button>
+        <Fold open={more()}>
+          <div class="pf-rest"><For each={built().rest}>{row}</For></div>
+        </Fold>
+      </Show>
+      <Show when={built().bad.length}>
+        <div class="pf-bad"><For each={built().bad}>{row}</For></div>
       </Show>
       <Show when={built().unchecked.length}>
-        <div class="blk-label pf-left-label">{t("확인 못 한 것")}</div>
-        <ul class="pf-left">
-          <For each={built().unchecked}>{(u) => <li>{u}</li>}</For>
-        </ul>
+        <div class="pf-undone">
+          <div class="blk-label">{t("확인 못 한 것")}</div>
+          <ul class="pf-left">
+            <For each={built().unchecked}>{(u) => <li>{u}</li>}</For>
+          </ul>
+        </div>
       </Show>
     </div>
   );
@@ -358,25 +372,20 @@ function BlockBody(props: { block: Block; task?: Task }) {
             const raw = Array.isArray(b.files) ? b.files : Array.isArray(b.items) ? b.items : [];
             return raw.filter((x) => x && typeof x.path === "string").map((x) => ({ path: x.path as string, add: Number(x.add) || 0, del: Number(x.del) || 0, note: (x as { note?: string }).note }));
           };
-          const max = () => Math.max(...list().map((x) => x.add + x.del), 1);
           return (
             <div class="blk">
               <div class="blk-label">{t("변경한 파일 {n}개", { n: list().length })}</div>
               <For each={list()}>
                 {(x) => (
-                  <div class="file-row">
+                  <button class="file-row" disabled={!props.task} onClick={() => props.task && openChanges(props.task.id, x.path)}>
                     <span class="name" title={x.path}>{x.path}</span>
                     <Show
                       when={x.add || x.del}
                       fallback={<Show when={x.note}><span class="file-note">{x.note}</span></Show>}
                     >
-                      <span class="file-bar">
-                        <i class="a" style={{ width: `${(x.add / max()) * 100}%` }} />
-                        <i class="d" style={{ width: `${(x.del / max()) * 100}%` }} />
-                      </span>
-                      <span class="file-num"><span class="add">+{x.add}</span><Show when={x.del}> <span class="del">−{x.del}</span></Show></span>
+                      <span class="file-num"><Show when={x.add}><span class="add">+{x.add}</span></Show><Show when={x.add && x.del}> </Show><Show when={x.del}><span class="del">−{x.del}</span></Show></span>
                     </Show>
-                  </div>
+                  </button>
                 )}
               </For>
             </div>

@@ -1,4 +1,4 @@
-import type { Limit } from "../lib/native";
+import type { FoundModel, HubAccount, Limit } from "../lib/native";
 import type { Account, AppState, Task } from "./types";
 
 const svg = (body: string) => `data:image/svg+xml;utf8,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 360" font-family="-apple-system,sans-serif">${body}</svg>`)}`;
@@ -13,6 +13,17 @@ export const FIXTURE_USAGE: Record<string, { email: string; limits: Limit[] }> =
   "fx-claude-2": { email: "dev2@example.com", limits: [{ provider: "anthropic", window: 300, used: 4, resetsAt: NOW + 4.1 * HOUR }, { provider: "anthropic", window: 10_080, used: 91, resetsAt: NOW + 110 * HOUR }] },
   "fx-claude-3": { email: "dev3@example.com", limits: [{ provider: "anthropic", window: 300, used: 0 }, { provider: "anthropic", window: 10_080, used: 37, resetsAt: NOW + 146 * HOUR }] },
 };
+export const FIXTURE_HUB: HubAccount[] = [
+  { id: "a", name: "team1@example.com", service: "Claude", limits: [{ provider: "anthropic", window: 300, used: 35, resetsAt: NOW + 1.8 * HOUR }, { provider: "anthropic", window: 10_080, used: 48, resetsAt: NOW + 80 * HOUR }] },
+  { id: "b", name: "team2@example.com", service: "ChatGPT", limits: [{ provider: "openai-codex", window: 300, used: 8, resetsAt: NOW + 3.2 * HOUR }, { provider: "openai-codex", window: 10_080, used: 21, resetsAt: NOW + 120 * HOUR }] },
+];
+export const FIXTURE_HUB_MODELS: FoundModel[] = [
+  { id: "claude-opus-5-6", name: "Claude Opus 5.6", contextWindow: 1_000_000, maxTokens: 128_000 },
+  { id: "claude-sonnet-5-6", name: "Claude Sonnet 5.6", contextWindow: 1_000_000, maxTokens: 128_000 },
+  { id: "claude-opus-4-5-20251101", name: "Claude 4.5 Opus", contextWindow: 200_000, maxTokens: 64_000 },
+  { id: "gpt-5.6-sol", name: "GPT 5.6 Sol", contextWindow: 921_000, maxTokens: 128_000 },
+  { id: "gpt-5.6-terra", name: "GPT 5.6 Terra", contextWindow: 921_000, maxTokens: 128_000 },
+];
 const fxAccount = (id: string, space: string, label: string): Account => ({ id, space, label, providers: ["anthropic"], model: "anthropic/claude-sonnet-4-5", badModels: [], stats: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } });
 const usageTask = (id: string, accountId: string, from: number, to: number): Task => {
   const weekly = FIXTURE_USAGE[accountId].limits[1].used;
@@ -39,12 +50,14 @@ export function fixture(base: AppState): AppState {
     space: "work",
     spaces: [{ id: "work", label: "회사", folder: "~", rules: "" }, ...base.spaces],
     accounts: [
-      { ...base.accounts[0], id: "default", badModels: [], space: "work", label: "회사", providers: ["openai-codex"], model: "openai-codex/gpt-5.6-terra", stats: { input: 120000, output: 30000, cacheRead: 880000, cacheWrite: 40000 } },
+      { ...base.accounts[0], id: "default", badModels: [], space: "work", label: "회사", providers: ["openai-codex"], model: "openai-codex/gpt-6.3-astra", stats: { input: 120000, output: 30000, cacheRead: 880000, cacheWrite: 40000 } },
       fxAccount("fx-claude-1", "work", "회사 2"),
       fxAccount("fx-claude-2", "work", "회사 3"),
       fxAccount("fx-claude-3", "home", "개인 1"),
     ],
     tasks: [
+      { id: "ga1", space: "work", topic: "회의록", title: "회의록 요약", ask: "이번 주 회의록 모아서 요약해 줘", cwd: "~", status: "done", priority: 2, weight: "light", accountId: "default", createdAt: m(50), startedAt: m(50), finishedAt: m(48), now: "", summary: "회의 세 번을 한 장으로 묶었어요", plan: [], legs: [{ startedAt: m(50), endedAt: m(48) }], entries: [{ id: "gu1", at: m(50), kind: "user", text: "이번 주 회의록 모아서 요약해 줘" }], shells: [], inbox: [], agent: {} },
+      { id: "ga2", space: "work", topic: "ondra", title: "실패한 테스트 원인 찾기", ask: "어제 실패한 테스트 원인 찾아 줘", cwd: "~", status: "running", priority: 2, weight: "light", accountId: "default", createdAt: m(6), startedAt: m(6), now: "로그 읽는 중", plan: [], legs: [{ startedAt: m(6) }], entries: [{ id: "gu2", at: m(6), kind: "user", text: "어제 실패한 테스트 원인 찾아 줘" }], shells: [], inbox: [], project: "ondra", agent: {} },
       { ...usageTask("fx-u1", "fx-claude-1", 60, 0.5), archived: true },
       { ...usageTask("fx-u2", "fx-claude-2", 40, 2), archived: true },
       {
@@ -214,7 +227,7 @@ export function fixture(base: AppState): AppState {
       },
       {
         id: "t8", space: "work", topic: "ondra", title: "대시보드 문구 다듬기", ask: "대시보드 인사말이랑 카드 이름 좀 짧게", cwd: "~/01_Project/01_Projects/ondra", status: "done", priority: 2, weight: "light", accountId: "default",
-        createdAt: m(60), startedAt: m(60), finishedAt: m(48), now: "", summary: "인사말과 카드 이름을 짧게 바꿨어요", plan: [], legs: [{ startedAt: m(60), endedAt: m(48) }], shells: [], inbox: [],
+        createdAt: m(60), startedAt: m(60), finishedAt: m(48), now: "", summary: "인사말과 카드 이름을 짧게 바꿨어요", unread: true, plan: [], legs: [{ startedAt: m(60), endedAt: m(48) }], shells: [], inbox: [],
         entries: [
           { id: "d1", at: m(60), kind: "user", text: "대시보드 인사말이랑 카드 이름 좀 짧게" },
           { id: "d2", at: m(55), kind: "tool", tool: { name: "edit", kind: "edit", target: "Dashboard.tsx", detail: "/x/src/Dashboard.tsx", add: 6, del: 6, ok: true, endedAt: m(54.9) } },
@@ -238,14 +251,28 @@ export function fixture(base: AppState): AppState {
         ],
       },
       {
+        id: "t10", space: "work", topic: "acme", title: "스테이징 배포", ask: "acme 스테이징에 올려 줘", cwd: "~/acme", status: "waiting", priority: 2, weight: "light", accountId: "default",
+        createdAt: m(8), startedAt: m(8), now: "답 기다리는 중", plan: [], legs: [{ startedAt: m(8) }], shells: [], inbox: [], project: "acme",
+        entries: [
+          { id: "u10", at: m(8), kind: "user", text: "acme 스테이징에 올려 줘" },
+          { id: "x10", at: m(3), kind: "text", text: "빌드는 끝났어요. 올리기 전에 몇 가지만 정해 주세요." },
+        ],
+      },
+      {
         id: "t4", space: "work", topic: "앱", title: "iOS 시뮬레이터 스크린샷", ask: "iOS 시뮬레이터에서 앱 화면 스크린샷을 새로 찍어 줘", cwd: "~", status: "queued", priority: 0, weight: "heavy", accountId: "default",
         createdAt: m(2), now: "대기 중", plan: [], legs: [], entries: [], shells: [], inbox: [],
       },
     ],
+    settings: { ...base.settings, agent: { on: true, name: "메타몽", v: 2 } },
+    agentNotes: [
+      { id: "n1", kind: "person", name: "민지", dm: true, text: "디자인 담당. 결과는 그림부터 보고 싶어 해요", at: m(3000) },
+      { id: "n2", kind: "place", channel: "c1", room: "#배포", text: "배포 결과는 한 줄로만 올려요", at: m(2000) },
+      { id: "n3", kind: "lesson", text: "회의록을 요약할 때는 결정된 것부터 적기", at: m(900) },
+    ],
     decisions: [
-      { id: "d1", taskId: "t2", at: m(5), kind: "ask", question: "초안을 블로그에 바로 게시할까요?", options: [{ id: "a", label: "게시", primary: true }, { id: "b", label: "초안으로 저장" }, { id: "c", label: "수정 후 다시" }], context: [] },
+      { id: "d1", taskId: "t2", at: m(5), kind: "ask", question: "초안을 블로그에 바로 게시할까요?", options: [{ id: "a", label: "바로 게시", primary: true, note: "지금 글 그대로 모두에게 보여요" }, { id: "b", label: "초안으로 저장", note: "나만 볼 수 있고, 나중에 직접 올려요" }], context: [{ type: "text", text: "회고 초안을 다 썼어요. 게시하면 구독자에게 메일이 바로 가서, 올리기 전에 확인받으려고요." }] },
       {
-        id: "d2", taskId: "t9", at: m(3), kind: "ask", question: "스테이징에 올리기 전에 몇 가지만 알려 주세요", context: [],
+        id: "d2", taskId: "t10", at: m(3), kind: "ask", question: "스테이징에 올리기 전에 몇 가지만 알려 주세요", context: [],
         options: [{ id: "보내기", label: "보내기", primary: true }],
         form: [
           { id: "env", label: "배포 대상", kind: "choice", options: ["staging", "staging-2", "prod"], value: ["staging"], required: true },
@@ -256,6 +283,11 @@ export function fixture(base: AppState): AppState {
           { id: "memo", label: "메모", kind: "text", long: true, placeholder: "더 알려 줄 것" },
         ],
       },
+      {
+        id: "d3", taskId: "t7", at: m(70), kind: "merge", question: "바뀐 파일 8개를 PR로 올릴까요?", context: [],
+        options: [{ id: "pr", label: "PR로 올리기", primary: true }, { id: "discard", label: "버리기" }],
+      },
+      { id: "dag", taskId: "main:work~@agent", at: m(48), kind: "ask", question: "요약을 회의 채널에도 올릴까요?", options: [{ id: "a", label: "올리기", primary: true }, { id: "b", label: "나만 보기" }], context: [{ type: "text", text: "요약은 다 됐어요. 채널에 올리면 팀 모두가 보게 돼서 먼저 여쭤봐요." }] },
     ],
     projects: [
       { id: "ondra", space: "work", name: "ondra", folder: "~/01_Project/01_Projects/ondra" },
@@ -263,6 +295,8 @@ export function fixture(base: AppState): AppState {
       { id: "blog", space: "work", name: "blog", folder: "~/blog" },
     ],
     captain: [
+      { id: "ag1", at: m(50), space: "work", project: "@agent", from: "me", text: "이번 주 회의록 모아서 요약해 줘" },
+      { id: "ag2", at: m(49), space: "work", project: "@agent", from: "captain", reply: "세 번의 회의를 묶었어요. 결정된 건 두 가지예요. 요금제 표는 두 칸으로 줄이고, 로그인 수정은 이번 주에 배포해요.", routes: [] },
       { id: "cr", at: m(201), space: "work", from: "me", text: "README 좀 정리해 줘. 오래된 내용 빼고" },
       { id: "crr", at: m(201), space: "work", from: "captain", reply: "바로 정리할게요.", routes: [{ kind: "new", taskId: "t3" }] },
       { id: "c8", at: m(61), space: "work", from: "me", text: "대시보드 문구 좀 짧게 다듬고, acme 스테이징 배포 스크립트도 끝까지 도는지 봐 줘" },
@@ -297,6 +331,7 @@ export function fixture(base: AppState): AppState {
       { id: "r_price", taskId: "t1a", space: "work", project: "acme", title: "요금제 표 문구 점검", reply: "요금제 표에서 틀린 가격 두 곳을 찾았어요.", answers: [{ text: "프로 요금제 연간 가격이 표와 결제 화면에서 달라요. 표를 결제 화면 값으로 맞추면 돼요.", blocks: [] }], at: m(1500), pinned: true },
     ],
     routines: [
+      { id: "gr1", space: "work", title: "아침 PR 정리", prompt: "열린 PR을 정리해서 알려 줘", when: { kind: "daily", time: "09:00" }, mode: "fresh", enabled: true, quiet: false, createdAt: m(9000), updatedAt: m(9000), nextAt: at(9, 0, 1), lastAt: at(9, 0), lastStatus: "done", runs: 12, agent: {} },
       { id: "ra-home", space: "work", title: "퇴근하세요", prompt: "퇴근하세요", when: { kind: "daily", time: "18:00" }, mode: "fresh", enabled: true, alarm: true, quiet: false, createdAt: m(0.9), updatedAt: m(0.9), nextAt: at(18, 0), runs: 0, from: "chat" },
       { id: "ra-meet", space: "work", title: "회의 있어요 · 3층 큰 회의실", prompt: "회의 있어요 · 3층 큰 회의실", when: { kind: "once", at: m(0.2) }, mode: "fresh", enabled: false, alarm: true, quiet: false, createdAt: m(10.2), updatedAt: m(0.2), lastAt: m(0.2), lastStatus: "done", runs: 1, from: "chat" },
       { id: "ra-pr", space: "work", title: "PR 리뷰하기", prompt: "PR 리뷰하기", when: { kind: "once", at: at(9, 0, 1) }, mode: "fresh", enabled: true, alarm: true, quiet: false, createdAt: m(30), updatedAt: m(30), nextAt: at(9, 0, 1), runs: 0, from: "chat" },

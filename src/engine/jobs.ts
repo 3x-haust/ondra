@@ -1,5 +1,5 @@
 import { allDecisions, allTasks, decisionFor, projectById, state, taskById } from "../state/store";
-import type { Decision, Entry, Evidence, SpaceId, Task } from "../state/types";
+import type { Decision, Entry, Evidence, Permission, SpaceId, Task } from "../state/types";
 import { tokens } from "./memory";
 import { SECRET_WORDS } from "./proof";
 import { expand, isAlive } from "./rpc";
@@ -287,7 +287,7 @@ const OUTCOME_LINE: Record<Outcome, string> = {
   continued: "it had finished: a new job carries it on with this",
 };
 
-export function relay(target: Task, message: string, o: { by: string; now?: boolean; sent?: string; display?: string; isolate?: boolean }): { outcome: Outcome; taskId: string } {
+export function relay(target: Task, message: string, o: { by: string; now?: boolean; sent?: string; display?: string; isolate?: boolean; permission?: Permission }): { outcome: Outcome; taskId: string } {
   if (finished(target)) {
     const id = createTask({
       space: target.space,
@@ -299,6 +299,7 @@ export function relay(target: Task, message: string, o: { by: string; now?: bool
       weight: target.weight,
       display: o.display ?? (o.sent ? message : undefined),
       isolate: o.isolate,
+      permission: o.permission,
       reach: target.reach,
       follows: target.id,
       ...(o.by !== "main" ? { by: o.by } : {}),

@@ -569,8 +569,9 @@ pub fn parse_models_reply(body: &Value) -> Vec<Found> {
                 .or_else(|| num(m.get("max_context_length")))
                 .or_else(|| num(m.get("max_model_len")))
                 .or_else(|| num(m.get("inputTokenLimit")))
+                .or_else(|| num(m.get("max_input_tokens")))
                 .or_else(|| num(m.pointer("/top_provider/context_length"))),
-            max_tokens: num(m.pointer("/top_provider/max_completion_tokens")).or_else(|| num(m.get("outputTokenLimit"))).or_else(|| num(m.get("max_output_tokens"))),
+            max_tokens: num(m.pointer("/top_provider/max_completion_tokens")).or_else(|| num(m.get("outputTokenLimit"))).or_else(|| num(m.get("max_output_tokens"))).or_else(|| num(m.get("max_input_tokens")).and_then(|_| num(m.get("max_tokens")))),
             tools,
             reasoning,
             image,

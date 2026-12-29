@@ -17,7 +17,7 @@ describe("this device's 루틴 for a connected device's Settings", () => {
     addRoutine({ space: "home", title: "draft", prompt: "x", when: { kind: "daily", time: "09:00" }, mode: "continue", draft: true });
     const p = routinesPage("en");
     expect(p.routines.map((r) => r.title)).toEqual(["아침 PR"]);
-    expect(p.lines[p.routines[0].id]).toBeTruthy();
+    expect(p.lines).toEqual({ [p.routines[0].id]: "" });
     expect(p.projects.home).toEqual([{ id: "p-app", label: "app" }]);
     expect(p.names["p-app"]).toBe("app");
   });

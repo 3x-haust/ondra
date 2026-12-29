@@ -12,6 +12,7 @@ import { Icon } from "./Icon";
 import { Fold } from "./Fold";
 import { Markdown } from "./Markdown";
 import { DiffCard, parsePatch, type Line } from "./Review";
+import { Empty, Failed } from "./kit";
 
 const STATE: Record<PrView["state"], [string, string]> = { OPEN: ["열림", "open"], MERGED: ["병합됨", "merged"], CLOSED: ["닫힘", "closed"] };
 const REVIEW: Record<string, string> = { APPROVED: "승인", CHANGES_REQUESTED: "수정 요청", COMMENTED: "코멘트", DISMISSED: "취소됨" };
@@ -50,13 +51,9 @@ export function PrPane(props: { t: Task }) {
       <Switch>
         <Match when={view()}>{(v) => <PrBody v={v()} t={props.t} refresh={() => void refetch()} busy={view.loading} at={fetchedAt()} />}</Match>
         <Match when={err()}>
-          <div class="pane-empty prv-err">
-            <span>{tr("PR을 불러오지 못했어요")}</span>
-            <code title={err()}>{err().split("\n").pop()}</code>
-            <button class="btn sm" onClick={() => void refetch()}>{tr("다시 시도")}</button>
-          </div>
+          <Failed title={tr("PR을 불러오지 못했어요")} error={err()} retry={() => void refetch()} />
         </Match>
-        <Match when={view.loading}><div class="pane-empty">{tr("불러오는 중…")}</div></Match>
+        <Match when={view.loading}><Empty>{tr("불러오는 중…")}</Empty></Match>
       </Switch>
     </div>
   );
@@ -201,7 +198,7 @@ function PrBody(props: { v: PrView; t: Task; refresh: () => void; busy: boolean;
   );
 }
 
-function CheckRow(props: { c: PrCheck }) {
+export function CheckRow(props: { c: PrCheck }) {
   const c = () => props.c;
   return (
     <button class="prv-check" classList={{ [c().state]: true }} disabled={!c().url} onClick={(e) => c().url && void openLink(c().url!, { event: e })} onContextMenu={linkMenu(c().url)}>
@@ -235,7 +232,7 @@ function Pass(props: { t: Task; url: string; x: PrItem }) {
   );
 }
 
-function Item(props: { x: PrItem; t: Task; url: string; me: string; jump: (path: string) => void }) {
+export function Item(props: { reply?: Reply; x: PrItem; t?: Task; url: string; me: string; jump: (path: string) => void }) {
   return (
     <Switch>
       <Match when={props.x.kind === "thread" && props.x}>
@@ -244,7 +241,7 @@ function Item(props: { x: PrItem; t: Task; url: string; me: string; jump: (path:
             <button class="prv-where link-btn" onClick={() => props.jump(x().thread.path)}>
               {x().thread.path}{x().thread.line ? `:${x().thread.line}` : ""}
             </button>
-            <Thread th={x().thread} t={props.t} url={props.url} me={props.me} />
+            <Thread th={x().thread} t={props.t} url={props.url} me={props.me} reply={props.reply} />
           </div>
         )}
       </Match>
@@ -258,7 +255,7 @@ function Item(props: { x: PrItem; t: Task; url: string; me: string; jump: (path:
               </Show>
               <span class="prv-at">{ago(x().at)}</span>
               <span class="spacer" />
-              <Show when={x().who !== props.me && x().body.trim()}><Pass t={props.t} url={props.url} x={x()} /></Show>
+              <Show when={x().who !== props.me && x().body.trim() && props.t}><Pass t={props.t!} url={props.url} x={x()} /></Show>
             </div>
             <Show when={x().body.trim()}><Markdown github text={githubBody(x().body)} class="prv-body" /></Show>
           </div>
@@ -268,7 +265,7 @@ function Item(props: { x: PrItem; t: Task; url: string; me: string; jump: (path:
   );
 }
 
-function Thread(props: { th: PrThread; t: Task; url: string; me: string }) {
+export function Thread(props: { reply?: Reply; th: PrThread; t?: Task; url: string; me: string }) {
   return (
     <div class="prv-thread">
       <For each={props.th.notes}>
@@ -278,14 +275,70 @@ function Thread(props: { th: PrThread; t: Task; url: string; me: string }) {
               <b>{n.who}</b>
               <span class="prv-at">{ago(n.at)}</span>
               <span class="spacer" />
-              <Show when={i() === props.th.notes.length - 1 && n.who !== props.me}>
-                <Pass t={props.t} url={props.url} x={{ kind: "thread", thread: props.th, at: props.th.at }} />
+              <Show when={i() === props.th.notes.length - 1 && n.who !== props.me && props.t}>
+                <Pass t={props.t!} url={props.url} x={{ kind: "thread", thread: props.th, at: props.th.at }} />
               </Show>
             </div>
             <Markdown github text={githubBody(n.body)} class="prv-body" />
           </div>
         )}
       </For>
+      <Show when={props.reply}>{(f) => <ReplyBox send={(body) => f()(props.th.id, body)} />}</Show>
+    </div>
+  );
+}
+
+type Reply = (id: number, body: string) => Promise<boolean>;
+
+function ReplyBox(props: { send: (body: string) => Promise<boolean> }) {
+  const [on, setOn] = createSignal(false);
+  return (
+    <Show when={on()} fallback={<button class="prv-reply" onClick={() => setOn(true)}>{tr("답글 달기")}</button>}>
+      <NoteBox action={tr("답글 달기")} hint={tr("답글")} close={() => setOn(false)} save={async (body) => { if (await props.send(body)) setOn(false); }} />
+    </Show>
+  );
+}
+
+export function NoteBox(props: { action: string; hint: string; text?: string; close: () => void; save: (body: string) => unknown }) {
+  let el!: HTMLTextAreaElement;
+  const [text, setText] = createSignal(props.text ?? "");
+  const [busy, setBusy] = createSignal(false);
+  const fit = () => {
+    el.style.height = "auto";
+    el.style.height = `${Math.min(el.scrollHeight, 220)}px`;
+  };
+  const go = async () => {
+    if (!text().trim() || busy()) return;
+    setBusy(true);
+    try {
+      await props.save(text().trim());
+    } finally {
+      setBusy(false);
+    }
+  };
+  onMount(() => {
+    fit();
+    el.focus({ preventScroll: true });
+  });
+  return (
+    <div class="pl-note">
+      <textarea
+        ref={el}
+        rows={2}
+        value={text()}
+        placeholder={props.hint}
+        onInput={(e) => (setText(e.currentTarget.value), fit())}
+        onKeyDown={(e) => {
+          e.stopPropagation();
+          if (e.isComposing) return;
+          if (e.key === "Escape") (e.preventDefault(), props.close());
+          else if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) (e.preventDefault(), void go());
+        }}
+      />
+      <div class="pl-note-foot">
+        <button class="btn sm ghost" onClick={props.close}>{tr("취소")}</button>
+        <button class="btn sm primary" disabled={!text().trim() || busy()} onClick={() => void go()}>{props.action}</button>
+      </div>
     </div>
   );
 }

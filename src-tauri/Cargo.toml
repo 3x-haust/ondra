@@ -84,8 +84,8 @@ security-framework = "3"
 libc = "0.2"
 objc2 = "0.6"
 block2 = "0.6"
-objc2-foundation = { version = "0.3", default-features = false, features = ["std", "block2", "NSGeometry", "NSNotification", "NSString", "NSDictionary", "NSDate", "NSOperation", "NSObject", "NSRunLoop", "NSData"] }
-objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "block2", "libc", "NSWorkspace", "NSRunningApplication", "NSPasteboard", "NSAlert", "NSApplication", "NSButton", "NSControl", "NSResponder", "NSView", "NSWindow", "NSGraphics"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "block2", "NSGeometry", "NSNotification", "NSString", "NSDictionary", "NSDate", "NSOperation", "NSObject", "NSRunLoop", "NSData", "NSArray", "NSURL"] }
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "block2", "libc", "NSWorkspace", "NSRunningApplication", "NSPasteboard", "NSAlert", "NSApplication", "NSButton", "NSControl", "NSResponder", "NSView", "NSWindow", "NSGraphics", "NSGraphicsContext", "NSImage", "NSImageRep", "NSBitmapImageRep"] }
 cef = { version = "=158.0.0", default-features = false }
 aes = "0.8"
 cbc = { version = "0.1", features = ["alloc"] }

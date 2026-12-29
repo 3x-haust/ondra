@@ -24,9 +24,11 @@ mod winvault;
 mod mcp;
 mod discord;
 mod messengers;
+mod hub;
 mod providers;
 mod git;
 mod import;
+mod openwith;
 mod pty;
 mod store;
 mod tools;
@@ -443,6 +445,9 @@ pub fn run() {
             store::open_url,
             store::open_notices,
             store::open_in_editor,
+            openwith::apps_for,
+            openwith::open_with,
+            openwith::save_copy,
             store::open_in_terminal,
             store::account_dir_path,
             store::account_providers,
@@ -450,6 +455,8 @@ pub fn run() {
             providers::provider_save,
             providers::provider_models,
             providers::provider_check,
+            hub::hub_key_save,
+            hub::hub_limits,
             store::memory_git_commit,
             store::memory_git_log,
             store::memory_git_show,
@@ -596,6 +603,10 @@ pub fn run() {
             git::git_sync_home,
             git::gh_pr_state,
             git::gh_pr_view,
+            git::gh_pr_list,
+            git::gh_pr_review,
+            git::gh_pr_reply,
+            git::gh_pr_merge,
             git::gh_issues,
             git::gh_watch,
             git::gh_issue,

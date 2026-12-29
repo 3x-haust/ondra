@@ -1,19 +1,16 @@
-import { createEffect, createSignal, For, on, onCleanup, onMount, Show } from "solid-js";
-import {
-  Decoration, drawSelection, EditorView, gutter, GutterMarker, gutterLineClass, gutterWidgetClass, highlightSpecialChars, keymap,
-  lineNumbers, lineNumberWidgetMarker, WidgetType, type BlockInfo, type DecorationSet,
-} from "@codemirror/view";
+import { createEffect, createSignal, For, on, onCleanup, onMount } from "solid-js";
+import { Decoration, drawSelection, EditorView, GutterMarker, gutterLineClass, highlightSpecialChars, keymap, lineNumbers, WidgetType, type DecorationSet } from "@codemirror/view";
 import { Compartment, EditorState, RangeSet, RangeSetBuilder, StateEffect, StateField, Text, type Extension } from "@codemirror/state";
 import { LanguageDescription, syntaxHighlighting } from "@codemirror/language";
 import { languages } from "@codemirror/language-data";
 import { highlightSelectionMatches, search, searchKeymap } from "@codemirror/search";
 import { defaultKeymap } from "@codemirror/commands";
-import { Chunk, getChunks, getOriginalDoc, MergeView, unifiedMergeView } from "@codemirror/merge";
+import { Chunk } from "@codemirror/merge";
 import { colors, theme } from "./Editor";
-import { hiddenPart, resultMarks, revealRegion, stepChange, unchangedRegions, type Mark, type Region } from "./diffModel";
+import { hiddenPart, stepChange, unchangedRegions, type Region } from "./diffModel";
+import { weave } from "./weave";
 import { lang, t } from "../i18n";
 
-export type DiffMode = "split" | "inline" | "result";
 export interface DiffApi {
   next: () => void;
   prev: () => void;
@@ -21,83 +18,30 @@ export interface DiffApi {
 }
 
 const diffTheme = EditorView.theme({
-  "&.cm-merge-a .cm-changedLine, .cm-deletedChunk": { backgroundColor: "var(--diff-del) !important" },
-  "&.cm-merge-b .cm-changedLine, .cm-inlineChangedLine": { backgroundColor: "var(--diff-add) !important" },
-  "&.cm-merge-a .cm-changedText, .cm-deletedChunk .cm-deletedText": { background: "var(--diff-del-strong) !important" },
-  "&.cm-merge-b .cm-changedText": { background: "var(--diff-add-strong) !important" },
-  "&.cm-merge-b .cm-deletedText": { background: "var(--diff-del-strong) !important" },
-  ".cm-deletedChunk": { paddingLeft: "0 !important" },
-  ".cm-deletedChunk .cm-deletedLine": { paddingLeft: "6px" },
-  ".cm-gutterElement.cg-g-del": { backgroundColor: "var(--diff-del)" },
-  ".cm-gutterElement.cg-g-add": { backgroundColor: "var(--diff-add)" },
   ".cm-gutters": { backgroundColor: "var(--code-surface) !important" },
-  ".cm-lineNumbers .cm-gutterElement": { padding: "0 4px 0 12px", minWidth: "4ch" },
-  ".cg-ln-a .cm-gutterElement": { padding: "0 4px 0 12px", minWidth: "4ch", textAlign: "right", color: "var(--ink-4)" },
-  ".cg-sign": { width: "14px" },
-  ".cg-sign .cm-gutterElement": { textAlign: "center", color: "var(--ink-3)" },
-  ".cg-stack > div": { height: "22px" },
-  ".cm-mergeSpacer": {
-    backgroundColor: "transparent",
-    backgroundImage: "repeating-linear-gradient(-45deg, var(--line) 0 1px, transparent 1px 7px)",
-  },
-  ".cm-gutterElement.cg-band": { backgroundColor: "var(--code-sep)" },
-  ".cg-hidden": {
-    display: "flex",
-    alignItems: "center",
-    gap: "6px",
-    height: "24px",
-    padding: "0 8px",
-    background: "var(--code-sep)",
-    color: "var(--ink-3)",
-    fontFamily: "var(--font)",
-    fontSize: "var(--fs-xs)",
-    cursor: "default",
-    userSelect: "none",
-  },
-  ".cg-hidden-label": { cursor: "pointer" },
-  ".cg-hidden-label:hover": { color: "var(--ink)" },
-  ".cg-more": {
-    display: "inline-flex",
-    alignItems: "center",
-    justifyContent: "center",
-    width: "18px",
-    height: "18px",
-    padding: "0",
-    border: "none",
-    borderRadius: "3px",
-    background: "transparent",
-    color: "var(--ink-3)",
-    cursor: "pointer",
-  },
-  ".cg-more:hover": { background: "var(--hover)", color: "var(--ink)" },
-  ".cg-band-ctl": { display: "flex", justifyContent: "flex-end", alignItems: "center", gap: "1px", height: "24px", paddingRight: "2px" },
-  ".cg-gutter": { width: "4px" },
-  ".cg-gutter .cg-mark": { width: "3px", height: "100%" },
-  ".cg-gutter .cg-mark.add": { background: "var(--ok)" },
-  ".cg-gutter .cg-mark.mod": { background: "var(--accent)" },
-  ".cg-gutter .cg-mark.del": { height: "0", width: "0", borderTop: "4px solid transparent", borderBottom: "4px solid transparent", borderLeft: "5px solid var(--bad)", marginTop: "-4px" },
+  ".cm-lineNumbers .cm-gutterElement": { padding: "0 12px", minWidth: "4ch" },
+  ".cm-cursorLayer": { display: "none" },
+  ".cg-hidden": { height: "32px", padding: "0 6px", color: "var(--ink-4)", fontFamily: "var(--font)", fontSize: "var(--fs-xs)", lineHeight: "32px", cursor: "pointer", userSelect: "none" },
+  ".cg-hidden:hover": { color: "var(--ink)" },
+  ".cg-w-new": { backgroundColor: "var(--diff-add-strong)", textDecoration: "underline", textDecorationColor: "var(--ok-ink)", textDecorationThickness: "1px", textUnderlineOffset: "4px", borderRadius: "3px" },
+  ".cm-line.cg-w-line": { backgroundColor: "var(--diff-add)" },
+  ".cm-line.cg-w-top": { borderTopLeftRadius: "6px", borderTopRightRadius: "6px" },
+  ".cm-line.cg-w-end": { borderBottomLeftRadius: "6px", borderBottomRightRadius: "6px" },
+  ".cm-line.cg-w-over": { paddingTop: "16px" },
+  "&.cg-wrap .cm-line.cg-w-over": { paddingTop: "0", lineHeight: "40px" },
+  ".cg-w-old": { position: "relative", display: "inline-block", width: "0", height: "1em", verticalAlign: "baseline", userSelect: "none", cursor: "default" },
+  ".cg-w-old > span": { position: "absolute", left: "0", bottom: "calc(100% + 2px)", lineHeight: "16px", whiteSpace: "pre", fontSize: "12px", color: "var(--bad-ink)", textDecoration: "line-through", textDecorationColor: "color-mix(in srgb, var(--bad-ink) 60%, transparent)" },
+  ".cg-w-gone s": { textDecorationColor: "color-mix(in srgb, var(--bad-ink) 60%, transparent)" },
+  ".cg-w-gone": { padding: "0 6px", color: "var(--bad-ink)", whiteSpace: "pre", overflow: "hidden", userSelect: "none", cursor: "default" },
+  ".cm-gutterElement.cg-g-over": { paddingTop: "16px !important" },
+  "&.cg-wrap .cm-gutterElement.cg-g-over": { paddingTop: "8px !important" },
+  "&.cg-w-all .cm-content": { textDecoration: "line-through", textDecorationColor: "var(--bad-ink)", opacity: "0.6" },
+  ".cg-w-gone > button": { padding: "0", border: "none", background: "transparent", color: "var(--ink-4)", font: "inherit", fontFamily: "var(--font)", fontSize: "var(--fs-xs)", cursor: "pointer" },
+  ".cg-w-gone > button:hover": { color: "var(--ink)" },
 });
 
-const STROKES = {
-  up: ["m18 15-6-6-6 6"],
-  down: ["m6 9 6 6 6-6"],
-  unfold: ["M12 22v-6", "M12 8V2", "M4 12H2", "M10 12H8", "M16 12h-2", "M22 12h-2", "m15 19-3 3-3-3", "m15 5-3-3-3 3"],
-};
-function button(icon: keyof typeof STROKES, title: string, run: () => void): HTMLButtonElement {
-  const b = document.createElement("button");
-  b.className = "cg-more";
-  b.title = title;
-  b.setAttribute("aria-label", title);
-  b.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${STROKES[icon].map((d) => `<path d="${d}"/>`).join("")}</svg>`;
-  b.addEventListener("mousedown", (e) => e.preventDefault());
-  b.addEventListener("click", (e) => (e.preventDefault(), e.stopPropagation(), run()));
-  return b;
-}
-
-type Reveal = (i: number, where: "above" | "below" | "all") => void;
-
 class Hidden extends WidgetType {
-  constructor(readonly i: number, readonly count: number, readonly reveal: Reveal) {
+  constructor(readonly i: number, readonly count: number, readonly open: (i: number) => void) {
     super();
   }
   eq(o: Hidden) {
@@ -106,34 +50,15 @@ class Hidden extends WidgetType {
   toDOM() {
     const el = document.createElement("div");
     el.className = "cg-hidden";
-    el.appendChild(button("unfold", t("숨긴 줄 모두 보기"), () => this.reveal(this.i, "all")));
-    const label = el.appendChild(document.createElement("span"));
-    label.className = "cg-hidden-label";
-    label.textContent = t("{n}개 줄 숨김", { n: this.count });
-    label.title = t("두 번 클릭하면 모두 펼쳐요");
-    label.addEventListener("dblclick", (e) => (e.preventDefault(), this.reveal(this.i, "all")));
+    el.textContent = t("⋯ {n}줄", { n: this.count });
+    el.addEventListener("mousedown", (e) => (e.preventDefault(), this.open(this.i)));
     return el;
   }
   ignoreEvent() {
     return true;
   }
   get estimatedHeight() {
-    return 24;
-  }
-}
-class HiddenControls extends GutterMarker {
-  constructor(readonly w: Hidden) {
-    super();
-  }
-  eq(o: HiddenControls) {
-    return o.w.eq(this.w);
-  }
-  toDOM() {
-    const el = document.createElement("div");
-    el.className = "cg-band-ctl";
-    el.appendChild(button("up", t("위로 {n}줄 더 보기", { n: 20 }), () => this.w.reveal(this.w.i, "above")));
-    el.appendChild(button("down", t("아래로 {n}줄 더 보기", { n: 20 }), () => this.w.reveal(this.w.i, "below")));
-    return el;
+    return 32;
   }
 }
 const setHidden = StateEffect.define<DecorationSet>();
@@ -148,38 +73,83 @@ class ClassMarker extends GutterMarker {
     super();
   }
 }
-const band = new ClassMarker("cg-band");
-const delClass = new ClassMarker("cg-g-del");
-const addClass = new ClassMarker("cg-g-add");
-class Stack extends GutterMarker {
+const overClass = new ClassMarker("cg-g-over");
+
+class Was extends WidgetType {
+  constructor(readonly old: string) {
+    super();
+  }
+  eq(o: Was) {
+    return o.old === this.old;
+  }
+  toDOM() {
+    const el = document.createElement("span");
+    el.className = "cg-w-old";
+    el.appendChild(document.createElement("span")).textContent = this.old;
+    el.addEventListener("mousedown", (e) => e.preventDefault());
+    return el;
+  }
+  ignoreEvent() {
+    return true;
+  }
+}
+const FEW = 3;
+class Gone extends WidgetType {
   constructor(readonly lines: string[]) {
     super();
   }
-  eq(o: Stack) {
+  eq(o: Gone) {
     return o.lines.join("\n") === this.lines.join("\n");
   }
-  toDOM() {
+  toDOM(view: EditorView) {
     const el = document.createElement("div");
-    el.className = "cg-stack";
-    for (const l of this.lines) el.appendChild(document.createElement("div")).textContent = l;
+    el.className = "cg-w-gone";
+    el.addEventListener("mousedown", (e) => e.preventDefault());
+    const add = (l: string) => {
+      const row = el.appendChild(document.createElement("div"));
+      const lead = /^\s*/.exec(l)![0];
+      row.append(lead || (l ? "" : " "));
+      row.appendChild(document.createElement("s")).textContent = l.slice(lead.length);
+    };
+    const rest = this.lines.length > FEW ? this.lines.slice(FEW - 1) : [];
+    this.lines.slice(0, this.lines.length - rest.length).forEach(add);
+    if (rest.length) {
+      const more = el.appendChild(document.createElement("button"));
+      more.textContent = t("지운 줄 {n}개 더 보기", { n: rest.length });
+      more.addEventListener("mousedown", (e) => e.preventDefault());
+      more.addEventListener("click", () => (more.remove(), rest.forEach(add), view.requestMeasure()));
+    }
     return el;
+  }
+  ignoreEvent() {
+    return true;
   }
 }
-const plus = new Stack(["+"]);
-const minus = new Stack(["−"]);
-
-class MarkDot extends GutterMarker {
-  constructor(readonly kind: Mark) {
-    super();
+function wovenMarks(a: Text, b: Text, ranges: Lines[]): { marks: DecorationSet; over: RangeSet<GutterMarker> } {
+  const over: [number, number][] = [];
+  const out: ReturnType<Decoration["range"]>[] = [];
+  const slice = (d: Text, from: number, to: number) => Array.from({ length: to - from }, (_, i) => d.line(from + i).text);
+  for (const c of ranges) {
+    const w = weave(slice(a, c.fromA, c.toA), slice(b, c.fromB, c.toB));
+    w.lines.forEach((l, i) => {
+      const line = b.line(c.fromB + i);
+      if (l === "new") return void out.push(Decoration.line({ class: `cg-w-line${w.lines[i - 1] === "new" ? "" : " cg-w-top"}${w.lines[i + 1] === "new" ? "" : " cg-w-end"}` }).range(line.from));
+      if (l.some((e) => e.old)) {
+        over.push([c.fromB + i, c.fromB + i + 1]);
+        out.push(Decoration.line({ class: "cg-w-over" }).range(line.from));
+      }
+      for (const e of l) {
+        if (e.old) out.push(Decoration.widget({ widget: new Was(e.old), side: -1 }).range(line.from + e.from));
+        if (e.to > e.from) out.push(Decoration.mark({ class: "cg-w-new" }).range(line.from + e.from, line.from + e.to));
+      }
+    });
+    for (const g of w.gone) {
+      const at = c.fromB + g.before;
+      const last = at > b.lines;
+      out.push(Decoration.widget({ widget: new Gone(g.lines), block: true, side: last ? 1 : -1 }).range(last ? b.length : b.line(at).from));
+    }
   }
-  eq(o: MarkDot) {
-    return o.kind === this.kind;
-  }
-  toDOM() {
-    const el = document.createElement("div");
-    el.className = `cg-mark ${this.kind}`;
-    return el;
-  }
+  return { marks: Decoration.set(out, true), over: onLines(b, over, overClass) };
 }
 
 interface Lines {
@@ -207,32 +177,24 @@ const docOf = (s: string) => Text.of(s.split("\n"));
 interface RulerMark {
   top: number;
   height: number;
-  kind: "add" | "del" | "mod";
 }
-const RULER = 14;
-let split = 0.5;
 
 export function DiffEditor(props: {
   path: string;
   a: string;
   b: string;
-  mode: DiffMode;
   wrap: boolean;
   collapse: boolean;
   start?: "first" | "last";
   onCount?: (cur: number, total: number) => void;
   onEdge?: (dir: 1 | -1) => void;
-  onCursor?: (line: number, col: number) => void;
-  onLanguage?: (name: string) => void;
   onEscape?: () => void;
   ref?: (api: DiffApi) => void;
 }) {
-  let root!: HTMLDivElement;
   let host!: HTMLDivElement;
-  let merge: MergeView | undefined;
   let single: EditorView | undefined;
   let own: readonly Chunk[] = [];
-  let ownMarks: [number, Mark][] = [];
+  let before: Text | undefined;
   let regions: Region[] = [];
   let cur = -1;
   let moving = false;
@@ -240,43 +202,28 @@ export function DiffEditor(props: {
   const grammar = new Compartment();
   const [marks, setMarks] = createSignal<RulerMark[]>([]);
   const [thumb, setThumb] = createSignal({ top: 0, height: 1 });
-  const [sash, setSash] = createSignal(split);
 
-  const target = () => merge?.b ?? single;
-  const scroller = () => merge?.dom ?? single?.scrollDOM;
-  const chunks = (): readonly Chunk[] => (merge ? merge.chunks : props.mode === "result" ? own : single ? (getChunks(single.state)?.chunks ?? []) : []);
-  const docs = (): [Text, Text] | undefined => (merge ? [merge.a.state.doc, merge.b.state.doc] : single && props.mode === "inline" ? [getOriginalDoc(single.state), single.state.doc] : undefined);
-  const ranges = (): Lines[] => {
-    const d = docs();
-    return d ? lineRanges(chunks(), d[0], d[1]) : [];
-  };
-  const report = () => props.onCount?.(cur, chunks().length);
-  function cursorOf(v: EditorView | undefined) {
-    if (!v) return;
-    const head = v.state.selection.main.head;
-    const line = v.state.doc.lineAt(head);
-    props.onCursor?.(line.number, head - line.from + 1);
-  }
+  const report = () => props.onCount?.(cur, own.length);
 
   function go(i: number) {
-    const v = target();
-    const c = chunks()[i];
+    const v = single;
+    const c = own[i];
     if (!v || !c) return;
     cur = i;
     const pos = Math.min(c.fromB, v.state.doc.length);
     moving = true;
     v.dispatch({ selection: { anchor: pos } });
     moving = false;
-    const s = scroller()!;
+    const s = v.scrollDOM;
     const block = v.lineBlockAt(pos);
     const box = s.getBoundingClientRect();
     s.scrollTop += v.documentTop + block.top + block.height / 2 - box.top - s.clientHeight / 2;
     report();
   }
   function step(dir: 1 | -1) {
-    const v = target();
+    const v = single;
     if (!v) return;
-    const starts = chunks().map((c) => v.state.doc.lineAt(Math.min(c.fromB, v.state.doc.length)).number);
+    const starts = own.map((c) => v.state.doc.lineAt(Math.min(c.fromB, v.state.doc.length)).number);
     const line = v.state.doc.lineAt(v.state.selection.main.head).number;
     const i = stepChange(starts, line, dir, cur >= 0 ? cur : undefined);
     if (i === null) props.onEdge?.(dir);
@@ -284,84 +231,23 @@ export function DiffEditor(props: {
   }
 
   function paint() {
-    const r = ranges();
-    const d = docs();
-    if (!d) return;
-    const reveal: Reveal = (i, where) => {
-      regions = regions.map((x, j) => (j === i ? revealRegion(x, where) : x));
+    if (!single || !before) return;
+    const doc = single.state.doc;
+    if (!regions.length && props.collapse) regions = unchangedRegions(lineRanges(own, before, doc), before.lines, doc.lines);
+    const open = (i: number) => {
+      regions = regions.map((x, j) => (j === i ? { ...x, top: x.len - x.bottom } : x));
       paint();
     };
-    const decorate = (doc: Text, side: "a" | "b") => {
-      const out = new RangeSetBuilder<Decoration>();
-      regions.forEach((x, i) => {
-        const h = hiddenPart(x);
-        if (!h) return;
-        const first = (side === "a" ? x.a : x.b) + h.from;
-        const last = first + h.count - 1;
-        if (first < 1 || last > doc.lines) return;
-        out.add(doc.line(first).from, doc.line(last).to, Decoration.replace({ widget: new Hidden(i, h.count, reveal), block: true }));
-      });
-      return out.finish();
-    };
-    if (!regions.length && props.collapse) regions = unchangedRegions(r, d[0].lines, d[1].lines);
-    if (merge) {
-      merge.a.dispatch({ effects: setHidden.of(decorate(d[0], "a")) });
-      merge.b.dispatch({ effects: setHidden.of(decorate(d[1], "b")) });
-    } else single?.dispatch({ effects: setHidden.of(decorate(d[1], "b")) });
-  }
-
-  function sideGutters(side: "a" | "b", doc: Text): Extension[] {
-    const lines = ranges().map((c): [number, number] => (side === "a" ? [c.fromA, c.toA] : [c.fromB, c.toB]));
-    const signs = onLines(doc, lines, side === "a" ? minus : plus);
-    const tint = onLines(doc, lines, side === "a" ? delClass : addClass);
-    return [
-      lineNumbers(),
-      lineNumberWidgetMarker.of((_v, w) => (w instanceof Hidden ? new HiddenControls(w) : null)),
-      gutter({ class: "cg-sign", markers: () => signs, widgetMarker: () => null }),
-      gutterLineClass.of(tint),
-      gutterWidgetClass.of((_v, w) => (w instanceof Hidden ? band : null)),
-    ];
-  }
-  function inlineGutters(a: Text, b: Text, chunks: readonly Chunk[]): Extension[] {
-    const r = lineRanges(chunks, a, b);
-    const old = new RangeSetBuilder<GutterMarker>();
-    let shift = 0;
-    let k = 0;
-    for (let l = 1; l <= b.lines; l++) {
-      while (k < r.length && l >= r[k].toB) (shift = r[k].toA - r[k].toB), k++;
-      if (k < r.length && l >= r[k].fromB) continue;
-      old.add(b.line(l).from, b.line(l).from, new Stack([String(l + shift)]));
-    }
-    const olds = old.finish();
-    const removed = (block: BlockInfo) => {
-      const i = chunks.findIndex((c) => c.fromB === block.from && c.toA > c.fromA);
-      return i < 0 ? null : r[i];
-    };
-    const count = (x: Lines) => Array.from({ length: x.toA - x.fromA }, (_, j) => x.fromA + j);
-    const lines = r.map((c): [number, number] => [c.fromB, c.toB]);
-    return [
-      gutter({
-        class: "cg-ln-a",
-        markers: () => olds,
-        widgetMarker: (_v, w, block) => {
-          if (w instanceof Hidden) return new HiddenControls(w);
-          const x = removed(block);
-          return x ? new Stack(count(x).map(String)) : null;
-        },
-        initialSpacer: () => new Stack([String(a.lines)]),
-      }),
-      lineNumbers(),
-      gutter({
-        class: "cg-sign",
-        markers: () => onLines(b, lines, plus),
-        widgetMarker: (_v, w, block) => {
-          const x = w instanceof Hidden ? null : removed(block);
-          return x ? new Stack(count(x).map(() => "−")) : null;
-        },
-      }),
-      gutterLineClass.of(onLines(b, lines, addClass)),
-      gutterWidgetClass.of((_v, w, block) => (w instanceof Hidden ? band : removed(block) ? delClass : null)),
-    ];
+    const out = new RangeSetBuilder<Decoration>();
+    regions.forEach((x, i) => {
+      const h = hiddenPart(x);
+      if (!h) return;
+      const first = x.b + h.from;
+      const last = first + h.count - 1;
+      if (first < 1 || last > doc.lines) return;
+      out.add(doc.line(first).from, doc.line(last).to, Decoration.replace({ widget: new Hidden(i, h.count, open), block: true }));
+    });
+    single.dispatch({ effects: setHidden.of(out.finish()) });
   }
 
   const shared = (): Extension[] => [
@@ -369,7 +255,7 @@ export function DiffEditor(props: {
     drawSelection(),
     EditorState.readOnly.of(true),
     search({ top: true }),
-    highlightSelectionMatches(),
+    highlightSelectionMatches({ minSelectionLength: 2 }),
     keymap.of([...searchKeymap, { key: "Escape", run: () => (props.onEscape?.(), !!props.onEscape) }, ...defaultKeymap]),
     grammar.of([]),
     hiddenField,
@@ -382,94 +268,55 @@ export function DiffEditor(props: {
         cur = -1;
         report();
       }
-      if ((u.selectionSet && (u.view.hasFocus || u.view === target())) || (u.focusChanged && u.view.hasFocus)) cursorOf(u.view);
       if (u.heightChanged || u.geometryChanged || u.viewportChanged) queueRuler();
     }),
   ];
-  const diffConfig = { scanLimit: 2000, timeout: 400 };
 
-  function destroy() {
-    merge?.destroy();
-    single?.destroy();
-    merge = single = undefined;
-  }
   function build() {
     const same = shown === props.path;
-    const top = same ? (scroller()?.scrollTop ?? 0) : 0;
-    const head = same ? target()?.state.selection.main.head : undefined;
+    const old = same ? single : undefined;
+    const top = old?.scrollDOM.scrollTop ?? 0;
+    const head = old?.state.selection.main.head;
     const was = same ? cur : -1;
     const had = host.contains(document.activeElement);
-    destroy();
+    single?.destroy();
     cur = -1;
     regions = [];
-    if (props.mode === "split") {
-      const a = docOf(props.a);
-      const b = docOf(props.b);
-      merge = new MergeView({
-        a: { doc: a, extensions: shared() },
-        b: { doc: b, extensions: shared() },
-        parent: host,
-        gutter: false,
-        highlightChanges: true,
-        diffConfig,
-      });
-      merge.a.dispatch({ effects: StateEffect.appendConfig.of(sideGutters("a", merge.a.state.doc)) });
-      merge.b.dispatch({ effects: StateEffect.appendConfig.of(sideGutters("b", merge.b.state.doc)) });
-      (merge.a.dom.parentElement as HTMLElement).style.flex = `0 0 ${sash() * 100}%`;
-    } else if (props.mode === "inline") {
-      const a = docOf(props.a);
-      const b = docOf(props.b);
-      const c = Chunk.build(a, b, diffConfig);
-      single = new EditorView({
-        parent: host,
-        state: EditorState.create({
-          doc: b,
-          extensions: [
-            shared(),
-            inlineGutters(a, b, c),
-            unifiedMergeView({ original: a, gutter: false, highlightChanges: true, syntaxHighlightDeletions: true, mergeControls: false, diffConfig }),
-          ],
-        }),
-      });
-    } else {
-      const a = docOf(props.a);
-      const b = docOf(props.b);
-      own = Chunk.build(a, b, diffConfig);
-      ownMarks = [...resultMarks(lineRanges(own, a, b), b.lines)];
-      const set = RangeSet.of(ownMarks.filter(([l]) => l <= b.lines).sort((x, y) => x[0] - y[0]).map(([l, k]) => new MarkDot(k).range(b.line(l).from)));
-      single = new EditorView({
-        parent: host,
-        state: EditorState.create({ doc: b, extensions: [shared(), lineNumbers(), gutter({ class: "cg-gutter", markers: () => set })] }),
-      });
-    }
-    if (props.mode !== "result" && props.collapse) paint();
-    scroller()?.addEventListener("scroll", queueRuler, { passive: true });
-    const name = props.path.split("/").pop() ?? "";
-    const path = props.path;
-    const found = LanguageDescription.matchFilename(languages, name);
-    props.onLanguage?.(found?.name ?? "");
-    void found?.load().then((support) => {
-      if (props.path !== path) return;
-      for (const v of merge ? [merge.a, merge.b] : single ? [single] : []) v.dispatch({ effects: grammar.reconfigure(support) });
-    });
+    const b = docOf(props.b || props.a);
+    before = props.a && props.b ? docOf(props.a) : undefined;
+    own = before ? Chunk.build(before, b, { scanLimit: 2000, timeout: 400 }) : [];
+    const r = before ? lineRanges(own, before, b) : [];
+    const w = wovenMarks(before ?? b, b, r);
+    const v = (single = new EditorView({
+      parent: host,
+      state: EditorState.create({
+        doc: b,
+        extensions: [
+          shared(),
+          EditorView.decorations.of(w.marks),
+          gutterLineClass.of(w.over),
+          EditorView.editorAttributes.of({ class: `${props.wrap ? "cg-wrap" : ""} ${props.a && !props.b ? "cg-w-all" : ""}` }),
+          lineNumbers(),
+        ],
+      }),
+    }));
+    if (props.collapse) paint();
+    v.scrollDOM.addEventListener("scroll", queueRuler, { passive: true });
+    const found = LanguageDescription.matchFilename(languages, props.path.split("/").pop() ?? "");
+    void found?.load().then((support) => single === v && v.dispatch({ effects: grammar.reconfigure(support) }));
     shown = props.path;
-    if (had) target()?.focus();
+    if (had) v.focus();
     if (same) {
-      const v = target();
-      if (v && head !== undefined) {
+      if (head !== undefined) {
         moving = true;
         v.dispatch({ selection: { anchor: Math.min(head, v.state.doc.length) } });
         moving = false;
       }
-      cur = was < chunks().length ? was : -1;
-      requestAnimationFrame(() => {
-        const s = scroller();
-        if (s) s.scrollTop = top;
-      });
+      cur = was < own.length ? was : -1;
+      requestAnimationFrame(() => (v.scrollDOM.scrollTop = top));
       report();
-    } else if (chunks().length) go(props.start === "last" ? chunks().length - 1 : 0);
+    } else if (own.length) go(props.start === "last" ? own.length - 1 : 0);
     else report();
-    cursorOf(target());
     queueRuler();
   }
 
@@ -479,44 +326,24 @@ export function DiffEditor(props: {
   }
   function measureRuler() {
     rulerFrame = 0;
-    const s = scroller();
-    if (!s) return;
+    if (!single) return;
+    const v = single;
+    const s = v.scrollDOM;
     const total = Math.max(s.scrollHeight, 1);
     setThumb({ top: s.scrollTop / total, height: Math.min(1, s.clientHeight / total) });
-    const box = s.getBoundingClientRect();
-    const at = (v: EditorView, from: number, to: number) => {
-      const off = v.documentTop - box.top + s.scrollTop;
-      const t0 = v.lineBlockAt(Math.min(from, v.state.doc.length)).top;
-      const t1 = v.lineBlockAt(Math.min(Math.max(from, to - 1), v.state.doc.length)).bottom;
-      return { top: (off + t0) / total, height: Math.max(t1 - t0, 0) / total };
-    };
-    const out: RulerMark[] = [];
-    if (merge) {
-      for (const c of merge.chunks) {
-        if (c.toA > c.fromA) out.push({ ...at(merge.a, c.fromA, c.toA), kind: "del" });
-        if (c.toB > c.fromB) out.push({ ...at(merge.b, c.fromB, c.toB), kind: "add" });
-      }
-    } else if (single && props.mode === "inline") {
-      for (const c of chunks()) {
-        const v = single;
-        const block = v.lineBlockAt(Math.min(c.fromB, v.state.doc.length));
-        const off = v.documentTop - box.top + s.scrollTop;
-        if (c.toA > c.fromA) {
-          const n = getOriginalDoc(v.state).lineAt(c.endA).number - getOriginalDoc(v.state).lineAt(c.fromA).number + 1;
-          out.push({ top: (off + block.top) / total, height: (n * 20) / total, kind: "del" });
-        }
-        if (c.toB > c.fromB) out.push({ ...at(v, c.fromB, c.toB), kind: "add" });
-      }
-    } else if (single) {
-      const v = single;
-      const d = v.state.doc;
-      for (const [line, kind] of ownMarks) if (line <= d.lines) out.push({ ...at(v, d.line(line).from, d.line(line).to + 1), kind });
-    }
-    setMarks(out);
+    const off = v.documentTop - s.getBoundingClientRect().top + s.scrollTop;
+    const end = v.state.doc.length;
+    setMarks(
+      own.map((c) => {
+        const t0 = v.lineBlockAt(Math.min(c.fromB, end)).top;
+        const t1 = v.lineBlockAt(Math.min(Math.max(c.fromB, c.toB - 1), end)).bottom;
+        return { top: (off + t0) / total, height: Math.max(t1 - t0, 0) / total };
+      }),
+    );
   }
   let rulerEl!: HTMLDivElement;
   function rulerDown(e: PointerEvent) {
-    const s = scroller();
+    const s = single?.scrollDOM;
     if (!s || e.button !== 0) return;
     e.preventDefault();
     const r = rulerEl.getBoundingClientRect();
@@ -531,37 +358,14 @@ export function DiffEditor(props: {
     window.addEventListener("pointerup", up);
   }
 
-  function sashDown(e: PointerEvent) {
-    if (e.button !== 0) return;
-    e.preventDefault();
-    const r = host.getBoundingClientRect();
-    const move = (m: PointerEvent) => {
-      const x = Math.min(0.85, Math.max(0.15, (m.clientX - r.left) / r.width));
-      setSash(x);
-      split = x;
-      const wrap = merge?.a.dom.parentElement as HTMLElement | undefined;
-      if (wrap) wrap.style.flex = `0 0 ${x * 100}%`;
-    };
-    const up = () => (window.removeEventListener("pointermove", move), window.removeEventListener("pointerup", up), root.classList.remove("sashing"));
-    root.classList.add("sashing");
-    window.addEventListener("pointermove", move);
-    window.addEventListener("pointerup", up);
-  }
-  const resetSash = () => {
-    setSash((split = 0.5));
-    const wrap = merge?.a.dom.parentElement as HTMLElement | undefined;
-    if (wrap) wrap.style.flex = "0 0 50%";
-  };
-
-  createEffect(on(() => [props.path, props.a, props.b, props.mode, props.wrap, lang()], build));
+  createEffect(on(() => [props.path, props.a, props.b, props.wrap, lang()], build));
   createEffect(
     on(
       () => props.collapse,
       (c) => {
         regions = [];
-        if (!c) {
-          for (const v of merge ? [merge.a, merge.b] : single ? [single] : []) v.dispatch({ effects: setHidden.of(Decoration.none) });
-        } else if (props.mode !== "result") paint();
+        if (c) paint();
+        else single?.dispatch({ effects: setHidden.of(Decoration.none) });
         queueRuler();
       },
       { defer: true },
@@ -572,28 +376,17 @@ export function DiffEditor(props: {
     ro.observe(host);
     onCleanup(() => ro.disconnect());
   });
-  props.ref?.({ next: () => step(1), prev: () => step(-1), focus: () => target()?.focus() });
+  props.ref?.({ next: () => step(1), prev: () => step(-1), focus: () => single?.focus() });
   onCleanup(() => {
     cancelAnimationFrame(rulerFrame);
-    destroy();
+    single?.destroy();
   });
   return (
-    <div class="cg-de" ref={root}>
+    <div class="cg-de">
       <div class="cg-cm" ref={host} />
-      <Show when={props.mode === "split"}>
-        <div
-          class="cg-sash"
-          style={{ left: `calc((100% - ${RULER}px) * ${sash()})` }}
-          role="separator"
-          aria-orientation="vertical"
-          aria-label={t("두 쪽 사이 경계")}
-          onPointerDown={sashDown}
-          onDblClick={resetSash}
-        />
-      </Show>
-      <div class="cg-ruler" ref={rulerEl} onPointerDown={rulerDown} aria-hidden="true">
-        <For each={marks()}>{(m) => <span class={`cg-rm ${m.kind}`} style={{ top: `${m.top * 100}%`, height: `max(2px, ${m.height * 100}%)` }} />}</For>
-        <span class="cg-thumb" classList={{ all: thumb().height >= 0.999 }} style={{ top: `${thumb().top * 100}%`, height: `${thumb().height * 100}%` }} />
+      <div class="cg-ruler" classList={{ all: thumb().height >= 0.999 }} ref={rulerEl} onPointerDown={rulerDown} aria-hidden="true">
+        <For each={marks()}>{(m) => <span class="cg-rm" style={{ top: `${m.top * 100}%`, height: `max(2px, ${m.height * 100}%)` }} />}</For>
+        <span class="cg-thumb" style={{ top: `${thumb().top * 100}%`, height: `${thumb().height * 100}%` }} />
       </div>
     </div>
   );

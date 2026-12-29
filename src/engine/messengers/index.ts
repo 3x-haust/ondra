@@ -1,3 +1,4 @@
+import { freshAgent } from "../../lib/freshAgent";
 import { discordTokenHas, onEvent, setChatRoute, setOwnerDmRoute, slackApi, slackTokenHas, slackTokenSet, telegramTokenHas, telegramTokenSet, type ChatRoute, type DiscordEvent, type IMessageRow } from "../../lib/native";
 import { setState, state } from "../../state/store";
 import type { Messenger } from "../../state/types";
@@ -195,7 +196,7 @@ export async function setMessengerToken(slot: TokenSlot, value: string): Promise
 
 export async function setMessengerOn(via: Messenger, on: boolean): Promise<void> {
   if (on && !(await available(via))) throw new Error("bad request");
-  const a = agent() ?? { on: false, name: "메타몽" };
+  const a = agent() ?? freshAgent();
   setState("settings", "agent", { ...a, messengers: { ...a.messengers, [via]: on }, v: 2 });
   if (!agent()?.on) return;
   if (!on && via !== "discord") await revokeCall(via);

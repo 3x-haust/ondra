@@ -1,4 +1,6 @@
-import { createMemo, For, Show } from "solid-js";
+import { createMemo, createSignal, For, Show } from "solid-js";
+import type { Line } from "./diffModel";
+import { useToks, Woven } from "./Woven";
 import { previewFile } from "../state/ui";
 import { t } from "../i18n";
 
@@ -13,41 +15,43 @@ const ms = (v: number, unit = "ms") => (unit === "ms" && v >= 1000 ? `${(v / 100
 export type Hunk = { at?: number; lines: string[] };
 export function Diff(props: { label?: string; path: string; ref?: string; note?: string; hunks: Hunk[] }) {
   const MAX = 24;
-  const rows = createMemo(() => {
-    const out: { kind: "add" | "del" | "ctx" | "gap"; text: string; n?: number }[] = [];
-    for (const [i, h] of props.hunks.entries()) {
-      if (i) out.push({ kind: "gap", text: "" });
+  const [all, setAll] = createSignal(false);
+  const hunks = createMemo(() =>
+    props.hunks.map((h) => {
       let n = h.at;
-      for (const l of h.lines) {
+      return h.lines.map((l): Line => {
         const kind = l.startsWith("+") ? "add" : l.startsWith("-") ? "del" : "ctx";
-        out.push({ kind, text: l.slice(kind === "ctx" && !l.startsWith(" ") ? 0 : 1), n: kind === "del" ? undefined : n });
-        if (n !== undefined && kind !== "del") n++;
-      }
-    }
-    return out;
+        const text = l.slice(kind === "ctx" && !l.startsWith(" ") ? 0 : 1);
+        return { kind, text, new: kind === "del" || n === undefined ? undefined : n++ };
+      });
+    }),
+  );
+  const size = () => hunks().reduce((n, h) => n + h.length, 0);
+  const shown = createMemo(() => {
+    let left = all() ? Infinity : MAX;
+    return hunks().flatMap((h) => {
+      const part = h.slice(0, left);
+      left -= part.length;
+      return part.length ? [part] : [];
+    });
   });
-  const counts = () => ({ add: rows().filter((r) => r.kind === "add").length, del: rows().filter((r) => r.kind === "del").length });
+  const toks = useToks(shown, () => props.path);
   return (
     <div class="blk wk-diff">
       <Label text={props.label} />
       <div class="wk-diff-head">
         <button class="wk-path" classList={{ link: !!props.ref }} onClick={() => openRef(props.ref ?? props.path)} title={props.ref ?? props.path}>{props.path}</button>
-        <span class="wk-add">+{counts().add}</span>
-        <span class="wk-del">−{counts().del}</span>
       </div>
       <div class="wk-code">
-        <For each={rows().slice(0, MAX)}>
-          {(r) => (
-            <Show when={r.kind !== "gap"} fallback={<div class="wk-gap">⋯</div>}>
-              <div class={`wk-line ${r.kind}`}>
-                <span class="wk-n">{r.n ?? ""}</span>
-                <span class="wk-sign">{r.kind === "add" ? "+" : r.kind === "del" ? "−" : ""}</span>
-                <code>{r.text || " "}</code>
-              </div>
-            </Show>
+        <For each={shown()}>
+          {(h, i) => (
+            <>
+              <Show when={i()}><div class="dv-gap">⋯</div></Show>
+              <Woven lines={h} toks={toks()?.[i()]} />
+            </>
           )}
         </For>
-        <Show when={rows().length > MAX}><div class="wk-gap">{t("{n}줄 더", { n: rows().length - MAX })}</div></Show>
+        <Show when={size() > MAX && !all()}><button class="dv-gap" onClick={() => setAll(true)}>{t("⋯ {n}줄", { n: size() - MAX })}</button></Show>
       </div>
     </div>
   );

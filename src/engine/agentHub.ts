@@ -1,3 +1,4 @@
+import { freshAgent } from "../lib/freshAgent";
 import { mirror, setMirror, hostSpaceId, splitSpaceId } from "../state/mirror";
 import { ownSpaces, setState, state } from "../state/store";
 import type { AgentNote, AgentPlace, AgentSettings, Routine } from "../state/types";
@@ -38,7 +39,7 @@ export function spaceForTaker(id: string | undefined, hub: string, taker: string
 }
 
 export async function release(taker: string, me: string): Promise<Handover> {
-  const a: AgentSettings = state.settings.agent ?? { on: false, name: "메타몽" };
+  const a: AgentSettings = state.settings.agent ?? freshAgent();
   await stopAgent();
   setAgent({ on: false, hub: taker, claimAt: undefined });
   const map = (id?: string) => spaceForTaker(id, me, taker);
@@ -69,7 +70,7 @@ export async function adopt(h: Handover) {
     .filter((r) => !ids.has(r.id))
     .map(({ spaceLabel, ...r }) => ({ ...r, space: (own.find((s) => s.label === spaceLabel) ?? own[0])?.id ?? r.space, accountId: undefined }));
   if (routines.length) setState("routines", (l) => [...(l ?? []), ...routines]);
-  const cur = state.settings.agent ?? { on: false, name: "메타몽" };
+  const cur = state.settings.agent ?? freshAgent();
   const kept = (p: AgentPlace) => cur.places?.find((x) => x.channel === p.channel && x.space === p.space)?.account;
   setAgent({ ...h.settings, messengers: cur.messengers, account: cur.account, places: (h.settings.places ?? []).map((p) => (kept(p) ? { ...p, account: kept(p) } : p)) });
 }

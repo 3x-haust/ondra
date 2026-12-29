@@ -61,6 +61,7 @@ export interface HostInfo {
     model?: string;
     effort?: string;
     levels?: Record<string, string[]>;
+    speeds?: Record<string, string[]>;
     names?: Record<string, string>;
   }[];
   pick: Record<string, string>;

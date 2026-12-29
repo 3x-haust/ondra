@@ -2,7 +2,7 @@ import { pathsExist } from "../lib/native";
 import { addProject, inOrder, moveProject, projectsIn, projectsShown, removeProject, renameProject, setState, state, taskById, uid, ownSpaces } from "../state/store";
 import type { SpaceId, Task } from "../state/types";
 import { mirror } from "../state/mirror";
-import { goMain, openTask, setView, type SettingsTab } from "../state/ui";
+import { goMain, openTask, openView, setView, type SettingsTab } from "../state/ui";
 import { switchSpace } from "../state/workspace";
 import { callerOf, visibleJobs, type Caller } from "./jobs";
 import { expand } from "./rpc";
@@ -36,7 +36,7 @@ const hostsMod = () => import("./hosts");
 
 export const ACTIONS: Record<string, Action> = {
   "remote.status": {
-    where: "설정 › 연결",
+    where: "설정 › 기기",
     about: "The devices connected to this Mac, both ways: each with whether this Mac is on it now (this one sends it work) and whether it is on this Mac now (it sends work here), and who is asking to connect",
     run: async () => {
       const { remote } = await remoteMod();
@@ -56,9 +56,9 @@ export const ACTIONS: Record<string, Action> = {
     },
   },
   "remote.link": {
-    where: "설정 › 연결 › 기기 추가 › 연결 링크 복사",
+    where: "설정 › 기기 › 기기 추가 › 연결 링크 복사",
     about:
-      "Make this Mac's connect link (ondra://connect/…, good for 10 minutes and one device) for another device or PC to connect with (there: 설정 › 연결 › 기기 추가, or remote.add on that one). When it connects, the user allows it here themselves (a card in Ondra; you can't), and then each device can use the other",
+      "Make this Mac's connect link (ondra://connect/…, good for 10 minutes and one device) for another device or PC to connect with (there: 설정 › 기기 › 기기 추가, or remote.add on that one). When it connects, the user allows it here themselves (a card in Ondra; you can't), and then each device can use the other",
     run: async () => {
       const { connectLink } = await remoteMod();
       const link = await connectLink();
@@ -66,9 +66,9 @@ export const ACTIONS: Record<string, Action> = {
     },
   },
   "remote.add": {
-    where: "설정 › 연결 › 기기 추가",
+    where: "설정 › 기기 › 기기 추가",
     about:
-      "Use another device by its connect link: once its user allows it there, this Mac can use it. It goes one way: that device can't use this Mac by it (letting a device in is the user's: for both ways, remote.link here and the user allows it, or the user pastes the link in 설정 › 연결 › 기기 추가)",
+      "Use another device by its connect link: once its user allows it there, this Mac can use it. It goes one way: that device can't use this Mac by it (letting a device in is the user's: for both ways, remote.link here and the user allows it, or the user pastes the link in 설정 › 기기 › 기기 추가)",
     takes: { link: "the ondra://connect/… link from the other device" },
     run: async (a) => {
       const { addHost } = await hostsMod();
@@ -76,7 +76,7 @@ export const ACTIONS: Record<string, Action> = {
     },
   },
   "remote.remove": {
-    where: "설정 › 연결 › 기기 › 제거",
+    where: "설정 › 기기 › 기기 › 제거",
     about: "Remove a connected device, both ways (its projects and jobs go from this list, it can't use this Mac anymore, and it is told to forget this one)",
     takes: { id: "its id from remote.status devices" },
     run: async (a) => {
@@ -206,7 +206,7 @@ export const ACTIONS: Record<string, Action> = {
     run: () => ({ on_screen: state.space, spaces: ownSpaces().map((s) => ({ id: s.id, name: s.label, folder: s.folder, command: s.command })) }),
   },
   "space.add": {
-    where: "설정 › 계정과 워크스페이스 › 워크스페이스 추가",
+    where: "설정 › 계정 › 워크스페이스 추가",
     about: "Make a workspace (its own accounts, logins, memory and terminal command); logins in it are the user's to do",
     takes: { name: "its name", "folder?": "its folder (default ~)" },
     run: async (a) => {
@@ -262,8 +262,8 @@ export const ACTIONS: Record<string, Action> = {
         const t = jobOf(who, { id: arg });
         return isErr(t) ? t : (openTask(t.id), { shown: to });
       }
-      if (kind === "canvas") return setView({ name: "board" }), { shown: to };
-      if (kind === "devices" || kind === "memory" || kind === "results" || kind === "agent") return setView({ name: kind }), { shown: to };
+      if (kind === "canvas") return openView({ name: "board" }), { shown: to };
+      if (kind === "devices" || kind === "prs" || kind === "memory" || kind === "results" || kind === "agent") return openView({ name: kind }), { shown: to };
       if (kind === "settings") return setView({ name: "settings", ...(to.includes(":") ? { tab: arg as SettingsTab } : {}) }), { shown: to };
       return fail(`unknown place ${to}`);
     },

@@ -1,15 +1,16 @@
+import { joinMode, splitMode } from "../../extensions/lib/modes";
 import { androidSdkStatus, toolStatus } from "../lib/native";
 import type { RemoteModels } from "../ui/ModelPicker";
 import { accountById, ownSpaces, state, updateAccount } from "../state/store";
 import type { Reviewer } from "../state/types";
 import { inLang, t, type Lang } from "../i18n";
 import { browserComponent, componentNote, componentOf } from "./components";
-import { connectionOf, connModelLabel, effortLevels } from "./connections";
+import { connectionOf, connModelLabel, effortLevels, modeLists, speedsFor } from "./connections";
 import { reviewersFor } from "./crosscheck";
 import { effortFor, setModelEffort } from "./models";
 import { modelsNow, refreshModels } from "./modelList";
 import { engine } from "./rpc";
-import { available, checkedAt, checkUpdate, installNow, jobsWorking, restartQueued, restartWhenIdle, updateProgress, updateReady, updateStatus } from "./update";
+import { available, checkUpdate, installNow, jobsWorking, restartQueued, restartWhenIdle, updateNote, updateReady, updateStatus } from "./update";
 import { setZoom, zoom, ZOOMS } from "../state/zoom";
 import { version as appVersion } from "../../package.json";
 
@@ -50,7 +51,7 @@ function remoteOf(id: string, name: string): RemoteModels {
     models,
     auto: accountById(id)?.model || undefined,
     name,
-    ...(direct ? { levels: Object.fromEntries(models.flatMap((m) => { const l = effortLevels(id, m); return l ? [[m, l]] : []; })) } : {}),
+    ...modeLists(id, models),
     ...(direct ? { names: Object.fromEntries(models.flatMap((m) => { const n = connModelLabel(id, m); return n ? [[m, n]] : []; })) } : {}),
   };
 }
@@ -80,17 +81,7 @@ export async function generalRead(l: Lang): Promise<FarGeneral> {
         : []),
       ...(analyzer ? [part(t("바이너리 분석"), analyzer.version.split("-")[0], analyzer.state === "ready", "binary-analysis")] : []),
     ];
-    const v = available() ?? "";
-    const p = updateProgress();
-    const note =
-      updateStatus() === "checking" ? t("확인 중")
-      : p !== null ? t("{v} 받는 중", { v }) + (p < 0 ? "" : ` ${p}%`)
-      : updateStatus() === "installing" ? t("다시 시작하는 중")
-      : restartQueued() ? t("작업이 끝나면 다시 시작해요")
-      : updateReady() && updateReady() === available() ? t("{v} 준비됨", { v })
-      : available() ? t("{v} 있음", { v })
-      : checkedAt() ? t("최신 버전")
-      : "";
+    const note = updateNote();
     const accounts = signed().map((a) => ({ id: a.id, space: a.space, label: accountName(a, true), brand: brand(a.providers[0]), remote: remoteOf(a.id, accountName(a, true)) }));
     return {
       zoom: zoom(),
@@ -113,8 +104,10 @@ export async function generalRead(l: Lang): Promise<FarGeneral> {
 function checkModel(id: string, model: unknown, effort: unknown): [string, string] {
   need(typeof model === "string" && (!model || (modelsNow(id) ?? []).includes(model)));
   const m = model || accountById(id)?.model || "";
-  const levels = connectionOf(id) ? (effortLevels(id, m) ?? []) : ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
-  need(effort === undefined || effort === "" || (typeof effort === "string" && levels.includes(effort)));
+  const known = effortLevels(id, m) ?? [];
+  const levels = connectionOf(id) ? known : ["off", "minimal", "low", "medium", "high", "xhigh", "max", ...known];
+  const { effort: level, speed } = splitMode(typeof effort === "string" ? effort : "");
+  need(effort === undefined || effort === "" || (joinMode(level, speed) === effort && levels.includes(level) && (!speed || speedsFor(id, m).includes(speed))));
   return [model, (effort as string | undefined) ?? ""];
 }
 

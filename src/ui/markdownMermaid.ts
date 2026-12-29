@@ -1,3 +1,4 @@
+import { isDark } from "../lib/theme";
 type Mermaid = typeof import("mermaid").default;
 let loading: Promise<Mermaid> | undefined;
 const load = () =>
@@ -11,16 +12,12 @@ const failed = new Set<string>();
 let queue: Promise<unknown> = Promise.resolve();
 let n = 0;
 
-const dark = () => {
-  const t = document.documentElement.dataset.theme;
-  return t ? t === "dark" : (window.matchMedia?.("(prefers-color-scheme: dark)").matches ?? false);
-};
-const key = (src: string) => `${dark() ? "D" : "L"}${src}`;
+const key = (src: string) => `${isDark() ? "D" : "L"}${src}`;
 
 function palette() {
   const css = getComputedStyle(document.documentElement);
   const v = (name: string, or: string) => css.getPropertyValue(name).trim() || or;
-  const d = dark();
+  const d = isDark();
   const ink = v("--ink", d ? "#f4f4f5" : "#18181b");
   const ink3 = v("--ink-3", "#71717a");
   const card = v("--card", d ? "#0d0d0d" : "#ffffff");

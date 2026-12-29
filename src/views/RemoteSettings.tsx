@@ -8,10 +8,11 @@ import { hostState } from "../ui/ComputerPicker";
 import { toast } from "../state/ui";
 import { ago } from "../ui/bits";
 import { Icon } from "../ui/Icon";
-import { confirmAsk, openMenuAt, type MenuEntry, type MenuItem } from "../ui/taskMenu";
+import { confirmAsk, type MenuEntry, type MenuItem } from "../ui/taskMenu";
 import { farData, FarLoaded } from "./farData";
 import { GroupTitle, PageHead, Row, Switch_ } from "./Settings";
 import { t } from "../i18n";
+import { MoreButton } from "../ui/kit";
 
 const [mine] = createResource(() => import("@tauri-apps/api/app").then((m) => m.getVersion()).catch(() => ""));
 
@@ -156,14 +157,7 @@ function DeviceRow(props: { d: DeviceView; src: RemoteSource }) {
               {t("다시 연결")}
             </button>
           </Show>
-          <button
-            class="icon-btn sm"
-            title={t("더 보기")}
-            aria-label={t("더 보기")}
-            onClick={(e) => openMenuAt(`device:${d().id}`, () => deviceMenu(d(), props.src, () => setNaming(true)), e.currentTarget.getBoundingClientRect())}
-          >
-            <Icon name="more" size={16} />
-          </button>
+          <MoreButton id={`device:${d().id}`} items={() => deviceMenu(d(), props.src, () => setNaming(true))} />
         </div>
       </div>
       <For each={d().hidden}>
@@ -250,7 +244,6 @@ function AddDevice(props: { src: RemoteSource }) {
           <button class="btn sm primary" type="submit" disabled={!link().trim()}>{t("연결")}</button>
           <button class="btn sm ghost" type="button" onClick={() => setOpen(false)}>{t("취소")}</button>
         </form>
-        <span class="muted cn-hint">{t("한쪽에서 복사한 연결 링크를 다른 쪽에 붙여 넣어요. 링크를 만든 기기에서 허용하면 두 기기 모두 서로를 쓸 수 있어요.")}</span>
       </div>
     </Show>
   );
@@ -352,7 +345,6 @@ function RemotePage(props: { src: RemoteSource }) {
           </div>
         )}
       </For>
-      <GroupTitle title={t("기기|list")} />
       <div class="set-group">
         <For each={v()?.devices ?? []}>{(d) => <DeviceRow d={d} src={src} />}</For>
         <For each={v()?.leaving ?? []}>{(name) => <LeavingRow name={name} />}</For>
@@ -361,7 +353,7 @@ function RemotePage(props: { src: RemoteSource }) {
       <Show when={v()?.awake.shown}>
         <GroupTitle title={src.device ?? t("이 기기")} />
         <div class="set-group">
-          <Row title={t("잠자기 방지")} desc={v()!.awake.desc}>
+          <Row title={t("잠자기 방지")}>
             <Switch_ on={v()!.awake.on} set={(on) => src.awake(on)} label={t("잠자기 방지")} />
           </Row>
         </div>

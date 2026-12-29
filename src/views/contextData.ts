@@ -1,3 +1,4 @@
+import { levelOf, runMode } from "../engine/mode";
 import { skillPaths } from "../engine/skillPick";
 import { mainModel, mainToolArgs, restartIfStale } from "../engine/captain";
 import { agentKill, agentSpawn, type Env, inTauri, workerEnv, workerExtensions } from "../lib/native";
@@ -108,7 +109,7 @@ async function jobArgs(id: string): Promise<{ cwd: string; args: string[]; env: 
     "--no-skills",
     ...(model ? ["--model", model] : []),
     "--thinking",
-    t.thinking || "high",
+    levelOf(runMode(t.accountId, model, t.thinking)),
     ...(await workerExtensions()).flatMap((e) => ["--extension", e]),
     ...workerTools(),
     ...offTools(),

@@ -41,6 +41,7 @@ export const shortcuts = {
   browser: cmd("KeyL", true),
   overview: cmd("KeyI", true),
   newTab: cmd("KeyT"),
+  reopenTab: cmd("KeyT", true),
   closeTab: ctrl("KeyW"),
   nextTab: ctrl("Tab"),
   previousTab: ctrl("Tab", true),

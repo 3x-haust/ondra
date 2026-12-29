@@ -380,7 +380,7 @@ describe("alarms", () => {
     expect(after.enabled).toBe(true);
     expect(new Date(after.nextAt!).getHours()).toBe(18);
     expect(after.nextAt! - due).toBeGreaterThanOrEqual(23 * 3_600_000);
-    expect(routineLine(after, due + 5_000)).toContain("다음 알림");
+    expect(routineLine(after, due + 5_000)).toBe("");
   });
 
   it("missed while Ondra was closed: rings once on the next launch, marked late", async () => {

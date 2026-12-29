@@ -118,13 +118,6 @@ type AddOpts = {
   onRefuse?: (why: string) => void;
 };
 
-export const slug = (t: string) =>
-  t
-    .toLowerCase()
-    .replace(/[^\p{L}\p{N}]+/gu, "-")
-    .replace(/^-+|-+$/g, "")
-    .slice(0, 48) || "piece";
-
 const ONE_OFF = /(\/tmp\/|\/private\/var\/|\/var\/folders\/|localhost:\d+|127\.0\.0\.1:\d+|\b\d{1,3}(\.\d{1,3}){3}:\d+|\b[0-9a-f]{16,}\b|\bpid\s*\d+|이번만|이번 한 ?번|오늘만|임시로|for now|this time only|temporarily)/i;
 const oneOff = (t: string) => ONE_OFF.test(t);
 

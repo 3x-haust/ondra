@@ -1,13 +1,8 @@
 const HUES = 8;
 
-export function projectLetters(name: string): string {
-  const words = name.normalize("NFKC").trim().match(/[\p{L}\p{N}]+/gu) ?? [];
-  const first = words[0];
-  if (!first) return "·";
-  const glyphs = Array.from(first);
-  if (/\p{Script=Hangul}/u.test(glyphs[0])) return glyphs[0];
-  const second = glyphs.slice(1).find((g) => /\p{N}/u.test(g)) ?? (words.length > 1 ? Array.from(words[words.length - 1])[0] : glyphs[1]);
-  return `${glyphs[0]}${second ?? ""}`.toUpperCase();
+export function projectLetter(name: string): string {
+  const first = name.normalize("NFKC").match(/[\p{L}\p{N}]/u)?.[0];
+  return first ? first.toUpperCase() : "·";
 }
 
 export function projectHue(name: string): number {
@@ -19,7 +14,7 @@ export function projectHue(name: string): number {
 export function ProjectBadge(props: { name: string; class?: string }) {
   return (
     <span class={`pbadge ${props.class ?? ""}`} data-hue={projectHue(props.name)} aria-hidden="true">
-      {projectLetters(props.name)}
+      {projectLetter(props.name)}
     </span>
   );
 }

@@ -1,10 +1,10 @@
 import { createEffect, createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import { LogIn } from "lucide-solid";
-import { accountProviders, accountRemove, fsDirs, pickFolder, spaceGhLogin, spaceGitIdentity, spaceTools, inTauri, type FoundModel } from "../lib/native";
+import { accountProviders, accountRemove, fsDirs, pickFolder, spaceGhLogin, spaceGitIdentity, spaceTools, inTauri, type FoundModel, type HubAccount } from "../lib/native";
 import { ownSpaces, projectsShown, setState, state, tasksShown, uid, updateAccount } from "../state/store";
 import { mirror, setMirror } from "../state/mirror";
 import type { Account, SpaceId } from "../state/types";
-import { creditsOf, emails, loadEmail, refreshLimits, usageOf } from "../state/limits";
+import { creditsOf, emails, loadEmail, poolOf, refreshLimits, usageOf } from "../state/limits";
 import { confirmAsk, ctxFor, openMenuAt, type MenuEntry } from "../ui/taskMenu";
 import { busyIn, moveSpace, moving } from "../engine/spaceMove";
 import { hostName } from "../engine/hosts";
@@ -14,7 +14,7 @@ import { refreshModels } from "../engine/modelList";
 import { presetOf } from "../engine/connections";
 import { installCommand, removeCommand } from "../engine/spaceCli";
 import { accountName } from "../ui/AccountPicker";
-import { LimitCards } from "../ui/LimitBars";
+import { LimitBars, LimitLine } from "../ui/LimitBars";
 import { UsageBoard } from "../ui/UsageBoard";
 import { trails, type Trails } from "../state/usageTrail";
 import { chooseAccount } from "../engine/tasks";
@@ -27,7 +27,10 @@ import { inLang, t } from "../i18n";
 import { farLogin, LoginSheet, type LoginDriver } from "./Login";
 import { ConnectionSheet, type ConnOps, type ConnSave } from "./Connection";
 import { farData, FarLoaded } from "./farData";
-import { GroupTitle, PageHead } from "./Settings";
+import { FoldRow, GroupTitle, PageHead } from "./Settings";
+import { Fold } from "../ui/Fold";
+import { kept } from "../state/viewState";
+import { MoreButton } from "../ui/kit";
 
 const folderName = (f: string | undefined) => (!f || f === "~" ? t("홈 폴더") : f);
 
@@ -40,7 +43,7 @@ const ownLabel = (a: Account) => {
 };
 const signedIn = (a: Account) => (a.providers.length > 0 && !a.signedOut) || !!a.connection;
 const loginWord = (a: Account) => (signedIn(a) ? "서비스 추가" : "로그인");
-const kindOf = (a: Account) => (!a.connection ? t("구독") : presetOf(a.connection.preset).local || /localhost|127\.0\.0\.1|0\.0\.0\.0|\.local\b/.test(a.connection.baseUrl) ? t("로컬") : t("API"));
+const kindOf = (c: NonNullable<Account["connection"]>) => (presetOf(c.preset).local || /localhost|127\.0\.0\.1|0\.0\.0\.0|\.local\b/.test(c.baseUrl) ? t("로컬") : t("API"));
 const madeName = (a: Account) => state.spaces.find((s) => s.id === a.space)?.label ?? "계정";
 const autoName = (a: Account) => servicesOf(a).join(" · ") || (a.connection ? t(presetOf(a.connection.preset).name) : "") || accountName({ ...a, label: madeName(a) });
 
@@ -74,6 +77,7 @@ export interface AccountView {
   email?: string;
   trails?: Trails;
   next?: boolean;
+  pool?: { rows: HubAccount[]; err: string };
 }
 export interface SpaceView {
   id: string;
@@ -107,7 +111,7 @@ export function accountView(a: Account, at = Date.now(), next = false): AccountV
     own,
     auto,
     title: accountName(a),
-    sub: [kindOf(a), who].filter(Boolean).join(" · "),
+    sub: [a.connection ? kindOf(a.connection) : "", who].filter(Boolean).join(" · "),
     logo: a.connection ? (logoFor(a.connection.preset) ? a.connection.preset : "") : (servicesOf(a)[0] ?? ""),
     ...(a.connection ? { baseUrl: a.connection.baseUrl } : {}),
     conn: !!a.connection,
@@ -119,6 +123,7 @@ export function accountView(a: Account, at = Date.now(), next = false): AccountV
     ...(emails[a.id] ? { email: emails[a.id] } : {}),
     ...(plan && trails[a.id] ? { trails: trails[a.id] } : {}),
     ...(next ? { next } : {}),
+    ...(a.connection?.pool && poolOf(a.id) ? { pool: poolOf(a.id) } : {}),
   };
 }
 
@@ -249,7 +254,7 @@ const localAccounts = (): AccountsSource => ({
   added: finishAdd,
   seen: (id) => {
     const a = state.accounts.find((x) => x.id === id);
-    if (a && signedIn(a) && !a.connection) void refreshLimits(id);
+    if (a && signedIn(a) && (!a.connection || a.connection.pool)) void refreshLimits(id);
   },
   tools: async (id) => {
     const s = spaceRef(id);
@@ -376,6 +381,10 @@ function AccountsPage(props: { src: AccountsSource; beforeEdit?: (id: string) =>
   };
   const [editing, setEditing] = createSignal<SpaceId | "new" | null>(null);
   const [conn, setConn] = createSignal<{ space: SpaceId; accountId?: string } | null>(null);
+  const [open, setOpen] = kept<string | null>("settings.accounts.open", null);
+  const [renaming, setRenaming] = createSignal<string | null>(null);
+  const [total, setTotal] = createSignal(false);
+  const plans = () => (v()?.accounts ?? []).filter((a) => a.windows.length);
   const edit = async (space: SpaceId, accountId: string) => {
     await props.beforeEdit?.(accountId).catch(() => {});
     setConn({ space, accountId });
@@ -385,19 +394,15 @@ function AccountsPage(props: { src: AccountsSource; beforeEdit?: (id: string) =>
       <PageHead tab="accounts">
         <button class="btn sm" onClick={() => setEditing("new")}><Icon name="plus" size={14} />{t("워크스페이스 추가")}</button>
       </PageHead>
-      <UsageBoard members={(v()?.accounts ?? []).filter((a) => a.windows.length)} now={now()} />
       <For each={v()?.spaces ?? []}>
         {(s) => (
           <>
             <GroupTitle title={s.shown}>
-              <button class="btn ghost sm" onClick={() => setEditing(s.id)} title={`${folderName(s.folder)} · ${t("작업 {n}개", { n: s.tasks })}`}>
-                <Icon name="gear" size={14} />
-                {t("워크스페이스 설정")}
-              </button>
+              <button class="icon-btn sm" onClick={() => setEditing(s.id)} title={t("워크스페이스 설정")} aria-label={`${s.shown} ${t("워크스페이스 설정")}`}><Icon name="gear" size={14} /></button>
             </GroupTitle>
             <div class="set-group prov-list">
               <For each={(v()?.accounts ?? []).filter((a) => a.space === s.id)}>
-                {(a) => <AccountRow a={a} src={src} spaces={v()?.spaces ?? []} onLogin={() => setLogin({ id: a.id, title: a.loginWord })} onEdit={() => void edit(a.space, a.id)} />}
+                {(a) => <AccountRow a={a} src={src} spaces={v()?.spaces ?? []} open={open() === a.id} toggle={() => setOpen(open() === a.id ? null : a.id)} renaming={renaming() === a.id} rename={(on) => setRenaming(on ? a.id : null)} onLogin={() => setLogin({ id: a.id, title: a.loginWord })} onEdit={() => void edit(a.space, a.id)} />}
               </For>
               <Show when={pending()?.space === s.id}>
                 <div class="prov-row">
@@ -412,7 +417,7 @@ function AccountsPage(props: { src: AccountsSource; beforeEdit?: (id: string) =>
                 onClick={(e) =>
                   openMenuAt(`add:${s.id}`, () => [
                     { id: "plan", label: t("구독 계정으로 로그인"), icon: "key", run: () => add(s.id) },
-                    { id: "api", label: t("API 키 · 로컬 모델 연결"), icon: "link", run: () => setConn({ space: s.id }) },
+                    { id: "api", label: t("API 키 · 로컬 모델 · 프록시"), icon: "link", run: () => setConn({ space: s.id }) },
                   ], e.currentTarget.getBoundingClientRect())
                 }
               >
@@ -423,6 +428,11 @@ function AccountsPage(props: { src: AccountsSource; beforeEdit?: (id: string) =>
           </>
         )}
       </For>
+      <Show when={plans().length > 1}>
+        <div class="set-group">
+          <FoldRow title={t("전체 사용량")} open={total()} set={setTotal}><UsageBoard members={plans()} now={now()} /></FoldRow>
+        </div>
+      </Show>
       <Show when={login()}>{(l) => <LoginSheet accountId={l().id} title={t(l().title)} driver={src.login?.(l().id)} onClose={() => void closed()} />}</Show>
       <Show when={editing()}>{(id) => <SpaceSheet id={id()} src={src} onClose={() => setEditing(null)} />}</Show>
       <Show when={conn()}>{(c) => <ConnectionSheet space={c().space} accountId={c().accountId} ops={src.conn?.(c().accountId)} onClose={() => setConn(null)} />}</Show>
@@ -430,53 +440,93 @@ function AccountsPage(props: { src: AccountsSource; beforeEdit?: (id: string) =>
   );
 }
 
-function AccountRow(props: { a: AccountView; src: AccountsSource; spaces: SpaceView[]; onLogin: () => void; onEdit: () => void }) {
+const hubFail = (e: string) =>
+  e === "auth" ? t("관리 키가 맞지 않아요") : e === "unreachable" || e === "timeout" ? t("허브에 닿지 않아요 · 켜져 있는지 확인해 주세요") : t("허브의 한도를 읽지 못했어요");
+
+function AccountRow(props: { a: AccountView; src: AccountsSource; spaces: SpaceView[]; open: boolean; toggle: () => void; renaming: boolean; rename: (on: boolean) => void; onLogin: () => void; onEdit: () => void }) {
   const a = () => props.a;
-  const [typed, setTyped] = createSignal<string>();
-  let nameEl!: HTMLInputElement;
   onMount(() => props.src.seen?.(a().id));
+  const more = () => a().windows.length > 0 || !!a().credits || !!a().pool;
   const menu = (): MenuEntry[] => [
     a().conn ? { id: "edit", label: t("편집"), icon: "pencil", run: props.onEdit } : { id: "login", label: t(a().loginWord), icon: "key", run: props.onLogin },
-    { id: "rename", label: t("이름 바꾸기"), icon: "pencil", run: () => requestAnimationFrame(() => (nameEl.focus(), nameEl.select())) },
+    { id: "rename", label: t("이름 바꾸기"), icon: "pencil", run: () => props.rename(true) },
     ...(props.spaces.length > 1
       ? (["sep", ...props.spaces.filter((s) => s.id !== a().space).map((s) => ({ id: `to-${s.id}`, label: t("{name}(으)로 옮기기", { name: s.shown }), icon: "arrow", run: () => props.src.move(a().id, s.id) }))] as MenuEntry[])
       : []),
     "sep",
     { id: "delete", label: a().conn ? t("연결 삭제") : t("계정 삭제"), icon: "trash", danger: true, run: () => props.src.remove(a().id) },
   ];
+  const name = () => (
+    <>
+      <span class="prov-title">{a().own || a().auto}</span>
+      <Show when={a().sub}><span class="prov-sub">{a().sub}</span></Show>
+    </>
+  );
+  const save = (v: string) => {
+    if (!props.renaming) return;
+    props.rename(false);
+    if (v.trim() !== a().own) props.src.rename(a().id, v);
+  };
   return (
-    <div class="prov-row" classList={{ ctx: ctxFor() === `acc:${a().id}`, "has-lim": a().windows.length > 0 || !!a().credits }}>
-      <span class="prov-logo" title={a().baseUrl}>
-        <Show when={a().logo} fallback={<Icon name={a().conn ? "link" : "key"} size={16} />}>
-          <Logo name={a().logo === "Claude" ? "claude" : a().logo} size={18} />
-        </Show>
-      </span>
-      <div class="prov-text">
-        <span class="acc-name-wrap" data-v={typed() ?? (a().own || a().auto)}>
-          <input
-            ref={nameEl}
-            class="acc-name"
-            size={1}
-            aria-label={t("계정 이름")}
-            title={a().title}
-            placeholder={a().auto}
-            value={a().own}
-            onInput={(e) => setTyped(e.currentTarget.value || undefined)}
-            onChange={(e) => (props.src.rename(a().id, e.currentTarget.value), setTyped(undefined))}
-            onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
-          />
+    <div class="acc" classList={{ ctx: ctxFor() === `acc:${a().id}`, open: props.open && more() }}>
+      <div class="prov-row acc-line" classList={{ more: more() }} onClick={() => more() && !props.renaming && props.toggle()}>
+        <span class="prov-logo" title={a().baseUrl}>
+          <Show when={a().logo} fallback={<Icon name={a().conn ? "link" : "key"} size={16} />}>
+            <Logo name={a().logo === "Claude" ? "claude" : a().logo} size={18} />
+          </Show>
         </span>
-        <span class="prov-sub">{a().sub}</span>
+        <Show
+          when={!props.renaming}
+          fallback={
+            <input
+              class="input acc-name"
+              aria-label={t("계정 이름")}
+              placeholder={a().auto}
+              value={a().own}
+              ref={(el) => setTimeout(() => (el.focus(), el.select()))}
+              onKeyDown={(e) => {
+                if (e.isComposing) return;
+                if (e.key === "Enter") save(e.currentTarget.value);
+                if (e.key === "Escape") (e.stopPropagation(), props.rename(false));
+              }}
+              onBlur={(e) => save(e.currentTarget.value)}
+            />
+          }
+        >
+          <Show when={more()} fallback={<span class="acc-who">{name()}</span>}>
+            <button class="acc-who" aria-expanded={props.open} title={a().title}>{name()}</button>
+          </Show>
+        </Show>
+        <Show when={a().next}><span class="acc-next">{t("다음")}</span></Show>
+        <span class="spacer" />
+        <LimitLine limits={a().windows} service={a().service} now={now()} />
+        <Show when={!a().signedIn}>
+          <button class="btn sm primary" onClick={(e) => (e.stopPropagation(), props.onLogin())}>{t("로그인")}</button>
+        </Show>
+        <Show when={more()}><Icon name="chevron" size={14} class="chev" /></Show>
+        <MoreButton class="prov-more" id={`acc:${a().id}`} items={menu} />
       </div>
-      <Show when={a().next}><span class="acc-next" title={t("다음 작업이 쓸 계정")}>{t("다음")}</span></Show>
-      <span class="spacer" />
-      <Show when={!a().signedIn}>
-        <button class="btn sm primary" onClick={props.onLogin}>{t("로그인")}</button>
-      </Show>
-      <button class="icon-btn sm prov-more" title={t("더 보기")} aria-label={t("더 보기")} onClick={(e) => openMenuAt(`acc:${a().id}`, menu, e.currentTarget.getBoundingClientRect())}>
-        <Icon name="more" size={16} />
-      </button>
-      <LimitCards limits={a().windows} service={a().service} credits={a().credits} now={now()} />
+      <Fold open={props.open && more()}>
+        <div class="acc-more">
+          <LimitBars limits={a().windows} service={a().service} credits={a().credits} now={now()} />
+          <Show when={a().windows.length}><UsageBoard one members={[a()]} now={now()} /></Show>
+          <Show when={a().pool}>
+            {(p) => (
+              <div class="hub-pool">
+                <Show when={p().err}><span class="hub-fail">{hubFail(p().err)}</span></Show>
+                <For each={p().rows}>
+                  {(r) => (
+                    <div class="hub-one">
+                      <span class="hub-name" title={r.name}><Logo name={r.service === "Claude" ? "claude" : r.service} size={14} /><span>{r.name}</span></span>
+                      <Show when={!r.fail} fallback={<span class="hub-fail">{r.fail === "429" ? t("잠시 뒤 다시 볼게요") : t("한도를 읽지 못했어요")}</span>}><LimitBars limits={r.limits} service={r.service} now={now()} /></Show>
+                    </div>
+                  )}
+                </For>
+              </div>
+            )}
+          </Show>
+        </div>
+      </Fold>
     </div>
   );
 }
@@ -569,7 +619,6 @@ function SpaceSheet(props: { id: SpaceId | "new"; src: AccountsSource; onClose: 
                 value={command()}
                 onInput={(e) => setCommand(e.currentTarget.value.toLowerCase().replace(/[^a-z0-9_-]/g, ""))}
               />
-              <span class="set-note">{t("터미널에서 치면 이 워크스페이스의 로그인(gh, git, claude, codex …)으로 바뀌어요. exit로 돌아와요.")}</span>
             </div>
           </div>
         </Show>

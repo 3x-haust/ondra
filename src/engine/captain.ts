@@ -1,3 +1,6 @@
+import { chatPermission } from "../state/permission";
+import { easier, levelOf, runMode, withoutPersist } from "./mode";
+import { splitMode } from "../../extensions/lib/modes";
 import { createSignal } from "solid-js";
 import { hostedToolEvents } from "./hostedSearch";
 import { liveKeys } from "./live";
@@ -21,7 +24,7 @@ import { chatChannel } from "./agentFarAccount";
 import { viaOf } from "./messengers/common";
 import { jobChannel } from "./workLog";
 import type { Block, CaptainMessage, Decision, Memory, Priority, Route, Space, SpaceId, Task, Project } from "../state/types";
-import { setLive } from "../state/ui";
+import { setLive, toast } from "../state/ui";
 import { mcpArgs, mcpSig } from "./services";
 import { agentKill, agentSpawn, agentStopCommand, bridgeEnv, ensureDir, fsFiles, fsRead, fsRepos, sessionsPrune, spaceEnv, workerExtensions } from "../lib/native";
 import { draftAnswer, liftBlocks, prose, readFences } from "./fences";
@@ -42,7 +45,7 @@ import { autoOf, fitsPick, isAutoPick, servicesOf } from "../state/autoPick";
 import { refreshLimits } from "../state/limits";
 import { onFarEnded } from "./hosts";
 import { mirror, splitSpaceId } from "../state/mirror";
-import { clearFar, editFar, farMessage, farOf, sayFar, stopFar } from "../state/shared";
+import { clearFar, editFar, farMessage, farOf, retryFar, sayFar, stopFar } from "../state/shared";
 import { lastSaid, placeOf, relay, userParked } from "./jobs";
 import { isUseCall } from "./describe";
 import { absoluteFolder, folderKey, instructionFolders, leaf, slashes } from "./captainPaths";
@@ -54,6 +57,7 @@ const sp = (key: string) => base(key).split("~")[0] as SpaceId;
 const pj = (key: string) => base(key).split("~")[1] as string | undefined;
 export { AGENT_CHAT, isAgentChat };
 const pid = (key: string) => (isAgentChat(key) ? undefined : pj(key));
+const permissionOf = (key: string) => (isAgentChat(key) ? undefined : chatPermission(sp(key), pj(key)));
 const agentRun = (t: Task): { project: string } | undefined => (t.routine && routineById(t.routine)?.agent && !(routineById(t.routine)?.quiet && saidNothing(t)) ? { project: AGENT_CHAT } : undefined);
 type InOpen = { room?: string; quiet?: boolean; shots?: boolean; flat?: boolean; checklist?: boolean };
 const roomOfRoute = (r: any) => (typeof r?.room === "string" ? chatChannel(r.room.trim().replace(/^<#|>$/g, "")) : undefined);
@@ -100,7 +104,7 @@ const localFolder = (key: string) => {
 export const inChat = (m: CaptainMessage, key: string) => m.space === sp(key) && (m.project ?? undefined) === pj(key);
 const sessionDir = (key: string) => `${engine.info.dataDir}/sessions/captain-${key.replace(/[~:]/g, "-")}`;
 const agentOf = (space: string) => `captain:${space}`;
-const queues = new Map<string, { text: string; note?: string; replyId: string; cwd?: string; isolate?: boolean; event?: Event }[]>();
+const queues = new Map<string, { text: string; note?: string; replyId: string; cwd?: string; isolate?: boolean; event?: Event; again?: boolean }[]>();
 type Event = "fork" | "project";
 const followUps = new Map<string, number>();
 const busy = new Set<string>();
@@ -152,6 +156,8 @@ export const mainThought = (key: string) => {
   if (farOf(sp(key))) return [...(farChat(key) ?? [])].reverse().find((m) => m.pending)?.thought ?? "";
   return thoughtsAll()[key] ?? "";
 };
+const thoughtBy = new Map<string, string>();
+export const thoughtOf = (key: string, replyId: string) => (!farOf(sp(key)) && thoughtBy.get(key) === replyId ? (thoughtsAll()[key] ?? "") : "");
 const farChat = (key: string) => {
   const host = farOf(sp(key));
   return host ? mirror.hosts[host]?.chat?.filter((m) => inChat(m, key)) : undefined;
@@ -165,6 +171,10 @@ function setDraft(key: string, text: string) {
   const id = answering.get(key) ?? "";
   const was = draftsAll()[key];
   if (was?.id !== id || was.text !== text) setDraftsAll((all) => ({ ...all, [key]: { id, text } }));
+}
+function keepPartial(key: string, replyId: string) {
+  const text = ((draftsAll()[key]?.id === replyId ? draftsAll()[key].text : "") || prose(texts.get(key) ?? "")).trim();
+  if (text) setState("captain", (m) => m.id === replyId, "partial", text);
 }
 function addThought(key: string, delta: string) {
   if (!delta) return;
@@ -437,14 +447,15 @@ async function pump(space: string) {
         isolateOf.set(space, next.isolate);
         answering.set(space, next.replyId ?? "");
         if (isAgentChat(space)) await freshSession(space);
-        const { reply, routes } = await routeWithRetry(space, next.text, next.cwd, next.event, next.note);
-        setState("captain", (m) => m.id === next.replyId, (m) => ({ pending: false, routes, reply, took: Date.now() - m.at, at: Date.now() }));
+        const { reply, routes } = await routeWithRetry(space, next.text, next.cwd, next.event, next.note, next.again);
+        setState("captain", (m) => m.id === next.replyId, (m) => ({ pending: false, partial: undefined, routes, reply, took: Date.now() - m.at, at: Date.now() }));
         setDraft(space, "");
         if (!isAgentChat(space)) keepResult(next.replyId);
         if (next.replyId) for (const fn of saidHooks) fn(next.replyId);
         if (pid(space)) reportUp(space);
       } catch (e) {
         logError("main", `${space} answer failed: ${e instanceof Error ? e.message : String(e)}`);
+        keepPartial(space, next.replyId);
         setState("captain", (m) => m.id === next.replyId, { pending: false, error: e instanceof Error ? e.message : String(e) });
         setDraft(space, "");
         if (next.replyId) for (const fn of saidHooks) fn(next.replyId);
@@ -457,10 +468,10 @@ async function pump(space: string) {
   }
 }
 
-async function routeWithRetry(space: string, text: string, cwd?: string, event?: Event, note?: string): Promise<{ reply: string; routes: Route[] }> {
+async function routeWithRetry(space: string, text: string, cwd?: string, event?: Event, note?: string, again?: boolean): Promise<{ reply: string; routes: Route[] }> {
   for (let attempt = 0; ; attempt++) {
     try {
-      return await route(space, text, cwd, event, note);
+      return await route(space, text, cwd, event, note, again);
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
       if (attempt === 0 && msg === SILENT_ERROR) {
@@ -468,7 +479,19 @@ async function routeWithRetry(space: string, text: string, cwd?: string, event?:
         continue;
       }
       if (attempt < 8 && isNetError(msg)) {
+        keepPartial(space, answering.get(space) ?? "");
+        again = !event;
         await waitOnline(attempt + 1);
+        continue;
+      }
+      const held = accountOf.get(space);
+      const calmer = held && attempt < 3 ? easier(mainEffort(held), msg) : undefined;
+      if (held && calmer) {
+        const model = mainModel(held);
+        if (model) updateAccount(held, (a) => void (a.efforts = { ...(a.efforts ?? {}), [model]: splitMode(effortFor(held, model)).effort || calmer }));
+        toast(tr("빠른 속도를 쓸 수 없어서 보통 속도로 바꿨어요"));
+        agentKill(agentOf(space));
+        markDead(agentOf(space));
         continue;
       }
       if (attempt < 3 && isModelError(msg) && mainModel(accountOf.get(space)) === modelFor(accountOf.get(space) ?? "")) {
@@ -528,7 +551,7 @@ const sigOf = new Map<string, string>();
 export async function mainTools(): Promise<string[]> {
   const all = await workerExtensions();
   const lazy = all.find((e) => leaf(e) === "lazy-core.ts");
-  const names = new Set(["hooks.ts", "web.ts", "skills.ts", "memory.ts", "jobs.ts", "secrets.ts", "ondra.ts", "discord.ts", "use.ts", "codemode.ts"]);
+  const names = new Set(["hooks.ts", "web.ts", "skills.ts", "memory.ts", "jobs.ts", "secrets.ts", "ondra.ts", "discord.ts", "use.ts", "codemode.ts", "mode.ts"]);
   const direct = all.filter((e) => names.has(leaf(e))).flatMap((e) => ["--extension", e]);
   if (!lazy) return ["--exclude-tools", "edit,write,memory_save,memory_forget", ...direct];
   return ["--no-builtin-tools", "--exclude-tools", "memory_save,memory_forget", "--extension", lazy, ...direct, ...WORKER_TOOLS, ...(direct.some((e) => leaf(e) === "codemode.ts") ? ["--tools", "+codemode"] : [])];
@@ -548,7 +571,11 @@ const promptSig = () => {
   for (let i = 0; i < CAPTAIN_SYSTEM.length; i++) h = (h * 31 + CAPTAIN_SYSTEM.charCodeAt(i)) | 0;
   return h.toString(36);
 };
-const mainEffort = (accountId: string | undefined) => (accountId && effortFor(accountId, mainModel(accountId))) || "low";
+const mainEffort = (accountId: string | undefined) => {
+  const model = mainModel(accountId);
+  const own = accountId && withoutPersist(effortFor(accountId, model));
+  return accountId ? runMode(accountId, model, own || "low") : "low";
+};
 export function mainModel(accountId: string | undefined): string | undefined {
   const acc = state.accounts.find((a) => a.id === accountId);
   return (!isDirect(acc) && state.settings.captainModel) || (accountId ? modelFor(accountId) : undefined);
@@ -773,6 +800,7 @@ async function ensureCaptain(space: string) {
       }
       if (ev.type === "message_end" && ev.message?.role === "assistant" && ev.message?.stopReason === "error")
         errors.set(space, String(ev.message.errorMessage ?? "모델 오류"));
+      else if (ev.type === "message_end" && ev.message?.role === "assistant") errors.delete(space);
       heardAt.set(space, Date.now());
       if ((ev.type === "tool_execution_start" || ev.type === "tool_execution_end") && !isUseCall(ev)) (noteStep(space, ev), guardTurn(space, ev));
       for (const x of hostedToolEvents(ev, hostedOpen(space))) noteStep(space, x);
@@ -801,7 +829,7 @@ async function ensureCaptain(space: string) {
     "--shared-prompt-cache",
     "--no-skills",
     "--thinking",
-    mainEffort(acc.id),
+    levelOf(mainEffort(acc.id)),
     ...[simSystem.get(space) ?? forHost(CAPTAIN_SYSTEM), instructions()].filter(Boolean).flatMap((p) => ["--append-system-prompt", p]),
     ...(model ? ["--model", model] : []),
   ];
@@ -809,7 +837,7 @@ async function ensureCaptain(space: string) {
   const signature = await startSig(cwd, skills.signature, space);
   const door = isSim(space) ? [] : [...(await bridgeEnv()), ["APP_WORKER_ID", agent] as [string, string]];
   const flows: [string, string][] = engine.info.dataDir ? [["ONDRA_FLOWS_DIR", `${engine.info.dataDir}/computer/${space0.id.replace(/[^A-Za-z0-9_-]/g, "") || "home"}`]] : [];
-  await agentSpawn(agent, cwd, args, [...(await accountEnv(acc.id)), ...(await spaceEnv(space0)), ["ONDRA_MAIN", "1"], ["ONDRA_SKILL_PATHS", JSON.stringify(skills.paths)], ...flows, ...door, ...guardEnv(space0.id, projectOf(space)?.folder)]);
+  await agentSpawn(agent, cwd, args, [...(await accountEnv(acc.id)), ...(await spaceEnv(space0)), ["ONDRA_MAIN", "1"], ["ONDRA_MODE", mainEffort(acc.id)], ["ONDRA_SKILL_PATHS", JSON.stringify(skills.paths)], ...flows, ...door, ...guardEnv(space0.id, projectOf(space)?.folder)]);
   logInfo("main", `${space} engine started (${model || "account model"})`);
   sigOf.set(space, signature);
   markAlive(agent);
@@ -1043,13 +1071,18 @@ function context(space: string, text: string, cwd?: string, event?: Event, note?
   return out.join("\n");
 }
 
-async function route(space: string, text: string, cwd?: string, event?: Event, note?: string): Promise<{ reply: string; routes: Route[] }> {
+const againText = (text: string) =>
+  `(Ondra) Your turn on this message stopped on an error before you finished, and the user pressed retry. Carry on from where you stopped: what you already read or did is above, so don't do it again. If nothing of it is above, start on it now. The message: «${text}»`;
+
+async function route(space: string, text: string, cwd?: string, event?: Event, note?: string, again?: boolean): Promise<{ reply: string; routes: Route[] }> {
   clearTimeout(idleTimers.get(space));
   if (!isSim(space)) await loadLocalChecks().catch(() => []);
   await ensureCaptain(space);
   const agent = agentOf(space);
   texts.set(space, "");
-  setThoughtsAll((all) => ({ ...all, [space]: "" }));
+  const id = answering.get(space) ?? "";
+  if (!again || thoughtBy.get(space) !== id) setThoughtsAll((all) => ({ ...all, [space]: "" }));
+  thoughtBy.set(space, id);
   setDraft(space, "");
   errors.delete(space);
   const done = new Promise<void>((resolve) => settled.set(space, resolve));
@@ -1061,7 +1094,7 @@ async function route(space: string, text: string, cwd?: string, event?: Event, n
     turnOf.set(space, { text: event ? "a job's end (see above)" : text, calls: 0, misses: 0, nudged: false, cmds: new Map() });
     heardAt.set(space, Date.now());
     watch = setInterval(() => watchCommands(space), 5_000);
-    await request(agent, { type: "prompt", message: context(space, text, cwd, event, note) });
+    await request(agent, { type: "prompt", message: context(space, again ? againText(text) : text, cwd, event, note) });
     await done;
   } finally {
     clearInterval(watch);
@@ -1070,7 +1103,7 @@ async function route(space: string, text: string, cwd?: string, event?: Event, n
   }
   const raw = texts.get(space) ?? "";
   const err = errors.get(space);
-  if (err && !raw.trim()) throw new Error(err);
+  if (err && (!raw.trim() || (!isSim(space) && !readFences(raw, "route").items.length))) throw new Error(err);
   if (!isSim(space)) void tidy(space, Date.now() - t0);
 
   const objs = readFences(raw, "route").items;
@@ -1250,6 +1283,7 @@ export async function applyRoutes(space: string, raw: any[], original: string, c
         now: true,
         display: raw.filter((x) => x?.kind !== "remember" && x?.kind !== "routine" && x?.kind !== "alarm").length === 1 && fromUser ? original : undefined,
         isolate: isolateOf.get(space),
+        permission: permissionOf(space),
       });
       out.push(sent.outcome === "continued" ? { kind: "new", taskId: sent.taskId } : { kind: "append", taskId: target.id, message });
     } else if (r?.kind === "new" && (r.task || r.title) && (fromUser || isAgentChat(space)) && elsewhere(r.space, space)) {
@@ -1265,6 +1299,7 @@ export async function applyRoutes(space: string, raw: any[], original: string, c
         priority: clampPriority(r.priority),
         weight: r.weight === "heavy" ? "heavy" : "light",
         size: r.size === "small" || r.size === "large" ? r.size : undefined,
+        permission: permissionOf(space),
         display: work === 1 ? original : undefined,
         ...(isAgentChat(space) ? { agent: { channel, ...openHow(r, channel) } } : {}),
       });
@@ -1306,6 +1341,7 @@ export async function applyRoutes(space: string, raw: any[], original: string, c
         priority: clampPriority(r.priority),
         weight: r.weight === "heavy" ? "heavy" : "light",
         size: r.size === "small" || r.size === "large" ? r.size : undefined,
+        permission: permissionOf(space),
         fresh: fresh && !!proj,
         display: work === 1 ? original : undefined,
         isolate: isolateOf.get(space),
@@ -1414,6 +1450,21 @@ export async function editMain(messageId: string, text: string) {
     statsOf.set(space, await rawStats(agent));
   }
   throwThought(text, m.space, { project: m.project });
+}
+
+export async function retryMain(replyId: string, note?: string): Promise<boolean> {
+  const far = farMessage(replyId);
+  if (far) return retryFar(far.host, replyId);
+  const m = state.captain.find((x) => x.id === replyId);
+  if (!m?.error || m.pending || m.after || m.up) return false;
+  const space = chatKey(m.space, m.project);
+  const list = state.captain.filter((x) => inChat(x, space));
+  const ask = list.slice(0, list.findIndex((x) => x.id === replyId)).reverse().find((x) => x.from === "me");
+  if (!ask?.text) return false;
+  setState("captain", (x) => x.id === replyId, { pending: true, error: undefined, step: undefined, at: Date.now() });
+  queues.set(space, [...(queues.get(space) ?? []), { text: ask.text, replyId, again: true, ...(note ? { note } : {}) }]);
+  void pump(space);
+  return true;
 }
 
 export async function stopMain(space: string) {

@@ -9,6 +9,7 @@ import { newSkill } from "./SkillsTab";
 import { Sheet } from "../ui/Sheet";
 import { componentNote, componentOf } from "../engine/components";
 import { Icon } from "../ui/Icon";
+import { paintStill } from "../ui/browserStream";
 import { t } from "../i18n";
 
 function address(raw: string): string | null {
@@ -139,17 +140,7 @@ export function BrowserView(_props: { embedded?: boolean }) {
   let alive = true;
 
   const stillKey = () => `${state.space}:${activeProfile(state.space)}`;
-  const showStill = (src: string, seq: number) => {
-    const im = new Image();
-    im.src = src;
-    return im
-      .decode()
-      .catch(() => {})
-      .then(() => {
-        if (seq === shot) setStill(src);
-        return new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done())));
-      });
-  };
+  const showStill = (src: string, seq: number) => paintStill(src, () => seq === shot && setStill(src));
   const take = (seq: number) =>
     chromeSnapshot()
       .then((img) => {
@@ -343,7 +334,7 @@ export function BrowserView(_props: { embedded?: boolean }) {
                 </span>
                 <button class="btn primary sm" onClick={() => answer("save")}>{a().update ? t("바꾸기") : t("저장")}</button>
                 <button class="btn sm" onClick={() => answer("skip")}>{t("안 함")}</button>
-                <button class="btn sm ghost" title={t("이 사이트는 묻지 않기")} onClick={() => answer("never")}>{t("묻지 않기")}</button>
+                <button class="btn sm ghost" onClick={() => answer("never")}>{t("묻지 않기")}</button>
               </div>
             )}
           </Show>
@@ -370,7 +361,7 @@ export function BrowserView(_props: { embedded?: boolean }) {
             />
           </label>
           <Show when={recording()}>
-            <div class="brec" title={t("브라우저에서 하는 동작을 기록하고 있어요")}>
+            <div class="brec">
               <span class="bdot live" />
               <span class="brec-text">{t("녹화 중")} · {steps().length}</span>
               <button class="btn primary sm" onClick={() => stopRec(true)}>{t("끝내기")}</button>
@@ -410,7 +401,7 @@ export function BrowserView(_props: { embedded?: boolean }) {
         </div>
         <div class="bscreen" ref={area}>
           <Show when={still()}>{(src) => <img class="bstill" src={src()} alt="" />}</Show>
-          {failed() ? <div class="bempty">{preparing() ?? t("브라우저를 열 수 없어요")}</div> : !url() ? <div class="bempty">{t("열린 페이지 없음")}</div> : null}
+          {failed() ? <div class="bempty">{preparing() ?? t("브라우저를 열 수 없어요")}</div> : !url() ? <div class="bempty" /> : null}
         </div>
       </div>
       <Show when={saving()}>{(l) => <DemoSheet steps={l()} onClose={() => setSaving(null)} />}</Show>
@@ -457,7 +448,6 @@ function DemoSheet(props: { steps: DemoStep[]; onClose: () => void }) {
         <ol class="demo-steps">
           <For each={props.steps}>{(s) => <li>{stepLine(s)}</li>}</For>
         </ol>
-        <p class="cb-note">{t("비밀번호는 저장하지 않아요. AI가 다시 할 때 저장된 비밀 값을 쓰거나 물어봐요.")}</p>
       </div>
     </Sheet>
   );

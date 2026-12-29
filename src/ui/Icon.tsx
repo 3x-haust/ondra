@@ -11,15 +11,18 @@ import {
   Flag, Undo2, Hand, CircleArrowUp, FolderPlus, Keyboard, Languages, SunMoon, Columns2, Rows2, Maximize2, Equal, ChevronUp, WrapText,
   ArrowDown, ChevronsDownUp, FileInput, FoldVertical, Image as ImageIcon, List, ListTree, TextQuote, Eye, EyeOff, Unplug, Mic, RotateCw,
   TrendingUp, TrendingDown, Gauge, UserRound, ArrowLeftRight,
+  Users, Infinity as InfinityIcon, ListFilter, ArrowDownUp, GitPullRequestDraft, GitPullRequestClosed, CircleX, CircleDashed, CircleSlash, UserCheck, UserRoundX, Tag, Hammer, Camera, Power,
 } from "lucide-solid";
 
 const map: Record<string, Component<any>> = {
+  users: Users, infinity: InfinityIcon, filter: ListFilter, sort: ArrowDownUp, prDraft: GitPullRequestDraft, prClosed: GitPullRequestClosed, circleX: CircleX, circleDot: CircleDot, circleDashed: CircleDashed, circleSlash: CircleSlash,
+  userOk: UserCheck, userNo: UserRoundX, tag: Tag, hammer: Hammer,
   quote: TextQuote,
   user: UserRound,
   alert: AlertTriangle, arrow: ArrowRight, send: ArrowUp, read: BookOpen, brain: Brain, check: Check,
   down: ChevronDown, chevron: ChevronRight, dot: Circle, clock: Clock, handoff: CornerDownRight,
   download: Download, external: ExternalLink, diff: FileDiff, edit: FilePen, write: FilePlus, file: FileText,
-  test: FlaskConical, folder: Folder, branch: GitBranch, pr: GitPullRequest, globe: Globe, history: History,
+  test: FlaskConical, folder: Folder, folderOpen: FolderOpen, branch: GitBranch, pr: GitPullRequest, globe: Globe, history: History,
   home: Home, inbox: Inbox, box: Package, key: KeyRound, list: LayoutList, link: Link, board: Columns3, canvas: Workflow, repeat: Repeat, dots: Grip, minus: Minus, fit: Maximize, tidy: LayoutGrid, message: MessageSquare,
   monitor: Monitor, more: MoreHorizontal, panel: PanelRight, panelLeft: PanelLeft, pause: Pause, play: Play, plus: Plus,
   refresh: RefreshCw, route: Route, search: Search, gear: Settings, shield: Shield, phone: Smartphone,
@@ -31,7 +34,7 @@ const map: Record<string, Component<any>> = {
   keyboard: Keyboard, language: Languages, theme: SunMoon, smilePlus: SmilePlus, palette: Palette,
   splitRight: Columns2, splitDown: Rows2, zoom: Maximize2, equal: Equal, up: ChevronUp, wrap: WrapText,
   arrowUp: ArrowUp, arrowDown: ArrowDown, goto: FileInput, listTree: ListTree, listFlat: List, collapseAll: ChevronsDownUp, fold: FoldVertical, image: ImageIcon,
-  mic: Mic, rotate: RotateCw, trendUp: TrendingUp, trendDown: TrendingDown, gauge: Gauge, swap: ArrowLeftRight,
+  mic: Mic, rotate: RotateCw, trendUp: TrendingUp, trendDown: TrendingDown, gauge: Gauge, swap: ArrowLeftRight, camera: Camera, off: Power,
 };
 
 export function Icon(props: { name: string; size?: number; class?: string; stroke?: number; fill?: boolean }) {

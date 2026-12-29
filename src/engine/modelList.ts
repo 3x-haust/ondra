@@ -2,6 +2,7 @@ import { createStore } from "solid-js/store";
 import { engineModels } from "../lib/native";
 import { accountById, state, updateAccount } from "../state/store";
 import { canUseTools } from "./connections";
+import { keepLevels } from "./modelLevels";
 
 const KEY = "ondra.models.v1";
 const read = (): Record<string, string[]> => {
@@ -65,7 +66,9 @@ export function readModelList(accountId: string, force = false): Promise<string[
   const going = inflight.get(accountId);
   if (going && !force) return going;
   const p = engineModels(accountId)
-    .then((l) => {
+    .then((rows) => {
+      const l = rows.map((r) => (typeof r === "string" ? r : r.id));
+      keepLevels(accountId, rows.filter((r) => typeof r !== "string"));
       fresh.add(accountId);
       if (l.length) {
         setLists(accountId, l);

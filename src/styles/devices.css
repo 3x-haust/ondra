@@ -1,0 +1,330 @@
+.devices-view,
+.dev-control,
+.dev-pane {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+
+.devices-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 0 var(--s-24) var(--s-32);
+}
+
+.devices-body.hidden,
+.wtabs .dev-back {
+  display: none;
+}
+
+.dev-section {
+  margin: var(--s-24) 0 var(--s-8);
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-medium);
+  line-height: var(--lh-sm);
+  color: var(--ink-3);
+}
+
+.dev-section:first-child {
+  margin-top: var(--s-8);
+}
+
+.dev-sub {
+  font-size: var(--fs-xs);
+  color: var(--ink-3);
+  white-space: nowrap;
+}
+
+.dev-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: var(--s-24);
+}
+
+.dev-card {
+  display: flex;
+  gap: var(--s-16);
+  min-width: 0;
+}
+
+.dev-screen {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 120px;
+  aspect-ratio: 9 / 19.5;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--r-xl);
+  background: var(--muted);
+}
+
+.dev-screen.android {
+  aspect-ratio: 9 / 20;
+}
+
+.dev-screen img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.dev-screen:hover {
+  border-color: var(--line-strong);
+}
+
+.dev-wait {
+  font-size: var(--fs-xs);
+  color: var(--ink-3);
+}
+
+.dev-lost {
+  display: grid;
+  gap: var(--s-4);
+  text-align: center;
+}
+
+.dev-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--s-4);
+  padding: var(--s-4) 0;
+}
+
+.dev-info > b {
+  font-size: var(--fs-md);
+  font-weight: var(--fw-medium);
+}
+
+.dev-info .dev-acts {
+  margin-top: auto;
+}
+
+.dev-acts {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-4);
+}
+
+.dev-job {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-8);
+  min-width: 0;
+  max-width: 100%;
+  height: var(--h-xs);
+  padding: 0;
+  background: none;
+  font-size: var(--fs-xs);
+  color: var(--ink-3);
+}
+
+.dev-job:hover {
+  color: var(--ink);
+}
+
+.dev-job .dot {
+  flex: none;
+}
+
+.dev-job span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dev-list {
+  margin: 0 calc(-1 * var(--s-12));
+}
+
+.dev-row {
+  display: flex;
+  align-items: center;
+  gap: var(--s-12);
+  height: 44px;
+  padding: 0 var(--s-12);
+  border-radius: var(--r-md);
+  font-size: var(--fs-md);
+}
+
+.dev-row:hover,
+button.dev-pick:hover {
+  background: var(--hover);
+}
+
+.dev-row > .icon {
+  color: var(--ink-3);
+}
+
+.dev-row b,
+.dev-pick b,
+b.dev-pick {
+  font-weight: var(--fw-medium);
+}
+
+.dev-row .icon-btn {
+  opacity: 0;
+}
+
+.dev-row:hover .icon-btn,
+.dev-row .icon-btn:focus-visible {
+  opacity: 1;
+}
+
+.dev-setup {
+  margin-top: var(--s-8);
+}
+
+.dev-setup-note {
+  margin: 0;
+  padding: 0 var(--s-12) var(--s-12);
+  font-size: var(--fs-xs);
+  color: var(--ink-2);
+}
+
+.dev-license {
+  max-height: 220px;
+  margin: 0;
+  overflow: auto;
+  padding: var(--s-12);
+  font-size: var(--fs-2xs);
+  white-space: pre-wrap;
+  color: var(--ink-3);
+}
+
+.dev-control {
+  flex: 1;
+  height: auto;
+  gap: var(--s-32);
+  padding: var(--s-24);
+}
+
+.dev-bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  height: var(--h-xl);
+  padding: 0 var(--s-8) 0 var(--s-12);
+}
+
+.dev-pane .dev-stage {
+  margin: var(--s-16) var(--s-24) var(--s-32);
+}
+
+.dev-tools {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--s-4);
+}
+
+.dev-pick {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-4);
+  height: var(--h-sm);
+  min-width: 0;
+  padding: 0 var(--s-4);
+  border: 0;
+  border-radius: var(--r-md);
+  background: none;
+  font-size: var(--fs-sm);
+  color: var(--ink);
+}
+
+.dev-stage {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  justify-content: center;
+}
+
+.dev-frame {
+  position: relative;
+  flex: none;
+  overflow: hidden;
+  border-radius: 44px;
+  outline: 8px solid var(--device);
+  background: var(--muted);
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.dev-frame.android {
+  border-radius: 28px;
+}
+
+.dev-frame:focus-visible {
+  box-shadow: 0 0 0 12px var(--accent-line);
+}
+
+.dev-frame.ready .dev-canvas {
+  opacity: 1;
+}
+
+.dev-frame .dev-wait {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .dev-frame.turning,
+  .dev-frame.turning .dev-canvas {
+    transition: width var(--dur-slow) var(--ease), height var(--dur-slow) var(--ease), transform var(--dur-slow) var(--ease);
+  }
+}
+
+.dev-canvas {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity var(--dur-fast) var(--ease);
+}
+
+.dev-mark {
+  position: absolute;
+  width: 28px;
+  height: 28px;
+  margin: -16px 0 0 -16px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--white) 40%, transparent);
+  box-shadow: var(--shadow-knob);
+  pointer-events: none;
+}
+
+.dev-type {
+  flex: none;
+  display: flex;
+  align-items: center;
+  width: min(480px, 100%);
+  height: var(--h-xl);
+  margin: 0 auto;
+  padding: 0 var(--s-4) 0 var(--s-16);
+  border-radius: var(--r-pill);
+  background: var(--muted);
+}
+
+.dev-type input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  background: none;
+  font: inherit;
+  font-size: var(--fs-sm);
+  color: var(--ink);
+}

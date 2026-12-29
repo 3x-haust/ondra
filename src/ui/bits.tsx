@@ -1,5 +1,5 @@
 import { createSignal, Show } from "solid-js";
-import type { Status, Task } from "../state/types";
+import type { Status, Task, ToolKind } from "../state/types";
 import { linkMenu, openLink } from "./links";
 import { lang, t } from "../i18n";
 import { cutTitle } from "../engine/describe";
@@ -14,10 +14,6 @@ export const statusLabel: Record<Status, string> = {
 };
 
 export const priorityLabel = ["긴급", "높음", "보통", "낮음"] as const;
-
-export function Dot(props: { status: Status }) {
-  return <span class={`dot ${props.status}`} aria-label={t(statusLabel[props.status])} />;
-}
 
 export function IssueTag(props: { t: Task }) {
   return (
@@ -126,3 +122,15 @@ export function ctxShare(used: number, of: number) {
   const p = of ? (used / of) * 100 : 0;
   return p <= 0 ? "0%" : p < 1 ? "<1%" : `${Math.round(p)}%`;
 }
+
+export const TOOL_VERB: Record<ToolKind, [string, string]> = {
+  read: ["읽는 중", "읽음"],
+  search: ["찾는 중", "찾음"],
+  edit: ["수정 중", "수정함"],
+  write: ["만드는 중", "만듦"],
+  bash: ["실행 중", "실행함"],
+  browser: ["브라우저 쓰는 중", "브라우저 씀"],
+  desktop: ["앱 조작 중", "앱 조작함"],
+  test: ["테스트 중", "테스트 돌림"],
+  other: ["도구 쓰는 중", "도구 씀"],
+};

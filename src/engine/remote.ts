@@ -1,3 +1,4 @@
+import { AGENT_NAME } from "../lib/freshAgent";
 import type { FormValues } from "./form";
 import { chatChannel } from "./agentFarAccount";
 import { createEffect, createMemo, createRoot, createSignal, on } from "solid-js";
@@ -19,7 +20,7 @@ import { toast } from "../state/ui";
 import { t } from "../i18n";
 import { accountName, service } from "../ui/AccountPicker";
 import { modelsNow, refreshModels } from "./modelList";
-import { connectionOf, connModelLabel, effortLevels } from "./connections";
+import { connectionOf, connModelLabel, modeLists } from "./connections";
 import { effortFor } from "./models";
 import * as jobs from "./tasks";
 import { connectHosts, dialBack, forgotBy, fromInSide, helperGone, hostName, onPeer, removeHost, startHosts, wantsHelper } from "./hosts";
@@ -248,7 +249,7 @@ function agentNow(): FarAgent {
   const a = state.settings.agent;
   const s = agentStatus();
   return {
-    name: a?.name || "메타몽",
+    name: a?.name || AGENT_NAME,
     on: !!a?.on,
     status: { state: s.state, ...(s.why ? { why: s.why } : {}) },
     messengers: messengerStates(),
@@ -317,6 +318,12 @@ const SHARED_CALLS: Record<string, (c: Conn, args: unknown[]) => unknown> = {
     if (!m || typeof text !== "string") throw new Error("bad request");
     sharedChatOf(c, m);
     return captain.editMain(m.id, text);
+  },
+  mainRetry: (c, [id]) => {
+    const m = state.captain.find((x) => x.id === id);
+    if (!m) throw new Error("bad request");
+    sharedChatOf(c, m);
+    return captain.retryMain(m.id);
   },
   ui: (c, [key, value]) => {
     if (!sharesWith(c) || typeof key !== "string" || !uiSpace(key)) throw new Error("bad request");
@@ -414,9 +421,8 @@ function info(device: string): HostInfo {
       .map((a) => {
         const models = modelsNow(a.id) ?? [];
         const direct = !!connectionOf(a.id);
-        const levels = direct ? Object.fromEntries(models.flatMap((m) => { const l = effortLevels(a.id, m); return l ? [[m, l]] : []; })) : undefined;
         const names = direct ? Object.fromEntries(models.flatMap((m) => { const n = connModelLabel(a.id, m); return n ? [[m, n]] : []; })) : undefined;
-        return { id: a.id, space: a.space, name: accountName(a, true), email: emails[a.id] || undefined, services: [...new Set(a.providers.map(service))], limits: usageOf(a.id), credits: creditsOf(a.id), models, model: a.model || undefined, effort: effortFor(a.id), levels, names };
+        return { id: a.id, space: a.space, name: accountName(a, true), email: emails[a.id] || undefined, services: [...new Set(a.providers.map(service))], limits: usageOf(a.id), credits: creditsOf(a.id), models, model: a.model || undefined, effort: effortFor(a.id), ...modeLists(a.id, models), names };
       }),
     pick: Object.fromEntries(spaces.map((s) => [s.id, jobs.chooseAccount(s.id, "")])),
     agentTalk: true,

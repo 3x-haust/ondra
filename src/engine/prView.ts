@@ -2,6 +2,9 @@ import type { PrNote } from "./prWatch";
 
 type CheckState = "ok" | "bad" | "run" | "skip";
 export interface PrCheck { name: string; state: CheckState; url?: string }
+export interface PrLabel { name: string; color: string }
+export interface PrCommit { sha: string; title: string; who: string; at: number }
+export interface PrReviewer { who: string; state: string }
 interface PrLine { id: number; who: string; body: string; at: number; url?: string; reply?: number; path: string; line?: number; side?: string }
 export interface PrThread { id: number; path: string; line?: number; side?: string; notes: PrLine[]; at: number }
 export type PrItem =
@@ -12,11 +15,13 @@ export interface PrView {
   url: string;
   number: number;
   title: string;
+  body: string;
   state: "OPEN" | "MERGED" | "CLOSED";
   draft: boolean;
   conflict: boolean;
   base: string;
   head: string;
+  sha: string;
   author: string;
   decision: string;
   checks: PrCheck[];
@@ -28,6 +33,12 @@ export interface PrView {
   patch: string;
   cut: boolean;
   me: string;
+  at: number;
+  madeAt: number;
+  mergedAt: number;
+  labels: PrLabel[];
+  commits: PrCommit[];
+  reviewers: PrReviewer[];
 }
 
 const BAD = new Set(["FAILURE", "TIMED_OUT", "STARTUP_FAILURE", "ACTION_REQUIRED", "ERROR", "CANCELLED"]);
@@ -58,6 +69,21 @@ function threadsOf(lines: PrLine[]): PrThread[] {
   return out;
 }
 
+function reviewersOf(pr: Record<string, any>): PrReviewer[] {
+  const out = new Map<string, string>();
+  for (const r of pr.reviews ?? []) {
+    const who = r.author?.login;
+    if (!who || who === pr.author?.login) continue;
+    if (r.state === "COMMENTED" && out.has(who)) continue;
+    out.set(who, r.state ?? "COMMENTED");
+  }
+  for (const r of pr.reviewRequests ?? []) {
+    const who = r.login ?? r.slug ?? r.name;
+    if (who) out.set(who, "");
+  }
+  return [...out].map(([who, state]) => ({ who, state }));
+}
+
 export function parsePrView(raw: string): PrView {
   const j = JSON.parse(raw);
   const pr = j.pr ?? {};
@@ -84,11 +110,13 @@ export function parsePrView(raw: string): PrView {
     url: pr.url ?? "",
     number: pr.number ?? 0,
     title: pr.title ?? "",
+    body: pr.body ?? "",
     state: pr.state === "MERGED" || pr.state === "CLOSED" ? pr.state : "OPEN",
     draft: !!pr.isDraft,
     conflict: pr.mergeable === "CONFLICTING",
     base: pr.baseRefName ?? "",
     head: pr.headRefName ?? "",
+    sha: pr.headRefOid ?? "",
     author: pr.author?.login ?? "",
     decision: pr.reviewDecision ?? "",
     checks: (pr.statusCheckRollup ?? []).map(checkOf),
@@ -100,6 +128,12 @@ export function parsePrView(raw: string): PrView {
     patch: j.diff ?? "",
     cut: !!j.cut,
     me: j.me ?? "",
+    at: Date.parse(pr.updatedAt) || 0,
+    madeAt: Date.parse(pr.createdAt) || 0,
+    mergedAt: Date.parse(pr.mergedAt) || 0,
+    labels: (pr.labels ?? []).map((l: Record<string, any>) => ({ name: l.name ?? "", color: l.color ?? "" })),
+    commits: (pr.commits ?? []).map((c: Record<string, any>) => ({ sha: c.oid ?? "", title: c.messageHeadline ?? "", who: c.authors?.[0]?.login || c.authors?.[0]?.name || "", at: Date.parse(c.committedDate) || 0 })),
+    reviewers: reviewersOf(pr),
   };
 }
 

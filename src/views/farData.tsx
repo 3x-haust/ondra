@@ -5,6 +5,7 @@ import { toast, type SettingsTab } from "../state/ui";
 import { lang, t } from "../i18n";
 import { FarSettingsPage } from "./FarSettingsPage";
 import { PageHead } from "./Settings";
+import { GroupNote } from "../ui/kit";
 
 export const older = (e: unknown) => (e instanceof Error ? e.message : String(e)).startsWith("unknown:");
 
@@ -52,7 +53,7 @@ export function FarLoaded(props: { host: string; tab: SettingsTab; ready: boolea
       fallback={
         <Show when={!props.older} fallback={<FarSettingsPage host={props.host} tab={props.tab} />}>
           <PageHead tab={props.tab} />
-          <div class="set-group"><div class="empty-line">{t("불러오는 중…")}</div></div>
+          <GroupNote>{t("불러오는 중…")}</GroupNote>
         </Show>
       }
     >
