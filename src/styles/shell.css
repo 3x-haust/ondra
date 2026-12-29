@@ -1666,6 +1666,7 @@ body.resizing .panel,
 }
 
 .ctray .st-ctx {
+  margin-right: calc(-1 * var(--s-2));
   margin-left: auto;
   font-size: var(--fs-sm);
 }
@@ -3525,4 +3526,23 @@ button.jp-item:hover {
 .app .sidebar .sb-col .sb-row:has(.sb-kids):is(:hover, :focus-within, .menu) .sb-trail.acts .sb-meta {
   width: 24px;
   overflow: hidden;
+}
+
+.app .sidebar .sb-col .sb-row:is(:hover, :focus-within, .menu):has(.sb-trail.acts) .sb-where {
+  visibility: hidden;
+}
+
+.wtabs.tight > .wtabs-up > span,
+.wtabs.tight > .wtabs-sep {
+  display: none;
+}
+
+.app .wtabs.tight > .wtabs-title {
+  flex: 0 1 auto;
+  max-width: none;
+  padding: 0 var(--s-4);
+}
+
+.wtabs.tight > .wtabs-end {
+  flex: 1 0 auto;
 }

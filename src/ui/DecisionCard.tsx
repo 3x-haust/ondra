@@ -349,8 +349,8 @@ export function DecisionCard(props: { d: Decision; showTask?: boolean; crumb?: b
               <button class="decision-opt" classList={{ on: hi() === i(), primary: !!o.primary }} onFocus={() => setHi(i())} onClick={() => choose(i())}>
                 <Show when={!form().length}><span class="decision-n">{i() + 1}</span></Show>
                 <span class="decision-text">
-                  <span class="decision-label">
-                    {bareLabel(o.label)}
+                  <span class="decision-top">
+                    <span class="decision-label">{bareLabel(o.label)}</span>
                     <Show when={o.primary && !form().length && !props.d.ui}><Rec /></Show>
                   </span>
                   <Show when={o.note}><span class="decision-note">{o.note}</span></Show>

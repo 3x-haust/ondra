@@ -1,7 +1,7 @@
 import { unseen } from "../state/needs";
 import { pullTitle } from "../state/pulls";
 import { issueRow, isIssue } from "../state/issues";
-import { createMemo, createRoot, Show } from "solid-js";
+import { createMemo, createRoot, createSignal, onCleanup, Show } from "solid-js";
 import { blankPane, goMain, sidebarAway, openTask, openView, setView, stepView, workTab, workTabs, type PaneState, type View, type WorkTab } from "../state/ui";
 import * as L from "../state/layout";
 import { agentName } from "../state/agentName";
@@ -78,8 +78,11 @@ export function TopRow() {
     if (v.name === "changes" && job) return { title: faceOf(p).title, go: () => openTask(job.id) };
     return v.name === "devices" && v.device && deviceName(v.device) ? { title: t("디바이스"), go: () => setView({ name: "devices" }) } : upFrom(jobOf(pane()));
   });
+  const [tight, setTight] = createSignal(false);
+  const size = new ResizeObserver(([e]) => setTight(e.contentRect.width < 400));
+  onCleanup(() => size.disconnect());
   return (
-    <div class="wtabs" data-tauri-drag-region>
+    <div class="wtabs" classList={{ tight: tight() }} ref={(el) => size.observe(el)} data-tauri-drag-region>
       <SidebarToggle />
       <Show when={sidebarAway()}>
         <button class="icon-btn wtabs-new" data-shortcut="newTab" title={withHint(t("새 대화"), "newTab")} aria-label={t("새 대화")} onClick={() => startNewTask()}>

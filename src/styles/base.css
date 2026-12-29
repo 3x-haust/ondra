@@ -3872,7 +3872,7 @@ div.queued {
 
 .sub-group .fork-card.compact {
   min-height: var(--h-2xl);
-  padding: var(--s-4) var(--s-8);
+  padding: var(--s-4) var(--s-12);
   gap: var(--s-8);
   border: 0;
   border-radius: var(--r-md);
@@ -4529,7 +4529,7 @@ dl.hk-doc dd {
   flex-direction: column;
   gap: var(--s-4);
   margin: var(--s-8) 0;
-  padding: var(--s-12) var(--s-12);
+  padding: var(--s-12) var(--s-16);
   border: 1px solid var(--line);
   border-radius: var(--r-lg);
   background: var(--card);
@@ -4620,6 +4620,7 @@ body.pane-dragging * {
 .decision-chips.rows > .decision-chip {
   width: 100%;
   min-height: 40px;
+  align-items: flex-start;
   padding: var(--s-8);
   gap: var(--s-8);
   border-color: transparent;

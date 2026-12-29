@@ -193,8 +193,8 @@ export function RoutineRow(props: { r: Routine }) {
       <div class="rt-row" classList={{ off: !r().enabled }}>
         <Switch_ on={r().enabled} set={(on) => src.save(r().id, { enabled: on })} label={r().enabled ? t("켜짐") : t("꺼짐")} />
         <button class="rt-main" onClick={() => setEditing(r().id)} title={r().prompt}>
-          <b><Show when={r().alarm}><Icon name="bell" size={13} class="rt-bell" /></Show>{r().title}</b>
-          <span class="rt-sub">{[describeWhen(r().when), r().alarm ? "" : where(), src.line(r())].filter(Boolean).join(" · ")}</span>
+          <b>{r().title}</b>
+          <span class="rt-sub"><Show when={r().alarm}><Icon name="bell" size={12} class="rt-bell" /></Show>{[describeWhen(r().when), r().alarm ? "" : where(), src.line(r())].filter(Boolean).join(" · ")}</span>
         </button>
         <Show
           when={!confirm()}

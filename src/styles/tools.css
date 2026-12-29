@@ -424,3 +424,7 @@
 .pip-btn:hover {
   background: var(--night-glass);
 }
+
+.site-icons:empty {
+  display: none;
+}

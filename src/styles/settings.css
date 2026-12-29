@@ -652,7 +652,7 @@ dl.hk-doc dt {
   gap: var(--s-12);
   align-items: center;
   margin: 0 0 var(--s-32);
-  padding: 0 var(--s-4);
+  padding: 0 0 0 var(--s-4);
 }
 
 .settings-inner .set-page-text h2 {
@@ -2215,7 +2215,7 @@ dl.hk-doc {
   align-items: center;
   gap: var(--s-8);
   margin: var(--s-4) 0;
-  padding: var(--s-12) var(--s-12);
+  padding: var(--s-12) var(--s-16);
   border: 1px solid var(--accent-line);
   border-radius: var(--r-lg);
   background: var(--accent-soft);
@@ -2500,4 +2500,9 @@ dl.hk-doc {
   grid-template-columns: minmax(96px, 172px) minmax(0, 1fr) 56px;
   min-height: 36px;
   padding: var(--s-8) var(--s-16) var(--s-8) var(--s-32);
+}
+
+.alarm-card .rt-card-head > .btn.ghost:last-child,
+.alarm-line > .btn.ghost:last-child {
+  margin-right: calc(-1 * var(--s-12));
 }
