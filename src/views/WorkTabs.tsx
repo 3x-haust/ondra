@@ -78,6 +78,10 @@ export function TopRow() {
     if (v.name === "changes" && job) return { title: faceOf(p).title, go: () => openTask(job.id) };
     return v.name === "devices" && v.device && deviceName(v.device) ? { title: t("디바이스"), go: () => setView({ name: "devices" }) } : upFrom(jobOf(pane()));
   });
+  const busy = () => {
+    const job = jobOf(pane());
+    return !!job && stateMeta(job).tone === "live";
+  };
   const [tight, setTight] = createSignal(false);
   const size = new ResizeObserver(([e]) => setTight(e.contentRect.width < 400));
   onCleanup(() => size.disconnect());
@@ -99,6 +103,7 @@ export function TopRow() {
       </Show>
       <Show when={up()}><span class="wtabs-sep" aria-hidden="true">/</span></Show>
       <span class="wtabs-title" data-tauri-drag-region>{!pane().draft && pane().view.name === "changes" ? t("변경 사항") : lead().title}</span>
+      <Show when={busy()}><Working /></Show>
       <div class="wtabs-end" data-tauri-drag-region ref={setTabsEnd} />
     </div>
   );
