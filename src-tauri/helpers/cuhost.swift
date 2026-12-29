@@ -4759,6 +4759,10 @@ func putBack(_ p: CGPoint, last: CGPoint?, screens: [CGRect]) -> CGPoint {
     return CGPoint(x: min(max(p.x, s.minX), s.maxX - 1), y: min(max(p.y, s.minY), s.maxY - 1))
 }
 
+func apart(_ off: [CGRect], from screens: [CGRect]) -> [CGRect] {
+    off.filter { o in !screens.contains { s in let i = s.intersection(o); return !i.isNull && i.width > 0 && i.height > 0 } }
+}
+
 func rescued(_ p: CGPoint, home: CGPoint?, off: [CGRect], screens: [CGRect]) -> CGPoint? {
     guard !screens.isEmpty, off.contains(where: { $0.contains(p) }) else { return nil }
     if let home, screens.contains(where: { $0.contains(home) }) { return home }
@@ -4769,8 +4773,8 @@ func rescuePointer() {
     if let t = keeperTap, !CGEvent.tapIsEnabled(tap: t) { CGEvent.tapEnable(tap: t, enable: true) }
     guard let p = CGEvent(source: nil)?.location else { return }
     let displays = onlineDisplays()
-    let off = displays.filter(Backdrop.isOurs).map { CGDisplayBounds($0) }
     let screens = displays.filter { !Backdrop.isOurs($0) && CGDisplayIsActive($0) != 0 }.map { CGDisplayBounds($0) }
+    let off = apart(displays.filter(Backdrop.isOurs).map { CGDisplayBounds($0) }, from: screens)
     guard let back = rescued(p, home: keeperHome, off: off, screens: screens) else {
         if screens.contains(where: { $0.contains(p) }), !off.contains(where: { $0.contains(p) }) { keeperHome = p }
         return
@@ -4801,12 +4805,13 @@ func keepUserOffBackdrop() -> Never {
             if let t = keeperTap { CGEvent.tapEnable(tap: t, enable: true) }
             return Unmanaged.passUnretained(event)
         }
-        let off = onlineDisplays().filter(Backdrop.isOurs).map { CGDisplayBounds($0) }
+        let screens = userDisplayBounds()
+        let off = apart(onlineDisplays().filter(Backdrop.isOurs).map { CGDisplayBounds($0) }, from: screens)
         let p = event.location
         let now = nowMs()
         if off.contains(where: { $0.contains(p) }) {
             let fresh = keeperLast.flatMap { now - $0.at < 1000 ? $0.p : nil }
-            let back = putBack(p, last: fresh, screens: userDisplayBounds())
+            let back = putBack(p, last: fresh, screens: screens)
             event.location = back
             CGWarpMouseCursorPosition(CGPoint(x: back.x - 1, y: back.y))
             CGWarpMouseCursorPosition(back)
@@ -4850,8 +4855,8 @@ var keeperHome: CGPoint?
 
 func pullBackWindows(of pid: pid_t) {
     guard !isJobCopy(pid) else { return }
-    let off = onlineDisplays().filter(Backdrop.isOurs).map { CGDisplayBounds($0) }
     let screens = userDisplayBounds()
+    let off = apart(onlineDisplays().filter(Backdrop.isOurs).map { CGDisplayBounds($0) }, from: screens)
     var winsRef: CFTypeRef?
     guard !off.isEmpty, AXUIElementCopyAttributeValue(AXUIElementCreateApplication(pid), kAXWindowsAttribute as CFString, &winsRef) == .success,
           let wins = winsRef as? [AXUIElement] else { return }
