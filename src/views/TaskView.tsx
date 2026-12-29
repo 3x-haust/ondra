@@ -1,21 +1,24 @@
+import { awaitsMerge } from "../state/needs";
 import { feedbackCommands } from "../ui/Feedback";
 import { Fold } from "../ui/Fold";
 import { createEffect, createSignal, For, type JSX, on, onCleanup, onMount, Show, untrack } from "solid-js";
+import { Portal } from "solid-js/web";
+import { tabsEnd } from "../state/panes";
 import { decisionFor, homeDir, projectById, taskById } from "../state/store";
 import { kept, ofJob } from "../state/viewState";
 import type { Shell, Task } from "../state/types";
 import { addMemory } from "../engine/memory";
 import { artifacts, loadArtifacts } from "../state/artifacts";
 import { BtwCard, btwCommand, drawCommand, plusFor, skillCommands } from "../ui/Aside";
-import { goMain, hadTab, inPane, openChanges, openPanel as showTool, openTask, panelOpen, panelTab, setView, toast, type PanelTab } from "../state/ui";
+import { paneCount, goMain, hadTab, inPane, openChanges, openPanel as showTool, panelOpen, panelTab, setAgentShells, setView, toast, windowFront, type PanelTab } from "../state/ui";
 import { sendSide } from "../engine/aside";
-import { shortcutHint, withHint } from "../lib/shortcuts";
+import { shortcutHint } from "../lib/shortcuts";
 import { expand, isAlive } from "../engine/rpc";
 import { nowText } from "../engine/describe";
 import { rememberPickedFiles } from "../engine/pickedFiles";
 import { farError, farMemAdd, HostCtx, listFiles, sendFiles } from "../engine/far";
 import { discarded, endTime, pausedAt, planCount, taskDiff, workedMs } from "../state/progress";
-import { autoRouted, modelPool, pickFor, rawStats, prOf, renameTask, finishTask, markRead, stopTask, resumeTask, startTask, setTaskAccount, setTaskModel, setTaskPermission, steerQueued, dropQueued, editQueued, moveQueued, tell, decide } from "../engine/tasks";
+import { askMerge, autoRouted, modelPool, pickFor, rawStats, prOf, renameTask, finishTask, readLine, stopTask, resumeTask, startTask, setTaskAccount, setTaskModel, setTaskPermission, steerQueued, dropQueued, editQueued, moveQueued, tell, decide } from "../engine/tasks";
 import { agoIn, compact, IssueTag, now, statusLabel, taskTitle } from "../ui/bits";
 import { DecisionCard } from "../ui/DecisionCard";
 import { Composer } from "../ui/Composer";
@@ -30,11 +33,12 @@ import { mirror } from "../state/mirror";
 import { reconnect } from "../engine/hosts";
 import { liveVerb, Transcript } from "../ui/Transcript";
 import { Glyph, renaming, setRenaming, SidebarToggle } from "./Sidebar";
-import { StatusIcon } from "../ui/ForkCard";
 import { TaskMenuPanel } from "../ui/taskMenu";
 import { t as tr } from "../i18n";
+import { upFrom } from "./WorkTabs";
 import { PaneControls, PanelButton } from "./PaneControls";
-import { usePaneFocused } from "../state/panes";
+import { usePaneFocused, usePaneShown } from "../state/panes";
+import { Empty } from "../ui/kit";
 
 
 function MoreMenu(props: { id: string }) {
@@ -81,16 +85,15 @@ function Tray(props: { t: Task; changes: boolean; made: number; bg: Shell[]; ope
       </Show>
       <div class="tray">
         <Show when={props.changes}>
-          <button class="tray-seg" title={withHint(tr("변경 사항 에디터"), "changesEditor")} onClick={() => openChanges(props.t.id)}>
+          <button class="tray-seg" title={tr("변경")} onClick={() => openChanges(props.t.id)}>
             <Icon name="diff" size={14} />
             <b>{tr("변경")}</b>
-            <span>{tr("{n}파일", { n: diff().files.length })}</span>
-            <span class="add">+{diff().add}</span>
-            <span class="del">−{diff().del}</span>
+            <Show when={diff().add}><span class="add">+{diff().add}</span></Show>
+            <Show when={diff().del}><span class="del">−{diff().del}</span></Show>
           </button>
         </Show>
         <Show when={plan()}>
-          <button class="tray-seg" classList={{ on: todos() }} aria-expanded={todos()} onClick={() => setTodos(!todos())}>
+          <button class="tray-seg" classList={{ on: todos() }} title={tr("할 일")} aria-expanded={todos()} onClick={() => setTodos(!todos())}>
             <Icon name="list" size={14} />
             <b>{tr("할 일")}</b>
             <span class="num">{count().label}</span>
@@ -104,7 +107,7 @@ function Tray(props: { t: Task; changes: boolean; made: number; bg: Shell[]; ope
           </button>
         </Show>
         <Show when={props.bg.length}>
-          <button class="tray-seg bg" title={cmds().join("\n")} onClick={() => props.open("terminal")}>
+          <button class="tray-seg bg" title={cmds().join("\n")} onClick={() => (props.open("terminal"), setAgentShells(true))}>
             <Icon name="terminal" size={14} />
             <code>{cmds()[0]}</code>
             <Show when={cmds().length > 1}><span class="num">+{cmds().length - 1}</span></Show>
@@ -273,14 +276,15 @@ function remember(t: Task, text: string) {
 export function TaskView(props: { id: string }) {
   const t = () => taskById(props.id);
   const focused = usePaneFocused();
+  const shown = usePaneShown();
   const mine = () => panelOpen() && focused();
   return (
-    <Show when={t()} fallback={<div class="pane-empty">{tr("삭제된 작업")}</div>}>
+    <Show when={t()} fallback={<Empty>{tr("삭제된 작업")}</Empty>}>
       {(task) => {
         const decision = () => decisionFor(task().id);
         const answering = () => ((d) => (d && !d.ui ? d : undefined))(decision());
         const bg = () => task().shells.filter((s) => !s.endedAt && (s.background || task().status !== "running"));
-        createEffect(on(() => task().unread, (u) => u && markRead(task().id)));
+        createEffect(on(() => task().unread && shown() && windowFront(), (u) => u && readLine(task().id)));
         const ready = () => task().worktree?.state === "open" && (task().status === "done" || task().status === "paused" || task().status === "failed");
         const diff = () => taskDiff(task());
         const openPanel = (tab: PanelTab) => showTool(tab);
@@ -311,7 +315,7 @@ export function TaskView(props: { id: string }) {
                 <b>{tr("일시정지")}</b>
                 <button class="strip-act" onClick={() => resumeTask(task().id)}><Icon name="play" size={12} />{tr("다시 시작")}</button>
                 <span class="rest" />
-                <button class="btn sm ghost" title={tr("이 작업을 여기서 끝내요")} onClick={() => finishTask(task().id)}>{tr("끝내기")}</button>
+                <button class="btn sm ghost" onClick={() => finishTask(task().id)}>{tr("끝내기")}</button>
               </div>,
             );
           const pr = prOf(task());
@@ -337,49 +341,15 @@ export function TaskView(props: { id: string }) {
           return liveVerb(x) ?? cur?.text ?? (nowText(x.now) || tr(statusLabel[x.status]));
         };
         const [crumbFit, headRef] = useCrumbFit(() => [task().title, task().status, task().project, task().worktree?.state, renaming()]);
-        const head = (
-          <header class="head task-head" classList={{ "crumb-text": crumbFit() === 1, "crumb-tight": crumbFit() === 2 }} ref={headRef} data-tauri-drag-region>
-            <SidebarToggle />
-            <nav class="crumbs" data-tauri-drag-region>
-              <Show when={task().parentId ? taskById(task().parentId!) : undefined}>
-                {(p) => (
-                  <>
-                    <button class="icon-btn sm crumb-back" title={tr("상위 작업: {title}", { title: p().title })} onClick={() => openTask(p().id)}>
-                      <Icon name="chevron" size={14} />
-                    </button>
-                  </>
-                )}
-              </Show>
-              <Show when={!task().parentId && task().project ? projectById(task().project!, task().space) : undefined}>
-                {(p) => (
-                  <>
-                    <button class="crumb-proj" title={tr("{name} 메인", { name: p().name })} onClick={() => goMain(p().id)}>
-                      <ProjectBadge name={p().name} />
-                      <span>{p().name}</span>
-                    </button>
-                    <span class="crumb-sep">/</span>
-                  </>
-                )}
-              </Show>
-              <Show
-                when={renaming() === task().id}
-                fallback={<h1 title={taskTitle(task())} onDblClick={() => setRenaming(task().id)}>{taskTitle(task())}</h1>}
-              >
-                <input
-                  class="title-edit"
-                  value={task().title}
-                  ref={(el) => setTimeout(() => (el.focus(), el.select()), 0)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter" && !e.isComposing) (renameTask(task().id, e.currentTarget.value), setRenaming(null));
-                    else if (e.key === "Escape") (e.stopPropagation(), setRenaming(null));
-                  }}
-                  onBlur={(e) => (renameTask(task().id, e.currentTarget.value), setRenaming(null))}
-                />
-              </Show>
-              <IssueTag t={task()} />
-            </nav>
-            <Show when={task().status === "done" && task().worktree?.state === "open"}>
-              <span class="status-chip unmerged"><Glyph t={task()} />{tr("병합 필요")}</span>
+        const solo = () => paneCount() < 2;
+        const toMerge = async () => {
+          if (!decision() && !task().host) await askMerge(task().id);
+          requestAnimationFrame(() => inPane<HTMLButtonElement>(".dock .decision-chip")?.focus());
+        };
+        const chips = () => (
+          <>
+            <Show when={awaitsMerge(task()) && decision()?.kind !== "merge"}>
+              <button class="status-chip unmerged" onClick={() => void toMerge()}><Glyph t={task()} />{tr("병합 필요")}</button>
             </Show>
             <Show when={discarded(task())}>
               <span class="status-chip discarded">
@@ -389,7 +359,7 @@ export function TaskView(props: { id: string }) {
                 <span class="faint">{agoIn(endTime(task()))}</span>
               </span>
             </Show>
-            <Show when={task().status === "done" && !discarded(task()) && task().worktree?.state !== "open"}>
+            <Show when={task().status === "done" && !discarded(task()) && !awaitsMerge(task())}>
               <span class="status-chip done">
                 <Icon name="check" size={12} />
                 {task().worktree?.state === "merged" ? tr("병합됨") : tr("완료")}
@@ -399,9 +369,7 @@ export function TaskView(props: { id: string }) {
             </Show>
             <Show when={task().status !== "done" && !discarded(task())}>
               <span class={`status-chip ${task().status}`}>
-                <Show when={task().status === "running"} fallback={<Glyph t={task()} />}>
-                  <StatusIcon t={task()} size="sm" />
-                </Show>
+                <Glyph t={task()} />
                 <Show when={task().status === "running"} fallback={tr(statusLabel[task().status])}>
                   <span class="chip-step" title={step()}>{step()}</span>
                   <Show when={task().plan.length}>
@@ -426,12 +394,59 @@ export function TaskView(props: { id: string }) {
             <Show when={task().status === "done" && !discarded(task()) && task().worktree?.state !== "merged" && task().unverified?.length}>
               <span class="status-chip unverified" title={task().unverified!.join("\n")}>{tr("{n}개 확인 안 됨", { n: task().unverified!.length })}</span>
             </Show>
-            <span class="spacer" data-tauri-drag-region />
+          </>
+        );
+        const actions = () => (
             <div class="head-actions">
               <MoreMenu id={task().id} />
-              <PanelButton on={mine()} />
+              <PanelButton />
               <PaneControls />
             </div>
+        );
+        const head = () => (
+          <header class="head task-head" classList={{ "crumb-text": crumbFit() === 1, "crumb-tight": crumbFit() === 2 }} ref={headRef} data-tauri-drag-region>
+            <SidebarToggle />
+            <nav class="crumbs" data-tauri-drag-region>
+              <Show when={upFrom(task())}>
+                {(u) => (
+                  <>
+                    <button class="icon-btn sm crumb-back" title={u().title} aria-label={tr("{name}(으)로 돌아가기", { name: u().title })} onClick={() => u().go()}>
+                      <Icon name="chevron" size={14} />
+                    </button>
+                  </>
+                )}
+              </Show>
+              <Show when={!task().parentId && task().project ? projectById(task().project!, task().space) : undefined}>
+                {(p) => (
+                  <>
+                    <button class="crumb-proj" onClick={() => goMain(p().id)}>
+                      <ProjectBadge name={p().name} />
+                      <span>{p().name}</span>
+                    </button>
+                    <span class="crumb-sep">/</span>
+                  </>
+                )}
+              </Show>
+              <Show
+                when={renaming() === task().id}
+                fallback={<h1 title={taskTitle(task())} onDblClick={() => setRenaming(task().id)}>{taskTitle(task())}</h1>}
+              >
+                <input
+                  class="title-edit"
+                  value={task().title}
+                  ref={(el) => setTimeout(() => (el.focus(), el.select()), 0)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" && !e.isComposing) (renameTask(task().id, e.currentTarget.value), setRenaming(null));
+                    else if (e.key === "Escape") (e.stopPropagation(), setRenaming(null));
+                  }}
+                  onBlur={(e) => (renameTask(task().id, e.currentTarget.value), setRenaming(null))}
+                />
+              </Show>
+              <IssueTag t={task()} />
+            </nav>
+            {chips()}
+            <span class="spacer" data-tauri-drag-region />
+            {actions()}
           </header>
         );
         const chat = (
@@ -441,12 +456,13 @@ export function TaskView(props: { id: string }) {
               agentId={task().id}
               footer={
                 <>
-                  <Show when={decision()}>{(d) => <div class="thread-ask"><DecisionCard d={d()} showTask={false} ownBelow /></div>}</Show>
+                  <Show when={decision()?.kind !== "merge" && decision()}>{(d) => <div class="thread-ask"><DecisionCard d={d()} showTask={false} ownBelow /></div>}</Show>
                 </>
               }
             />
             <div class="dock">
               <div class="dock-inner">
+                <Show when={decision()?.kind === "merge" && decision()}>{(d) => <div class="ask-dock"><DecisionCard d={d()} showTask={false} dock ownBelow /></div>}</Show>
                 <Show when={task().status === "failed" && task().error}>
                   <div class="notice bad">
                     <Icon name="alert" size={16} />
@@ -465,8 +481,7 @@ export function TaskView(props: { id: string }) {
                   running={task().status === "running"}
                   onAccount={(id) => setTaskAccount(task().id, id)}
                   agent={`t:${task().id}`}
-                  shells={task().shells.filter((s) => !s.endedAt).length}
-                  branch={task().worktree?.state === "open" ? task().worktree!.branch : undefined}
+                  shells={bg().length ? 0 : task().shells.filter((s) => !s.endedAt).length}
                 />}
                   files={() => listFiles(task().host, expand(task().cwd)).catch(() => [])}
                   upload={task().host ? (f) => sendFiles(task().host!, f) : undefined}
@@ -527,7 +542,9 @@ export function TaskView(props: { id: string }) {
         return (
           <HostCtx.Provider value={() => task().host}>
             <div class="view task-view">
-              {head}
+              <Show when={solo() && renaming() !== task().id && tabsEnd()} fallback={head()}>
+                {(end) => <Portal mount={end()}><div class="solo-head">{chips()}{actions()}</div></Portal>}
+              </Show>
               {chat}
             </div>
           </HostCtx.Provider>

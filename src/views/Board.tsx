@@ -7,11 +7,13 @@ import { openTask, setView } from "../state/ui";
 import { stopTask, resumeTask, startTask, tell } from "../engine/tasks";
 import { ago, compact, IssueTag, now, soon } from "../ui/bits";
 import { Icon } from "../ui/Icon";
-import { changes, Glyph, glyphOf, SidebarToggle } from "./Sidebar";
+import { changes, Glyph, glyphOf } from "./Sidebar";
+import { PageBar } from "./PageBar";
 import { t } from "../i18n";
 import { openTaskMenu, taskMenuItems } from "../ui/taskMenu";
 import { discarded } from "../state/progress";
 import { inSpace, kept, scrollKept } from "../state/viewState";
+import { Seg } from "../ui/kit";
 
 const MENU_W = 232;
 export const cardMenu = (id: string) => (e: MouseEvent) => {
@@ -105,22 +107,15 @@ export function LinesChanged(props: { add: number; del: number; class?: string }
 
 export function BoardGroup() {
   return (
-    <div class="seg sm" role="tablist">
-      <button role="tab" aria-selected={groupBy() === "state"} classList={{ on: groupBy() === "state" }} onClick={() => setGroupBy("state")}>{t("상태별")}</button>
-      <button role="tab" aria-selected={groupBy() === "project"} classList={{ on: groupBy() === "project" }} onClick={() => setGroupBy("project")}>{t("프로젝트별")}</button>
-    </div>
+    <Seg sm tabs value={groupBy()} options={[["state", t("상태별")], ["project", t("프로젝트별")]]} pick={setGroupBy} />
   );
 }
 
 export function NewTask(props: { project?: () => string | undefined }) {
-  const name = () => {
-    const id = props.project?.();
-    return id ? projectsShown(state.space).find((p) => p.id === id)?.name : undefined;
-  };
   return (
-    <button class="btn sm new-task-btn" title={name() ? t("{name}에 새 작업", { name: name()! }) : undefined} onClick={() => void import("./MainView").then((m) => m.startNewTask(props.project?.()))}>
+    <button class="btn sm new-task-btn" onClick={() => void import("./MainView").then((m) => m.startNewTask(props.project?.()))}>
       <Icon name="plus" size={14} />
-      {t("새 작업")}
+      {t("새 대화")}
     </button>
   );
 }
@@ -178,13 +173,12 @@ export function Board(props: { embedded?: boolean } = {}) {
   return (
     <div class="view board-view" classList={{ embedded: props.embedded }}>
       <Show when={!props.embedded}>
-        <header class="head" data-tauri-drag-region>
-          <SidebarToggle />
+        <PageBar place="board-view">
           <span class="head-title">{t("보드")}</span>
           <span class="spacer" data-tauri-drag-region />
           <BoardGroup />
           <NewTask />
-        </header>
+        </PageBar>
       </Show>
 
       <Show

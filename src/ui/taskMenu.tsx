@@ -6,7 +6,7 @@ import { archiveTask, duplicateTask, finishTask, removeTask, resumeTask, startTa
 import { expand } from "../engine/rpc";
 import { discarded } from "../state/progress";
 import { openInEditor, revealPath, revealLabel } from "../lib/native";
-import { editorOn, revealOn, setFarShell } from "../engine/far";
+import { editorOn, revealOn } from "../engine/far";
 import { ignoredKey, noModifiers, onWindows } from "../lib/shortcuts";
 import { anyPop, closePops } from "./ModelPicker";
 import { Icon } from "./Icon";
@@ -17,9 +17,11 @@ export interface MenuItem {
   label: string;
   icon: string;
   kbd?: string;
+  image?: JSX.Element;
   danger?: boolean;
   checked?: boolean;
-  run: () => void;
+  items?: MenuEntry[];
+  run?: () => void;
 }
 export type MenuEntry = MenuItem | "sep";
 
@@ -34,53 +36,20 @@ const isOpen = (id: string) => {
 export function taskMenuItems(id: string): MenuEntry[] {
   const x = taskById(id);
   if (!x) return [];
-  const live = x.status === "running" || x.status === "waiting";
+  const settled = x.status === "done" || x.status === "paused";
+  const folder = expand(x.cwd);
+  const places: MenuItem[] = [
+    ...(shownIn({ name: "task", id }, "") ? [] : [{ id: "split", label: t("옆 창"), icon: "splitRight", kbd: onWindows() ? t("Alt 클릭") : t("⌥ 클릭"), run: () => void splitPane("right", { view: { name: "task", id } }) }]),
+    ...(discarded(x) ? [] : [
+      { id: "editor", label: x.host ? t("그 기기의 편집기") : t("편집기"), icon: "external", run: () => void (x.host ? editorOn(x.host, folder) : openInEditor(folder)) },
+      { id: "finder", label: x.host ? t("그 기기에서 위치 보기") : revealLabel(), icon: "folder", run: () => void (x.host ? revealOn(x.host, folder) : revealPath(folder)) },
+      { id: "terminal", label: t("터미널"), icon: "shell", run: () => (openTask(id), openPanel("terminal")) },
+    ]),
+  ];
   const groups: MenuItem[][] = [
     [
-      ...(isOpen(id) ? [] : [{ id: "open", label: t("열기"), icon: "arrow", run: () => openTask(id) }]),
-      ...(shownIn({ name: "task", id }, "") ? [] : [{ id: "split", label: t("옆 창에 열기"), icon: "splitRight", kbd: onWindows() ? t("Alt 클릭") : t("⌥ 클릭"), run: () => void splitPane("right", { view: { name: "task", id } }) }]),
       { id: "rename", label: t("이름 바꾸기"), icon: "pencil", kbd: "F2", run: () => (openTask(id), startRename(id)) },
       { id: "pin", label: x.pinned ? t("고정 해제") : t("고정"), icon: "pin", run: () => togglePin(id) },
-    ],
-    [
-      ...(x.status === "running" || x.status === "waiting" ? [{ id: "pause", label: t("일시정지|action"), icon: "pause", run: () => stopTask(id) }] : []),
-      ...(x.status === "paused" ? [{ id: "resume", label: t("다시 시작"), icon: "play", run: () => resumeTask(id) }] : []),
-      ...(x.status === "failed" ? [{ id: "resume", label: t("다시 시도"), icon: "refresh", run: () => resumeTask(id) }] : []),
-      ...(x.status === "queued" ? [{ id: "start", label: t("지금 시작"), icon: "play", run: () => void startTask(id) }] : []),
-      ...(x.status !== "done" ? [{ id: "done", label: t("완료로 표시"), icon: "flag", run: () => finishTask(id) }] : []),
-    ],
-    [
-      ...(live || x.status === "queued" || x.status === "failed" ? [] : [{
-        id: "rerun",
-        label: t("다시 실행"),
-        icon: "refresh",
-        run: () => void Promise.resolve(duplicateTask(id)).then((n) => n && openTask(n)),
-      }]),
-      {
-        id: "copy",
-        label: t("Markdown으로 복사"),
-        icon: "copy",
-        run: () => {
-          void navigator.clipboard.writeText(transcriptMarkdown(id));
-          toast(t("복사했어요"));
-        },
-      },
-    ],
-    discarded(x)
-      ? []
-      : x.host
-        ?
-          [
-            { id: "editor", label: t("그 기기의 편집기에서 열기"), icon: "external", run: () => void editorOn(x.host, expand(x.cwd)) },
-            { id: "finder", label: t("그 기기에서 위치 보기"), icon: "folder", run: () => void revealOn(x.host, expand(x.cwd)) },
-            { id: "terminal", label: t("터미널 열기"), icon: "shell", run: () => (setFarShell(id), openTask(id), openPanel("terminal")) },
-          ]
-        : [
-          { id: "editor", label: t("편집기에서 열기"), icon: "external", run: () => void openInEditor(expand(x.cwd)) },
-          { id: "finder", label: revealLabel(), icon: "folder", run: () => void revealPath(expand(x.cwd)) },
-          { id: "terminal", label: t("터미널 열기"), icon: "shell", run: () => (openTask(id), openPanel("terminal")) },
-        ],
-    [
       {
         id: "archive",
         label: x.archived ? t("보관 해제") : t("보관"),
@@ -91,12 +60,55 @@ export function taskMenuItems(id: string): MenuEntry[] {
           if (here && !x.archived) goMain();
         },
       },
-      { id: "delete", label: t("삭제"), icon: "trash", danger: true, run: () => confirmDeleteTask(id) },
     ],
+    [
+      ...(x.status === "running" || x.status === "waiting" ? [{ id: "pause", label: t("일시정지|action"), icon: "pause", run: () => stopTask(id) }] : []),
+      ...(x.status === "paused" ? [{ id: "resume", label: t("다시 시작"), icon: "play", run: () => resumeTask(id) }] : []),
+      ...(x.status === "failed" ? [{ id: "resume", label: t("다시 시도"), icon: "refresh", run: () => resumeTask(id) }] : []),
+      ...(x.status === "queued" ? [{ id: "start", label: t("지금 시작"), icon: "play", run: () => void startTask(id) }] : []),
+      ...(x.status !== "done" ? [{ id: "done", label: t("완료로 표시"), icon: "flag", run: () => finishTask(id) }] : []),
+      ...(settled ? [{ id: "rerun", label: t("다시 실행"), icon: "refresh", run: () => void Promise.resolve(duplicateTask(id)).then((n) => n && openTask(n)) }] : []),
+      ...(places.length ? [{ id: "where", label: t("다른 곳에서 열기"), icon: "external", items: places }] : []),
+      { id: "copy", label: t("Markdown으로 복사"), icon: "copy", run: () => (void navigator.clipboard.writeText(transcriptMarkdown(id)), toast(t("복사했어요"))) },
+    ],
+    [{ id: "delete", label: t("삭제"), icon: "trash", danger: true, run: () => confirmDeleteTask(id) }],
   ];
   const out: MenuEntry[] = [];
   for (const g of groups.filter((g) => g.length)) out.push(...(out.length ? ["sep" as const] : []), ...g);
   return out;
+}
+
+function SubMenu(props: { it: MenuItem; done: () => void }) {
+  let box!: HTMLDivElement;
+  let wait: ReturnType<typeof setTimeout> | undefined;
+  const [open, setOpen] = createSignal(false);
+  const [side, setSide] = createSignal({ left: false, up: 0 });
+  const later = (v: boolean) => (clearTimeout(wait), (wait = setTimeout(() => setOpen(v), v ? 80 : 160)));
+  onCleanup(() => clearTimeout(wait));
+  const place = (el: HTMLDivElement) =>
+    queueMicrotask(() => {
+      const r = el.getBoundingClientRect();
+      setSide({ left: r.right > innerWidth - 8, up: Math.max(0, r.bottom - innerHeight + 8) });
+    });
+  const key = (e: KeyboardEvent) => {
+    const inside = !!(document.activeElement as HTMLElement | null)?.closest(".sub-menu");
+    if (e.key === "ArrowRight" && !inside) (e.preventDefault(), setOpen(true), queueMicrotask(() => box.querySelector<HTMLElement>(".sub-menu button")?.focus()));
+    else if (e.key === "ArrowLeft" && inside) (e.preventDefault(), setOpen(false), box.querySelector<HTMLElement>("button")?.focus());
+  };
+  return (
+    <div ref={box} class="menu-more" onPointerEnter={() => later(true)} onPointerLeave={() => later(false)} onKeyDown={key}>
+      <button role="menuitem" aria-haspopup="menu" aria-expanded={open()} classList={{ on: open() }} onClick={() => (clearTimeout(wait), setOpen(true))}>
+        <Icon name={props.it.icon} size={16} />
+        <span class="row-title">{props.it.label}</span>
+        <Icon name="chevron" size={12} class="menu-turn" />
+      </button>
+      <Show when={open()}>
+        <div ref={place} class="menu sub-menu" classList={{ left: side().left }} role="menu" aria-label={props.it.label} style={{ top: `${-4 - side().up}px` }}>
+          <MenuList items={props.it.items!} done={props.done} />
+        </div>
+      </Show>
+    </div>
+  );
 }
 
 function MenuList(props: { items: MenuEntry[]; done: () => void }) {
@@ -105,14 +117,16 @@ function MenuList(props: { items: MenuEntry[]; done: () => void }) {
       {(it) =>
         it === "sep" ? (
           <div class="menu-sep" />
+        ) : it.items ? (
+          <SubMenu it={it} done={props.done} />
         ) : (
           <button
             role={it.checked === undefined ? "menuitem" : "menuitemcheckbox"}
             aria-checked={it.checked}
             classList={{ danger: !!it.danger, check: it.checked !== undefined }}
-            onClick={() => (props.done(), it.run())}
+            onClick={() => (props.done(), it.run?.())}
           >
-            <Show when={it.checked !== undefined} fallback={<Icon name={it.icon} size={16} />}>
+            <Show when={it.checked !== undefined} fallback={it.image ?? <Icon name={it.icon} size={16} />}>
               <span class="menu-check"><Show when={it.checked}><Icon name="check" size={16} /></Show></span>
             </Show>
             <span class="row-title">{it.label}</span>
@@ -125,9 +139,11 @@ function MenuList(props: { items: MenuEntry[]; done: () => void }) {
 }
 
 function arrowKeys(e: KeyboardEvent, root: HTMLElement) {
-  const items = [...root.querySelectorAll<HTMLButtonElement>("button:not(:disabled)")];
+  const on = document.activeElement as HTMLButtonElement;
+  const menu = on?.closest<HTMLElement>(".sub-menu") ?? root;
+  const items = [...menu.querySelectorAll<HTMLButtonElement>("button:not(:disabled)")].filter((x) => (x.closest(".sub-menu") ?? root) === menu);
   if (!items.length) return;
-  const i = items.indexOf(document.activeElement as HTMLButtonElement);
+  const i = items.indexOf(on);
   const go = (n: number) => (e.preventDefault(), items[(n + items.length) % items.length].focus());
   if (e.key === "ArrowDown") go(i + 1);
   else if (e.key === "ArrowUp") go(i < 0 ? items.length - 1 : i - 1);

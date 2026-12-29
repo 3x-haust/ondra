@@ -1,3 +1,4 @@
+import { freshAgent } from "../../lib/freshAgent";
 import type { ChatSearch, DiscordEvent, DiscordMessage } from "../../lib/native";
 import { chatPrefix } from "../../lib/native";
 import { setState, state } from "../../state/store";
@@ -53,7 +54,7 @@ export function tryClaim(via: Via, raw: string, text: string, now = Date.now()):
   if (!claim || claim.until < now || !raw) return false;
   const said = text.trim().replace(/^\/start(@\S+)?\s*/i, "");
   if (said !== claim.code) return false;
-  const a = agent() ?? { on: false, name: "메타몽" };
+  const a = agent() ?? freshAgent();
   setState("settings", "agent", { ...a, owners: { ...a.owners, [via]: raw }, ...(a.ownerId ? {} : { ownerId: `${PREFIX[via]}:${raw}` }), v: 2 });
   claim = undefined;
   return true;

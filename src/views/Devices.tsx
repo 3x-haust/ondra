@@ -1,24 +1,25 @@
-import { Camera, Keyboard, RotateCw } from "lucide-solid";
-import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show, type Component, type JSX } from "solid-js";
+import { onFit } from "../ui/glide";
+import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show, type JSX } from "solid-js";
 import {
   deviceBoot, deviceDelete, deviceInput, deviceInputWarm, deviceKey, deviceKeyboard, deviceLandscape, deviceRecord, deviceRecording, deviceRelease,
   deviceRotate, deviceScreenshot, deviceShot, deviceShutdown, deviceStream, deviceStreamPoke, deviceStreamStop, deviceTouch, fileSrc, revealPath,
   androidSdkGet, androidSdkStatus, onAndroidSdk, type AndroidSdk, type Device, type DeviceAction,
 } from "../lib/native";
-import { deviceSpace, devices, refreshDevices, setDeviceSpace, usedBy } from "../state/devices";
+import { bootedDevices, deviceSpace, devices, refreshDevices, setDeviceSpace, usedBy } from "../state/devices";
 import { noModifiers, viewKey } from "../lib/shortcuts";
 import { ownSpaces, spaceById, state } from "../state/store";
 import { inSpace, kept, scrollKept } from "../state/viewState";
 import type { SpaceId } from "../state/types";
 import { openTask, setView, toast } from "../state/ui";
 import { Icon } from "../ui/Icon";
-import { ago } from "../ui/bits";
+import { confirmAsk, openMenuAt, type MenuEntry } from "../ui/taskMenu";
 import { t } from "../i18n";
 import { PaneControls } from "./PaneControls";
+import { PageBar } from "./PageBar";
 import { usePaneFocused, useView } from "../state/panes";
+import { Empty, MoreButton, Seg } from "../ui/kit";
 
 type Filter = "all" | "ios" | "android";
-const platformLabel = (d: Device) => t(d.runtime) + (d.kind === "phone" ? ` · ${t("실제 기기")}` : "");
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 async function act(label: string, f: () => Promise<unknown>) {
@@ -31,77 +32,62 @@ async function act(label: string, f: () => Promise<unknown>) {
   setTimeout(() => void refreshDevices(), 800);
 }
 
-const extra: Record<string, Component<any>> = { keyboard: Keyboard, rotate: RotateCw, camera: Camera };
-const Glyph = (p: { name: string; size?: number }) => {
-  const C = extra[p.name];
-  return C ? <C size={p.size ?? 16} stroke-width={1.75} class="icon" aria-hidden="true" /> : <Icon name={p.name} size={p.size} />;
+const [moving, setMoving] = createSignal<string[]>([]);
+const toggle = async (d: Device) => {
+  if (moving().includes(d.id)) return;
+  setMoving([...moving(), d.id]);
+  await act(d.booted ? t("{name} 껐어요", { name: d.name }) : t("{name} 켰어요", { name: d.name }), () => (d.booted ? deviceShutdown(d) : deviceBoot(d)));
+  await refreshDevices();
+  setMoving(moving().filter((x) => x !== d.id));
 };
 
-function Status(props: { d: Device }) {
-  const st = () => (!props.d.booted ? "off" : usedBy(props.d)?.status === "running" ? "busy" : "on");
-  return (
-    <span class={`dev-status ${st()}`}>
-      <span class="dev-dot" />
-      {st() === "off" ? t("꺼짐") : st() === "busy" ? t("사용 중") : t("켜짐")}
-    </span>
-  );
+const ownDevice = (d: Device) => /^ondra-/.test(d.name) || /^ondra-/.test(d.id);
+
+function manageItems(d: Device): MenuEntry[] {
+  const places: [string, string][] = [["", t("모든 워크스페이스")], ...ownSpaces().map((s) => [s.id, t(s.label)] as [string, string])];
+  const pick: MenuEntry[] =
+    ownDevice(d) || places.length < 3
+      ? []
+      : places.map(([id, label]) => ({
+          id: `space-${id}`,
+          label,
+          icon: "folder",
+          checked: (deviceSpace(d) ?? "") === id,
+          run: () => setDeviceSpace(d, (id || undefined) as SpaceId | undefined),
+        }));
+  const end: MenuEntry[] =
+    d.kind === "phone" || d.booted
+      ? []
+      : [{
+          id: "delete",
+          label: t("삭제"),
+          icon: "trash",
+          danger: true,
+          run: () => confirmAsk({
+            title: t("{name} 삭제할까요?", { name: d.name }),
+            action: t("삭제"),
+            danger: true,
+            run: () => void act(t("{name} 삭제했어요", { name: d.name }), () => deviceDelete(d)),
+          }),
+        }];
+  return pick.length && end.length ? [...pick, "sep", ...end] : [...pick, ...end];
 }
 
-function SpacePick(props: { d: Device }) {
-  const own = () => /^ondra-/.test(props.d.name) || /^ondra-/.test(props.d.id);
-  return (
-    <Show when={!own()}>
-      <label class="dev-space-pick">
-        <span>{t("워크스페이스|one")}</span>
-        <select
-          class="select dev-space"
-          value={deviceSpace(props.d) ?? ""}
-          onChange={(e) => setDeviceSpace(props.d, (e.currentTarget.value || undefined) as SpaceId | undefined)}
-        >
-          <option value="">{t("전체")}</option>
-          <For each={ownSpaces()}>{(s) => <option value={s.id}>{t(s.label)}</option>}</For>
-        </select>
-      </label>
-    </Show>
-  );
-}
-
-function Actions(props: { d: Device }) {
-  const [sure, setSure] = createSignal(false);
-  return (
-    <div class="dev-acts">
-      <SpacePick d={props.d} />
-      <Show
-        when={props.d.booted}
-        fallback={<button class="btn sm" onClick={() => void act(t("{name} 켜는 중…", { name: props.d.name }), () => deviceBoot(props.d))}>{t("켜기")}</button>}
-      >
-        <Show when={props.d.kind !== "phone"}>
-          <button class="btn sm" onClick={() => void act(t("{name} 껐어요", { name: props.d.name }), () => deviceShutdown(props.d))}>{t("끄기")}</button>
-        </Show>
-      </Show>
-      <Show when={props.d.kind !== "phone" && !props.d.booted}>
-        <button
-          class="btn sm ghost"
-          classList={{ danger: sure() }}
-          onBlur={() => setSure(false)}
-          onClick={() => (sure() ? void act(t("{name} 삭제했어요", { name: props.d.name }), () => deviceDelete(props.d)) : setSure(true))}
-        >
-          {sure() ? t("삭제 확인") : t("삭제")}
-        </button>
-      </Show>
-    </div>
-  );
-}
+const More = (props: { id: string; items: () => MenuEntry[] }) => (
+  <Show when={props.items().length}><MoreButton lg id={`dev:${props.id}`} items={props.items} /></Show>
+);
 
 function UsedBy(props: { d: Device }) {
-  const job = createMemo(() => usedBy(props.d));
+  const job = createMemo(() => {
+    const x = usedBy(props.d);
+    return x?.status === "running" ? x : undefined;
+  });
   return (
     <Show when={job()}>
       {(x) => (
         <button class="dev-job" onClick={() => openTask(x().id)} title={t("작업 열기")}>
-          <span class={`dot ${x().status === "running" ? "live" : ""}`} />
-          <span class="dev-job-k">{x().status === "running" ? t("사용 중") : t("마지막 사용")}</span>
-          <span class="dev-job-t">{x().title}</span>
+          <span class="dot live" />
+          <span>{x().title}</span>
         </button>
       )}
     </Show>
@@ -162,7 +148,7 @@ const [turned, setTurned] = createSignal<Record<string, boolean>>({});
 const [recording, setRecording] = createSignal<string[]>([]);
 const pokes = new Map<string, () => void>();
 
-function LiveScreen(props: { d: Device; children?: JSX.Element }) {
+function LiveScreen(props: { d: Device }) {
   const ios = props.d.platform === "ios";
   const [size, setSize] = createSignal<{ w: number; h: number } | null>(null);
   const [box, setBox] = createSignal({ w: 0, h: 0 });
@@ -267,6 +253,12 @@ function LiveScreen(props: { d: Device; children?: JSX.Element }) {
     void deviceLandscape(props.d).then((land) => alive && setTurned((t) => ({ ...t, [props.d.id]: land })));
     const ro = new ResizeObserver(([e]) => setBox({ w: e.contentRect.width, h: e.contentRect.height }));
     ro.observe(stage);
+    const inner = () => {
+      const c = getComputedStyle(stage);
+      setBox({ w: stage.clientWidth - parseFloat(c.paddingLeft) - parseFloat(c.paddingRight), h: stage.clientHeight - parseFloat(c.paddingTop) - parseFloat(c.paddingBottom) });
+    };
+    fitted = inner;
+    inner();
     document.addEventListener("visibilitychange", visibility);
     onCleanup(() => {
       alive = false;
@@ -278,9 +270,11 @@ function LiveScreen(props: { d: Device; children?: JSX.Element }) {
     });
   });
 
+  let fitted = () => {};
+  onFit(() => fitted());
   const fit = createMemo(() => {
     const s = size() ?? (ios ? { w: 9, h: 19.5 } : { w: 9, h: 20 });
-    const b = { w: Math.max(0, box().w - 2 * SIDE), h: box().h };
+    const b = { w: box().w, h: box().h };
     const [w, h] = turn() ? [s.h, s.w] : [s.w, s.h];
     const k = Math.min(b.w / w, b.h / h) || 0;
     return { w: Math.floor(w * k), h: Math.floor(h * k) };
@@ -370,7 +364,6 @@ function LiveScreen(props: { d: Device; children?: JSX.Element }) {
 
   return (
     <div class="dev-stage" ref={stage}>
-      <div class="dev-frame-at">
       <div
         class="dev-frame"
         classList={{ android: !ios, busy: busy(), ready: !!size(), turning: turning() }}
@@ -401,17 +394,15 @@ function LiveScreen(props: { d: Device; children?: JSX.Element }) {
         </Show>
         <Show when={mark()}>{(m) => <span class="dev-mark" style={{ left: `${m().x * 100}%`, top: `${m().y * 100}%` }} />}</Show>
       </div>
-      {props.children}
-      </div>
     </div>
   );
 }
-const SIDE = 52;
 
-function Tools(props: { d: Device }) {
+function Bar(props: { d: Device; children: JSX.Element }) {
   const ios = props.d.platform === "ios";
   const [kb, setKb] = createSignal(false);
   const rec = () => recording().includes(props.d.id);
+  onMount(() => void deviceRecording().then(setRecording));
   const run = async (f: () => Promise<unknown>) => {
     pokes.get(props.d.id)?.();
     try {
@@ -421,51 +412,50 @@ function Tools(props: { d: Device }) {
     }
   };
   const saved = (label: string, p: string) => toast(label, "info", { label: t("보기"), run: () => void revealPath(p) });
-  const T = (p: { icon: string; label: string; on?: boolean; class?: string; click: () => unknown }) => (
-    <button class={`icon-btn dev-tool ${p.class ?? ""}`} classList={{ on: !!p.on }} title={p.label} aria-label={p.label} aria-pressed={p.on} onClick={() => void p.click()}>
-      <Glyph name={p.icon} size={16} />
-    </button>
+  const press = (key: DeviceAction) => run(() => deviceInput(props.d, key));
+  const shoot = () => run(async () => saved(t("스크린샷을 데스크톱에 저장했어요"), await deviceScreenshot(props.d, spaceById(state.space)?.label)));
+  const record = () => run(async () => {
+    const p = await deviceRecord(props.d, spaceById(state.space)?.label);
+    setRecording(await deviceRecording());
+    if (p) saved(t("녹화를 데스크톱에 저장했어요"), p);
+  });
+  const rotate = () => run(async () => {
+    const land = await deviceRotate(props.d);
+    setTurned((x) => ({ ...x, [props.d.id]: land }));
+  });
+  const items = (): MenuEntry[] => {
+    const manage = manageItems(props.d);
+    return [
+      ...(ios ? [{ id: "back", label: t("뒤로"), icon: "back", run: () => void press("back") }] : []),
+      { id: "rotate", label: t("회전"), icon: "rotate", run: () => void rotate() },
+      ...(ios ? [{ id: "keyboard", label: kb() ? t("키보드 숨기기") : t("키보드 표시"), icon: "keyboard", run: () => void run(async () => setKb(await deviceKeyboard(props.d))) }] : []),
+      ...(rec() ? [] : [{ id: "record", label: t("녹화"), icon: "video", run: () => void record() }]),
+      ...(manage.length ? ["sep" as const, ...manage] : []),
+      ...(props.d.kind === "phone" ? [] : ["sep" as const, { id: "off", label: t("끄기"), icon: "off", run: () => void toggle(props.d) }]),
+    ];
+  };
+  const T = (p: { icon: string; label: string; click: () => unknown }) => (
+    <button class="icon-btn" title={p.label} aria-label={p.label} onClick={() => void p.click()}><Icon name={p.icon} size={16} /></button>
   );
   return (
-    <div class="dev-tools" role="toolbar" aria-label={t("기기 조작")}>
-      <div class="dev-tools-group">
-        <T icon="home" label={t("홈")} click={() => run(() => deviceInput(props.d, "home"))} />
-        <T icon="back" label={t("뒤로")} click={() => run(() => deviceInput(props.d, "back"))} />
-      </div>
-      <div class="dev-tools-group">
-        <Show when={ios}>
-          <T icon="keyboard" label={kb() ? t("키보드 숨기기") : t("키보드 표시")} on={kb()} click={() => run(async () => setKb(await deviceKeyboard(props.d)))} />
+    <>
+      {props.children}
+      <span class="spacer" />
+      <div class="dev-tools" role="toolbar" aria-label={t("기기 조작")}>
+        <Show when={rec()}>
+          <button class="btn sm danger" onClick={() => void record()}><Icon name="stop" size={12} />{t("녹화 중지")}</button>
         </Show>
-        <T
-          icon="rotate"
-          label={t("회전")}
-          on={!!turned()[props.d.id]}
-          click={() => run(async () => {
-            const land = await deviceRotate(props.d);
-            setTurned((t) => ({ ...t, [props.d.id]: land }));
-          })}
-        />
+        <T icon="home" label={t("홈")} click={() => press("home")} />
+        <Show when={!ios}><T icon="back" label={t("뒤로")} click={() => press("back")} /></Show>
+        <T icon="camera" label={t("스크린샷")} click={shoot} />
+        <More id={`${props.d.id}:tools`} items={items} />
       </div>
-      <div class="dev-tools-group">
-        <T icon="camera" label={t("스크린샷")} click={() => run(async () => saved(t("스크린샷을 데스크톱에 저장했어요"), await deviceScreenshot(props.d, spaceById(state.space)?.label)))} />
-        <T
-          icon={rec() ? "stop" : "video"}
-          label={rec() ? t("녹화 중지") : t("녹화")}
-          class={rec() ? "rec" : ""}
-          click={() => run(async () => {
-            const p = await deviceRecord(props.d, spaceById(state.space)?.label);
-            setRecording(await deviceRecording());
-            if (p) saved(t("녹화를 데스크톱에 저장했어요"), p);
-          })}
-        />
-      </div>
-    </div>
+    </>
   );
 }
 
 function TypeBox(props: { d: Device }) {
   const [text, setText] = createSignal("");
-  const id = `dev-type-${props.d.id}`;
   const send = async (action: DeviceAction, o: { text?: string } = {}) => {
     try {
       await deviceInput(props.d, action, o);
@@ -484,11 +474,9 @@ function TypeBox(props: { d: Device }) {
         void send("text", { text: t });
       }}
     >
-      <label for={id}>{t("텍스트 입력")}</label>
-      <input id={id} value={text()} onInput={(e) => setText(e.currentTarget.value)} />
-      <button type="submit" class="btn sm" title={text() ? t("보내기") : t("리턴 키 보내기")}>
-        <Icon name="send" size={14} />
-        {t("보내기")}
+      <input value={text()} placeholder={t("텍스트 입력")} aria-label={t("텍스트 입력")} onInput={(e) => setText(e.currentTarget.value)} />
+      <button type="submit" class="icon-btn" title={text() ? t("보내기") : t("리턴 키 보내기")} aria-label={text() ? t("보내기") : t("리턴 키 보내기")}>
+        <Icon name="send" size={16} />
       </button>
     </form>
   );
@@ -499,14 +487,13 @@ function LiveCard(props: { d: Device; hidden: boolean; onOpen: () => void }) {
     <div class="dev-card">
       <Thumb d={props.d} hidden={props.hidden} onOpen={props.onOpen} />
       <div class="dev-info">
-        <div class="dev-name">
-          <b>{props.d.name}</b>
-        </div>
-        <div class="dev-sub">{platformLabel(props.d)}</div>
-        <Status d={props.d} />
-        <UsedBy d={props.d} />
-        <Actions d={props.d} />
+        <span class="dev-name"><b>{props.d.name}</b><span class="dev-sub">{t(props.d.runtime)}</span></span>
+        <Show when={props.d.kind !== "phone"}>
+          <button class="icon-btn sm" title={t("끄기")} aria-label={t("끄기")} disabled={moving().includes(props.d.id)} onClick={() => void toggle(props.d)}><Icon name="off" size={16} /></button>
+        </Show>
+        <More id={props.d.id} items={() => manageItems(props.d)} />
       </div>
+      <UsedBy d={props.d} />
     </div>
   );
 }
@@ -514,7 +501,6 @@ function LiveCard(props: { d: Device; hidden: boolean; onOpen: () => void }) {
 function Control(props: { d: Device; onClose: () => void }) {
   const focused = usePaneFocused();
   onMount(() => {
-    void deviceRecording().then(setRecording);
     const k = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || !focused() || !viewKey(e) || !noModifiers(e)) return;
       e.preventDefault();
@@ -525,23 +511,7 @@ function Control(props: { d: Device; onClose: () => void }) {
   });
   return (
     <div class="dev-control">
-      <div class="dev-control-head">
-        <button class="icon-btn" title={t("목록으로 (Esc)")} aria-label={t("목록으로")} onClick={props.onClose}><Icon name="back" size={16} /></button>
-        <b>{props.d.name}</b>
-        <Status d={props.d} />
-        <span class="dev-sub">{platformLabel(props.d)}</span>
-        <Show when={recording().includes(props.d.id)}>
-          <span class="dev-rec-label">{t("녹화 중")}</span>
-        </Show>
-        <UsedBy d={props.d} />
-        <span class="spacer" />
-        <Actions d={props.d} />
-      </div>
-      <div class="dev-live">
-        <LiveScreen d={props.d}>
-          <Tools d={props.d} />
-        </LiveScreen>
-      </div>
+      <LiveScreen d={props.d} />
       <TypeBox d={props.d} />
     </div>
   );
@@ -551,6 +521,7 @@ const byRuntime = (a: string, b: string) => {
   const os = (s: string) => (s.startsWith("iOS") ? 0 : s.startsWith("Android") ? 2 : 1);
   return os(a) - os(b) || b.localeCompare(a, undefined, { numeric: true });
 };
+const recent = (a: Device, b: Device) => (b.lastUsed ?? 0) - (a.lastUsed ?? 0) || byRuntime(a.runtime, b.runtime) || a.name.localeCompare(b.name);
 
 const ACCEL_HOW = {
   windows: "이 PC는 가상화가 꺼져 있어요. 시작 › ‘Windows 기능 켜기/끄기’에서 ‘Windows 하이퍼바이저 플랫폼’을 켜고 PC를 다시 시작해 주세요. BIOS의 가상화도 켜져 있어야 해요.",
@@ -586,7 +557,7 @@ function AndroidSetup() {
       {(v) => (
         <div class="dev-list dev-setup">
           <div class="dev-row">
-            <Icon name="phone" size={16} class="muted" />
+            <Icon name="phone" size={16} />
             <b>{t("Android 에뮬레이터")}</b>
             <span class="dev-sub">
               {v.busy === "emulator"
@@ -628,31 +599,32 @@ export function Devices() {
   onMount(() => void refreshDevices());
   const shown = () => devices().filter((d) => filter() === "all" || d.platform === filter());
   const on = () => shown().filter((d) => d.booted);
-  const off = () => shown().filter((d) => !d.booted).sort((a, b) => (b.lastUsed ?? 0) - (a.lastUsed ?? 0));
-  const groups = createMemo(() => {
-    const m = new Map<string, Device[]>();
-    for (const d of off()) m.set(d.runtime, [...(m.get(d.runtime) ?? []), d]);
-    return [...m.entries()].sort((a, b) => byRuntime(a[0], b[0]));
-  });
-  const count = (p: Filter) => devices().filter((d) => p === "all" || d.platform === p).length;
+  const off = () => shown().filter((d) => !d.booted).sort(recent);
   return (
     <div class="devices-view">
-      <div class="head" data-tauri-drag-region>
-        <h1>{t("디바이스")}</h1>
-        <span class="muted dev-count">{t("켜짐 {on} · 전체 {all}", { on: devices().filter((d) => d.booted).length, all: devices().length })}</span>
-        <span class="spacer" />
-        <div class="seg" classList={{ "dev-seg-off": !!focused() }}>
-          <For each={[["all", "전체"], ["ios", "iOS"], ["android", "Android"]] as [Filter, string][]}>
-            {([id, label]) => (
-              <button classList={{ on: filter() === id }} onClick={() => setFilter(id)}>
-                {t(label)}<span class="seg-n">{count(id)}</span>
-              </button>
-            )}
-          </For>
-        </div>
-        <button class="icon-btn" title={t("새로고침")} aria-label={t("새로고침")} onClick={() => void refreshDevices()}><Icon name="refresh" size={16} /></button>
+      <PageBar place="devices-view">
+        <Show
+          when={focused()}
+          keyed
+          fallback={
+            <>
+              <h1 class="head-title">{t("디바이스")}</h1>
+              <span class="spacer" />
+              <Seg value={filter()} options={[["all", t("전체")], ["ios", "iOS"], ["android", "Android"]]} pick={setFilter} />
+              <button class="icon-btn" title={t("새로고침")} aria-label={t("새로고침")} onClick={() => void refreshDevices()}><Icon name="refresh" size={16} /></button>
+            </>
+          }
+        >
+          {(d) => (
+            <Bar d={d}>
+              <button class="icon-btn dev-back" title={t("목록으로 (Esc)")} aria-label={t("목록으로")} onClick={() => setFocus(undefined)}><Icon name="back" size={16} /></button>
+              <h1 class="head-title">{d.name}</h1>
+              <UsedBy d={d} />
+            </Bar>
+          )}
+        </Show>
         <PaneControls />
-      </div>
+      </PageBar>
       <Show when={focused()} keyed>
         {(d) => <Control d={d} onClose={() => setFocus(undefined)} />}
       </Show>
@@ -660,38 +632,69 @@ export function Devices() {
         <Show when={filter() !== "ios"}>
           <AndroidSetup />
         </Show>
-        <div class="dev-section">{t("켜짐")} <span class="dev-n">{on().length}</span></div>
-        <div class="dev-grid">
-          <For each={on()} fallback={<p class="dev-empty">{t("켜진 기기 없음")}</p>}>
-            {(d) => <LiveCard d={d} hidden={!!focused()} onOpen={() => setFocus(d.id)} />}
-          </For>
-        </div>
+        <Show when={on().length}>
+          <h2 class="dev-section">{t("켜짐")}</h2>
+          <div class="dev-grid">
+            <For each={on()}>{(d) => <LiveCard d={d} hidden={!!focused()} onOpen={() => setFocus(d.id)} />}</For>
+          </div>
+        </Show>
         <Show when={off().length}>
-          <div class="dev-section">{t("꺼짐")} <span class="dev-n">{off().length}</span></div>
+          <h2 class="dev-section">{t("꺼짐")}</h2>
           <div class="dev-list">
-            <For each={groups()}>
-              {([runtime, list]) => (
-                <div class="dev-group">
-                  <div class="dev-group-head">{t(runtime)} <span class="dev-n">{list.length}</span></div>
-                  <For each={list}>
-                    {(d) => (
-                      <div class="dev-row">
-                        <Icon name="phone" size={16} class="muted" />
-                        <b>{d.name}</b>
-                        <Show when={d.kind === "phone"}><span class="dev-sub">{t("실제 기기")}</span></Show>
-                        <Show when={d.lastUsed}><span class="dev-sub">{ago(d.lastUsed ?? undefined)}</span></Show>
-                        <UsedBy d={d} />
-                        <span class="spacer" />
-                        <Actions d={d} />
-                      </div>
-                    )}
-                  </For>
+            <For each={off()}>
+              {(d) => (
+                <div class="dev-row" classList={{ busy: moving().includes(d.id) }}>
+                  <button class="dev-on" disabled={moving().includes(d.id)} onClick={() => void toggle(d)}>
+                    <Icon name="phone" size={16} />
+                    <b>{d.name}</b>
+                    <span class="dev-sub">{t(d.runtime)}</span>
+                    <span class="spacer" />
+                    <Show when={moving().includes(d.id)} fallback={<span class="dev-act">{t("켜기")}</span>}><span class="spin" /></Show>
+                  </button>
+                  <More id={d.id} items={() => manageItems(d)} />
                 </div>
               )}
             </For>
           </div>
         </Show>
       </div>
+    </div>
+  );
+}
+
+export function DevicePane() {
+  const [want, setWant] = kept<string>(() => inSpace(state.space, "panel.device"), "");
+  const cur = createMemo(() => bootedDevices().find((d) => d.id === want()) ?? bootedDevices()[0]);
+  const choices = (): MenuEntry[] => bootedDevices().map((x) => ({ id: x.id, label: x.name, icon: "phone", checked: x.id === cur()?.id, run: () => setWant(x.id) }));
+  onMount(() => void refreshDevices());
+  return (
+    <div class="dev-pane">
+      <Show
+        when={cur()}
+        keyed
+        fallback={
+          <Empty>
+            <span>{t("켜진 기기 없음")}</span>
+            <button class="btn sm" onClick={() => setView({ name: "devices" })}>{t("디바이스 열기")}</button>
+          </Empty>
+        }
+      >
+        {(d) => (
+          <>
+            <div class="dev-bar">
+              <Bar d={d}>
+                <Show when={bootedDevices().length > 1} fallback={<b class="dev-pick">{d.name}</b>}>
+                  <button class="dev-pick" onClick={(e) => openMenuAt("dev:pick", choices, e.currentTarget.getBoundingClientRect(), e.detail === 0)}>
+                    <b>{d.name}</b>
+                    <Icon name="down" size={12} />
+                  </button>
+                </Show>
+              </Bar>
+            </div>
+            <LiveScreen d={d} />
+          </>
+        )}
+      </Show>
     </div>
   );
 }

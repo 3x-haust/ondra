@@ -162,38 +162,35 @@ export function foldersOf(nodes: TreeNode[], path: string): string[] {
 }
 
 export interface Tab {
-  kind: "diff" | "file";
   path: string;
   pinned: boolean;
 }
-export const tabKey = (t: Pick<Tab, "kind" | "path">) => `${t.kind}:${t.path}`;
 
 export function openTab(tabs: Tab[], active: string | undefined, next: Omit<Tab, "pinned">, pin = false): { tabs: Tab[]; active: string } {
-  const key = tabKey(next);
-  const at = tabs.findIndex((t) => tabKey(t) === key);
-  if (at >= 0) return { tabs: pin && !tabs[at].pinned ? tabs.map((t, i) => (i === at ? { ...t, pinned: true } : t)) : tabs, active: key };
+  const at = tabs.findIndex((t) => t.path === next.path);
+  if (at >= 0) return { tabs: pin && !tabs[at].pinned ? tabs.map((t, i) => (i === at ? { ...t, pinned: true } : t)) : tabs, active: next.path };
   const tab: Tab = { ...next, pinned: pin };
   const preview = tabs.findIndex((t) => !t.pinned);
-  if (preview >= 0) return { tabs: tabs.map((t, i) => (i === preview ? tab : t)), active: key };
-  const i = tabs.findIndex((t) => tabKey(t) === active);
-  return { tabs: [...tabs.slice(0, i + 1), tab, ...tabs.slice(i + 1)], active: key };
+  if (preview >= 0) return { tabs: tabs.map((t, i) => (i === preview ? tab : t)), active: next.path };
+  const i = tabs.findIndex((t) => t.path === active);
+  return { tabs: [...tabs.slice(0, i + 1), tab, ...tabs.slice(i + 1)], active: next.path };
 }
 
-export const pinTab = (tabs: Tab[], key: string): Tab[] => tabs.map((t) => (tabKey(t) === key ? { ...t, pinned: true } : t));
+export const pinTab = (tabs: Tab[], key: string): Tab[] => tabs.map((t) => (t.path === key ? { ...t, pinned: true } : t));
 
 export function closeTab(tabs: Tab[], active: string | undefined, key: string): { tabs: Tab[]; active: string | undefined } {
-  const i = tabs.findIndex((t) => tabKey(t) === key);
+  const i = tabs.findIndex((t) => t.path === key);
   if (i < 0) return { tabs, active };
   const rest = tabs.filter((_, j) => j !== i);
   if (active !== key) return { tabs: rest, active };
   const next = rest[Math.min(i, rest.length - 1)];
-  return { tabs: rest, active: next && tabKey(next) };
+  return { tabs: rest, active: next?.path };
 }
 
 export function cycleTab(tabs: Tab[], active: string | undefined, dir: 1 | -1): string | undefined {
   if (!tabs.length) return undefined;
-  const i = tabs.findIndex((t) => tabKey(t) === active);
-  return tabKey(tabs[(Math.max(i, 0) + (i < 0 ? 0 : dir) + tabs.length) % tabs.length]);
+  const i = tabs.findIndex((t) => t.path === active);
+  return tabs[(Math.max(i, 0) + (i < 0 ? 0 : dir) + tabs.length) % tabs.length].path;
 }
 
 export function stepFile(order: ChangedFile[], path: string | undefined, dir: 1 | -1): ChangedFile | undefined {
@@ -227,26 +224,13 @@ export function stepChange(starts: number[], line: number, dir: 1 | -1, current?
   return null;
 }
 
-export type Mark = "add" | "mod" | "del";
-export function resultMarks(chunks: { fromA: number; toA: number; fromB: number; toB: number }[], lines: number): Map<number, Mark> {
-  const out = new Map<number, Mark>();
-  for (const c of chunks) {
-    if (c.toB > c.fromB) for (let l = c.fromB; l < c.toB; l++) out.set(l, c.toA > c.fromA ? "mod" : "add");
-    else if (c.toA > c.fromA) {
-      const at = Math.min(Math.max(c.fromB, 1), Math.max(lines, 1));
-      if (!out.has(at)) out.set(at, "del");
-    }
-  }
-  return out;
-}
-
 export function stepAcross(order: ChangedFile[], path: string | undefined, step: number | null, dir: 1 | -1): { change: number } | { file: ChangedFile; at: "first" | "last" } | null {
   if (step !== null) return { change: step };
   const next = stepFile(order, path, dir);
   return next ? { file: next, at: dir > 0 ? "first" : "last" } : null;
 }
 
-const HIDE = { context: 3, min: 3, reveal: 20 };
+const HIDE = { context: 3, min: 3 };
 
 export interface Region {
   a: number;
@@ -279,10 +263,4 @@ export function unchangedRegions(chunks: { fromA: number; toA: number; fromB: nu
 export function hiddenPart(r: Region): { from: number; count: number } | null {
   const count = r.len - r.top - r.bottom;
   return count > 0 ? { from: r.top, count } : null;
-}
-
-export function revealRegion(r: Region, where: "above" | "below" | "all", n = HIDE.reveal): Region {
-  const hidden = r.len - r.top - r.bottom;
-  if (where === "all" || hidden <= n) return { ...r, top: r.len - r.bottom };
-  return where === "above" ? { ...r, top: r.top + n } : { ...r, bottom: r.bottom + n };
 }

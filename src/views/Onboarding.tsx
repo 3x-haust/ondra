@@ -156,24 +156,21 @@ export function Onboarding() {
               <Switch>
                 <Match when={at() === "hello"}>
                   <h1>{t("말하면, 작업이 시작돼요")}</h1>
-                  <p class="onb-sub">{t("작업은 뒤에서 동시에 돌아가고, 끝나면 알려 줘요.")}</p>
                   <Demo />
                 </Match>
 
                 <Match when={at() === "account"}>
                   <h1>{t("모델 계정을 연결해요")}</h1>
-                  <p class="onb-sub">{t("쓰고 있는 구독이나 API 키로 작업해요.")}</p>
                   <div class="onb-group">
                     <Show
                       when={loggedIn()}
                       fallback={
-                        <For each={[["sub", "구독 계정", "브라우저에서 로그인해요", "globe"], ["key", "API 키", "키를 붙여 넣어요", "key"]] as const}>
-                          {([way, label, how, icon]) => (
+                        <For each={[["sub", "구독 계정", "globe"], ["key", "API 키", "key"]] as const}>
+                          {([way, label, icon]) => (
                             <button class="onb-row onb-pick" onClick={() => signIn(way)} disabled={!engine.ready}>
                               <span class="onb-row-icon"><Icon name={icon} size={16} /></span>
                               <span class="onb-row-main">
                                 <b>{t(label)}</b>
-                                <span>{t(how)}</span>
                               </span>
                               <span class="onb-chev"><Icon name="chevron" size={14} /></span>
                             </button>
@@ -192,7 +189,6 @@ export function Onboarding() {
 
                 <Match when={at() === "import"}>
                   <h1>{t("쓰던 설정을 가져올까요?")}</h1>
-                  <p class="onb-sub">{t("이 기기의 다른 도구에서 찾았어요.")}</p>
                   <div class="onb-counts" classList={{ ok: imported() }}>
                     <For each={[["지침", counts().rules], ["스킬", counts().skills], ["메모리", counts().memories]] as const}>
                       {([label, n]) => (
@@ -213,15 +209,13 @@ export function Onboarding() {
 
                 <Match when={at() === "access"}>
                   <h1>{t("앱을 다루는 권한이 필요해요")}</h1>
-                  <p class="onb-sub">{t("작업이 앱을 직접 눌러 보고 화면을 확인할 때 써요.")}</p>
                   <div class="onb-group">
-                    <For each={[["accessibility", "손쉬운 사용", "클릭하고 입력해요", "hand"], ["screen", "화면 기록", "화면을 보고 확인해요", "monitor"]] as const}>
-                      {([pane, label, why, icon]) => (
+                    <For each={[["accessibility", "손쉬운 사용", "hand"], ["screen", "화면 기록", "monitor"]] as const}>
+                      {([pane, label, icon]) => (
                         <div class="onb-row" classList={{ ok: granted(pane) }}>
                           <span class="onb-row-icon"><Icon name={icon} size={16} /></span>
                           <span class="onb-row-main">
                             <b>{t(label)}</b>
-                            <span>{t(why)}</span>
                           </span>
                           <Show
                             when={granted(pane)}
@@ -244,7 +238,6 @@ export function Onboarding() {
                     fallback={
                       <>
                         <h1>{t("준비됐어요")}</h1>
-                        <p class="onb-sub">{t("계정은 설정에서 언제든 연결할 수 있어요.")}</p>
                         <div class="onb-group">
                           <div class="onb-row">
                             <span class="onb-row-icon"><Icon name="key" size={16} /></span>
@@ -257,7 +250,6 @@ export function Onboarding() {
                     }
                   >
                     <h1>{t("무엇부터 할까요?")}</h1>
-                    <p class="onb-sub">{t("메인에 보내면 바로 작업을 시작해요.")}</p>
                     <form class="onb-composer" onSubmit={(e) => (e.preventDefault(), send())}>
                       <textarea
                         rows={3}

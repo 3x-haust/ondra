@@ -1,3 +1,4 @@
+import { AGENT_NAME } from "../lib/freshAgent";
 import { checksFor, checksPrompt } from "./localChecks";
 import { unheld } from "./ruleGuards";
 import { projectNow } from "./journal";
@@ -1226,7 +1227,18 @@ export function handoffPrompt(t: Task): string {
 export function taskSystem(t: Task, notes?: string, model?: string): string[] {
   const space = spaceById(t.space);
   const project = t.project && !t.parentId ? projectById(t.project, t.space) : undefined;
-  return [forModel(forHost(t.parentId ? SUB_SYSTEM : TASK_SYSTEM), model), t.parentId ? "" : appCheckRules(), instructions(), spaceRules(space), memoryPrompt(memoriesFor(t.space, homeDir(t), t.reach)), project && notes !== undefined ? notesPrompt(project.name, notes) : "", t.parentId ? "" : checksPrompt(checksFor(projectById(t.project, t.space)?.folder ?? t.cwd)), inOpenNote(t), writesLikeTeammate(t)].filter(Boolean);
+  return [forModel(forHost(t.parentId ? SUB_SYSTEM : TASK_SYSTEM), model), t.parentId ? "" : appCheckRules(), instructions(), spaceRules(space), memoryPrompt(memoriesFor(t.space, homeDir(t), t.reach)), project && notes !== undefined ? notesPrompt(project.name, notes) : "", t.parentId ? "" : checksPrompt(checksFor(projectById(t.project, t.space)?.folder ?? t.cwd)), inOpenNote(t), writesLikeTeammate(t), talkNote(t)].filter(Boolean);
+}
+
+export function talkNote(t: Pick<Task, "talk" | "agent" | "parentId">): string {
+  if (!t.talk || t.agent || t.parentId) return "";
+  return `# This tab
+The user opened this conversation, typed the task and is reading as you go, as in a terminal. They steer it, so stay easy to follow and easy to stop:
+- Before your first tool call, one short line: what you understood and where you look first. If it is only a question, just answer it.
+- Before each change they would notice, one short line on what you are about to change. After it, what it does now. No line for routine reading.
+- Do what they said and stop there: no extra polish, no side work, no choice of theirs made quietly. Name what else you noticed in one line and leave it.
+- A short follow-up ("더 크게", "그거 말고") is about what you just did: act on it at once, without a new plan.
+- Keep the last message to the result in a line or two. The finishing rules above still hold.`;
 }
 
 export function writesLikeTeammate(t: Pick<Task, "agent" | "parentId">): string {
@@ -1236,7 +1248,7 @@ export function writesLikeTeammate(t: Pick<Task, "agent" | "parentId">): string 
 
 export function inOpenNote(t: Pick<Task, "agent" | "parentId"> & Partial<Pick<Task, "title" | "ask">>): string {
   if (!t.agent || t.parentId || t.agent.quiet) return "";
-  const name = state.settings.agent?.name || "메타몽";
+  const name = state.settings.agent?.name || AGENT_NAME;
   const app = appOf(t.agent.channel);
   const tongue = tongueOf(t.title, t.ask);
   return `What you write between tool calls is posted live to a ${app} channel the user (and maybe others) reads, as you go, so they can follow the work. Every line of it is a message to those people, ${tongue ? `in ${tongue}` : "in the language they asked in"}, never a note to yourself: a quick note-to-self ("Next reel for X.", "Good. Send it.") stays in your thinking, and a step with nothing to tell them has no text at all. There you are ${name}, the same one they talk with on ${app}, in its voice: ${voiceGist()} ${t.agent.checklist === false ? "Only your words show there" : "Besides your words only your checklist (your plan) shows there, each time a step is done"}, so work out loud the whole way, like building in public: before each step a short line of what you are about to do and why (say, that you will look at X first because it is the likely cause), and after it what came of it (what a test, a build or a comparison showed, what you found, a commit or PR with its link, when you change direction and why). Don't go quiet for minutes and report only at the end: silence there reads as stopped. Keep each line short, like thinking aloud, code names in backticks. No file contents, long output or secrets there. Blocks don't show on ${app}: when a picture explains it better (a flow, before/after, a chart), make it an image (an SVG or small HTML page in $APP_ARTIFACTS_DIR, screenshot to PNG with the browser tool) and put ![](its path) in your words; it goes up as a picture. A screenshot you took goes up the same way, only when you put it in your words. A file they should get (a PDF, a report) goes up as an attachment when you link it as [its name](its path).`;

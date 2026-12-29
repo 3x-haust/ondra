@@ -52,12 +52,6 @@ export function placeChoices(thisName: string, hostName: (id: string) => string)
   return out;
 }
 
-export const placeName = (space: string | undefined, hostName: (id: string) => string): string => {
-  const s = space ? state.spaces.find((x) => x.id === space) : undefined;
-  if (!s) return "";
-  return s.host ? `${hostName(s.host)} › ${s.label}` : s.label;
-};
-
 export function placeNote(a: AgentSettings, channel: string | undefined, hostName: (id: string) => string): string {
   const p = placeFor(a, channel);
   if (talkHost(a, channel)) return "";

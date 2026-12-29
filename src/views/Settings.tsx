@@ -4,15 +4,20 @@ import { SETTINGS, type SharedSetting } from "../engine/appSettings";
 import { farSettings, setFarSetting } from "../state/shared";
 import { setZoom, zoom, ZOOMS } from "../state/zoom";
 import { accountName } from "../ui/AccountPicker";
-import { binding, chordLabel, defaultChord, shortcutHint, isShortcutId, matchesShortcut, modifierHold, noModifiers, onWindows, overrides, primaryChord, shortcuts, viewKey, type Overrides, type Shortcut, type ShortcutId } from "../lib/shortcuts";
+import { binding, chordLabel, defaultChord, isShortcutId, matchesShortcut, modifierHold, noModifiers, overrides, primaryChord, shortcuts, viewKey, type Overrides, type Shortcut, type ShortcutId } from "../lib/shortcuts";
 import { assign, changed, chordOf, conflictOf, modifierOnly, moveTo, refusal, reset } from "../lib/keybindings";
 import { appCommands } from "../state/commands";
-import { createEffect, createMemo, createResource, createSignal, For, Match, on, onCleanup, onMount, Show, Switch } from "solid-js";
-import { deviceSpaces, setState, state, updateAccount } from "../state/store";
+import { createEffect, createMemo, createResource, createSignal, For, Index, Match, on, onCleanup, onMount, Show, Switch } from "solid-js";
+import { deviceSpaces, setState, spaceById, state, updateAccount } from "../state/store";
+import { emails } from "../state/limits";
+import type { Account } from "../state/types";
 import { mirror } from "../state/mirror";
 import { scrollKept } from "../state/viewState";
 import { hostName } from "../engine/hosts";
-import { ModelPicker, PERMISSIONS } from "../ui/ModelPicker";
+import { ModelPicker, PERMISSIONS, prettyModel, type RemoteModels } from "../ui/ModelPicker";
+import { onMac } from "../engine/messengers";
+import { connModelLabel } from "../engine/connections";
+import { Fold } from "../ui/Fold";
 import { openTask, setView, type SettingsTab, toast, view } from "../state/ui";
 import { macs } from "../ui/MacBar";
 import { allSessions, continueSession, importFrom, scan, scanning, sources } from "../engine/importer";
@@ -21,16 +26,16 @@ import { browserComponent, componentNote, componentOf } from "../engine/componen
 import { androidSdkStatus, onAndroidSdk, openNotices, toolStatus } from "../lib/native";
 import { FarRemote, RemoteSettings } from "./RemoteSettings";
 import { Accounts, FarAccounts, FolderWalk } from "./AccountsPage";
-import { FarPets, PetSettings } from "./PetSettings";
+import { AgentFace } from "../ui/AgentFace";
+import { agentNameAt } from "../state/agentName";
 import { AgentPage } from "./FarAgentSettings";
-import { FarGroups, FarSettingsPage } from "./FarSettingsPage";
+import { FarGroups } from "./FarSettingsPage";
 import { farData, FarLoaded } from "./farData";
 import type { FarGeneral } from "../engine/generalPage";
 import { ReviewSettings } from "./ReviewSettings";
 import { askPermission } from "../lib/permissions";
 import { ago, agoIn } from "../ui/bits";
 import { Icon } from "../ui/Icon";
-import { thisComputer } from "../ui/ComputerPicker";
 import { t } from "../i18n";
 import { canTrack, track } from "../lib/telemetry";
 import { LoginSheet } from "./Login";
@@ -44,47 +49,84 @@ import { FarServices, ServicesSettings } from "./ServicesSettings";
 import { FarHooks, HooksTab } from "./Hooks";
 import { appName } from "../lib/brand";
 import { getVersion } from "@tauri-apps/api/app";
-import { available, checkedAt, checkUpdate, freshen, installNow, jobsWorking, restartQueued, restartWhenIdle, updateProgress, updateReady, updateStatus } from "../engine/update";
+import { available, checkedAt, checkUpdate, freshen, installNow, jobsWorking, restartQueued, restartWhenIdle, updateNote, updateReady, updateStatus } from "../engine/update";
 import { setNotesFor } from "../engine/releaseNotes";
 import { version as appVersion } from "../../package.json";
 import { isBeta } from "../lib/beta";
 import appIcon from "../../src-tauri/icons/128x128@2x.png";
+import { GroupNote, Seg } from "../ui/kit";
 
 
 export function Switch_(props: { on: boolean; set: (on: boolean) => void; label?: string; disabled?: boolean }) {
   return <button class="switch" disabled={props.disabled} classList={{ on: props.on }} role="switch" aria-checked={props.on} aria-label={props.label} onClick={() => props.set(!props.on)}><i /></button>;
 }
 
-export function Row(props: { title: string; desc?: string; children?: any }) {
+export function Row(props: { title: string; note?: string; children?: any }) {
   return (
     <div class="set-row" data-set={props.title}>
-      <div class="set-label" title={props.desc || undefined}>
+      <div class="set-label">
         <b>{props.title}</b>
+        <Show when={props.note}><span class="set-sub">{props.note}</span></Show>
       </div>
       <div class="set-value">{props.children}</div>
     </div>
   );
 }
 
+type Tab = (typeof SETTINGS_TABS)[number];
+const tabOf = (id: SettingsTab) => SETTINGS_TABS.find((x) => x.id === id) ?? SETTINGS_TABS[0];
+const homeOf = (id: SettingsTab): SettingsTab => tabOf(id).home ?? id;
+const tabName = (tab: Tab) => (tab.id === "agent" ? agentNameAt(farNow()) : t(tab.label));
+const openTab = (tab: SettingsTab) => setView({ name: "settings", tab });
+
 export function PageHead(props: { tab: SettingsTab; children?: any }) {
-  const tab = () => SETTINGS_TABS.find((x) => x.id === props.tab)!;
+  const home = () => homeOf(props.tab);
+  const tools = () => home() === "agent-tools";
   return (
-    <header class="set-page-head">
-      <span class="set-page-icon"><Icon name={tab().icon} size={18} /></span>
-      <div class="set-page-text">
-        <h2>{t(tab().label)}</h2>
-      </div>
-      <Show when={props.children}><div class="set-page-act">{props.children}</div></Show>
-    </header>
+    <>
+      <header class="set-page-head">
+        <Show when={home() !== props.tab && !tools()}>
+          <button class="icon-btn" title={tabName(tabOf(home()))} aria-label={t("뒤로")} onClick={() => openTab(home())}><Icon name="back" size={16} /></button>
+        </Show>
+        <div class="set-page-text">
+          <h2>{tabName(tabOf(tools() ? home() : props.tab))}</h2>
+        </div>
+        <Show when={props.children}><div class="set-page-act">{props.children}</div></Show>
+      </header>
+      <Show when={tools()}>
+        <Seg tabs class="set-tabs" label={t("도구")} value={props.tab} options={SETTINGS_TABS.filter((x) => homeOf(x.id) === "agent-tools").map((x) => [x.id, t(x.label)] as const)} pick={openTab} />
+      </Show>
+    </>
   );
 }
 
-export function EmptyState(props: { icon: string; title: string; desc?: string; children?: any }) {
+function LinkRow(props: { tab: SettingsTab; title: string }) {
+  return (
+    <button class="set-row set-more" data-set={props.title} onClick={() => openTab(props.tab)}>
+      <span class="set-label"><b>{props.title}</b></span>
+      <Icon name="chevron" size={14} class="set-go" />
+    </button>
+  );
+}
+
+export function FoldRow(props: { title: string; value?: string; open: boolean; set: (open: boolean) => void; children: any }) {
+  return (
+    <>
+      <button class="set-row set-more" data-set={props.title} aria-expanded={props.open} onClick={() => props.set(!props.open)}>
+        <span class="set-label"><b>{props.title}</b></span>
+        <Show when={props.value}><span class="set-note">{props.value}</span></Show>
+        <Icon name="chevron" size={14} class="chev" />
+      </button>
+      <Fold open={props.open} class="set-fold">{props.children}</Fold>
+    </>
+  );
+}
+
+export function EmptyState(props: { icon: string; title: string; children?: any }) {
   return (
     <div class="set-empty">
-      <span class="set-empty-icon"><Icon name={props.icon} size={18} /></span>
+      <Icon name={props.icon} size={20} />
       <b>{props.title}</b>
-      <Show when={props.desc}><p>{props.desc}</p></Show>
       <Show when={props.children}><div class="set-empty-act">{props.children}</div></Show>
     </div>
   );
@@ -132,6 +174,47 @@ export const farPicked = (devices: string[]) => {
 export const sharingDevices = () => Object.keys(mirror.hosts).filter((h) => mirror.hosts[h].status === "ok" && !!mirror.hosts[h].settings);
 const farNow = () => farPicked(sharingDevices());
 
+function whichAccount(a: Account): string {
+  const place = spaceById(a.space)?.label ?? "";
+  const alike = modelAccounts().filter((x) => x.space === a.space && accountName(x, true) === accountName(a, true));
+  return [t(place), emails[a.id] || (alike.length > 1 ? t("계정 {n}", { n: alike.indexOf(a) + 1 }) : "")].filter(Boolean).join(" · ");
+}
+
+interface ModelRow { id: string; label: string; note?: string; remote?: RemoteModels; model: string; thinking: string; effortOf: (model: string) => string; set: (model: string, effort: string) => void }
+
+const localModels = (): ModelRow[] =>
+  modelAccounts().map((a) => ({
+    id: a.id,
+    label: accountName(a, true),
+    note: whichAccount(a),
+    model: a.model ?? "",
+    thinking: effortFor(a.id) || "",
+    effortOf: (m) => effortFor(a.id, m) || "",
+    set: (m, e) => updateAccount(a.id, (x) => setModelEffort(x, m, e)),
+  }));
+
+function DefaultModels(props: { rows: ModelRow[] }) {
+  const [open, setOpen] = createSignal(false);
+  const picked = () => {
+    const names = props.rows.filter((r) => r.model).map((r) => (r.remote ? r.remote.names?.[r.model] : connModelLabel(r.id, r.model)) ?? prettyModel(r.model));
+    return [...new Set(names)].join(" · ");
+  };
+  const list = (one: boolean) => (
+    <Index each={props.rows}>
+      {(a) => (
+        <Row title={one ? t("기본 모델") : a().label} note={one ? undefined : a().note}>
+          <ModelPicker accountId={a().id} remote={a().remote} model={a().model} thinking={a().thinking} effortOf={(m) => a().effortOf(m)} onChange={(m, e) => a().set(m, e)} />
+        </Row>
+      )}
+    </Index>
+  );
+  return (
+    <Show when={props.rows.length > 1} fallback={list(true)}>
+      <FoldRow title={t("기본 모델")} value={picked()} open={open()} set={setOpen}>{list(false)}</FoldRow>
+    </Show>
+  );
+}
+
 function General(props: { host?: string }) {
   const far = () => props.host;
   const extra = props.host ? farData<FarGeneral>(props.host, "general") : undefined;
@@ -165,109 +248,69 @@ function General(props: { host?: string }) {
           <ThemePick value={cfg("theme")} set={(v) => setCfg("theme", v)} />
         </Row>
         <Show when={!far() || ex()}>
-        <Row title={t("화면 크기")} desc={t("{a} 크게 · {b} 작게", { a: shortcutHint("zoomIn"), b: shortcutHint("zoomOut") })}>
-          <div class="seg">
-            <For each={ZOOMS}>
-              {(z) => (
-                <button
-                  classList={{ on: Math.abs((far() ? (ex()?.zoom ?? 1) : zoom()) - z) < 0.001 }}
-                  onClick={() => (extra ? (extra.show((v) => ({ ...v, zoom: z })), void extra.write({ op: "zoom", z })) : setZoom(z))}
-                >
-                  {`${Math.round(z * 100)}%`}
-                </button>
-              )}
-            </For>
-          </div>
+        <Row title={t("화면 크기")}>
+          <Seg value={ZOOMS.find((z) => Math.abs((far() ? (ex()?.zoom ?? 1) : zoom()) - z) < 0.001)} options={ZOOMS.map((z) => [z, `${Math.round(z * 100)}%`] as const)} pick={(z) => (extra ? (extra.show((v) => ({ ...v, zoom: z })), void extra.write({ op: "zoom", z })) : setZoom(z))} />
         </Row>
         </Show>
         <Row title={t("언어")}>
-          <div class="seg">
-            <For each={[["system", "시스템"], ["ko", "한국어"], ["en", "English"]] as const}>
-              {([v, l]) => <button classList={{ on: cfg("language") === v }} onClick={() => setCfg("language", v)}>{v === "system" ? t(l) : l}</button>}
-            </For>
-          </div>
+          <Seg value={cfg("language")} options={[["system", t("시스템")], ["ko", "한국어"], ["en", "English"]]} pick={(v) => setCfg("language", v)} />
         </Row>
-        <Row title={t("링크 열기")} desc={onWindows() ? t("Ctrl 클릭하면 기본 브라우저에서 열려요") : t("⌘ 클릭하면 기본 브라우저에서 열려요")}>
-          <div class="seg">
-            <button classList={{ on: cfg("links") === "inside" }} onClick={() => setCfg("links", "inside")}>{t("{name} 안에서", { name: appName() })}</button>
-            <button classList={{ on: cfg("links") === "outside" }} onClick={() => setCfg("links", "outside")}>{t("기본 브라우저")}</button>
-          </div>
+        <Row title={t("링크 열기")}>
+          <Seg value={cfg("links")} options={[["inside", t("{name} 안에서", { name: appName() })], ["outside", t("기본 브라우저")]]} pick={(v) => setCfg("links", v)} />
         </Row>
+        <LinkRow tab="shortcuts" title={t("단축키")} />
       </div>
 
       <GroupTitle title={t("새 작업")} />
       <div class="set-group">
-        <For each={far() ? [] : modelAccounts()}>
-          {(a) => (
-            <Row title={modelAccounts().length > 1 ? `${t("기본 모델")} · ${accountName(a, true)}` : t("기본 모델")}>
-              <ModelPicker
-                accountId={a.id}
-                model={a.model ?? ""}
-                thinking={effortFor(a.id) || ""}
-                effortOf={(m) => effortFor(a.id, m) || ""}
-                onChange={(m, e) => updateAccount(a.id, (x) => setModelEffort(x, m, e))}
-              />
-            </Row>
-          )}
-        </For>
-        <For each={ex()?.models ?? []}>
-          {(a) => (
-            <Row title={(ex()?.models.length ?? 0) > 1 ? `${t("기본 모델")} · ${a.label}` : t("기본 모델")}>
-              <ModelPicker
-                accountId={a.id}
-                remote={a.remote}
-                model={a.model}
-                thinking={a.thinking}
-                effortOf={(m) => a.efforts[m] ?? ""}
-                onChange={(m, e) => void extra!.write({ op: "model", id: a.id, model: m, effort: e })}
-              />
-            </Row>
-          )}
-        </For>
-        <Row title={t("기본 권한")} desc={t(PERMISSIONS.find((p) => p.id === cfg("permission"))?.desc ?? "")}>
-          <div class="seg">
-            <For each={PERMISSIONS}>
-              {(p) => <button classList={{ on: cfg("permission") === p.id }} title={t(p.desc)} onClick={() => setCfg("permission", p.id)}>{t(p.label)}</button>}
-            </For>
-          </div>
+        <DefaultModels
+          rows={
+            far()
+              ? (ex()?.models ?? []).map((a) => ({ id: a.id, label: a.label, remote: a.remote, model: a.model, thinking: a.thinking, effortOf: (m) => a.efforts[m] ?? "", set: (m, e) => void extra!.write({ op: "model", id: a.id, model: m, effort: e }) }))
+              : localModels()
+          }
+        />
+        <Row title={t("기본 권한")}>
+          <Seg value={cfg("permission")} options={PERMISSIONS.map((p) => [p.id, t(p.label)] as const)} pick={(v) => setCfg("permission", v)} />
         </Row>
       </div>
 
       <GroupTitle title={t("작업 폴더와 GitHub")} />
       <div class="set-group">
-        <Row title={t("작업마다 새 워크트리")} desc={t("작업끼리 파일이 섞이지 않게 따로 폴더를 만들어요")}>
+        <Row title={t("작업마다 새 워크트리")}>
           <Switch_ label={t("작업마다 새 워크트리")} on={cfg<boolean>("isolate")} set={(v) => setCfg("isolate", v)} />
         </Row>
-        <Row title={t("GitHub 푸시·PR 허용")} desc={t("끄면 읽기만 해요")}>
+        <Row title={t("GitHub 푸시·PR 허용")}>
           <Switch_ label={t("GitHub 푸시·PR 허용")} on={cfg<boolean>("githubWrite")} set={(v) => setCfg("githubWrite", v)} />
         </Row>
-        <Row title={t("확인된 버그 수정은 바로 병합")} desc={t("화면이 바뀌지 않는 버그·성능 수정은 다 확인되면 묻지 않고 병합해요. 메모리에 다르게 적혀 있으면 그걸 따라요")}>
+        <Row title={t("확인된 버그 수정은 바로 병합")}>
           <Switch_ label={t("확인된 버그 수정은 바로 병합")} on={cfg<boolean>("autoMergeFixes")} set={(v) => setCfg("autoMergeFixes", v)} />
         </Row>
       </div>
 
       <GroupTitle title={t("확인과 메모리")} />
       <div class="set-group">
-        <Row title={t("끝내기 전에 앱 직접 실행해 보기")} desc={t("앱을 바꾼 작업은 실제로 실행해서 써 보고 끝내요")}>
+        <Row title={t("끝내기 전에 앱 직접 실행해 보기")}>
           <Switch_ label={t("끝내기 전에 앱 직접 실행해 보기")} on={cfg<boolean>("appCheck")} set={(v) => setCfg("appCheck", v)} />
         </Row>
-        <Row title={t("메모리 자동 저장")} desc={t("작업에서 알게 된 것을 기억에 남겨요")}>
+        <Row title={t("메모리 자동 저장")}>
           <Switch_ label={t("메모리 자동 저장")} on={cfg<boolean>("learn")} set={(v) => setCfg("learn", v)} />
         </Row>
-        <Row title={t("말한 규칙을 코드로 지키기")} desc={t("고쳐 준 말을 막음이나 자동 검사로 만들어요. 막는 건 채팅에서 켤 때만 켜져요")}>
+        <Row title={t("말한 규칙을 코드로 지키기")}>
           <Switch_ label={t("말한 규칙을 코드로 지키기")} on={cfg<boolean>("ruleChecks")} set={(v) => setCfg("ruleChecks", v)} />
         </Row>
-        <Row title={t("스킬 고치기 제안")} desc={t("스킬을 쓴 작업이 잘 안 풀리면 스킬을 어떻게 고칠지 제안해요")}>
+        <Row title={t("스킬 고치기 제안")}>
           <Switch_ label={t("스킬 고치기 제안")} on={cfg<boolean>("skillReflect")} set={(v) => setCfg("skillReflect", v)} />
         </Row>
+        <LinkRow tab="import" title={t("다른 도구에서 가져오기")} />
       </div>
 
       <GroupTitle title={t("알림과 미리보기")} />
       <div class="set-group">
-        <Row title={t("작업 브라우저 작게 띄우기")} desc={t("작업이 브라우저를 쓰면 구석에 작게 띄워요")}>
+        <Row title={t("작업 브라우저 작게 띄우기")}>
           <Switch_ label={t("작업 브라우저 작게 띄우기")} on={cfg<boolean>("browserPip")} set={(v) => setCfg("browserPip", v)} />
         </Row>
-        <Row title={t("알림 소리")} desc={t("작업이 끝나거나 답이 필요하면 소리를 내요")}>
+        <Row title={t("알림 소리")}>
           <Switch_ label={t("알림 소리")} on={cfg<boolean>("jobSound")} set={(v) => (setCfg("jobSound", v), v && !far() && ring("done", { test: true }))} />
         </Row>
         <Show when={cfg<boolean>("jobSound")}>
@@ -288,6 +331,8 @@ function General(props: { host?: string }) {
           </Row>
         </Show>
       </div>
+
+      <Show when={far()} keyed fallback={<Show when={onMac()}><Permissions /></Show>}>{(h) => <FarPermissions host={h} />}</Show>
 
       <Show when={far()} keyed fallback={<ReviewSettings />}>
         {(host) => (
@@ -334,7 +379,7 @@ function General(props: { host?: string }) {
           <For each={ex()?.parts ?? []}>
             {(p) => <Row title={p.title}>{p.warn ? <span class="pill warn">{p.value}</span> : <span class="set-note">{p.value}</span>}</Row>}
           </For>
-          <Row title={t("익명 사용 통계 보내기")} desc={t("무엇을 시켰는지, 파일, 계정은 보내지 않아요")}>
+          <Row title={t("익명 사용 통계 보내기")}>
             <Switch_ label={t("익명 사용 통계 보내기")} on={cfg<boolean>("telemetry")} set={(v) => setCfg("telemetry", v)} />
           </Row>
         </div>
@@ -344,11 +389,11 @@ function General(props: { host?: string }) {
       <div class="set-group">
         <UpdateRow />
         <Components />
-        <Row title={t("오픈소스 라이선스")} desc={t("Ondra는 MIT 라이선스예요. 함께 쓰는 오픈소스의 라이선스를 봐요")}>
+        <Row title={t("오픈소스 라이선스")}>
           <button class="btn ghost sm" onClick={() => void openNotices().catch((e) => toast(String(e), "bad"))}>{t("보기")}</button>
         </Row>
         <Show when={canTrack}>
-          <Row title={t("익명 사용 통계 보내기")} desc={t("무엇을 시켰는지, 파일, 계정은 보내지 않아요")}>
+          <Row title={t("익명 사용 통계 보내기")}>
             <Switch_ label={t("익명 사용 통계 보내기")} on={state.settings.telemetry !== false} set={(v) => (v || track("telemetry_off", {}), setState("settings", "telemetry", v))} />
           </Row>
         </Show>
@@ -430,25 +475,13 @@ function FarUpdateRow(props: { u: FarGeneral["update"]; act: (d: "check" | "inst
 function UpdateRow() {
   const [version] = createResource(() => getVersion().catch(() => appVersion));
   onMount(freshen);
-  const pct = () => { const p = updateProgress(); return p === null || p < 0 ? "" : ` ${p}%`; };
-  const note = () => {
-    const v = available() ?? "";
-    return updateStatus() === "checking" ? t("확인 중")
-      : updateProgress() !== null ? t("{v} 받는 중", { v }) + pct()
-      : updateStatus() === "installing" ? t("다시 시작하는 중")
-      : restartQueued() ? t("작업이 끝나면 다시 시작해요")
-      : updateReady() && updateReady() === available() ? t("{v} 준비됨", { v })
-      : available() ? t("{v} 있음", { v })
-      : checkedAt() ? t("최신 버전")
-      : "";
-  };
   const busy = () => updateStatus() === "installing";
   return (
     <div class="set-row two about-row" data-set={t("업데이트 확인")}>
       <img class="about-icon" src={appIcon} alt="" />
       <div class="set-label">
         <b>{`${appName()} ${version() ?? appVersion}${isBeta(version() ?? appVersion) ? ` ${t("베타")}` : ""}`}</b>
-        <Show when={note()}><span class="set-sub" title={checkedAt() ? ago(checkedAt()) : undefined}>{note()}</span></Show>
+        <Show when={updateNote()}><span class="set-sub" title={checkedAt() ? ago(checkedAt()) : undefined}>{updateNote()}</span></Show>
       </div>
       <div class="set-value">
       <button class="btn ghost sm" onClick={() => setNotesFor(available() ?? version() ?? "")}>{t("릴리스 노트")}</button>
@@ -574,7 +607,7 @@ function ImportPage(props: { src: ImportView }) {
         when={found().length}
         fallback={
           <div class="set-group">
-            <EmptyState icon="download" title={src.scanning() ? t("찾는 중") : t("가져올 게 아직 없어요")} desc={t("다른 AI 도구에서 쓰던 지침·스킬·세션을 찾으면 여기에 보여요")}>
+            <EmptyState icon="download" title={src.scanning() ? t("찾는 중") : t("가져올 게 아직 없어요")}>
               <button class="btn sm" onClick={() => src.scan()} disabled={src.scanning()}><Icon name="refresh" size={14} />{t("다시 찾기")}</button>
             </EmptyState>
           </div>
@@ -639,7 +672,7 @@ function Permissions() {
   const [status, { refetch }] = createResource(toolStatus);
   const timer = setInterval(() => !document.hidden && refetch(), 3000);
   onCleanup(() => clearInterval(timer));
-  return <PermissionsPage status={() => status()} ask={(k) => void askPermission(k)} />;
+  return <PermissionsGroup status={() => status()} ask={(k) => void askPermission(k)} />;
 }
 
 function FarPermissions(props: { host: string }) {
@@ -647,19 +680,18 @@ function FarPermissions(props: { host: string }) {
   const timer = setInterval(() => !document.hidden && void far.load(), 3000);
   onCleanup(() => clearInterval(timer));
   return (
-    <FarLoaded host={props.host} tab="tools" ready={!!far.data()} older={far.older()}>
-      <Show when={far.data()?.mac} fallback={<><PageHead tab="tools" /><div class="set-group"><div class="empty-line">{t("이 기기에는 macOS 권한이 없어요")}</div></div></>}>
-        <PermissionsPage
+    <Show when={far.data()} fallback={<Show when={far.older()}><FarGroups host={props.host} tab="tools" /></Show>}>
+      <Show when={far.data()?.mac}>
+        <PermissionsGroup
           status={() => far.data()}
           ask={(k) => void far.write({ op: "ask", kind: k }).then((ok) => ok && toast(t("{name}에서 허용해 주세요", { name: hostName(props.host) })))}
-          note={t("macOS 권한은 그 Mac 앞에서 허용해야 해요")}
         />
       </Show>
-    </FarLoaded>
+    </Show>
   );
 }
 
-function PermissionsPage(props: { status: () => { accessibility?: boolean; screenRecording?: boolean } | undefined; ask: (kind: "accessibility" | "screen") => void; note?: string }) {
+function PermissionsGroup(props: { status: () => { accessibility?: boolean; screenRecording?: boolean } | undefined; ask: (kind: "accessibility" | "screen") => void }) {
   const perm = (granted: boolean | undefined, ask: () => void) => (
     <Show when={granted} fallback={<><span class="pill warn">{t("허용 필요")}</span><button class="btn sm" onClick={ask}>{t("허용")}</button></>}>
       <span class="pill ok">{t("허용됨")}</span>
@@ -667,13 +699,12 @@ function PermissionsPage(props: { status: () => { accessibility?: boolean; scree
   );
   return (
     <>
-      <PageHead tab="tools" />
-      <Show when={props.note}><p class="set-note">{props.note}</p></Show>
-      <div class="set-group">
-        <Row title={t("손쉬운 사용")} desc={t("작업이 다른 앱을 누르고 입력하려면 필요해요")}>
+      <GroupTitle title={t("macOS 권한")} />
+      <div class="set-group" data-set={t("macOS 권한")}>
+        <Row title={t("손쉬운 사용")}>
           {perm(props.status()?.accessibility, () => props.ask("accessibility"))}
         </Row>
-        <Row title={t("화면 기록")} desc={t("작업이 앱 화면을 보려면 필요해요")}>
+        <Row title={t("화면 기록")}>
           {perm(props.status()?.screenRecording, () => props.ask("screen"))}
         </Row>
       </div>
@@ -836,7 +867,7 @@ function ShortcutsPage(props: { src: KeySource; far?: boolean }) {
         <input placeholder={t("검색")} aria-label={t("단축키 검색")} value={q()} onInput={(e) => setQ(e.currentTarget.value)} />
       </label>
       </div>
-      <For each={shown()} fallback={<div class="set-group"><div class="empty-line">{t("결과 없음")}</div></div>}>
+      <For each={shown()} fallback={<GroupNote>{t("결과 없음")}</GroupNote>}>
         {([section, list]) => (
           <>
             <GroupTitle title={section} />
@@ -863,7 +894,6 @@ function ShortcutsPage(props: { src: KeySource; far?: boolean }) {
                           class="kb-chip"
                           classList={{ rec: rec() === r.id, none: !binding(r.id, overrides()), changed: changed(overrides(), r.id) }}
                           data-shortcuts={rec() === r.id ? "local" : undefined}
-                          title={rec() === r.id ? undefined : t("눌러서 바꾸기")}
                           aria-label={`${r.label} ${keyText(r.id) || t("없음")}, ${t("눌러서 바꾸기")}`}
                           aria-pressed={rec() === r.id}
                           aria-describedby={note()?.id === r.id ? "kb-note" : undefined}
@@ -902,21 +932,19 @@ function ShortcutsPage(props: { src: KeySource; far?: boolean }) {
   );
 }
 
-const SETTINGS_TABS: { id: SettingsTab; label: string; icon: string; desc: string; group: string }[] = [
-  { id: "general", label: "일반", icon: "gear", desc: "화면, 새 작업, 작업 방식을 정해요", group: "" },
-  { id: "accounts", label: "계정과 워크스페이스", icon: "key", desc: "워크스페이스마다 쓸 AI 계정과 모델을 연결해요", group: "" },
-  { id: "remote", label: "연결", icon: "monitor", desc: "기기를 연결해 서로의 프로젝트를 써요. 오가는 내용은 끝까지 암호화돼요.", group: "" },
-  { id: "agent", label: "에이전트", icon: "message", desc: "메신저에서 내 요청을 받고, 다른 사람과는 대화해요", group: "" },
-  { id: "pet", label: "펫", icon: "pet", desc: "화면을 돌아다니며 작업 소식을 알려 주는 펫을 고르고 만들어요", group: "" },
-  { id: "agent-tools", label: "도구", icon: "tools", desc: "작업이 쓸 수 있는 도구를 켜고 꺼요", group: "에이전트|group" },
-  { id: "services", label: "서비스", icon: "link", desc: "Gmail·Slack·Notion 같은 서비스를 워크스페이스마다 연결해요", group: "에이전트|group" },
-  { id: "skills", label: "스킬", icon: "skill", desc: "작업이 필요할 때 꺼내 쓰는 방법 모음이에요", group: "에이전트|group" },
-  { id: "hooks", label: "훅", icon: "bolt", desc: "작업 중 정해진 때에 내 명령을 실행해요", group: "에이전트|group" },
-  { id: "routines", label: "루틴", icon: "repeat", desc: "정해진 시간에 알려 주거나, 시간이나 GitHub 일에 맞춰 작업을 시작해요", group: "에이전트|group" },
-  { id: "secrets", label: "시크릿", icon: "lock", desc: "API 키와 비밀번호를 작업이 쓰되, 에이전트는 값을 보지 못하게 해요", group: "에이전트|group" },
-  { id: "tools", label: "macOS 권한", icon: "shield", desc: "작업이 화면을 보고 앱을 다루려면 필요해요", group: "이 Mac" },
-  { id: "import", label: "가져오기", icon: "download", desc: "다른 AI 도구에서 쓰던 지침·스킬·세션을 가져와요", group: "이 Mac" },
-  { id: "shortcuts", label: "단축키", icon: "keyboard", desc: "키를 눌러 바로 바꿔요", group: "이 Mac" },
+const SETTINGS_TABS: { id: SettingsTab; label: string; icon: string; desc: string; home?: SettingsTab; first?: boolean }[] = [
+  { id: "general", label: "일반", icon: "gear", desc: "화면과 새 작업의 기본값이에요" },
+  { id: "accounts", label: "계정", icon: "key", desc: "워크스페이스마다 쓸 AI 계정을 연결해요" },
+  { id: "remote", label: "기기|list", icon: "monitor", desc: "다른 기기와 이어서 서로의 프로젝트를 써요" },
+  { id: "shortcuts", label: "단축키", icon: "keyboard", desc: "바꾸고 싶은 키를 누르면 바로 바뀌어요", home: "general" },
+  { id: "import", label: "가져오기", icon: "download", desc: "다른 AI 도구에서 쓰던 것을 가져와요", home: "general" },
+  { id: "agent", label: "에이전트", icon: "message", desc: "이름과 모습, 메신저, 통화를 정해요", first: true },
+  { id: "routines", label: "루틴", icon: "repeat", desc: "정한 시간이 되거나 GitHub에 일이 생기면 시작해요" },
+  { id: "agent-tools", label: "도구", icon: "tools", desc: "작업이 쓸 수 있는 도구예요", first: true },
+  { id: "services", label: "서비스", icon: "link", desc: "Gmail, Slack, Notion 같은 서비스를 연결해요", home: "agent-tools" },
+  { id: "skills", label: "스킬", icon: "skill", desc: "작업이 필요할 때 꺼내 쓰는 방법이에요", home: "agent-tools" },
+  { id: "hooks", label: "훅", icon: "bolt", desc: "작업 중 정한 때에 내 명령을 실행해요", home: "agent-tools" },
+  { id: "secrets", label: "시크릿", icon: "lock", desc: "작업은 쓰지만 에이전트는 값을 볼 수 없어요" },
 ];
 
 const FINDABLE: [SettingsTab, string][] = [
@@ -926,35 +954,41 @@ const FINDABLE: [SettingsTab, string][] = [
   ["general", "메모리 자동 저장"], ["general", "말한 규칙을 코드로 지키기"], ["general", "스킬 고치기 제안"],
   ["general", "작업 브라우저 작게 띄우기"], ["general", "알림 소리"], ["general", "소리 크기"], ["general", "공통 지침"], ["general", "업데이트 확인"],
   ["general", "익명 사용 통계 보내기"],
-  ["pet", "화면에 펫 띄우기"], ["pet", "펫 고르기"], ["pet", "펫 크기"], ["pet", "새 펫 만들기"],
-  ["tools", "손쉬운 사용"], ["tools", "화면 기록"],
+  ["agent", "화면에 펫 띄우기"], ["agent", "펫 고르기"], ["agent", "펫 크기"], ["agent", "새 펫 만들기"],
+  ["general", "macOS 권한"], ["general", "손쉬운 사용"], ["general", "화면 기록"],
   ["agent", "디스코드"], ["agent", "텔레그램"], ["agent", "슬랙"], ["agent", "아이메시지"], ["agent", "음성·영상 통화"], ["agent", "통화 모델"], ["agent", "통화 권한"], ["agent", "메신저에서 통화"], ["agent", "실시간 카메라"], ["agent", "필요할 때 이미지 공유"], ["agent", "음성으로 컴퓨터 조작"], ["agent", "봇 토큰"], ["agent", "말투와 성격"],
   ["remote", "기기 추가"], ["remote", "잠자기 방지"],
 ];
+
+const MAC_ONLY = ["macOS 권한", "손쉬운 사용", "화면 기록"];
 
 const [jump, setJump] = createSignal<string | null>(null);
 
 const settingsTab = () => {
   const v = view();
-  return (v.name === "settings" && v.tab) || "general";
+  const tab = (v.name === "settings" && v.tab) || "general";
+  return tab === "pet" ? "agent" : tab === "tools" ? "general" : tab;
+};
+const askedTab = () => {
+  const v = view();
+  return v.name === "settings" ? v.tab : undefined;
 };
 
 export function SettingsNav(props: { onBack: () => void }) {
   const [q, setQ] = createSignal("");
   let input!: HTMLInputElement;
-  const tabOf = (id: SettingsTab) => SETTINGS_TABS.find((x) => x.id === id)!;
   type Hit = { tab: SettingsTab; label: string; row?: string };
   const hits = createMemo((): Hit[] => {
     const query = q().trim().toLowerCase();
     if (!query) return [];
     const has = (...s: string[]) => s.some((x) => x.toLowerCase().includes(query));
-    const out: Hit[] = SETTINGS_TABS.filter((x) => has(t(x.label), t(x.desc))).map((x) => ({ tab: x.id, label: t(x.label) }));
-    for (const [tab, k] of FINDABLE) if (has(t(k))) out.push({ tab, label: t(k), row: t(k) });
+    const out: Hit[] = SETTINGS_TABS.filter((x) => has(tabName(x), t(x.label), t(x.desc))).map((x) => ({ tab: x.id, label: tabName(x) }));
+    for (const [tab, k] of FINDABLE) if ((tab !== "general" || !MAC_ONLY.includes(k) || onMac() || farNow()) && has(t(k))) out.push({ tab, label: t(k), row: t(k) });
     for (const r of keyRows()) if (has(r.label)) out.push({ tab: "shortcuts", label: r.label, row: r.label });
     return out.slice(0, 30);
   });
   const go = (h: Hit) => {
-    setView({ name: "settings", tab: h.tab });
+    openTab(h.tab);
     setJump(h.row ?? null);
   };
   const key = (e: KeyboardEvent) => {
@@ -966,9 +1000,6 @@ export function SettingsNav(props: { onBack: () => void }) {
   };
   onMount(() => window.addEventListener("keydown", key));
   onCleanup(() => window.removeEventListener("keydown", key));
-  const mac = /Macintosh/.test(navigator.userAgent);
-  const shown = () => SETTINGS_TABS.filter((x) => mac || farNow() || x.id !== "tools");
-  const groups = () => [...new Set(shown().map((x) => x.group))];
   return (
     <aside class="sidebar settings-side">
       <div class="sb-top" data-tauri-drag-region />
@@ -1009,19 +1040,12 @@ export function SettingsNav(props: { onBack: () => void }) {
           when={q().trim()}
           fallback={
             <div class="settings-side-list">
-              <For each={groups()}>
-                {(g) => (
-                  <>
-                    <Show when={g}><div class="set-nav-group">{g === "이 Mac" ? (farNow() ? hostName(farNow()!) : thisComputer()) : t(g)}</div></Show>
-                    <For each={shown().filter((x) => x.group === g)}>
-                      {(tab) => (
-                        <button class="sb-row sb-main set-nav" classList={{ on: settingsTab() === tab.id }} onClick={() => setView({ name: "settings", tab: tab.id })}>
-                          <span class="set-nav-icon"><Icon name={tab.icon} size={14} /></span>
-                          <span class="sb-title">{t(tab.label)}</span>
-                        </button>
-                      )}
-                    </For>
-                  </>
+              <For each={SETTINGS_TABS.filter((x) => !x.home)}>
+                {(tab) => (
+                  <button class="sb-row sb-main set-nav" classList={{ on: homeOf(settingsTab()) === tab.id, first: tab.first }} onClick={() => openTab(tab.id)}>
+                    <Show when={tab.id === "agent"} fallback={<Icon name={tab.icon} size={16} />}><AgentFace size={18} /></Show>
+                    <span class="sb-title">{tabName(tab)}</span>
+                  </button>
                 )}
               </For>
             </div>
@@ -1031,10 +1055,10 @@ export function SettingsNav(props: { onBack: () => void }) {
             <For each={hits()} fallback={<div class="set-nav-none">{t("찾는 설정이 없어요")}</div>}>
               {(h, i) => (
                 <button class="sb-row sb-main set-hit" classList={{ first: i() === 0 }} onClick={() => go(h)}>
-                  <span class="set-nav-icon"><Icon name={tabOf(h.tab).icon} size={14} /></span>
+                  <Icon name={tabOf(h.tab).icon} size={16} />
                   <span class="set-hit-text">
                     <span class="sb-title">{h.label}</span>
-                    <Show when={h.row}><span class="set-hit-tab">{t(tabOf(h.tab).label)}</span></Show>
+                    <Show when={h.row}><span class="set-hit-tab">{tabName(tabOf(h.tab))}</span></Show>
                   </span>
                 </button>
               )}
@@ -1046,8 +1070,6 @@ export function SettingsNav(props: { onBack: () => void }) {
   );
 }
 
-const DRAWN_SAME = new Set(["general", "agent", "routines", "hooks", "secrets", "services", "skills", "pet", "agent-tools", "tools", "import", "shortcuts", "remote", "accounts"]);
-
 export function SettingsPage(props: { onBack: () => void }) {
   const key = (e: KeyboardEvent) => {
     if (e.key !== "Escape" || !viewKey(e) || !noModifiers(e)) return;
@@ -1057,11 +1079,7 @@ export function SettingsPage(props: { onBack: () => void }) {
   onMount(() => window.addEventListener("keydown", key, true));
   onCleanup(() => window.removeEventListener("keydown", key, true));
   let body!: HTMLDivElement;
-  const farPage = createMemo(() => {
-    const h = farNow();
-    const tab = settingsTab();
-    return h && !DRAWN_SAME.has(tab) ? `${h}\n${tab}` : undefined;
-  });
+  createEffect(on(askedTab, (tab) => tab === "tools" && setJump(t("macOS 권한"))));
   createEffect(on(jump, (row) => {
     if (!row) return;
     setTimeout(() => {
@@ -1086,7 +1104,6 @@ export function SettingsPage(props: { onBack: () => void }) {
       <div class="head" data-tauri-drag-region />
       <div class="settings-body" ref={(el) => ((body = el), scrollKept(() => `settings/${settingsTab()}`)(el))}>
         <div class="settings-inner">
-          <Show when={farPage()} keyed fallback={
           <Switch>
             <Match when={settingsTab() === "general"}>
               <Show when={farNow()} keyed fallback={<General />}>{(h) => <General host={h} />}</Show>
@@ -1115,9 +1132,6 @@ export function SettingsPage(props: { onBack: () => void }) {
             <Match when={settingsTab() === "routines"}>
               <Show when={farNow()} keyed fallback={<RoutinesSettings />}>{(h) => <FarRoutines host={h} />}</Show>
             </Match>
-            <Match when={settingsTab() === "pet"}>
-              <Show when={farNow()} keyed fallback={<PetSettings />}>{(h) => <FarPets host={h} />}</Show>
-            </Match>
             <Match when={settingsTab() === "agent"}><AgentPage /></Match>
             <Match when={settingsTab() === "skills"}>
               <Show when={farNow()} keyed fallback={<SkillsTab />}>{(h) => <FarSkills host={h} />}</Show>
@@ -1125,13 +1139,7 @@ export function SettingsPage(props: { onBack: () => void }) {
             <Match when={settingsTab() === "hooks"}>
               <Show when={farNow()} keyed fallback={<HooksTab />}>{(h) => <FarHooks host={h} />}</Show>
             </Match>
-            <Match when={settingsTab() === "tools"}>
-              <Show when={farNow()} keyed fallback={<Permissions />}>{(h) => <FarPermissions host={h} />}</Show>
-            </Match>
           </Switch>
-          }>
-            {(f) => <FarSettingsPage host={f.split("\n")[0]} tab={f.split("\n")[1] as SettingsTab} />}
-          </Show>
         </div>
       </div>
       <FolderWalk />

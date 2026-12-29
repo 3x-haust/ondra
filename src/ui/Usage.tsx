@@ -1,16 +1,20 @@
-import { openPanel } from "../state/ui";
+import { openPanel, setAgentShells } from "../state/ui";
 import { createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import { AccountPicker } from "./AccountPicker";
-import { creditsOf, loadEmail, refreshLimits, resetIn, usageOf, windowLabel } from "../state/limits";
+import { creditsOf, loadEmail, pooled, refreshLimits, resetIn, usageOf, windowLabel } from "../state/limits";
 import { ctx, pctText, reusePct } from "../state/ctx";
-import { Icon } from "./Icon";
 import type { Permission, Usage } from "../state/types";
 import { ctxShare, tokens, now } from "./bits";
 import { state, taskById } from "../state/store";
 import { ContextSheet } from "../views/Context";
 import { t } from "../i18n";
 
-const limitsShown = (id: string) => (state.accounts.find((a) => a.id === id)?.providers.length ? usageOf(id, now()) : []);
+const limitsShown = (id: string, model?: string) => {
+  const a = state.accounts.find((x) => x.id === id);
+  if (!a?.providers.length) return [];
+  const m = model || a.model;
+  return a.connection?.pool ? pooled(id, /claude/i.test(m) ? "Claude" : "ChatGPT", now()) : usageOf(id, now());
+};
 
 const promptOf = (u: Usage) => u.input + u.cacheRead + u.cacheWrite;
 
@@ -43,13 +47,21 @@ export function UsageLine(props: { u: Usage; lead?: string }) {
 }
 
 const NEAR = 80;
+const RING = 2 * Math.PI * 6;
+const Gauge = (p: { share: number }) => (
+  <svg class="st-ring" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+    <circle cx="8" cy="8" r="6" />
+    <circle cx="8" cy="8" r="6" stroke-dasharray={`${Math.min(1, p.share) * RING} ${RING}`} />
+  </svg>
+);
 
-export function StatusLine(props: { accountId: string; space?: string; onAccount?: (id: string) => void; running?: boolean; agent?: string; permission?: Permission; shells?: number; branch?: string; onCompact?: () => void; last?: Usage }) {
+export function StatusLine(props: { accountId: string; space?: string; onAccount?: (id: string) => void; running?: boolean; agent?: string; permission?: Permission; shells?: number; onCompact?: () => void; last?: Usage }) {
   onMount(() => {
     void refreshLimits(props.accountId);
     void loadEmail(props.accountId);
   });
-  const list = () => limitsShown(props.accountId);
+  const all = () => limitsShown(props.accountId, props.agent?.startsWith("t:") ? taskById(props.agent.slice(2))?.model : undefined);
+  const list = () => all().filter((l) => l.used >= NEAR);
   const showCredits = () => !!creditsOf(props.accountId) && (!limitsShown(props.accountId).length || list().some((l) => l.used >= 100));
   const notStarted = () => {
     const tk = props.agent?.startsWith("t:") ? taskById(props.agent.slice(2)) : undefined;
@@ -57,7 +69,7 @@ export function StatusLine(props: { accountId: string; space?: string; onAccount
   };
   const c = () => (props.agent && !notStarted() ? ctx[props.agent] : undefined);
   const [ctxOpen, setCtxOpen] = createSignal(false);
-  const any = () => !!state.accounts.some((a) => a.id === props.accountId) || !!c() || !!props.shells || !!props.branch;
+  const any = () => !!state.accounts.some((a) => a.id === props.accountId) || !!c() || !!props.shells;
   let line: HTMLDivElement | undefined;
   const fit = () => {
     const el = line;
@@ -73,7 +85,7 @@ export function StatusLine(props: { accountId: string; space?: string; onAccount
         if (!one) xs.forEach((y) => y.classList.add("st-drop"));
       }
     };
-    for (const sel of [".st-br", ".st-sh", ".st-cache", ".st-credits"]) drop(sel);
+    for (const sel of [".st-sh", ".st-cache", ".st-credits"]) drop(sel);
     const wins = [...el.querySelectorAll<HTMLElement>(".st-lim:not(.st-credits)")].sort((a, b) => Number(a.dataset.used) - Number(b.dataset.used));
     for (const x of wins) {
       if (!over()) break;
@@ -115,7 +127,8 @@ export function StatusLine(props: { accountId: string; space?: string; onAccount
             aria-label={t("컨텍스트 {a} / {b}", { a: tokens(x().tokens), b: tokens(x().window) })}
             onClick={() => setCtxOpen(true)}
           >
-            {t("컨텍스트 {p}", { p: ctxShare(x().tokens, x().window) })}
+            <Gauge share={x().window ? x().tokens / x().window : 0} />
+            <Show when={x().window && x().tokens / x().window >= 0.7}>{ctxShare(x().tokens, x().window)}</Show>
           </button>
         )}
       </Show>
@@ -130,9 +143,8 @@ export function StatusLine(props: { accountId: string; space?: string; onAccount
         </span>
       </Show>
       <Show when={props.shells}>
-        <button class="st-sh" title={t("터미널 보기")} onClick={() => openPanel("terminal")}>{t("터미널 {n}", { n: props.shells! })}</button>
+        <button class="st-sh" onClick={() => (openPanel("terminal"), setAgentShells(true))}>{t("터미널 {n}", { n: props.shells! })}</button>
       </Show>
-      <Show when={props.branch}><span class="st-br" title={t("브랜치")}><Icon name="branch" size={12} />{props.branch}</span></Show>
     </div>
     </Show>
   );

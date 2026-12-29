@@ -26,3 +26,4 @@ jobs:
           echo "$RUNNER_TEMP/pnpm/bin" >> "$GITHUB_PATH"
       - run: pnpm install --frozen-lockfile --ignore-scripts
       - run: node scripts/comments.mjs
+      - run: node scripts/design.mjs

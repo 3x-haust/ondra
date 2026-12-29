@@ -7,6 +7,7 @@ import { Logo } from "./Logos";
 import { bucketOf, burnOf, poolsOf, project, recorded, type Member, type Point } from "../state/usageTrail";
 import { windowLabel } from "../state/limits";
 import { dayTime } from "../engine/routineTime";
+import { Seg } from "./kit";
 import { t } from "../i18n";
 import "./usageBoard.css";
 
@@ -15,7 +16,7 @@ const pathOf = (pts: Point[], x: (v: number) => number, y: (v: number) => number
 const pct = (n: number) => `${Math.round(n)}%`;
 const WEEKDAY = ["일|day", "월|day", "화|day", "수|day", "목|day", "금|day", "토|day"];
 
-export function UsageBoard(props: { members: Member[]; now: number }) {
+export function UsageBoard(props: { members: Member[]; now: number; one?: boolean }) {
   const buckets = createMemo(() => [...new Set(props.members.flatMap((m) => m.windows.filter((l) => l.window > 0).map((l) => bucketOf(l.window))))].sort((a, b) => b - a));
   const [picked, setPicked] = createSignal<number>();
   const bucket = () => (picked() !== undefined && buckets().includes(picked()!) ? picked()! : buckets()[0]);
@@ -25,36 +26,26 @@ export function UsageBoard(props: { members: Member[]; now: number }) {
       return { ...p, burn, ahead: project(p, burn ?? 0, props.now, bucket()) };
     }),
   );
-  const tabId = (b: number) => `ub-tab-${b}`;
   return (
     <Show when={buckets().length}>
-      <section class="set-group ub">
-        <header class="ub-head">
-          <h3>{t("사용량")}</h3>
-          <Show when={buckets().length > 1}>
-            <div class="seg sm" role="tablist" aria-label={t("사용량")}>
-              <For each={buckets()}>
-                {(b) => (
-                  <button type="button" role="tab" id={tabId(b)} aria-selected={bucket() === b} classList={{ on: bucket() === b }} onClick={() => setPicked(b)}>
-                    {windowLabel(b)}
-                  </button>
-                )}
-              </For>
-            </div>
-          </Show>
-        </header>
-        <div role="tabpanel" aria-labelledby={buckets().length > 1 ? tabId(bucket()) : undefined} aria-label={buckets().length > 1 ? undefined : windowLabel(bucket())}>
+      <section class="ub" classList={{ one: props.one }}>
+        <Show when={buckets().length > 1}>
+          <Seg sm tabs class="ub-seg" label={t("사용량")} value={bucket()} options={buckets().map((b) => [b, windowLabel(b)] as const)} pick={setPicked} />
+        </Show>
+        <div role="tabpanel" aria-label={windowLabel(bucket())}>
           <For each={pools()}>
             {(p) => (
               <div class="ub-pool">
-                <div class="ub-total">
+                <Show when={!props.one}><div class="ub-total">
                   <span class="ub-svc"><Logo name={p.service === "Claude" ? "claude" : p.service} size={14} />{p.service}<Show when={p.accounts.length > 1}><span class="ub-n">{t("계정 {n}개", { n: p.accounts.length })}</span></Show></span>
                   <span class="ub-big"><b>{pct(p.left)}</b><span>/ {pct(p.cap)} {t("남음")}</span></span>
-                </div>
+                </div></Show>
                 <dl class="ub-stats">
-                  <div><dt>{t("다음 초기화")}</dt><dd>{p.nextReset ? dayTime(p.nextReset, props.now) : "–"}</dd></div>
-                  <div><dt>{t("최근 3시간")}</dt><dd>{p.burn === undefined ? "–" : t("시간당 {n}%", { n: p.burn < 10 ? p.burn.toFixed(1) : Math.round(p.burn) })}</dd></div>
-                  <div><dt>{t("바닥나는 때")}</dt><dd>{p.ahead.empty === props.now ? t("다 씀") : p.ahead.empty !== undefined ? dayTime(p.ahead.empty, props.now) : p.burn === undefined ? "–" : t("{date} 이후", { date: dayTime(props.now + bucket() * 60_000, props.now) })}</dd></div>
+                  <Show when={p.nextReset}><div><dt>{t("다음 초기화")}</dt><dd>{dayTime(p.nextReset!, props.now)}</dd></div></Show>
+                  <Show when={p.burn !== undefined}>
+                    <div><dt>{t("최근 3시간")}</dt><dd>{t("시간당 {n}%", { n: p.burn! < 10 ? p.burn!.toFixed(1) : Math.round(p.burn!) })}</dd></div>
+                    <div><dt>{t("바닥나는 때")}</dt><dd>{p.ahead.empty === props.now ? t("다 씀") : p.ahead.empty !== undefined ? dayTime(p.ahead.empty, props.now) : t("{date} 이후", { date: dayTime(props.now + bucket() * 60_000, props.now) })}</dd></div>
+                  </Show>
                 </dl>
               </div>
             )}

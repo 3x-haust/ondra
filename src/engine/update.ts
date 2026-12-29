@@ -133,3 +133,14 @@ export function startUpdates() {
     if (lastCheck) freshen();
   });
 }
+
+export const updateNote = () => {
+  const v = available() ?? "";
+  const p = progress();
+  if (status() === "checking") return t("확인 중");
+  if (p !== null) return t("{v} 받는 중", { v }) + (p < 0 ? "" : ` ${p}%`);
+  if (status() === "installing") return t("다시 시작하는 중");
+  if (queued()) return t("작업이 끝나면 다시 시작해요");
+  if (v) return ready() === v ? t("{v} 준비됨", { v }) : t("{v} 있음", { v });
+  return checkedAt() ? t("최신 버전") : "";
+};

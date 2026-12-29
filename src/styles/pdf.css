@@ -2,7 +2,7 @@
 nav, nav * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; overflow: hidden; overscroll-behavior: none; }
 body { background: light-dark(#e8e8e8, #252525); color: light-dark(#252525, #ddd); }
-nav { height: 44px; display: flex; align-items: center; gap: 6px; padding: 6px 10px; overflow-x: auto; white-space: nowrap; }
+nav { height: 44px; display: flex; align-items: center; gap: var(--s-8); padding: var(--s-4) var(--s-12); overflow-x: auto; white-space: nowrap; }
 button, input, select { font: inherit; color: inherit; background: light-dark(#fff, #333); border: 1px solid light-dark(#ccc, #555); border-radius: 4px; height: 28px; }
 button { min-width: 28px; cursor: pointer; font-size: 18px; }
 button:disabled { opacity: .4; cursor: default; }

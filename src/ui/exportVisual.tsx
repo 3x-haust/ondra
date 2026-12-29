@@ -1,3 +1,4 @@
+import { isDark } from "../lib/theme";
 import { createSignal, onCleanup, onMount, Show } from "solid-js";
 import { copyImage, inTauri, revealPath, saveDownload, revealLabel } from "../lib/native";
 import { ignoredKey, noModifiers } from "../lib/shortcuts";
@@ -12,7 +13,7 @@ const PROPS = [
 ];
 
 function backdrop(el: Element): string {
-  const dark = matchMedia("(prefers-color-scheme: dark)").matches && document.documentElement.dataset.theme !== "light" || document.documentElement.dataset.theme === "dark";
+  const dark = isDark();
   const chain: string[] = [];
   for (let e: Element | null = el; e; e = e.parentElement) chain.unshift(getComputedStyle(e).backgroundColor);
   const c = document.createElement("canvas");

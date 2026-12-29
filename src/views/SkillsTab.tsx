@@ -308,7 +308,6 @@ function SkillsPage(props: { src: SkillSource }) {
       <Icon name="skill" size={16} class="muted" />
       <div class="item-main">
         <b>{p.e.name}</b>
-        <Show when={lineOf(p.e)}><p title={p.e.description || undefined}>{lineOf(p.e)}</p></Show>
       </div>
       <Show when={p.e.kind === "changed" || p.e.kind === "imported"}>
         <span class="pill" title={p.e.kind === "imported" ? t("가져옴") : undefined}>{p.e.kind === "imported" ? FROM[p.e.from ?? ""] ?? p.e.from ?? t("가져옴") : t(KIND_LABEL[p.e.kind])}</span>
@@ -339,7 +338,7 @@ function SkillsPage(props: { src: SkillSource }) {
       </GroupTitle>
       <div class="set-group">
         <For each={mine()} fallback={
-          <EmptyState icon="skill" title={t("내 스킬 없음")} desc={t("자주 시키는 방법을 스킬로 적어 두면 작업이 알아서 꺼내 써요")}>
+          <EmptyState icon="skill" title={t("내 스킬 없음")}>
             <button class="btn sm" onClick={() => setAdding(true)}><Icon name="plus" size={14} />{t("스킬 만들기")}</button>
           </EmptyState>
         }>

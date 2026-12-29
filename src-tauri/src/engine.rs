@@ -597,7 +597,7 @@ pub fn agent_alive(engine: State<'_, Engine>) -> Vec<String> {
 }
 
 #[tauri::command]
-pub async fn engine_models(app: AppHandle, account_id: String) -> Result<Vec<String>, String> {
+pub async fn engine_models(app: AppHandle, account_id: String) -> Result<Vec<Value>, String> {
     let mut cmd = engine_command(&app)?;
     cmd.args(["--mode", "rpc", "--no-session", "--no-tools"]).current_dir(home());
     let own = crate::store::account_dir(&app, &account_id);
@@ -618,7 +618,7 @@ pub async fn engine_models(app: AppHandle, account_id: String) -> Result<Vec<Str
         .write_all(b"{\"id\":\"m\",\"type\":\"get_available_models\"}\n")
         .map_err(|e| e.to_string())?;
 
-    let (tx, rx) = std::sync::mpsc::channel::<Vec<String>>();
+    let (tx, rx) = std::sync::mpsc::channel::<Vec<Value>>();
     std::thread::spawn(move || {
         let mut reader = BufReader::new(stdout);
         let mut buf = Vec::new();
@@ -637,7 +637,7 @@ pub async fn engine_models(app: AppHandle, account_id: String) -> Result<Vec<Str
                     .unwrap_or_default();
                 let models = list
                     .iter()
-                    .filter_map(|m| Some(format!("{}/{}", m.get("provider")?.as_str()?, m.get("id")?.as_str()?)))
+                    .filter_map(model_row)
                     .collect();
                 let _ = tx.send(models);
                 return;
@@ -653,9 +653,25 @@ pub async fn engine_models(app: AppHandle, account_id: String) -> Result<Vec<Str
     Ok(models)
 }
 
+fn model_row(m: &Value) -> Option<Value> {
+    Some(json!({
+        "id": format!("{}/{}", m.get("provider")?.as_str()?, m.get("id")?.as_str()?),
+        "reasoning": m.get("reasoning").and_then(Value::as_bool).unwrap_or(false),
+        "map": m.get("thinkingLevelMap").cloned().unwrap_or(Value::Null),
+    }))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_listed_model_says_which_levels_it_takes() {
+        let m = json!({ "provider": "google", "id": "gemini-x", "reasoning": true, "thinkingLevelMap": { "max": null }, "cost": {} });
+        assert_eq!(model_row(&m), Some(json!({ "id": "google/gemini-x", "reasoning": true, "map": { "max": null } })));
+        assert_eq!(model_row(&json!({ "provider": "p", "id": "m" })), Some(json!({ "id": "p/m", "reasoning": false, "map": null })));
+        assert_eq!(model_row(&json!({ "id": "m" })), None);
+    }
 
     #[test]
     fn a_jobs_path_keeps_each_prefix_in_order_and_then_the_user_path() {

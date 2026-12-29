@@ -1,36 +1,37 @@
+import { Mark, openJobs, Working } from "./WorkTabs";
+import { JobPeek, peekJob, peekProject } from "./JobPeek";
 import { routineOf } from "../engine/routines";
 import { messagesIn } from "../state/shared";
-import { version as appVersion } from "../../package.json";
-import { isBeta } from "../lib/beta";
 import { UpdateButton } from "../ui/UpdateButton";
 import { switchSpace } from "../state/workspace";
 import { MacBar } from "../ui/MacBar";
-import { createEffect, createMemo, createRoot, createSignal, For, Match, onCleanup, Show, Switch } from "solid-js";
+import { createEffect, createMemo, createRoot, createSignal, For, Match, onCleanup, Show, Switch, type JSX } from "solid-js";
 import { inSpace, peek, put } from "../state/viewState";
-import { anyPop } from "../ui/ModelPicker";
 import { taskDiff, discarded, endTime } from "../state/progress";
-import { foldLabel, stale } from "../state/fold";
-import { AGENT_CHAT, addProject, agentDecisions, decisionsIn, deviceSpaces, spaceById, moveProject, projectsShown, removeProject, renameProject, kidsOf, state, taskById, tasksShown, listed, agentListed, carriedOn, lineHead, allTasks } from "../state/store";
+import { stale } from "../state/fold";
+import { AGENT_CHAT, addProject, agentDecisions, decisionsIn, deviceSpaces, spaceById, moveProject, projectsShown, removeProject, renameProject, kidsOf, state, taskById, tasksShown, listed, agentListed, carriedOn, lineHead, allTasks, updateTask } from "../state/store";
+import { agentName } from "../state/agentName";
 import { mirror, splitProjectId, splitSpaceId } from "../state/mirror";
 import { pickFolder, revealPath, revealLabel } from "../lib/native";
 import { revealOn } from "../engine/far";
 import { expand } from "../engine/rpc";
 import { confirmAsk, ctxFor, onRename, openMenuAt, openTaskMenu, type MenuEntry } from "../ui/taskMenu";
-import type { Task } from "../state/types";
-import { goMain, hoverTask, openTask, hoverOn, setPaletteMode, setPaletteOpen, setSidebarHidden, setView, showSidebar, sidebarAway, toast, view } from "../state/ui";
+import type { Project, Task } from "../state/types";
+import { paneTyped, workTabs, goMain, hoverTask, openTask, hoverOn, setPaletteMode, setPaletteOpen, setSidebarHidden, openView, setView, showSidebar, sidebarAway, toast, view } from "../state/ui";
 import { hideHostProject, showHostProject } from "../engine/hosts";
-import { ignoredKey, noModifiers, primaryKey, shortcutHint, type ShortcutId } from "../lib/shortcuts";
+import { primaryKey, shortcutHint, type ShortcutId } from "../lib/shortcuts";
 import { ago, compact, newTaskOpen, soon, taskTitle } from "../ui/bits";
-import { openInSplit, startTaskDrag } from "./PaneControls";
-import { bootedDevices, devices, usedBy } from "../state/devices";
+import { drag, openInSplit, setSidebarDrop, sideDrop, startTaskDrag, type SideDrop } from "./PaneControls";
+import { inPinOrder, pinOrder, placedAt, setPinOrder } from "../state/pins";
+import { AgentFace } from "../ui/AgentFace";
 import { Icon } from "../ui/Icon";
-import { ProjectBadge } from "../ui/ProjectBadge";
+import { OndraMark } from "../ui/OndraMark";
 import { Fold } from "../ui/Fold";
-import { archiveTask, togglePin } from "../engine/tasks";
+import { archiveTask, readLine, togglePin } from "../engine/tasks";
 import { t as tr } from "../i18n";
 
 export { bucket, needsYou } from "../state/needs";
-import { bucket, needsYou, type Bucket } from "../state/needs";
+import { bucket, needsYou, unseen, type Bucket } from "../state/needs";
 
 function forkOrder(space: string): Task[] {
   const order: Bucket[] = ["you", "failed", "review", "work", "done"];
@@ -46,7 +47,7 @@ export function changes(t: Task) {
 
 const openId = () => {
   const v = view();
-  return v.name === "task" ? v.id : undefined;
+  return v.name === "task" || v.name === "changes" ? v.id : undefined;
 };
 const openTop = () => {
   let t = openId() ? taskById(openId()!) : undefined;
@@ -110,13 +111,18 @@ export function glyphOf(x: Task): GlyphKind {
 }
 export function GlyphMark(props: { g: GlyphKind; class?: string }) {
   return (
-    <span class={`sb-glyph st-icon sm ${props.g} ${props.class ?? ""}`} aria-hidden="true">
-      <Switch fallback={<i />}>
-        <Match when={props.g === "running"}><span class="spin" /></Match>
-        <Match when={props.g === "done"}><Icon name="check" size={9} stroke={2.5} /></Match>
-        <Match when={props.g === "paused"}><b class="pz" /></Match>
-        <Match when={props.g === "discarded"}><Icon name="trash" size={14} /></Match>
-      </Switch>
+    <span class={`sb-glyph ${props.g} ${props.class ?? ""}`} aria-hidden="true">
+      <svg viewBox="0 0 16 16">
+        <Switch fallback={<circle cx="8" cy="8" r="6" stroke-dasharray="2 2.7" />}>
+          <Match when={props.g === "running"}><circle class="track" cx="8" cy="8" r="6" /><path class="turn" d="M8 2a6 6 0 0 1 6 6" /></Match>
+          <Match when={props.g === "done"}><circle class="disc" cx="8" cy="8" r="7" /><path class="cut" d="m5.2 8.2 2 2 3.7-4.2" /></Match>
+          <Match when={props.g === "failed"}><circle class="disc" cx="8" cy="8" r="7" /><path class="cut" d="m5.9 5.9 4.2 4.2m0-4.2-4.2 4.2" /></Match>
+          <Match when={props.g === "waiting"}><circle class="disc" cx="8" cy="8" r="7" /><path class="cut" d="M8 4.8v3.6m0 2.7v.05" /></Match>
+          <Match when={props.g === "inreview"}><circle cx="8" cy="8" r="6" /><path class="disc" d="M8 4.8a3.2 3.2 0 1 1-3.2 3.2H8Z" /></Match>
+          <Match when={props.g === "paused"}><circle cx="8" cy="8" r="6" /><path d="M6.6 6.2v3.6m2.8-3.6v3.6" /></Match>
+          <Match when={props.g === "discarded"}><circle cx="8" cy="8" r="6" /><path d="m3.9 12.1 8.2-8.2" /></Match>
+        </Switch>
+      </svg>
     </span>
   );
 }
@@ -136,6 +142,30 @@ export function stateMeta(x: Task, kid = false): { text: string; tone: "bad" | "
   const pr = x.status === "done" && x.worktree?.state === "open" ? /\/pull\/(\d+)/.exec(x.worktree.pr ?? "")?.[1] : undefined;
   if (pr) return { text: `PR #${pr}`, tone: "done" };
   return { text: ago(endTime(x)), tone: "done" };
+}
+
+const isPinned = (t: Task) => lineOf(t).some((x) => x.pinned);
+function setPin(t: Task, on: boolean) {
+  if (!on) lineOf(t).forEach((x) => x.pinned && togglePin(x.id));
+  else if (!isPinned(t)) togglePin(t.id);
+}
+
+function JobActs(props: { t: Task }) {
+  const pinned = () => isPinned(props.t);
+  const pin = () => (pinned() ? tr("고정 해제") : tr("고정"));
+  const file = () => (props.t.archived ? tr("보관 해제") : tr("보관"));
+  return (
+    <span class="sb-acts">
+      <Show when={!props.t.archived}>
+        <span class="sb-act" classList={{ on: pinned() }} role="button" aria-pressed={pinned()} title={pin()} aria-label={pin()} onClick={(e) => (e.stopPropagation(), setPin(props.t, !pinned()))}>
+          <Icon name="pin" size={14} fill={pinned()} />
+        </span>
+      </Show>
+      <span class="sb-act" role="button" title={file()} aria-label={file()} onClick={(e) => (e.stopPropagation(), archiveTask(props.t.id, !props.t.archived))}>
+        <Icon name="archive" size={14} />
+      </span>
+    </span>
+  );
 }
 
 function Row(props: { t: Task; kid?: boolean; follow?: boolean; index: number }) {
@@ -159,14 +189,8 @@ function Row(props: { t: Task; kid?: boolean; follow?: boolean; index: number })
     if (!kids().length) return tr("이어진 작업 {n}개", { n: ups().length });
     return `${tr("이어진 작업 {n}개", { n: ups().length })} · ${tr("서브에이전트 {n}개", { n: kids().length })}`;
   };
-  const b = () => bucket(t());
   const tone = () => stateMeta(face(), props.kid).tone;
-  const meta = () => stateMeta(face(), props.kid).text;
-  const tip = () => {
-    const d = changes(t());
-    if (face() !== t()) return `${t().title} → ${face().title}`;
-    return b() === "review" && (d.add || d.del) ? `${t().title} · +${d.add} −${d.del}` : t().title;
-  };
+  const meta = () => (props.kid && tone() === "done" ? "" : stateMeta(face(), props.kid).text);
   return (
     <>
       <button
@@ -181,7 +205,7 @@ function Row(props: { t: Task; kid?: boolean; follow?: boolean; index: number })
           e.preventDefault();
           openTaskMenu(t().id, e);
         }}
-        title={tip()}
+        {...peekJob(face)}
       >
         <Show when={!((props.kid || props.follow) && glyphOf(face()) === "done")} fallback={<span class="sb-glyph sb-glyph-none" aria-hidden="true" />}>
           <Glyph t={face()} />
@@ -210,14 +234,7 @@ function Row(props: { t: Task; kid?: boolean; follow?: boolean; index: number })
             {meta()}
           </span>
           <Show when={!props.kid}>
-            <span class="sb-acts">
-              <span class="sb-act" classList={{ on: !!t().pinned }} role="button" aria-pressed={!!t().pinned} title={t().pinned ? tr("고정 해제") : tr("고정")} aria-label={t().pinned ? tr("고정 해제") : tr("고정")} onClick={(e) => (e.stopPropagation(), togglePin(t().id))}>
-                <Icon name="pin" size={14} fill={!!t().pinned} />
-              </span>
-              <span class="sb-act" role="button" title={tr("보관")} aria-label={tr("보관")} onClick={(e) => (e.stopPropagation(), archiveTask(t().id))}>
-                <Icon name="archive" size={14} />
-              </span>
-            </span>
+            <JobActs t={t()} />
           </Show>
         </span>
       </button>
@@ -235,6 +252,11 @@ function Row(props: { t: Task; kid?: boolean; follow?: boolean; index: number })
   );
 }
 
+function reveal(p: Project) {
+  const far = splitProjectId(p.id);
+  void (far ? revealOn(far.host, p.folder) : revealPath(expand(p.folder)));
+}
+
 function projectMenu(id: string): MenuEntry[] {
   const p = projectsShown(state.space).find((x) => x.id === id);
   if (!p) return [];
@@ -243,7 +265,7 @@ function projectMenu(id: string): MenuEntry[] {
   if (far)
     return [
       { id: "open", label: tr("열기"), icon: "arrow", run: () => goMain(p.id) },
-      { id: "new", label: tr("새 작업"), icon: "compose", run: () => void import("./MainView").then((m) => m.startNewTask(p.id)) },
+      { id: "new", label: tr("새 대화"), icon: "compose", run: () => void import("./MainView").then((m) => m.startNewTask(p.id)) },
       "sep",
       {
         id: "hide",
@@ -254,14 +276,14 @@ function projectMenu(id: string): MenuEntry[] {
           toast(tr("{name} 프로젝트를 숨겼어요", { name: p.name }), "info", { label: tr("다시 보이기"), run: () => showHostProject(far.host, far.id) });
         },
       },
-      { id: "finder", label: tr("그 기기에서 위치 보기"), icon: "folder", run: () => void revealOn(far.host, p.folder) },
+      { id: "finder", label: tr("그 기기에서 위치 보기"), icon: "folder", run: () => reveal(p) },
     ];
   return [
     { id: "open", label: tr("열기"), icon: "arrow", run: () => goMain(p.id) },
-    { id: "new", label: tr("새 작업"), icon: "compose", run: () => void import("./MainView").then((m) => m.startNewTask(p.id)) },
+    { id: "new", label: tr("새 대화"), icon: "compose", run: () => void import("./MainView").then((m) => m.startNewTask(p.id)) },
     "sep",
     { id: "rename", label: tr("이름 바꾸기"), icon: "pencil", run: () => setRenamingProject(p.id) },
-    { id: "finder", label: revealLabel(), icon: "folder", run: () => void revealPath(expand(p.folder)) },
+    { id: "finder", label: revealLabel(), icon: "folder", run: () => reveal(p) },
     "sep",
     {
       id: "remove",
@@ -324,61 +346,6 @@ function dropAt(id: string): "above" | "below" | undefined {
   return undefined;
 }
 
-const [needsMenu, setNeedsMenu] = createSignal<{ x: number; y: number; keyboard?: boolean } | null>(null);
-function NeedsMenu() {
-  let el!: HTMLDivElement;
-  const close = () => {
-    const m = needsMenu();
-    if (!m) return;
-    setNeedsMenu(null);
-    const row = document.querySelector<HTMLElement>(".sidebar .sb-todo");
-    if (m.keyboard) row?.focus();
-    else if (document.activeElement === row) row?.blur();
-  };
-  const esc = (e: KeyboardEvent) => !ignoredKey(e) && noModifiers(e) && e.key === "Escape" && needsMenu() && (e.preventDefault(), e.stopPropagation(), close());
-  const away = (e: Event) => needsMenu() && el && !el.contains(e.target as Node) && !(e.target as Element).closest?.(".sb-todo") && close();
-  window.addEventListener("pointerdown", away, true);
-  window.addEventListener("blur", close);
-  window.addEventListener("keydown", esc, true);
-  createEffect(() => anyPop() && close());
-  createEffect(() => ctxFor() && close());
-  onCleanup(() => {
-    window.removeEventListener("pointerdown", away, true);
-    window.removeEventListener("blur", close);
-    window.removeEventListener("keydown", esc, true);
-  });
-  const list = () => forkOrder(state.space).filter(needsYou);
-  const where = (t: Task) => projectsShown(state.space).find((p) => p.id === t.project)?.name;
-  createEffect(() => needsMenu() && !list().length && close());
-  return (
-    <Show when={needsMenu()}>
-      {(m) => (
-        <div
-          ref={el}
-          class="menu ctx-menu needs-menu"
-          role="menu"
-          aria-label={tr("내 차례")}
-          style={{ left: `${m().x}px`, top: `${Math.max(8, Math.min(m().y, window.innerHeight - 16 - list().length * 28))}px` }}
-          onClick={(e) => e.stopPropagation()}
-        >
-          <For each={list()}>
-            {(t) => (
-              <button role="menuitem" onClick={() => (openTask(t.id), close())}>
-                <Show when={bucket(t) === "failed" && t.status !== "failed"} fallback={<Glyph t={t} />}>
-                  <span class="sb-glyph st-icon sm failed" aria-hidden="true"><i /></span>
-                </Show>
-                <span class="row-title">{t.title}</span>
-                <span class={`needs-word tone-${bucket(t) === "failed" ? "bad" : bucket(t) === "you" ? "ask" : "review"}`}>{bucket(t) === "failed" ? tr("실패") : bucket(t) === "you" ? tr("응답 필요") : tr("병합 필요")}</span>
-                <span class="needs-where">{where(t) ?? tr("프로젝트 없음")}</span>
-              </button>
-            )}
-          </For>
-        </div>
-      )}
-    </Show>
-  );
-}
-
 const [renaming, setRenaming] = createSignal<string | null>(null);
 export { renaming, setRenaming };
 onRename((id) => setRenaming(id));
@@ -394,7 +361,10 @@ function rowKeys(e: KeyboardEvent) {
   }
   const id = row.dataset.task;
   const proj = row.dataset.project;
-  if (e.key === "F2" && (id || proj)) {
+  if (proj && (e.key === "ArrowRight" || e.key === "ArrowLeft")) {
+    e.preventDefault();
+    setFold(`p:${proj}`, e.key === "ArrowRight");
+  } else if (e.key === "F2" && (id || proj)) {
     e.preventDefault();
     if (id) (openTask(id), setRenaming(id));
     else setRenamingProject(proj!);
@@ -421,10 +391,10 @@ try {
 } catch {
 }
 
-function Head(props: { id: string; label: string; count?: number; on?: boolean; children?: any }) {
-  const shut = () => !!fold(props.id);
+function Head(props: { id: string; label: string; count?: number; on?: boolean; shut?: boolean; children?: any }) {
+  const shut = () => fold(props.id) ?? !!props.shut;
   return (
-    <div class="sb-head" classList={{ on: !!props.on }}>
+    <div class="sb-head" classList={{ on: !!props.on }} data-head={props.id}>
       <button class="sb-head-btn" classList={{ shut: shut() }} onClick={() => setFold(props.id, !shut())} aria-expanded={!shut()}>
         {props.label}
         <Icon name="chevron" size={12} class="sb-head-chev" />
@@ -436,33 +406,13 @@ function Head(props: { id: string; label: string; count?: number; on?: boolean; 
   );
 }
 
-function DoneFold(props: { id: string; tasks: Task[] }) {
-  const has = () => props.tasks.some((t) => t.id === openRoot());
-  const open = () => fold(`d:${props.id}`) ?? has();
-  const label = () => foldLabel(props.tasks);
-  return (
-    <Show when={props.tasks.length}>
-      <button class="sb-older" classList={{ open: open() }} aria-expanded={open()} onClick={() => setFold(`d:${props.id}`, !open())}>
-        <Icon name="chevron" size={12} class="sb-older-chev" />
-        {label()}
-      </button>
-      <Fold open={open()}>
-        <div class="sb-done-list">
-          <For each={props.tasks}>{(t, i) => <Row t={t} index={i()} />}</For>
-        </div>
-      </Fold>
-    </Show>
-  );
-}
-
 function jobList(all: () => readonly Task[], inList: (t: Task) => boolean) {
   const every = createMemo(() => all().filter(inList));
   const latest = (t: Task) => Math.max(...lineOf(t).map((x) => x.startedAt ?? x.createdAt));
-  const pinned = (t: Task) => lineOf(t).some((x) => x.pinned);
   const roots = createMemo(() =>
     every()
       .filter((t) => !carriedOn(t))
-      .sort((a, b) => Number(pinned(b)) - Number(pinned(a)) || latest(b) - latest(a)),
+      .sort((a, b) => Number(isPinned(b)) - Number(isPinned(a)) || latest(b) - latest(a)),
   );
   const underArchived = (t: Task) =>
     [t.follows, t.group].some((id) => {
@@ -475,95 +425,227 @@ function jobList(all: () => readonly Task[], inList: (t: Task) => boolean) {
   const olds = createMemo(() => new Set(roots().filter(old).map((t) => t.id)));
   const isOld = (t: Task) => olds().has(t.id);
   const shown = createMemo(() => roots().filter((t) => !isOld(t)));
-  return { every, roots, archived, isOld, shown };
+  return { every, roots, archived, isOld, shown, latest };
 }
 
-export function AgentJobs(props: { space: Task["space"] }) {
+export function AgentJobs(props: { space: Task["space"]; empty: JSX.Element }) {
   const [showArchived, setShowArchived] = createSignal(false);
-  const { roots, archived, isOld, shown } = jobList(() => tasksShown(props.space), agentListed);
-  const filed = (t: Task) => !!t.project && projectsShown(props.space).some((p) => p.id === t.project);
-  const projects = createMemo(() => projectsShown(props.space).filter((p) => roots().some((t) => t.project === p.id)));
-  const loose = createMemo(() => shown().filter((t) => !filed(t)));
-  const looseDone = createMemo(() => roots().filter((t) => isOld(t) && !filed(t)));
+  const [many, setMany] = createSignal(20);
+  const { roots, archived } = jobList(() => tasksShown(props.space), agentListed);
+  const active = createMemo(() => roots().filter((t) => lineOf(t).some((x) => !ended(x))));
+  const past = createMemo(() => roots().filter((t) => !active().includes(t)));
   return (
-    <div class="sidebar sb-embed">
-      <div class="sb-scroll">
-        <Show when={roots().length || archived().length} fallback={<p class="agent-empty">{tr("아직 한 작업이 없어요")}</p>}>
-          <div class="sb-projects">
-            <For each={projects()}>
-              {(p) => {
-                const jobs = createMemo(() => shown().filter((t) => t.project === p.id));
-                const done = createMemo(() => roots().filter((t) => isOld(t) && t.project === p.id));
-                const live = () => jobs().filter((t) => t.status === "running").length;
-                const all = () => jobs().length + done().length;
-                const open = () => fold(`ap:${p.id}`) ?? (jobs().some((t) => !ended(t)) || [...jobs(), ...done()].some((t) => t.id === openRoot()));
-                return (
-                  <>
-                    <button class="sb-row sb-proj" classList={{ has: all() > 0, open: open() }} title={p.folder} onClick={() => setFold(`ap:${p.id}`, !open())}>
-                      <span class="sb-proj-ic">
-                        <ProjectBadge name={p.name} class="ic-folder" />
-                        <Icon name="chevron" size={12} class="ic-chev" />
-                      </span>
-                      <span class="sb-title">{p.name}</span>
-                      <span class="sb-trail">
-                        <span class="sb-meta">
-                          <Show when={live()} fallback={<Show when={!open()}>{all()}</Show>}>
-                            <span class="sb-live" title={tr("진행 중 {n}개", { n: live() })}><span class="spin xs" />{live()}</span>
-                          </Show>
-                        </span>
-                      </span>
-                    </button>
-                    <Fold open={open()}>
-                      <div class="sb-proj-jobs">
-                        <For each={jobs()}>{(t, i) => <Row t={t} index={i()} />}</For>
-                        <DoneFold id={`agent:${p.id}`} tasks={done()} />
-                      </div>
-                    </Fold>
-                  </>
-                );
-              }}
-            </For>
-          </div>
-          <Show when={loose().length || looseDone().length || archived().length}>
-            <Head id="agent-jobs" label={projects().length ? tr("프로젝트 없음") : tr("작업")} count={loose().length} />
-            <Fold open={!fold("agent-jobs")}>
-              <div class="sb-list">
-                <For each={loose()}>{(t, i) => <Row t={t} index={i()} />}</For>
-                <DoneFold id="agent:loose" tasks={looseDone()} />
-                <Show when={archived().length}>
-                  <button class="sb-older" classList={{ open: showArchived() }} onClick={() => setShowArchived(!showArchived())}>
-                    <Icon name="chevron" size={12} class="sb-older-chev" />
-                    {tr("보관함 {n}개", { n: archived().length })}
-                  </button>
-                  <Show when={showArchived()}>
-                    <For each={archived()}>{(t, i) => <Row t={t} index={i()} />}</For>
-                  </Show>
-                </Show>
-              </div>
-            </Fold>
+    <Show when={roots().length || archived().length} fallback={props.empty}>
+      <Show when={active().length}>
+        <section class="ag-group">
+          <h2><span>{tr("하는 중")}</span></h2>
+          <For each={active()}>{(t) => <AgentJob t={t} />}</For>
+        </section>
+      </Show>
+      <Show when={past().length}>
+        <section class="ag-group">
+          <h2><span>{tr("끝난 일")}</span></h2>
+          <For each={past().slice(0, many())}>{(t) => <AgentJob t={t} />}</For>
+          <Show when={past().length > many()}>
+            <button class="ag-row ag-more" onClick={() => setMany(many() + 20)}>{tr("더 보기")}</button>
           </Show>
-        </Show>
-      </div>
+        </section>
+      </Show>
+      <Show when={archived().length}>
+        <section class="ag-group">
+          <button class="ag-row ag-more" aria-expanded={showArchived()} onClick={() => setShowArchived(!showArchived())}>{tr("보관함 {n}개", { n: archived().length })}</button>
+          <Show when={showArchived()}><For each={archived()}>{(t) => <AgentJob t={t} />}</For></Show>
+        </section>
+      </Show>
+    </Show>
+  );
+}
+
+export function AgentJob(props: { t: Task }) {
+  const face = createMemo(() => faceOf(props.t));
+  const where = () => projectsShown(props.t.space).find((p) => p.id === props.t.project)?.name;
+  const said = () => (face().status === "running" ? "" : face().status === "done" ? face().summary : stateMeta(face()).text);
+  return (
+    <button
+      class="ag-row"
+      classList={{ menu: ctxFor() === `task:${face().id}` }}
+      data-task={face().id}
+      onClick={(e) => (e.altKey || primaryKey(e) ? void openInSplit(face().id) : openTask(face().id))}
+      onContextMenu={(e) => (e.preventDefault(), openTaskMenu(face().id, e))}
+    >
+      <span class="ag-text">
+        <b>{taskTitle(props.t)}</b>
+        <Show when={[where(), said()].some(Boolean)}><span>{[where(), said()].filter(Boolean).join(" · ")}</span></Show>
+      </span>
+      <span class="wtab-end"><Mark t={face()} /></span>
+    </button>
+  );
+}
+
+function RailItem(props: { icon: string; label: string; keys?: ShortcutId; on?: boolean; busy?: boolean; ask?: boolean; onClick: () => void }) {
+  return (
+    <button class="sb-rail-btn" classList={{ on: !!props.on }} data-shortcut={props.keys} title={[props.label, props.keys && shortcutHint(props.keys)].filter(Boolean).join(" ")} aria-label={props.label} aria-current={props.on ? "page" : undefined} onClick={props.onClick}>
+      <Icon name={props.icon} size={18} />
+      <Show when={props.ask || props.busy}><i classList={{ ask: !!props.ask }} /></Show>
+    </button>
+  );
+}
+
+const URGENT = ["bad", "ask", "live", "review", "idle", "done"];
+const urgency = (t: Task) => (unseen(t) ? URGENT.indexOf("review") + 0.5 : URGENT.indexOf(stateMeta(t).tone));
+
+const lineShown = (t: Task) => lineOf(t).filter((x) => x === t || !x.archived);
+const faceOf = (t: Task) => lineShown(t).sort((a, b) => urgency(a) - urgency(b))[0];
+const held = (t: Task) => t.id === openRoot() || lineOf(t).some((x) => openJobs().has(x.id) || needsYou(x) || unseen(x) || x.status === "running");
+
+function ChatJobs(props: { jobs: Task[]; where?: boolean }) {
+  const [many, setMany] = createSignal(5);
+  const rows = createMemo<Task[]>(() => props.jobs.filter((t, i) => i < many() || held(t)), [], { equals: (a, b) => a.length === b.length && a.every((x, i) => x === b[i]) });
+  return (
+    <div class="sb-talks">
+      <For each={rows()}>{(t) => <TalkRow t={t} where={props.where} />}</For>
+      <Show when={props.jobs.length > rows().length}>
+        <button class="sb-older" onClick={() => setMany(many() + 20)}>{tr("더 보기")}</button>
+      </Show>
     </div>
   );
 }
 
+function TalkRow(props: { t: Task; where?: boolean; drop?: "above" | "below" }) {
+  let el!: HTMLButtonElement;
+  const line = createMemo(() => lineShown(props.t));
+  const face = createMemo(() => faceOf(props.t));
+  const target = () => (needsYou(face()) || face().status === "running" || unseen(face()) ? face() : line()[line().length - 1]);
+  const on = () => openRoot() === props.t.id;
+  createEffect(() => {
+    if (!on()) return;
+    const box = el.closest(".sb-scroll")?.getBoundingClientRect();
+    const me = el.getBoundingClientRect();
+    if (box && (me.bottom < box.top || me.top > box.bottom)) el.scrollIntoView({ block: "nearest" });
+  });
+  return (
+    <button
+      ref={el}
+      class="sb-row sb-talk"
+      classList={{ on: on(), menu: ctxFor() === `task:${target().id}`, lifted: drag()?.id === props.t.id, "drop-above": props.drop === "above", "drop-below": props.drop === "below" }}
+      aria-current={on() ? "page" : undefined}
+      data-task={target().id}
+      data-root={props.t.id}
+      {...peekJob(target, () => taskTitle(props.t))}
+      onClick={(e) => (e.altKey || primaryKey(e) ? void openInSplit(target().id) : openTask(target().id))}
+      onPointerDown={(e) => startTaskDrag(e, props.t.id, target().id)}
+      onContextMenu={(e) => (e.preventDefault(), openTaskMenu(target().id, e))}
+    >
+      <span class="wtab-name">{taskTitle(props.t)}</span>
+      <Show when={props.where && projectOf(props.t)}>{(p) => <span class="sb-where">{p().name}</span>}</Show>
+      <span class="sb-trail acts">
+        <span class="sb-meta"><span class="wtab-end"><Mark t={face()} /></span></span>
+        <JobActs t={props.t} />
+      </span>
+    </button>
+  );
+}
+
+const projectOf = (t: Task) => projectsShown(t.space).find((p) => p.id === t.project);
+
+const dayStart = (back = 0) => { const d = new Date(soon()); return new Date(d.getFullYear(), d.getMonth(), d.getDate() - back).getTime(); };
+function Activity(props: { jobs: Task[]; latest: (t: Task) => number }) {
+  const groups = createMemo(() => {
+    const out: Record<"ask" | "live" | "fresh" | "today" | "yesterday" | "older", Task[]> = { ask: [], live: [], fresh: [], today: [], yesterday: [], older: [] };
+    for (const t of props.jobs) {
+      const f = faceOf(t);
+      const at = Math.max(endTime(f), props.latest(t));
+      const k = needsYou(f) ? "ask" : f.status === "running" || f.status === "queued" ? "live" : unseen(f) ? "fresh" : at >= dayStart() ? "today" : at >= dayStart(1) ? "yesterday" : "older";
+      out[k].push(t);
+    }
+    return out;
+  });
+  const LABEL = [["ask", "확인할 일"], ["live", "진행 중"], ["fresh", "새 결과"], ["today", "오늘"], ["yesterday", "어제"], ["older", "이전"]] as const;
+  return (
+    <For each={LABEL}>
+      {([k, label]) => (
+        <Show when={groups()[k].length}>
+          <Head id={`act-${k}`} label={tr(label)} count={groups()[k].length}>
+            <Show when={k === "fresh"}>
+              <button class="icon-btn xs" title={tr("모두 읽음")} aria-label={tr("모두 읽음")} onClick={() => groups().fresh.forEach((t) => lineOf(t).forEach((x) => unseen(x) && readLine(x.id)))}>
+                <Icon name="check" size={14} />
+              </button>
+            </Show>
+          </Head>
+          <Fold open={!fold(`act-${k}`)} class="sb-recent">
+            <ChatJobs jobs={groups()[k]} where />
+          </Fold>
+        </Show>
+      )}
+    </For>
+  );
+}
+export const activityOn = () => !!peek(inSpace(state.space, "activity"));
+export const toggleActivity = () => (showSidebar(), put(inSpace(state.space, "activity"), !activityOn()));
+
 export function Sidebar() {
-  const [showArchived, setShowArchived] = createSignal(false);
-  const { every, roots, archived, isOld, shown } = jobList(() => tasksShown(state.space), listed);
+  const { roots, archived, latest } = jobList(() => tasksShown(state.space), listed);
   const filed = (t: Task) => !!t.project && projectsShown(state.space).some((p) => p.id === t.project);
-  const loose = createMemo(() => shown().filter((t) => !filed(t)));
-  const looseDone = createMemo(() => roots().filter((t) => isOld(t) && !filed(t)));
-  const needs = createMemo(() => every().filter(needsYou).length);
-  const boardLive = () => every().filter((t) => t.status === "running").length;
+  const pins = createMemo(() => inPinOrder(roots().filter(isPinned), pinOrder(state.space)));
+  const loose = createMemo(() => roots().filter((t) => !filed(t) && !isPinned(t)));
+  const recentFirst = () => peek(inSpace(state.space, "projectSort")) === "recent";
+  const projects = createMemo(() => {
+    const list = projectsShown(state.space);
+    if (!recentFirst()) return list;
+    const at = new Map(list.map((p) => [p.id, Math.max(0, ...roots().filter((t) => t.project === p.id).map(latest))]));
+    return [...list].sort((a, b) => at.get(b.id)! - at.get(a.id)!);
+  });
+  const sortMenu = (): MenuEntry[] => [
+    { id: "own", label: tr("직접 정한 순서"), icon: "sort", checked: !recentFirst(), run: () => put(inSpace(state.space, "projectSort"), "own") },
+    { id: "recent", label: tr("최근 순"), icon: "clock", checked: recentFirst(), run: () => put(inSpace(state.space, "projectSort"), "recent") },
+  ];
+  const pinSpot = (i: number): "above" | "below" | undefined => {
+    const d = sideDrop();
+    if (d?.kind !== "pin") return undefined;
+    const rest = pins().filter((t) => t.id !== drag()?.id);
+    const at = rest.findIndex((t) => t.id === pins()[i].id);
+    return at < 0 ? undefined : d.to === at ? "above" : d.to === rest.length && at === rest.length - 1 ? "below" : undefined;
+  };
+  setSidebarDrop({
+    at: (id, x, y): SideDrop | null => {
+      const box = document.querySelector<HTMLElement>(".sb-scroll");
+      const t = roots().find((r) => r.id === id);
+      const b = box?.getBoundingClientRect();
+      if (!box || !t || !b || x < b.left || x > b.right || y < b.top || y > b.bottom || activityOn()) return null;
+      const head = box.querySelector("[data-head='projects']")?.getBoundingClientRect();
+      if (head && y < head.top) {
+        const rows = [...box.querySelectorAll<HTMLElement>(".sb-pins [data-root]")].filter((r) => r.dataset.root !== id);
+        return { kind: "pin", to: rows.filter((r) => { const q = r.getBoundingClientRect(); return q.top + q.height / 2 < y; }).length };
+      }
+      const over = [...box.querySelectorAll<HTMLElement>("[data-block]")].find((r) => { const q = r.getBoundingClientRect(); return y >= q.top && y <= q.bottom; })?.dataset.block;
+      if (over && !filed(t) && !t.host && !projectsShown(state.space).find((p) => p.id === over)?.host) return { kind: "project", id: over };
+      return isPinned(t) ? { kind: "unpin" } : null;
+    },
+    drop: (id, to) => {
+      const t = roots().find((r) => r.id === id);
+      if (!t) return;
+      if (to.kind === "project") return void lineOf(t).forEach((x) => updateTask(x.id, (y) => (y.project = to.id)));
+      if (to.kind === "unpin") return setPin(t, false);
+      setPinOrder(state.space, placedAt(pins().map((x) => x.id), id, to.to));
+      setPin(t, true);
+    },
+  });
+  onCleanup(() => setSidebarDrop(undefined));
+  const onMain = () => view().name === "main" && !curProject() && !newTaskOpen();
+  const waitingDraft = () => !newTaskOpen() && workTabs().some((x) => Object.entries(x.layout.panes).some(([id, p]) => !!p.draft && paneTyped(id)));
   const mainBusy = () => messagesIn(state.space).some((m) => !m.project && m.pending);
   const farAgent = () => { const far = splitSpaceId(state.space); return far ? mirror.hosts[far.host]?.agent : undefined; };
   const agentChat = () => messagesIn(state.space).filter((m) => m.project === AGENT_CHAT);
   const agentJobs = () => tasksShown(state.space).filter((x) => x.agent);
+  const agentJobOpen = () => {
+    const v = view();
+    let job = v.name === "task" ? taskById(v.id) : undefined;
+    while (job?.parentId) job = taskById(job.parentId);
+    return !!job?.agent;
+  };
   const agentShown = () => !!(splitSpaceId(state.space) ? farAgent()?.on : state.settings.agent?.on) || agentChat().length > 0 || agentJobs().length > 0;
-  const agentLive = () => agentJobs().filter((x) => !x.parentId && x.status === "running").length;
   const agentBusy = () => agentChat().some((m) => m.pending) || agentJobs().some((x) => x.status === "running");
-  const agentAsks = () => agentDecisions().filter((d) => taskById(d.taskId)?.space === state.space).length;
+  const agentAsks = () => agentDecisions(state.space).length;
   const curProject = () => (view().name === "main" ? (view() as { project?: string }).project : undefined);
   const tabs = () => deviceSpaces();
   const theirs = () => !!spaceById(state.space)?.host;
@@ -575,10 +657,33 @@ export function Sidebar() {
   };
   return (
     <aside class="sidebar" onKeyDown={rowKeys}>
+      <nav class="sb-rail" data-tauri-drag-region>
+        <Show when={agentShown()}>
+          <button
+            class="sb-rail-btn sb-agent"
+            classList={{ on: view().name === "agent" || agentJobOpen() }}
+            title={agentName()}
+            aria-label={agentAsks() ? `${agentName()} · ${tr("물어보는 중 {n}개", { n: agentAsks() })}` : agentName()}
+            aria-current={view().name === "agent" ? "page" : undefined}
+            onClick={() => openView({ name: "agent" })}
+          >
+            <AgentFace size={26} act={agentBusy() ? "work" : undefined} />
+            <Show when={agentAsks()}><i class="ask" /></Show>
+          </button>
+        </Show>
+        <RailItem icon="canvas" label={tr("캔버스")} keys="board" on={view().name === "board"} onClick={() => openView({ name: "board" })} />
+        <RailItem icon="memory" label={tr("메모리")} keys="memory" on={view().name === "memory"} onClick={() => openView({ name: "memory" })} />
+        <RailItem icon="inbox" label={tr("결과물")} keys="results" on={view().name === "results"} onClick={() => openView({ name: "results" })} />
+        <RailItem icon="pr" label={tr("PR과 이슈")} on={view().name === "prs"} onClick={() => openView({ name: "prs" })} />
+        <RailItem icon="phone" label={tr("디바이스")} keys="devices" on={view().name === "devices"} onClick={() => openView({ name: "devices" })} />
+        <span class="spacer" data-tauri-drag-region />
+        <RailItem icon="gear" label={tr("설정")} keys="settings" onClick={() => setView({ name: "settings" })} />
+      </nav>
+      <div class="sb-col">
       <div class="sb-top" data-tauri-drag-region>
         <span class="spacer" data-tauri-drag-region />
-        <button class="icon-btn" classList={{ on: !!newTaskOpen() && view().name === "main" }} data-shortcut="new" title={`${tr("새 작업")} ${shortcutHint("new")}`} aria-label={tr("새 작업")} onClick={() => void import("./MainView").then((m) => m.startNewTask())}>
-          <Icon name="compose" size={16} />
+        <button class="icon-btn" classList={{ on: activityOn() }} data-shortcut="activity" title={`${tr("활동 보기")} ${shortcutHint("activity")}`} aria-label={tr("활동 보기")} aria-pressed={activityOn()} onClick={toggleActivity}>
+          <Icon name="filter" size={16} />
         </button>
         <button class="icon-btn" data-shortcut="search" title={`${tr("검색")} ${shortcutHint("search")}`} aria-label={tr("검색")} onClick={() => { setPaletteMode("all"); setPaletteOpen(true); }}>
           <Icon name="search" size={16} />
@@ -590,8 +695,8 @@ export function Sidebar() {
       <Show when={tabs().length > 1}>
       <div class="space-seg" style={{ "grid-template-columns": `repeat(${Math.min(3, tabs().length)}, minmax(0, 1fr))` }}>
         <For each={tabs()}>
-          {(s, i) => (
-            <button classList={{ on: state.space === s.id }} onClick={() => switchSpace(s.id)} data-shortcut={`sp-${s.id}`} title={shortcutHint(`ws${i() + 1}` as ShortcutId) || undefined} aria-pressed={state.space === s.id}>
+          {(s) => (
+            <button classList={{ on: state.space === s.id }} onClick={() => switchSpace(s.id)} data-shortcut={`sp-${s.id}`} aria-pressed={state.space === s.id}>
               <span class="space-name">{tr(s.label)}</span>
               <Show when={s.id !== state.space && decisionsIn(s.id).length}><i class="space-alert" /></Show>
             </button>
@@ -607,6 +712,7 @@ export function Sidebar() {
           const mark = () =>
             void (frame ||= requestAnimationFrame(() => {
               frame = 0;
+              el.classList.toggle("past", el.scrollTop > 2);
               el.classList.toggle("more", el.scrollTop + el.clientHeight < el.scrollHeight - 4);
             }));
           el.addEventListener("scroll", mark, { passive: true });
@@ -617,61 +723,35 @@ export function Sidebar() {
           onCleanup(() => (ro.disconnect(), mo.disconnect(), cancelAnimationFrame(frame)));
         }}
       >
-        <button class="sb-row sb-main" classList={{ on: view().name === "main" && !curProject() && !newTaskOpen() }} onClick={() => goMain()} data-shortcut="main">
-          <Icon name="message" size={16} class="sb-main-ic" />
-          <span class="sb-title">{tr("메인")}</span>
-          <Show when={mainBusy()} fallback={<kbd class="sb-kbd">{shortcutHint("main")}</kbd>}>
-            <span class="spin sm" />
-          </Show>
-        </button>
-        <button class="sb-row sb-main" classList={{ on: view().name === "board" }} onClick={() => setView({ name: "board" })} data-shortcut="board">
-          <Icon name="canvas" size={16} class="sb-main-ic" />
-          <span class="sb-title">{tr("캔버스")}</span>
-          <Show when={boardLive()} fallback={<kbd class="sb-kbd">{shortcutHint("board")}</kbd>}>
-            <span class="sb-live" title={tr("진행 중 {n}개", { n: boardLive() })}><span class="spin xs" />{boardLive()}</span>
-          </Show>
-        </button>
-        <button class="sb-row sb-main" classList={{ on: view().name === "memory" }} onClick={() => setView({ name: "memory" })} data-shortcut="memory">
-          <Icon name="memory" size={16} class="sb-main-ic" />
-          <span class="sb-title">{tr("메모리")}</span>
-          <kbd class="sb-kbd">{shortcutHint("memory")}</kbd>
-        </button>
-        <button class="sb-row sb-main" classList={{ on: view().name === "results" }} onClick={() => setView({ name: "results" })} data-shortcut="results">
-          <Icon name="inbox" size={16} class="sb-main-ic" />
-          <span class="sb-title">{tr("결과물")}</span>
-          <kbd class="sb-kbd">{shortcutHint("results")}</kbd>
-        </button>
-        <Show when={agentShown()}>
-          <button class="sb-row sb-main" classList={{ on: view().name === "agent" }} onClick={() => setView({ name: "agent" })}>
-            <Icon name="pet" size={16} class="sb-main-ic" />
-            <span class="sb-title">{(splitSpaceId(state.space) ? farAgent()?.name : state.settings.agent?.name) || tr("에이전트")}</span>
-            <Show when={agentAsks()} fallback={<Show when={agentLive()} fallback={<Show when={agentBusy()}><span class="spin sm" /></Show>}><span class="sb-live" title={tr("진행 중 {n}개", { n: agentLive() })}><span class="spin xs" />{agentLive()}</span></Show>}>
-              <span class="sb-live sb-agent-ask" title={tr("물어보는 중 {n}개", { n: agentAsks() })}>{agentAsks()}</span>
-            </Show>
+        <div class="sb-start">
+          <button class="sb-row sb-home" classList={{ on: onMain() }} aria-current={onMain() ? "page" : undefined} data-shortcut="main" onMouseDown={(e) => e.preventDefault()} onClick={() => goMain()}>
+            <span class="sb-home-ic"><OndraMark size={20} /></span>
+            <span class="sb-title">{tr("메인")}</span>
+            <Show when={mainBusy()}><span class="wtab-end"><Working /></span></Show>
           </button>
-        </Show>
-          <button
-            class="sb-row sb-main sb-todo"
-            classList={{ open: !!needsMenu(), empty: !needs() }}
-            aria-haspopup={needs() > 1 ? "menu" : undefined}
-            aria-expanded={needs() > 1 ? !!needsMenu() : undefined}
-            aria-disabled={!needs()}
-            onClick={(e) => {
-              e.stopPropagation();
-              if (!needs()) return;
-              if (needs() === 1) return void openTask(nextWaiting(state.space)!.id);
-              if (needsMenu()) return setNeedsMenu(null);
-              const r = e.currentTarget.getBoundingClientRect();
-              setNeedsMenu({ x: r.right + 8, y: r.top - 4, keyboard: e.detail === 0 });
-            }}
-            data-shortcut="waiting"
-            title={needs() ? `${tr("다음 내 차례")} ${shortcutHint("waiting")}` : undefined}
-          >
-            <Icon name="hand" size={16} class="sb-main-ic" />
-            <span class="sb-title">{tr("내 차례")}</span>
-            <Show when={needs()}><span class="sb-need">{needs()}</span></Show>
+          <button class="sb-new" classList={{ on: !!newTaskOpen() && view().name === "main", draft: waitingDraft() }} data-shortcut="newTab" aria-label={tr("새 대화")} title={`${waitingDraft() ? tr("쓰던 대화 이어 쓰기") : tr("새 대화")} ${shortcutHint("newTab")}`} onClick={() => void import("./MainView").then((m) => m.startNewTask())}>
+            <Icon name="compose" size={18} />
           </button>
+        </div>
+        <Show when={!activityOn()} fallback={<Activity jobs={roots()} latest={latest} />}>
+        <Fold open={pins().length > 0 || (sideDrop()?.kind === "pin" && !pins().length)}>
+          <Head id="pins" label={tr("고정")} count={pins().length}>
+            <button class="icon-btn xs" title={tr("고정된 새 대화")} aria-label={tr("고정된 새 대화")} onClick={() => void import("./MainView").then((m) => m.startNewTask(undefined, undefined, true))}>
+              <Icon name="compose" size={14} />
+            </button>
+          </Head>
+          <Fold open={!fold("pins")}>
+            <div class="sb-pins sb-recent" classList={{ "drop-here": sideDrop()?.kind === "pin" && !pins().length }}>
+              <For each={pins()}>{(t, i) => <TalkRow t={t} drop={pinSpot(i())} />}</For>
+            </div>
+          </Fold>
+        </Fold>
         <Head id="projects" label={tr("프로젝트")} count={projectsShown(state.space).length}>
+          <Show when={projectsShown(state.space).length > 1}>
+            <button class="icon-btn xs" title={tr("정렬")} aria-label={tr("정렬")} onClick={(e) => openMenuAt("projects:sort", sortMenu, e.currentTarget.getBoundingClientRect(), e.detail === 0)}>
+              <Icon name="sort" size={14} />
+            </button>
+          </Show>
           <Show when={projectsShown(state.space).length && !theirs()}>
             <button class="icon-btn xs" title={tr("프로젝트 추가")} aria-label={tr("프로젝트 추가")} onClick={() => void addFolder()}>
               <Icon name="plus" size={14} />
@@ -681,7 +761,7 @@ export function Sidebar() {
         <Fold open={!fold("projects")}>
         <div class="sb-projects">
           <For
-            each={projectsShown(state.space)}
+            each={projects()}
             fallback={
               <Show when={!theirs()}>
               <button class="sb-row sb-proj sb-add" onClick={() => void addFolder()}>
@@ -693,41 +773,40 @@ export function Sidebar() {
           >
             {(p) => {
               const busy = () => messagesIn(state.space).some((m) => m.project === p.id && m.pending);
-              const live = () => tasksShown(p.space).filter((t) => t.project === p.id && !t.parentId && !t.agent && t.status === "running").length;
-              const jobs = createMemo(() => shown().filter((t) => t.project === p.id));
-              const done = createMemo(() => roots().filter((t) => isOld(t) && t.project === p.id));
-              const all = () => jobs().length + done().length;
-              const open = () => fold(`p:${p.id}`) ?? (curProject() === p.id || jobs().some((t) => !ended(t)) || [...jobs(), ...done()].some((t) => t.id === openRoot()));
+              const jobs = createMemo(() => roots().filter((t) => t.project === p.id && !isPinned(t)));
+              const every = () => roots().filter((t) => t.project === p.id);
+              const all = () => jobs().length;
+              const lively = createMemo<boolean>((was) => was || curProject() === p.id || jobs().some(held), false);
+              const open = () => fold(`p:${p.id}`) ?? lively();
+              const face = () => jobs().map(faceOf).sort((a, b) => urgency(a) - urgency(b))[0];
               return (
-                <>
+                <div class="sb-block" classList={{ "drop-in": ((d) => d?.kind === "project" && d.id === p.id)(sideDrop()) }} data-block={p.id}>
                   <button
                     class="sb-row sb-proj"
-                    classList={{ on: curProject() === p.id, has: all() > 0, open: open(), menu: ctxFor() === `project:${p.id}`, away: !!p.host && mirror.hosts[p.host]?.status !== "ok", dragging: dragProj()?.id === p.id, "drop-above": dropAt(p.id) === "above", "drop-below": dropAt(p.id) === "below" }}
+                    classList={{ on: curProject() === p.id && !newTaskOpen(), has: all() > 0, open: open(), menu: ctxFor() === `project:${p.id}`, away: !!p.host && mirror.hosts[p.host]?.status !== "ok", dragging: dragProj()?.id === p.id, "drop-above": dropAt(p.id) === "above", "drop-below": dropAt(p.id) === "below" }}
                     data-project={p.id}
-                    onPointerDown={(e) => projDown(e, p.id)}
+                    {...peekProject(
+                      () => ({ project: p, jobs: every().length, waiting: every().filter((t) => needsYou(faceOf(t))).length, reveal: () => reveal(p), rename: p.host ? undefined : () => setRenamingProject(p.id) }),
+                      () => renamingProject() === p.id || !!dragProj(),
+                    )}
+                    onPointerDown={(e) => !recentFirst() && projDown(e, p.id)}
+                    onMouseDown={(e) => renamingProject() !== p.id && e.preventDefault()}
                     onPointerMove={projMove}
                     onPointerUp={projUp}
                     onPointerCancel={projUp}
-                    onClick={() => !justDragged && renamingProject() !== p.id && goMain(p.id)}
+                    onClick={() => { if (justDragged || renamingProject() === p.id) return; setFold(`p:${p.id}`, !(open() && curProject() === p.id && !newTaskOpen())); goMain(p.id); }}
+                    aria-expanded={all() ? open() : undefined}
                     onContextMenu={(e) => {
                       e.preventDefault();
                       openMenuAt(`project:${p.id}`, () => projectMenu(p.id), e);
                     }}
-                    title={p.folder}
                   >
-                    <span
-                      class="sb-proj-ic"
-                      title={all() ? (open() ? tr("접기") : tr("펼치기")) : undefined}
-                      onClick={(e) => {
-                        if (!all()) return;
-                        e.stopPropagation();
-                        setFold(`p:${p.id}`, !open());
-                      }}
-                    >
-                      <ProjectBadge name={p.name} class="ic-folder" />
-                      <Icon name="chevron" size={12} class="ic-chev" />
+                    <span class="sb-proj-ic">
+                      <Icon name={open() && all() ? "folderOpen" : "folder"} size={16} />
                     </span>
-                    <Show when={renamingProject() === p.id} fallback={<span class="sb-title">{p.name}</span>}>
+                    <Show when={renamingProject() === p.id} fallback={
+                      <span class="sb-title">{p.name}</span>
+                    }>
                       <input
                         class="sb-rename"
                         value={p.name}
@@ -744,8 +823,8 @@ export function Sidebar() {
                     </Show>
                     <span class="sb-trail acts">
                       <span class="sb-meta">
-                        <Show when={busy()} fallback={<Show when={live()} fallback={<Show when={all() && !open()}>{all()}</Show>}><span class="sb-live" title={tr("진행 중 {n}개", { n: live() })}><span class="spin xs" />{live()}</span></Show>}>
-                          <span class="spin sm" />
+                        <Show when={busy()} fallback={<Show when={!open() && face()}>{(t) => <span class="wtab-end"><Mark t={t()} /></span>}</Show>}>
+                          <span class="wtab-end"><Working /></span>
                         </Show>
                       </span>
                       <span class="sb-acts">
@@ -761,88 +840,49 @@ export function Sidebar() {
                         >
                           <Icon name="more" size={14} />
                         </span>
+                        <span class="sb-act" role="button" title={tr("새 대화")} aria-label={tr("새 대화")} onClick={(e) => (e.stopPropagation(), void import("./MainView").then((m) => m.startNewTask(p.id)))}>
+                          <Icon name="compose" size={14} />
+                        </span>
                       </span>
                     </span>
                   </button>
                   <Show when={all()}>
                     <Fold open={open()}>
-                      <div class="sb-proj-jobs">
-                        <For each={jobs()}>{(t, i) => <Row t={t} index={i()} />}</For>
-                        <DoneFold id={`p:${p.id}`} tasks={done()} />
-                      </div>
+                      <ChatJobs jobs={jobs()} />
                     </Fold>
                   </Show>
-                </>
+                </div>
               );
             }}
           </For>
         </div>
         </Fold>
 
-        <Head id="devices" label={tr("디바이스")} count={bootedDevices().length} on={(() => { const v = view(); return v.name === "devices" && !bootedDevices().some((d) => d.id === v.device); })()}>
-          <button class="icon-btn xs" data-shortcut="devices" title={`${tr("디바이스 열기")} ${shortcutHint("devices")}`} aria-label={tr("디바이스 열기")} onClick={() => setView({ name: "devices" })}>
-            <Icon name="arrow" size={14} />
-          </button>
-        </Head>
-        <Fold open={!fold("devices")}>
-        <div class="sb-projects">
-          <For
-            each={bootedDevices()}
-            fallback={
-              <button class="sb-row sb-proj" onClick={() => setView({ name: "devices" })}>
-                <Icon name="phone" size={16} class="sb-main-ic" />
-                <span class="sb-title muted">{tr("켜진 기기 없음")}</span>
-                <span class="sb-meta">{tr("전체 {n}개", { n: devices().length })}</span>
-              </button>
-            }
-          >
-            {(d) => {
-              const job = () => usedBy(d);
-              return (
-                <button class="sb-row sb-proj" classList={{ on: (() => { const v = view(); return v.name === "devices" && v.device === d.id; })() }} onClick={() => setView({ name: "devices", device: d.id })} title={[d.name, tr(d.runtime), job()?.title].filter(Boolean).join(" · ")}>
-                  <Icon name="phone" size={16} class="sb-main-ic" />
-                  <span class="sb-title">{d.name}</span>
-                  <span class="sb-meta">{d.platform === "ios" ? "iOS" : "Android"}</span>
-                  <Show when={job()?.status === "running"}><span class="spin sm" /></Show>
-                </button>
-              );
-            }}
-          </For>
-        </div>
-        </Fold>
-
-        <Show when={loose().length || looseDone().length || archived().length}>
-        <Head id="jobs" label={projectsShown(state.space).length ? tr("프로젝트 없음") : tr("작업")} count={loose().length} />
-        <Fold open={!fold("jobs")}>
-        <div class="sb-list">
-          <For each={loose()}>
-            {(t, i) => <Row t={t} index={i()} />}
-          </For>
-          <DoneFold id="loose" tasks={looseDone()} />
-          <Show when={archived().length}>
-            <button class="sb-older" classList={{ open: showArchived() }} onClick={() => setShowArchived(!showArchived())}>
-              <Icon name="chevron" size={12} class="sb-older-chev" />
-              {tr("보관함 {n}개", { n: archived().length })}
+        <Show when={loose().length}>
+          <Head id="recent" label={tr("최근")} count={loose().length}>
+            <button class="icon-btn xs" title={tr("새 대화")} aria-label={tr("새 대화")} onClick={() => void import("./MainView").then((m) => m.startNewTask(""))}>
+              <Icon name="compose" size={14} />
             </button>
-            <Show when={showArchived()}>
-              <For each={archived()}>{(t, i) => <Row t={t} index={i()} />}</For>
-            </Show>
-          </Show>
-        </div>
-        </Fold>
+          </Head>
+          <Fold open={!fold("recent")} class="sb-recent">
+            <ChatJobs jobs={loose()} />
+          </Fold>
+        </Show>
+
+        <Show when={archived().length}>
+          <Head id="jobs" shut label={tr("보관함")} count={archived().length} />
+          <Fold open={fold("jobs") === false}>
+            <div class="sb-list"><For each={archived()}>{(t, i) => <Row t={t} index={i()} />}</For></div>
+          </Fold>
+        </Show>
         </Show>
       </div>
-      <NeedsMenu />
-
       <div class="sb-foot">
-        <button class="row" data-shortcut="settings" onClick={() => setView({ name: "settings" })}>
-          <Icon name="gear" size={16} />
-          <span class="row-title">{tr("설정")}<Show when={isBeta(appVersion)}><span class="beta-chip">{tr("베타")}</span></Show></span>
-          <kbd class="sb-kbd">{shortcutHint("settings")}</kbd>
-        </button>
+        <MacBar />
         <UpdateButton />
       </div>
-      <MacBar />
+      </div>
+      <JobPeek />
     </aside>
   );
 }

@@ -12,7 +12,7 @@ import { openImage } from "./Lightbox";
 import { carryTokens, dropToken, eraseToken, listLine, putToken, tokenAt, tokensIn } from "./imageTokens";
 import { tilde } from "../engine/rpc";
 import { Icon } from "./Icon";
-import { ignoredKey, noModifiers, shortcutHint } from "../lib/shortcuts";
+import { ignoredKey, noModifiers } from "../lib/shortcuts";
 import { midTrim } from "./bits";
 import { isPastedText, longPaste } from "./paste";
 import { t } from "../i18n";
@@ -91,6 +91,8 @@ export function fillDraft(key: string, text: string, pick: [number, number] = [t
   setFilled({ key, text, pick });
 }
 
+let lately = false;
+
 export function Composer(props: {
   placeholder: string;
   onSend: (text: string, picked?: string[]) => void;
@@ -107,6 +109,7 @@ export function Composer(props: {
   onStop?: () => void;
   stopKind?: "pause" | "stop";
   top?: JSX.Element;
+  shelf?: JSX.Element;
   commands?: Command[];
   files?: () => Promise<string[]>;
   upload?: (files: string[]) => Promise<string[]>;
@@ -500,7 +503,8 @@ export function Composer(props: {
       .finally(() => (clearTimeout(slow), setSending(false)));
   };
 
-  const [engaged, setEngaged] = createSignal(false);
+  const [engaged, setEngaged] = createSignal(lately);
+  createEffect(() => (lately = engaged()));
   let pressing = false;
   let closeAfterPress = false;
   let pressTimer: number | undefined;
@@ -518,7 +522,7 @@ export function Composer(props: {
     clearTimeout(pressTimer);
     pressTimer = window.setTimeout(up, 700);
     const t = e.target as Element | null;
-    if (!wrap.contains(t) && !t?.closest?.('[role="dialog"]')) close();
+    if (!wrap.contains(t) && !t?.closest?.('[role="dialog"], .sidebar')) close();
   };
   const ends = ["pointerup", "pointercancel", "mouseup", "click", "dragstart"] as const;
   const left = (e: Event) => e.target === window && up();
@@ -539,26 +543,31 @@ export function Composer(props: {
       if (v === open()) return;
       const box = wrap.querySelector<HTMLElement>(".composer");
       if (!box || matchMedia("(prefers-reduced-motion: reduce)").matches) return setOpenState(v);
+      const text = box.querySelector<HTMLElement>("textarea");
+      const docked = !!wrap.closest(".dock");
       const shape = () => {
         const h = box.offsetHeight;
-        const r = Math.min(parseFloat(getComputedStyle(box).borderTopLeftRadius) || 0, h / 2);
-        return { height: `${h}px`, borderRadius: `${r}px` };
+        return { h, radius: Math.min(parseFloat(getComputedStyle(box).borderTopLeftRadius) || 0, h / 2), pad: parseFloat(getComputedStyle(box).paddingTop) || 0, bottom: box.getBoundingClientRect().bottom };
       };
       const from = shape();
-      for (const x of [box, ...box.children]) (x as HTMLElement).getAnimations().forEach((a) => a.cancel());
+      for (const x of [box, text]) x?.getAnimations().forEach((a) => a instanceof CSSTransition || a.cancel());
       wrap.classList.toggle("slim", !v);
       setOpenState(v);
       const to = shape();
-      if (from.height === to.height && from.borderRadius === to.borderRadius) return;
+      if (from.h === to.h && from.radius === to.radius) return;
+      const frame = (s: typeof from, start: boolean) => ({
+        height: `${s.h}px`,
+        borderRadius: `${s.radius}px`,
+        marginBottom: `${start && docked ? to.bottom - from.bottom : 0}px`,
+        paddingTop: `${v ? to.pad : to.pad + Math.max(0, s.h - to.h)}px`,
+      });
       box.style.overflow = "hidden";
-      const ease = "cubic-bezier(0.32, 0.72, 0, 1)";
-      const a = box.animate([from, to], { duration: 320, easing: ease });
-      const done = () => (box.style.overflow = "");
+      if (v) box.style.justifyContent = "flex-end";
+      const a = box.animate([frame(from, true), frame(to, false)], { duration: 220, easing: "cubic-bezier(0.32, 0.72, 0, 1)" });
+      const done = () => (box.style.overflow = box.style.justifyContent = "");
       a.onfinish = done;
       a.oncancel = done;
-      if (v)
-        for (const c of box.children)
-          (c as HTMLElement).animate([{ opacity: 0, transform: "translateY(4px)" }, { opacity: 1, transform: "none" }], { duration: 260, delay: 60, easing: ease, fill: "backwards" });
+      text?.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 160, easing: "ease-out" });
     }, { defer: true }),
   );
   let wrap!: HTMLDivElement;
@@ -579,6 +588,9 @@ export function Composer(props: {
     >
       <Show when={props.top}>
         <div class="strips">{props.top}</div>
+      </Show>
+      <Show when={props.shelf}>
+        <div class="composer-shelf">{props.shelf}</div>
       </Show>
       <form
         class="composer"
@@ -704,7 +716,6 @@ export function Composer(props: {
           placeholder={props.placeholder}
           data-shortcut={props.id === "main-input" || props.id === "task-input" ? "focusInput" : undefined}
           aria-label={t("메시지")}
-          title={`${t("메시지")} ${shortcutHint("focusInput")}`.trim()}
           onCut={hold}
           onCopy={hold}
           onInput={(e) => {
@@ -864,7 +875,6 @@ export function Composer(props: {
               type="button"
               class="cbtn"
               classList={{ on: plusOpen() }}
-              title={t("첨부 및 기타")}
               aria-label={t("첨부 및 기타")}
               onClick={(e) => {
                 e.stopPropagation();
@@ -910,26 +920,24 @@ export function Composer(props: {
           <Show when={inTauri}>
             <VoiceButton owner={voice} onText={dictated} />
           </Show>
-          <Show
-            when={props.running && props.onStop && !text().trim()}
-            fallback={
-              <button class="send" type="submit" disabled={!ready()} aria-label={t("보내기")} title={t("보내기 (↵)")}>
-                <Icon name="send" size={14} stroke={2.25} />
-              </button>
-            }
-          >
+          <Show when={props.running && props.onStop}>
             <Show
               when={props.stopKind === "stop"}
               fallback={
-                <button class="send stop pause" type="button" onClick={() => props.onStop?.()} aria-label={t("작업 일시정지")} title={t("작업 일시정지")}>
+                <button class="send stop pause" type="button" onClick={() => props.onStop?.()} aria-label={t("작업 일시정지")} title={t("일시정지")}>
                   <span class="pause-glyph"><b /><b /></span>
                 </button>
               }
             >
-              <button class="send stop" type="button" onClick={() => props.onStop?.()} aria-label={t("응답 중지")} title={t("응답 중지")}>
+              <button class="send stop" type="button" onClick={() => props.onStop?.()} aria-label={t("응답 중지")} title={t("중지")}>
                 <i />
               </button>
             </Show>
+          </Show>
+          <Show when={!props.running || !props.onStop || text().trim()}>
+            <button class="send" classList={{ late: !!props.running && !!props.onStop }} type="submit" disabled={!ready()} aria-label={t("보내기")} title={t("보내기 (↵)")}>
+              <Icon name="send" size={14} stroke={2.25} />
+            </button>
           </Show>
         </div>
         <Show when={dragging() && dropTarget()?.add === add}>

@@ -1,20 +1,7 @@
 .ub {
   display: grid;
   gap: var(--s-12);
-  padding: var(--s-14) var(--s-16) var(--s-12);
   font-variant-numeric: tabular-nums;
-}
-.ub-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--s-12);
-}
-.ub-head h3 {
-  margin: 0;
-  color: var(--ink);
-  font-size: var(--fs-md);
-  font-weight: 500;
 }
 .ub-pool {
   display: grid;
@@ -33,7 +20,7 @@
 .ub-svc {
   display: inline-flex;
   align-items: center;
-  gap: var(--s-6);
+  gap: var(--s-8);
   color: var(--ink-2);
   font-size: var(--fs-sm);
 }
@@ -44,7 +31,7 @@
 .ub-big {
   display: inline-flex;
   align-items: baseline;
-  gap: var(--s-6);
+  gap: var(--s-8);
   color: var(--ink-3);
   font-size: var(--fs-sm);
   white-space: nowrap;
@@ -63,7 +50,7 @@
 }
 .ub-stats div {
   display: grid;
-  gap: 2px;
+  gap: var(--s-2);
   min-width: 0;
 }
 .ub-stats dt {
@@ -113,15 +100,41 @@
 }
 .settings-inner .acc-next {
   flex: none;
-  padding: 1px 6px;
+  padding: 1px var(--s-8);
   border: 1px solid var(--line);
-  border-radius: 4px;
+  border-radius: var(--r-xs);
   color: var(--ink-2);
   font-size: var(--fs-2xs);
-  line-height: 16px;
+  line-height: var(--lh-2xs);
 }
 @media (max-width: 760px) {
   .ub-pool {
     grid-template-columns: 1fr;
+  }
+}
+
+.ub-seg {
+  justify-self: end;
+}
+
+.ub.one .ub-pool {
+  grid-template-columns: 1fr;
+}
+
+@media (min-width: 760px) {
+  .ub.one {
+    position: relative;
+  }
+
+  .ub.one .ub-seg {
+    position: absolute;
+    top: var(--s-8);
+    right: 0;
+  }
+
+  .ub.one .ub-stats {
+    grid-template-columns: repeat(3, auto);
+    justify-content: start;
+    gap: var(--s-24);
   }
 }

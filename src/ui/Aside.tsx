@@ -2,7 +2,7 @@ import { createEffect, createSignal, For, on, onCleanup, Show } from "solid-js";
 import { state, taskById } from "../state/store";
 import { skillsIn } from "../engine/memory";
 import type { SpaceId } from "../state/types";
-import { askBtw, btw as btwOf, btwForward, btwIndex, btwList, clearSide, closeBtw, continueInSide, sendSide, showBtw, sideHere, sideOf, sideRunning } from "../engine/aside";
+import { askBtw, btw as btwOf, btwForward, btwIndex, btwList, clearSide, closeBtw, continueInSide, sendSide, showBtw, sideHere, sideOf, sideRunning, stopSide } from "../engine/aside";
 import { agoIn, midTrim } from "./bits";
 import { throwThought } from "../engine/captain";
 import { NO_ACCOUNT, tell } from "../engine/tasks";
@@ -12,7 +12,7 @@ import { fileSrc, pickFolder } from "../lib/native";
 import { ignoredKey, noModifiers, shortcutHint, shortcutOverlay } from "../lib/shortcuts";
 import { menuSkills } from "../engine/skillMenu";
 import { tilde } from "../engine/rpc";
-import { isImage, withFiles, type PlusItem } from "./Composer";
+import { Composer, isImage, withFiles, type PlusItem } from "./Composer";
 import { openImage } from "./Lightbox";
 import { Icon } from "./Icon";
 import { Markdown } from "./Markdown";
@@ -81,7 +81,7 @@ export function BtwCard(props: { scope: string }) {
       {(x) => (
         <div class="btw-card" role="status" ref={card}>
           <div class="btw-head">
-            <span class="btw-tag" title={t("짧은 질문")}>btw</span>
+            <span class="btw-tag">btw</span>
             <span class="btw-q" title={x().question}>{x().question}</span>
             <Show when={btwList(props.scope).length > 1}>
               <span class="btw-nav">
@@ -116,13 +116,13 @@ export function BtwCard(props: { scope: string }) {
           </div>
           <Show when={!x().pending && x().answer}>
             <div class="btw-foot">
-              <span class="btw-note" title={t("대화에는 남지 않아요")}>{where(x().scope)} · {agoIn(x().at)}</span>
+              <span class="btw-note">{where(x().scope)} · {agoIn(x().at)}</span>
               <span class="spacer" />
               <button class="btw-act" title={t("답 복사")} onClick={() => copy(x().answer)}>
                 <Icon name={copied() ? "check" : "copy"} size={13} />
                 {copied() ? t("복사했어요") : t("복사")}
               </button>
-              <button class="btw-act" title={`${t("사이드 채팅으로 이어가기")} ${shortcutHint("side")}`} onClick={toSide}>
+              <button class="btw-act" title={`${t("사이드 채팅으로")} ${shortcutHint("side")}`} onClick={toSide}>
                 <Icon name="message" size={13} />
                 {t("사이드 채팅")}
               </button>
@@ -210,9 +210,7 @@ export function plusFor(where: { main?: boolean }): PlusItem[] {
 export function SideChat() {
   const space = () => sideHere();
   const msgs = () => sideOf(space());
-  const [text, setText] = createSignal("");
   let box!: HTMLDivElement;
-  let input!: HTMLTextAreaElement;
   createEffect(on(() => [msgs().length, msgs().slice(-1)[0]?.text], () => queueMicrotask(() => box && (box.scrollTop = box.scrollHeight))));
   const send = (said: string) => {
     const scope = space();
@@ -223,13 +221,6 @@ export function SideChat() {
       toast(t("메인에 보냈어요"));
     }
   };
-  const ask = () => {
-    const t = text().trim();
-    if (!t || sideRunning(space())) return;
-    setText("");
-    input.style.height = "auto";
-    void sendSide(space(), t);
-  };
   return (
     <div class="side-chat">
       <Show when={msgs().length}>
@@ -239,12 +230,6 @@ export function SideChat() {
         </div>
       </Show>
       <div class="side-list" ref={box}>
-        <Show when={!msgs().length}>
-          <div class="side-empty">
-            <Icon name="message" size={20} />
-            <span>{t("작업과 상관없이 따로 묻는 대화예요")}</span>
-          </div>
-        </Show>
         <For each={msgs()} >
           {(m) => (
             <Show
@@ -266,40 +251,19 @@ export function SideChat() {
           )}
         </For>
       </div>
-      <form
-        class="side-input"
-        onSubmit={(e) => {
-          e.preventDefault();
-          ask();
-        }}
-      >
-        <textarea
-          ref={input}
-          rows={1}
-          id="side-input"
-          placeholder={t("사이드 채팅에 묻기")}
-          aria-label={t("사이드 채팅에 묻기")}
-          value={text()}
-          onInput={(e) => {
-            setText(e.currentTarget.value);
-            e.currentTarget.style.height = "auto";
-            e.currentTarget.style.height = `${Math.min(e.currentTarget.scrollHeight, 160)}px`;
-          }}
-          onKeyDown={(e) => {
-            if (ignoredKey(e) || !noModifiers(e) || shortcutOverlay()) return;
-            if (e.key === "Enter") {
-              e.preventDefault();
-              ask();
-            } else if (e.key === "Escape") {
-              e.preventDefault();
-              e.currentTarget.blur();
-            }
-          }}
-        />
-        <button type="submit" class="send sm" disabled={!text().trim() || sideRunning(space())} aria-label={t("보내기")}>
-          <Icon name="send" size={14} stroke={2.25} />
-        </button>
-      </form>
+      <div class="dock">
+        <div class="dock-inner">
+          <Composer
+            id="side-input"
+            draftKey={`side:${space()}`}
+            placeholder={t("무엇이든 물어보기")}
+            onSend={(said) => void sendSide(space(), said)}
+            running={sideRunning(space())}
+            onStop={() => void stopSide(space())}
+            stopKind="stop"
+          />
+        </div>
+      </div>
     </div>
   );
 }

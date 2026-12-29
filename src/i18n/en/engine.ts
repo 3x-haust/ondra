@@ -166,7 +166,6 @@ export default {
   "답을 기다리는 중": "Waiting for a reply",
   "새 세션으로 이어가는 중": "Continuing in a new session",
   "백그라운드 결과로 이어가는 중": "Continuing from background results",
-  "답변함": "Answered",
   "일시정지됨": "Paused",
   "다시 하는 중": "Retrying",
   "{f} 읽는 중": "Reading {f}",
@@ -253,9 +252,6 @@ export default {
   "이 모델을 쓰는 계정이 한도에 닿아서, 풀릴 때까지 다른 모델로 해요": "Accounts with this model are at their limit, so another model is used until it resets",
   "작업이 멈춘 뒤에 다른 서비스 모델로 바꿀 수 있어요": "You can switch to another service's model once the task stops",
   "모델을 바꾸지 못했어요 · {why}": "Couldn't change model · {why}",
-  "압축할 대화가 없어요": "Nothing to compact",
-  "대화 압축 중": "Compacting conversation",
-  "대화를 압축했어요": "Conversation compacted",
   "보관했어요": "Archived",
   "되돌리기": "Undo",
 
@@ -266,7 +262,6 @@ export default {
   "에이전트를 실행할 수 없어요": "Can't run the agent",
   "모델 오류": "Model error",
   "응답이 비어 있어요": "Empty response",
-  "사이드챗이 끝났어요": "Side chat ended",
 
   "스킬 {n}": "{n} skill|{n} skills",
   "새 메모리 {n}": "{n} new memory|{n} new memories",
@@ -283,9 +278,7 @@ export default {
   "자동 검사": "Automatic checks",
   "같은 말을 또 하지 않게 이 규칙을 자동 검사로 만들어요: {rule}": "Making this rule an automatic check so it needn't be said again: {rule}",
 
-  "리뷰·코멘트 {n}개": "{n} review or comment|{n} reviews and comments",
   "검사 실패": "checks failed",
-  "PR #{num} · {parts}": "PR #{num} · {parts}",
 
   "최신 버전이에요": "You're up to date",
   "{v} 업데이트 준비됨": "Update {v} ready",

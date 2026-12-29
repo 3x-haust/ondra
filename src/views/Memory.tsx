@@ -1,4 +1,5 @@
 import { PaneControls } from "./PaneControls";
+import { PageBar } from "./PageBar";
 import { usePaneFocused } from "../state/panes";
 import { createEffect, createMemo, createResource, createSignal, For, Match, on, onCleanup, onMount, Show, Switch } from "solid-js";
 import { addMemory, faded, inSpace, journalFileName, KINDS, kindLabel, kindOf, memoryFileNames, userOwned } from "../engine/memory";
@@ -15,7 +16,6 @@ import { memoryFocus, setMemoryFocus } from "../state/ui";
 import { ago } from "../ui/bits";
 import { Fold } from "../ui/Fold";
 import { Icon } from "../ui/Icon";
-import { SidebarToggle } from "./Sidebar";
 import { t } from "../i18n";
 import { agoIn, Badges, outcomeOf, stampOf, tilde } from "./memoryBits";
 import { Detail } from "./MemorySide";
@@ -180,8 +180,7 @@ export function MemoryView() {
 
   return (
     <div class="view mem-view">
-      <header class="head" data-tauri-drag-region>
-        <SidebarToggle />
+      <PageBar place="mem-view">
         <h1 class="head-title">{t("메모리")}</h1>
         <span class="spacer" data-tauri-drag-region />
         <Show when={myNotes().length}>
@@ -207,15 +206,15 @@ export function MemoryView() {
           }} />
         </div>
         <PaneControls />
-      </header>
+      </PageBar>
       <div class="mem-body" style={{ "--mt-w": `${widths().tree}px`, "--md-w": `${widths().detail}px` }}>
         <MemTree model={tree()} full={model()} sel={sel()} onSel={setSel} searching={!!match()} />
         <Graph graph={graph()} sel={graphSel()} hover={hover()} onSel={setSel} onHover={setHover} />
         <Show when={sel().startsWith("rp:")} fallback={<Detail model={model()} sel={sel()} onSel={setSel} />}>
           <RemoteMemory id={sel()} />
         </Show>
-        <div class="mem-resize left" onPointerDown={(e) => drag(e, "tree")} onDblClick={() => resetWidth("tree")} title={t("너비 조절")} />
-        <div class="mem-resize right" onPointerDown={(e) => drag(e, "detail")} onDblClick={() => resetWidth("detail")} title={t("너비 조절")} />
+        <div class="mem-resize left" onPointerDown={(e) => drag(e, "tree")} onDblClick={() => resetWidth("tree")} />
+        <div class="mem-resize right" onPointerDown={(e) => drag(e, "detail")} onDblClick={() => resetWidth("detail")} />
       </div>
     </div>
   );

@@ -1,6 +1,6 @@
 import { createSignal, onCleanup, Show } from "solid-js";
 import * as L from "../state/layout";
-import { canSwapPane, closePane, equalizePanes, focusPane, layout, paneCount, paneRoom, panelOpen, setPaneView, splitPane, swapPane, togglePanel, toggleZoom, view, type View } from "../state/ui";
+import { canCloseTab, canSwapPane, closePane, closeTab, panelLeaving, panelShown, equalizePanes, focusPane, layout, paneCount, paneRoom, setPaneView, splitPane, swapPane, togglePanel, toggleZoom, view, type View } from "../state/ui";
 import { withHint } from "../lib/shortcuts";
 import { usePane } from "../state/panes";
 import { projectById, state, taskById } from "../state/store";
@@ -23,10 +23,11 @@ export function splitNew(dir: L.Dir) {
 export const openInSplit = (id: string, dir: L.Dir = "right") => splitPane(dir, { view: { name: "task", id } });
 
 const inPanel = () => !!document.activeElement?.closest?.(".panel");
-export const canClosePane = () => paneCount() > 1 && view().name !== "settings" && !inPanel();
+const canCloseSplit = () => paneCount() > 1 && view().name !== "settings" && !inPanel();
+export const canClosePane = () => canCloseSplit() || (paneCount() < 2 && view().name !== "settings" && !panelShown() && canCloseTab());
 let closedAt = 0;
 export function closeFocused() {
-  if (closePane()) closedAt = Date.now();
+  if (paneCount() > 1 ? closePane() : closeTab()) closedAt = Date.now();
 }
 const ownClose = new Set<() => boolean>();
 export function claimClose(f: () => boolean) {
@@ -71,14 +72,14 @@ export function nextAttention() {
 }
 
 const [alone, setAlone] = createSignal(false);
-export function PanelButton(props: { on: boolean }) {
+export function PanelButton(props: { within?: boolean }) {
   const pane = usePane();
   const split = () => !!pane && paneCount() > 1;
   return (
-    <Show when={!split() || pane!.edge()}>
+    <Show when={props.within || ((!panelShown() || panelLeaving()) && (!split() || pane!.edge()))}>
       <button
         class="icon-btn panel-btn"
-        classList={{ on: split() ? panelOpen() : props.on }}
+        classList={{ on: !!props.within }}
         data-shortcut="panel"
         data-keep-focus={split() || undefined}
         title={withHint(t("패널"), "panel")}
@@ -149,7 +150,12 @@ const [zone, setZone] = createSignal<Zone | null>(null);
 let zoneAt: (x: number, y: number) => Zone | null = () => null;
 export const setZoneAt = (f: typeof zoneAt) => void (zoneAt = f);
 export { drag, zone, setAlone };
-export function startTaskDrag(e: PointerEvent, id: string) {
+export type SideDrop = { kind: "pin"; to: number } | { kind: "project"; id: string } | { kind: "unpin" };
+const [sideDrop, setSideDrop] = createSignal<SideDrop | null>(null, { equals: (a, b) => JSON.stringify(a) === JSON.stringify(b) });
+let sidebar: { at: (id: string, x: number, y: number) => SideDrop | null; drop: (id: string, to: SideDrop) => void } | undefined;
+export const setSidebarDrop = (f: typeof sidebar) => void (sidebar = f);
+export { sideDrop };
+export function startTaskDrag(e: PointerEvent, id: string, shows = id) {
   if (e.button !== 0 || e.metaKey || e.altKey || e.ctrlKey || e.shiftKey) return;
   const x0 = e.clientX;
   const y0 = e.clientY;
@@ -161,23 +167,36 @@ export function startTaskDrag(e: PointerEvent, id: string) {
     document.body.classList.add("pane-dragging");
     setDrag({ id, title, x: m.clientX, y: m.clientY });
     setZone(zoneAt(m.clientX, m.clientY));
+    setSideDrop(sidebar?.at(id, m.clientX, m.clientY) ?? null);
   };
   const swallow = (c: MouseEvent) => (c.preventDefault(), c.stopPropagation());
+  const cancel = (k: KeyboardEvent) => {
+    if (k.key !== "Escape" || !on) return;
+    k.preventDefault();
+    k.stopPropagation();
+    setZone(null);
+    setSideDrop(null);
+    up();
+  };
   const up = () => {
     window.removeEventListener("pointermove", move, true);
     window.removeEventListener("pointerup", up, true);
     window.removeEventListener("pointercancel", up, true);
+    window.removeEventListener("keydown", cancel, true);
     if (!on) return;
     window.addEventListener("click", swallow, { capture: true, once: true });
     setTimeout(() => window.removeEventListener("click", swallow, true), 0);
     document.body.classList.remove("pane-dragging");
     const z = zone();
+    const side = sideDrop();
     setDrag(null);
     setZone(null);
+    setSideDrop(null);
+    if (side) return sidebar?.drop(id, side);
     if (!z) return;
-    const v: View = { name: "task", id };
+    const v: View = { name: "task", id: shows };
     if (z.side === "middle") {
-      const other = Object.keys(layout().panes).find((p) => p !== z.pane && layout().panes[p].view.name === "task" && (layout().panes[p].view as { id: string }).id === id);
+      const other = Object.keys(layout().panes).find((p) => p !== z.pane && layout().panes[p].view.name === "task" && (layout().panes[p].view as { id: string }).id === shows);
       if (other) return focusPane(other);
       focusPane(z.pane);
       setPaneView(z.pane, v);
@@ -186,4 +205,5 @@ export function startTaskDrag(e: PointerEvent, id: string) {
   window.addEventListener("pointermove", move, true);
   window.addEventListener("pointerup", up, true);
   window.addEventListener("pointercancel", up, true);
+  window.addEventListener("keydown", cancel, true);
 }

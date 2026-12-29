@@ -194,7 +194,7 @@ function SecretsPage(props: { src: SecretSource }) {
 
       <div class="set-group">
         <Show when={scope() === GLOBAL}>
-          <For each={groups()} fallback={<div class="empty-line">{t("없어요")}</div>}>
+          <For each={groups()}>
             {(g) => (
               <div class="set-row sec-row">
                 <code class="sec-key">{g.names.join(" · ")}</code>
@@ -213,7 +213,7 @@ function SecretsPage(props: { src: SecretSource }) {
             )}
           </For>
         </Show>
-        <For each={scope() === GLOBAL ? [] : items()} fallback={<Show when={scope() !== GLOBAL}><div class="empty-line">{t("없어요")}</div></Show>}>
+        <For each={scope() === GLOBAL ? [] : items()}>
           {(item) => (
             <div class="set-row sec-row">
               <code class="sec-key">{split(item).name}</code>

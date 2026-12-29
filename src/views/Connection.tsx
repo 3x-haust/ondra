@@ -4,9 +4,10 @@ import { Icon } from "../ui/Icon";
 import { t } from "../i18n";
 import { accountById, setState, uid, updateAccount } from "../state/store";
 import type { Account, Connection, ConnectionApi, ConnectionModel, SpaceId } from "../state/types";
-import { accountRemove, providerCheck, providerModels, providerSave, type FoundModel, type ProviderFail, type ProviderTarget } from "../lib/native";
-import { APIS, defaults, firstModel, GENERIC_PRESETS, modelFromFound, normalBase, PRESETS, presetForm, presetOf, providerEntry, providerId } from "../engine/connections";
-import { refreshModels } from "../engine/modelList";
+import { accountRemove, hubKeySave, providerCheck, providerModels, providerSave, type FoundModel, type ProviderFail, type ProviderTarget } from "../lib/native";
+import { APIS, defaults, firstModel, GENERIC_PRESETS, hubApi, hubBase, hubModel, isHub, modelFromFound, normalBase, PRESETS, presetForm, presetOf, providerEntry, providerId } from "../engine/connections";
+import { rankModels, refreshModels } from "../engine/modelList";
+import { refreshLimits } from "../state/limits";
 
 function failText(f: unknown): { text: string; detail?: string } {
   const e = (typeof f === "object" && f && "kind" in f ? f : { kind: "http", detail: String(f) }) as ProviderFail;
@@ -34,6 +35,7 @@ export interface ConnSave {
   editing: boolean;
   label: string;
   key: string | null;
+  poolKey?: string;
   headers: ProviderTarget["headers"];
   next: Connection;
 }
@@ -41,6 +43,7 @@ export interface ConnSave {
 export async function saveConnection(o: ConnSave): Promise<void> {
   try {
     await providerSave(o.accountId, o.next.provider, providerEntry(o.next, o.label), o.key, o.headers);
+    if (o.poolKey !== undefined) await hubKeySave(o.accountId, o.next.provider, o.poolKey);
   } catch (e) {
     if (!o.editing) void accountRemove(o.accountId).catch(() => {});
     throw new Error(typeof e === "string" ? t(e) : failText(e).text);
@@ -61,6 +64,7 @@ export async function saveConnection(o: ConnSave): Promise<void> {
     ]);
   }
   void refreshModels(accountId, true);
+  if (next.pool) void refreshLimits(accountId, true);
 }
 
 export interface ConnOps {
@@ -81,6 +85,8 @@ export function ConnectionSheet(props: { space: SpaceId; accountId?: string; onC
   const [api, setApi] = createSignal<ConnectionApi>(conn?.api ?? "openai-completions");
   const [key, setKey] = createSignal("");
   const [keyTouched, setKeyTouched] = createSignal(false);
+  const [poolKey, setPoolKey] = createSignal<string>();
+  const hub = () => isHub(preset());
   const hasStoredKey = () => !!conn?.hasKey && !keyTouched();
   const [headers, setHeaders] = createSignal<{ name: string; value: string | null }[]>((conn?.headers ?? []).map((n) => ({ name: n, value: null })));
   const [rows, setRows] = createSignal<Row[]>((conn?.models ?? []).map((m) => ({ ...m, on: true })));
@@ -120,7 +126,9 @@ export function ConnectionSheet(props: { space: SpaceId; accountId?: string; onC
     setRows((have) => {
       const byId = new Map(have.map((r) => [r.id, r]));
       const out = [...have];
-      for (const f of found) if (!byId.has(f.id)) out.push({ ...modelFromFound(f, local()), on: false });
+      const chat = hub() ? found.filter((f) => !/imagine|image|video|auto-review/i.test(f.id)) : found;
+      const fresh = new Set(hub() && !have.length ? rankModels(chat.map((f) => `hub/${f.id}`)).latest.flatMap(([, l]) => l.map((m) => m.slice(4))) : []);
+      for (const f of chat) if (!byId.has(f.id)) out.push({ ...(hub() ? hubModel : (m: ConnectionModel) => m)(modelFromFound(f, local())), on: fresh.has(f.id) });
       return out;
     });
 
@@ -152,7 +160,7 @@ export function ConnectionSheet(props: { space: SpaceId; accountId?: string; onC
     for (const r of chosen()) {
       setChecks((c) => ({ ...c, [r.id]: "busy" }));
       try {
-        const res = await ops.check(target(), r.id, r.reasoning);
+        const res = await ops.check(hub() ? { ...target(), api: hubApi(r.id), baseUrl: hubBase(hubApi(r.id), baseUrl()) } : target(), r.id, r.reasoning);
         if (res.tools !== null) edit(r.id, (x) => ({ ...x, tools: !!res.tools }));
         setChecks((c) => ({ ...c, [r.id]: { ok: true, ms: res.ms, tools: res.tools } }));
       } catch (e) {
@@ -180,11 +188,12 @@ export function ConnectionSheet(props: { space: SpaceId; accountId?: string; onC
       api: api(),
       headers: headers().map((h) => h.name.trim()).filter(Boolean),
       hasKey: hasStoredKey() || !!key().trim(),
+      ...(hub() && (poolKey() === undefined ? conn?.pool : !!poolKey()!.trim()) ? { pool: true } : {}),
       models: chosen().map(({ on: _, ...m }) => m),
     };
     try {
       const keyArg = editing ? (keyTouched() ? key().trim() : null) : key().trim();
-      await ops.save({ accountId, space: props.space, editing: !!editing, label, key: keyArg, headers: target().headers, next });
+      await ops.save({ accountId, space: props.space, editing: !!editing, label, key: keyArg, ...(poolKey() === undefined ? {} : { poolKey: poolKey()!.trim() }), headers: target().headers, next });
     } catch (e) {
       setSaving(false);
       return setSaveErr(e instanceof Error ? e.message : String(e));
@@ -243,20 +252,25 @@ export function ConnectionSheet(props: { space: SpaceId; accountId?: string; onC
             </div>
           </div>
         </Show>
+        <Show when={hub() && !editing}>
+          <p class="cn-about">{t("구독을 허브로 쓰는 건 서비스 약관에 어긋날 수 있어요")}</p>
+        </Show>
         <label class="sp-field">
           <span>{t("이름")}</span>
           <input ref={nameEl} class="input" value={name()} placeholder={GENERIC_PRESETS.has(preset()) ? t("예: 회사 게이트웨이") : presetOf(preset()).name} onInput={(e) => setName(e.currentTarget.value)} />
         </label>
         <label class="sp-field">
-          <span>{t("주소")}</span>
+          <span>{hub() ? t("허브 주소") : t("주소")}</span>
           <input class="input" value={baseUrl()} placeholder={presetOf(preset()).example ?? presetOf(preset()).baseUrl} spellcheck={false} autocomplete="off" onInput={(e) => setBaseUrl(e.currentTarget.value)} />
         </label>
-        <label class="sp-field">
-          <span>{t("API 형식")}</span>
-          <select class="select" value={api()} onChange={(e) => setApi(e.currentTarget.value as ConnectionApi)}>
-            <For each={APIS}>{(a) => <option value={a.id}>{t(a.label)}</option>}</For>
-          </select>
-        </label>
+        <Show when={!hub()}>
+          <label class="sp-field">
+            <span>{t("API 형식")}</span>
+            <select class="select" value={api()} onChange={(e) => setApi(e.currentTarget.value as ConnectionApi)}>
+              <For each={APIS}>{(a) => <option value={a.id}>{t(a.label)}</option>}</For>
+            </select>
+          </label>
+        </Show>
         <div class="sp-field">
           <span>{t("API 키")}</span>
           <div class="cn-key">
@@ -275,7 +289,15 @@ export function ConnectionSheet(props: { space: SpaceId; accountId?: string; onC
             </Show>
           </div>
         </div>
-        <div class="sp-field sp-top">
+        <Show when={hub()}>
+          <label class="sp-field sp-top">
+            <span>{t("관리 키")}</span>
+            <div class="cn-key cn-pool">
+              <input class="input" type="password" autocomplete="off" spellcheck={false} value={poolKey() ?? ""} placeholder={conn?.pool && poolKey() === undefined ? t("저장된 키 유지") : t("선택|optional")} onInput={(e) => setPoolKey(e.currentTarget.value)} />
+            </div>
+          </label>
+        </Show>
+        <Show when={!hub()}><div class="sp-field sp-top">
           <span>{t("추가 헤더")}</span>
           <div class="cn-headers">
             <For each={headers()}>
@@ -289,7 +311,7 @@ export function ConnectionSheet(props: { space: SpaceId; accountId?: string; onC
             </For>
             <button class="btn ghost sm cn-add" onClick={() => setHeaders((l) => [...l, { name: "", value: "" }])}><Icon name="plus" size={14} />{t("헤더 추가")}</button>
           </div>
-        </div>
+        </div></Show>
         <div class="sp-field sp-top">
           <span>{t("모델|list")}</span>
           <div class="cn-models">

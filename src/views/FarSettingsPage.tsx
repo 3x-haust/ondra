@@ -4,9 +4,10 @@ import { askHost, hostName } from "../engine/hosts";
 import { lang, t } from "../i18n";
 import { toast, type SettingsTab } from "../state/ui";
 import { Icon } from "../ui/Icon";
-import { confirmAsk, ctxFor, openMenuAt, type MenuEntry } from "../ui/taskMenu";
+import { confirmAsk, type MenuEntry } from "../ui/taskMenu";
 import type { FarAction, FarChange, FarField, FarForm, FarPage, FarRow } from "./farPages";
 import { GroupTitle, PageHead, Switch_ } from "./Settings";
+import { GroupNote, MoreButton } from "../ui/kit";
 
 const older = (e: unknown) => (e instanceof Error ? e.message : String(e)).startsWith("unknown:");
 const ICON: Record<string, string> = { delete: "trash", drop: "trash", run: "play", reset: "refresh", scan: "refresh", import: "download" };
@@ -123,12 +124,12 @@ function FarTab(props: { host: string; tab: string; head?: boolean }) {
       <Show when={props.head && seenOnly()}><p class="set-quiet ag-far-note">{t("{name}의 설정이에요. 그 기기에서 바꿀 수 있어요", { name: name() })}</p></Show>
       <Show
         when={!st.error}
-        fallback={<div class="set-group"><div class="empty-line">{older(st.error) ? t("{name}의 Ondra를 업데이트하면 볼 수 있어요", { name: name() }) : String((st.error as Error)?.message ?? st.error)}</div></div>}
+        fallback={<GroupNote>{older(st.error) ? t("{name}의 Ondra를 업데이트하면 볼 수 있어요", { name: name() }) : String((st.error as Error)?.message ?? st.error)}</GroupNote>}
       >
-        <Show when={st.page} fallback={<div class="set-group"><div class="empty-line">{t("불러오는 중…")}</div></div>}>
+        <Show when={st.page} fallback={<GroupNote>{t("불러오는 중…")}</GroupNote>}>
           {(p) => (
             <>
-              <Show when={p().empty}><div class="set-group"><div class="empty-line">{p().empty}</div></div></Show>
+              <Show when={p().empty}><GroupNote>{p().empty}</GroupNote></Show>
               <For each={p().groups}>
                 {(g) => (
                   <>
@@ -146,15 +147,7 @@ function FarTab(props: { host: string; tab: string; head?: boolean }) {
                                 <Show when={r.value}><span class="set-quiet">{r.value}</span></Show>
                                 <Control row={r} set={(v) => set(r, v)} text={(v) => void change({ row: r.id!, set: v })} typing={(on) => (typing = on)} />
                                 <Show when={r.id && r.actions?.length}>
-                                  <button
-                                    class="icon-btn sm prov-more"
-                                    classList={{ ctx: ctxFor() === `far:${r.id}` }}
-                                    title={t("더 보기")}
-                                    aria-label={t("{name} 더 보기", { name: r.title })}
-                                    onClick={(e) => openMenuAt(`far:${r.id}`, menu(r), e.currentTarget.getBoundingClientRect())}
-                                  >
-                                    <Icon name="more" size={16} />
-                                  </button>
+                                  <MoreButton class="prov-more" id={`far:${r.id}`} label={t("{name} 더 보기", { name: r.title })} items={menu(r)} />
                                 </Show>
                               </div>
                             </div>

@@ -90,7 +90,7 @@ function HooksPage(props: { src: HookSource }) {
       <div class="set-group">
         <For each={shown()} fallback={
           <Show when={loaded()} fallback={<div class="empty-line">{t("불러오는 중…")}</div>}>
-            <EmptyState icon="bolt" title={t("훅 없음")} desc={t("도구를 쓰기 전후나 작업이 끝날 때 내 명령을 돌려요. 예: 수정 뒤 포맷터 실행")}>
+            <EmptyState icon="bolt" title={t("훅 없음")}>
               <button class="btn sm" onClick={add}><Icon name="plus" size={14} />{t("훅 만들기")}</button>
             </EmptyState>
           </Show>
@@ -131,7 +131,6 @@ function HooksPage(props: { src: HookSource }) {
                   role="switch"
                   aria-checked={h.enabled}
                   disabled={!h.command.trim()}
-                  title={h.enabled ? t("켜짐") : t("꺼짐")}
                   aria-label={h.enabled ? t("훅 켜짐") : t("훅 꺼짐")}
                   onClick={() => patch(h.id, { enabled: !h.enabled })}
                 ><i /></button>

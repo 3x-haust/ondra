@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ciTarget, jobLines, jobState, parseRun, runIds, runsOfChecks, settledRuns, stepName, typicalMs, waitsOnCi, type CiRun } from "./ciRun";
+import { ciTarget, jobLines, jobState, parseRun, runIds, runsOfChecks, settledRuns, stepName, typicalMs, waitsOnCi, stepLog, type CiRun } from "./ciRun";
 
 describe("ciTarget", () => {
   it("a run polled through a variable that holds its id", () => {
@@ -169,6 +169,7 @@ describe("jobLines", () => {
 
 describe("typicalMs", () => {
   const job = (name: string, conclusion: string, start: number, end?: number) => ({
+    id: "",
     name,
     status: "completed",
     conclusion,
@@ -199,5 +200,26 @@ describe("runIds", () => {
   it("the ids gh run list gives", () => {
     expect(runIds(JSON.stringify([{ databaseId: 1 }, { databaseId: 22 }]))).toEqual(["1", "22"]);
     expect(runIds("")).toEqual([]);
+  });
+});
+
+describe("stepLog", () => {
+  const step = (name: string, a = 0, b = 60) => ({ name, status: "completed", conclusion: "failure", startedAt: Date.parse("2026-12-29T01:02:00Z") + a * 1000, completedAt: Date.parse("2026-12-29T01:02:00Z") + b * 1000 });
+
+  it("takes the step's own lines without times, colours and group marks", () => {
+    const at = "2026-12-29T01:02:03.0000000Z";
+    const raw = [`test\tRun tests\t\uFEFF${at} ##[group]Run npm test`, `test\tRun tests\t${at} \x1b[31mFAIL\x1b[0m a.test.ts`, `test\tRun tests\t${at}   1\ttab`, `test\tLint\t${at} ##[error]bad`, "noise"].join("\n");
+    expect(stepLog(raw, step("Run tests"))).toBe("FAIL a.test.ts\n  1\ttab");
+    expect(stepLog(raw, step("Lint"))).toBe("Error: bad");
+  });
+
+  it("goes by the step's time when GitHub leaves the name out", () => {
+    const line = (s: number, text: string) => `test\tUNKNOWN STEP\t2026-12-29T01:02:${String(s).padStart(2, "0")}.5000000Z ${text}`;
+    const raw = [line(1, "setup"), line(10, "run"), line(20, "broke"), line(20, "##[error]Process completed with exit code 1."), line(20, "cleanup")].join("\n");
+    expect(stepLog(raw, step("Test", 5, 20))).toBe("run\nbroke\nError: Process completed with exit code 1.");
+  });
+
+  it("keeps the end of a long log", () => {
+    expect(stepLog([1, 2, 3].map((n) => `j\ts\t${n}`).join("\n"), step("s"), 2)).toBe("2\n3");
   });
 });

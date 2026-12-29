@@ -1,3 +1,4 @@
+import { freshAgent } from "../lib/freshAgent";
 import {
   discordApi,
   discordChannels,
@@ -32,7 +33,7 @@ import type { AgentSettings, CaptainMessage, Decision, FormField, SpaceId, Task 
 import { initial, missing, takesSecret, type FormValues } from "./form";
 
 export { DEFAULT_VOICE } from "./agentVoice";
-import { DEFAULT_VOICE } from "./agentVoice";
+import { defaultVoice } from "./agentVoice";
 import { formNote, formNow, isDitto, back as popBack, keepTime, sayAsForm } from "./agentForm";
 import { forThem, nonLatin } from "./tongue";
 import { allowed, placeOf, roomName, seeChannels, seePeople, seeServers, tagged } from "./discordPeople";
@@ -121,7 +122,7 @@ export const firstFor = (said: string, first: string, sinceSaid: number) =>
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 const settings = (): AgentSettings | undefined => state.settings.agent;
-const voiceOf = (a: AgentSettings) => (a.voice?.trim() ? a.voice.trim() : DEFAULT_VOICE);
+const voiceOf = (a: AgentSettings) => (a.voice?.trim() ? a.voice.trim() : defaultVoice(a.name || undefined));
 
 let me: { id: string; name: string } | undefined;
 export const botUserId = () => me?.id;
@@ -1747,6 +1748,6 @@ export async function digest(channel: string) {
 export const agentSpace = (a: AgentSettings, channel?: string): SpaceId => agentHome(a, channel);
 
 export function setAgent(patch: Partial<AgentSettings>) {
-  const cur: AgentSettings = state.settings.agent ?? { on: false, name: "메타몽" };
+  const cur: AgentSettings = state.settings.agent ?? freshAgent();
   setState("settings", "agent", { ...cur, ...patch, v: 2 });
 }

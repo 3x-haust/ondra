@@ -5,7 +5,8 @@ import { emails } from "../state/limits";
 import { inLang, t, type Lang } from "../i18n";
 import { accountName, service } from "../ui/AccountPicker";
 import { hostState } from "../ui/ComputerPicker";
-import { EFFORTS, effortOf } from "../ui/ModelPicker";
+import { EFFORTS, effortOf, speedLabel } from "../ui/ModelPicker";
+import { joinMode, splitMode } from "../../extensions/lib/modes";
 import { ago } from "../ui/bits";
 import { remote, secretCalls } from "../engine/remote";
 import { addCustomServer, readServers, removeServer, setEnabled, type Server } from "../engine/services";
@@ -19,7 +20,7 @@ import { menuHidden } from "../engine/skillMenu";
 import { SETTINGS } from "../engine/appSettings";
 import { modelsNow } from "../engine/modelList";
 import { setModelEffort, effortFor } from "../engine/models";
-import { connModelLabel, effortLevels, effortShown } from "../engine/connections";
+import { connModelLabel, effortLevels, effortShown, modeShown, speedsFor } from "../engine/connections";
 import { reviewersFor } from "../engine/crosscheck";
 import { importFrom, scan, sources } from "../engine/importer";
 import { forgetSecret, noteSecrets } from "../engine/secretMemory";
@@ -76,6 +77,11 @@ const effortOptions = (id: string, model: string): FarOption[] => {
   return (levels ? EFFORTS.filter((e) => levels.includes(e.id)) : EFFORTS).map((e) => ({ id: e.id, label: t(e.name) }));
 };
 
+const speedOptions = (id: string, model: string): FarOption[] => {
+  const speeds = speedsFor(id, model);
+  return speeds.length ? [{ id: "normal", label: t("보통 속도") }, ...speeds.map((s) => ({ id: s, label: speedLabel(s) }))] : [];
+};
+
 const PAGES: Record<string, Builder<unknown>> = {
   general: builder({
     load: async () => undefined,
@@ -85,9 +91,11 @@ const PAGES: Record<string, Builder<unknown>> = {
         const name = many ? ` · ${accountName(a, true)}` : "";
         const model = a.model ?? "";
         const efforts = model ? effortOptions(a.id, model) : [];
+        const speeds = model ? speedOptions(a.id, model) : [];
         return [
           { id: `model:${a.id}`, title: `${t("기본 모델")}${name}`, value: model || undefined, control: modelOptions(a.id, model).length ? { kind: "pick" as const, value: model, options: modelOptions(a.id, model) } : undefined },
           ...(efforts.length ? [{ id: `effort:${a.id}`, title: `${t("추론 강도")}${name}`, control: { kind: "pick" as const, value: effortShown(a.id, model, effortOf(effortFor(a.id))), options: efforts } }] : []),
+          ...(speeds.length ? [{ id: `speed:${a.id}`, title: `${t("속도")}${name}`, control: { kind: "pick" as const, value: splitMode(modeShown(a.id, model, effortOf(effortFor(a.id)))).speed || "normal", options: speeds } }] : []),
         ];
       });
       const reviews: FarGroup[] = ownSpaces().map((s) => {
@@ -97,7 +105,7 @@ const PAGES: Record<string, Builder<unknown>> = {
           title: ownSpaces().length > 1 ? `${t("코드 리뷰")} · ${t(s.label)}` : t("코드 리뷰"),
           rows: list.map((r, i) => {
             const a = state.accounts.find((x) => x.id === r.account);
-            return { id: `review:${s.id}:${i}`, title: a ? accountName(a, true) : r.account, sub: t("설계 검토 · 코드 검토"), control: { kind: "pick" as const, value: r.model, options: modelOptions(r.account, r.model) }, actions: [{ id: "delete", label: t("빼기") }] };
+            return { id: `review:${s.id}:${i}`, title: a ? accountName(a, true) : r.account, control: { kind: "pick" as const, value: r.model, options: modelOptions(r.account, r.model) }, actions: [{ id: "delete", label: t("빼기") }] };
           }),
           add: list.length < MAX_REVIEWERS && accounts.length ? { id: `review:${s.id}`, label: t("모델 추가"), fields: [{ id: "account", label: t("AI 계정"), kind: "pick" as const, options: accounts.map((a) => ({ id: a.id, label: accountName(a, true) })) }] } : undefined,
         };
@@ -122,7 +130,13 @@ const PAGES: Record<string, Builder<unknown>> = {
         const a = signedIn().find((x) => x.id === rest.join(":"));
         need(a && a.model);
         const e = oneOf(c.set, effortOptions(a.id, a.model));
-        return updateAccount(a.id, (x) => setModelEffort(x, "", e));
+        return updateAccount(a.id, (x) => setModelEffort(x, "", modeShown(a.id, a.model, joinMode(e, splitMode(effortFor(a.id)).speed))));
+      }
+      if ("set" in c && kind === "speed") {
+        const a = signedIn().find((x) => x.id === rest.join(":"));
+        need(a && a.model);
+        const s = splitMode(`x+${oneOf(c.set, speedOptions(a.id, a.model))}`).speed;
+        return updateAccount(a.id, (x) => setModelEffort(x, "", joinMode(effortShown(a.id, a.model, effortOf(effortFor(a.id))), s)));
       }
       if (kind === "review" && ("set" in c || "do" in c)) {
         const [space, at] = [rest.slice(0, -1).join(":"), Number(rest[rest.length - 1])];

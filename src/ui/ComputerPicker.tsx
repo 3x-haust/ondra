@@ -15,7 +15,6 @@ export interface Place { host: string; space?: string; account?: string; model?:
 type HostAccount = HostInfo["accounts"][number];
 
 export const hostState = (id: string) => hostStatusText(mirror.hosts[id], state.settings.hosts?.find((h) => h.id === id)?.seen, t, ago);
-const hostName = (id: string) => state.settings.hosts?.find((h) => h.id === id)?.name ?? t("기기");
 const infoOf = (host: string): HostInfo | undefined => mirror.hosts[host]?.info;
 
 export function hostSpace(host: string, mine: string): string | undefined {
@@ -60,7 +59,7 @@ export function hostAccount(p: Place, mine: string, own?: string): HostAccount |
 }
 
 export const remoteModels = (a: HostAccount | undefined): RemoteModels | undefined =>
-  a ? { models: a.models ?? [], auto: a.model, name: a.name, levels: a.levels, names: a.names } : undefined;
+  a ? { models: a.models ?? [], auto: a.model, name: a.name, levels: a.levels, speeds: a.speeds, names: a.names } : undefined;
 
 export function hostModels(p: Place, mine: string): RemoteModels | undefined {
   const own = remoteModels(hostAccount(p, mine));
@@ -70,6 +69,7 @@ export function hostModels(p: Place, mine: string): RemoteModels | undefined {
     ...own,
     models: [...new Set([...own.models, ...pool.flatMap((a) => a.models ?? [])])],
     levels: Object.assign({}, ...pool.map((a) => a.levels), own.levels),
+    speeds: Object.assign({}, ...pool.map((a) => a.speeds), own.speeds),
     names: Object.assign({}, ...pool.map((a) => a.names), own.names),
   };
 }
@@ -120,7 +120,7 @@ export function HostStatus(props: { place: Place; account?: string; space?: stri
           <Show
             when={!props.account}
             fallback={
-              <span class="st-acc" title={t("{name}의 계정", { name: hostName(props.place.host) })}>
+              <span class="st-acc">
                 <For each={a().services}>{(x) => <Logo name={x === "Claude" ? "claude" : x} size={12} />}</For>
                 <span class="st-acc-name">{a().name}</span>
               </span>
@@ -131,14 +131,13 @@ export function HostStatus(props: { place: Place; account?: string; space?: stri
               current={far(a())}
               auto={auto()}
               only={autoOf(props.place.account)}
-              title={t("{name}의 계정", { name: hostName(props.place.host) })}
               onPick={(id) => setComputer(mine(), id ? { host: props.place.host, account: id } : { host: props.place.host })}
               onManage={() => setView({ name: "settings", tab: "remote" })}
             />
           </Show>
         )}
       </Show>
-      <For each={used()}>
+      <For each={used().filter((l) => l.used >= NEAR)}>
         {(l) => (
           <span class="st-lim" classList={{ hot: l.used >= NEAR }} data-used={l.used}>
             {l.used >= 100 ? t("{w} 한도 다 씀", { w: windowLabel(l.window) }) : t("{w} 한도 {n}%", { w: windowLabel(l.window), n: Math.round(l.used) })}

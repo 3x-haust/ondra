@@ -15,7 +15,7 @@ const rules = (css: string) =>
 const has = (body: string, prop: string, value: RegExp) =>
   body.split(";").some((d) => d.split(":")[0]?.trim() === prop && value.test(d.slice(d.indexOf(":") + 1)));
 
-const core = sheets.find((s) => s.name === "styles/core.css")!.css;
+const core = sheets.find((s) => s.name === "styles/base.css")!.css;
 const all = sheets.flatMap((s) => rules(s.css).map((r) => ({ ...r, sheet: s.name })));
 
 describe("long text", () => {

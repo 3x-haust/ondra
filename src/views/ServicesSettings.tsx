@@ -3,13 +3,22 @@ import { toast } from "../state/ui";
 import { openExternal } from "../lib/native";
 import { addCustomServer, addServer, PRESETS, readServers, removeServer, serverConfig, serverName, serverStates, setEnabled, signIn, type Preset, type ServerState } from "../engine/services";
 import { Icon } from "../ui/Icon";
-import { PageHead } from "./Settings";
+import { Logo, logoFor } from "../ui/Logos";
+import { GroupTitle, PageHead } from "./Settings";
 import { farData, FarLoaded } from "./farData";
 import { hostName } from "../engine/hosts";
 import { createSpacePick, SpacePick } from "./SpacePick";
 import { t } from "../i18n";
 
 const STATE_LABEL: Record<string, string> = { connected: "연결됨", "needs-auth": "로그인 필요", failed: "연결 안 됨", disabled: "꺼짐", connecting: "연결 중" };
+
+function ServiceMark(props: { name: string }) {
+  return (
+    <span class="svc-mark" aria-hidden="true">
+      <Show when={logoFor(props.name)} fallback={props.name.slice(0, 1).toUpperCase()}><Logo name={props.name} size={18} /></Show>
+    </span>
+  );
+}
 
 export interface ServiceSource {
   spaces?: () => { id: string; label: string }[];
@@ -137,16 +146,16 @@ function ServicesPage(props: { src: ServiceSource }) {
       <PageHead tab="services">
         <SpacePick space={space()} spaces={src.spaces?.()} onPick={(id) => (setSpace(id), reset(), setConfirm(null))} />
       </PageHead>
-      <p class="set-note">{t("연결한 서비스는 이 워크스페이스의 메인과 작업만 써요. 필요할 때만 불러 써서 평소 대화를 무겁게 하지 않아요.")}</p>
-
-      <div class="set-group">
-        <For each={names()} fallback={<div class="empty-line">{t("연결한 서비스가 없어요")}</div>}>
+      <Show when={names().length}><GroupTitle title={t("연결한 서비스")} /></Show>
+      <div class="set-group" hidden={!names().length}>
+        <For each={names()}>
           {(name) => {
             const s = () => servers()[name];
             const st = () => stateOf(name);
             const off = () => s()?.enabled === false;
             return (
               <div class="set-row sec-row">
+                <ServiceMark name={presetOf(name)?.name ?? name} />
                 <span class="sec-key">{presetOf(name)?.name ?? name}</span>
                 <span class="set-note">
                   {off() ? t("꺼짐") : st() ? `${t(STATE_LABEL[st()!.state] ?? st()!.state)}${st()!.tools.length ? ` · ${t("도구 {n}개", { n: st()!.tools.length })}` : ""}` : t("확인 중")}
@@ -171,22 +180,27 @@ function ServicesPage(props: { src: ServiceSource }) {
         </For>
       </div>
 
+      <Show when={Object.keys(servers()).length}><GroupTitle title={t("추가할 수 있는 서비스")} /></Show>
       <div class="set-group">
         <Show
           when={adding()}
           fallback={
-            <div class="set-row svc-picks">
+            <>
               <For each={PRESETS.filter((p) => !servers()[p.id])}>
                 {(p) => (
-                  <button class="btn sm" title={t(p.about)} onClick={() => setAdding(p)}>
-                    {p.name}
+                  <button class="set-row svc-row" onClick={() => setAdding(p)}>
+                    <ServiceMark name={p.name} />
+                    <span class="set-label"><b>{p.name}</b></span>
+                    <Icon name="plus" size={16} />
                   </button>
                 )}
               </For>
-              <button class="btn ghost sm" onClick={() => setAdding("custom")}>
-                <Icon name="plus" size={14} /> {t("직접 추가")}
+              <button class="set-row svc-row" onClick={() => setAdding("custom")}>
+                <span class="svc-mark"><Icon name="link" size={18} /></span>
+                <span class="set-label"><b>{t("직접 추가")}</b></span>
+                <Icon name="plus" size={16} />
               </button>
-            </div>
+            </>
           }
         >
           {(a) => (
@@ -203,7 +217,7 @@ function ServicesPage(props: { src: ServiceSource }) {
                 {(p) => (
                   <>
                     <span class="sec-key">{p().name}</span>
-                    <Show when={p().ownApp} fallback={<span class="set-note">{t(p().about)}</span>}>
+                    <Show when={p().ownApp}>
                       {(own) => (
                         <>
                           <span class="set-note">

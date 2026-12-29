@@ -56,6 +56,7 @@ export interface Connection {
   api: ConnectionApi;
   headers: string[];
   hasKey: boolean;
+  pool?: boolean;
   models: ConnectionModel[];
 }
 
@@ -175,6 +176,7 @@ export interface Task {
   digest?: { line: string; text: string; at: number };
   error?: string;
   origin?: { source: SourceId; path: string };
+  talk?: boolean;
   issue?: { n: number; url: string; title: string };
   answer?: boolean;
   host?: string;
@@ -355,6 +357,7 @@ export interface CaptainMessage {
   relay?: boolean;
   text?: string;
   reply?: string;
+  partial?: string;
   routes?: Route[];
   pending?: boolean;
   error?: string;

@@ -35,7 +35,7 @@ export function MsgActions(props: { text: string; at?: number; mine?: boolean; o
       <Show when={props.mine && props.at}>
         <span class="msg-time">{stamp(props.at!)}</span>
       </Show>
-      <button class="msg-act" classList={{ done: copied() }} title={copied() ? t("복사했어요") : t("복사")} aria-label={copied() ? t("복사했어요") : t("복사")} onClick={copy}>
+      <button class="msg-act" classList={{ done: copied() }} title={copied() ? t("복사됨") : t("복사")} aria-label={copied() ? t("복사됨") : t("복사")} onClick={copy}>
         <Icon name={copied() ? "check" : "copy"} size={14} />
       </button>
       <Show when={props.onEdit}>
@@ -82,7 +82,7 @@ export function UserMsg(props: { text: string; at?: number; from?: string; id?: 
                     ) : (
                       <Show when={split().nums.get(part.n)} fallback={`[Image #${part.n}]`}>
                         {(pic) => (
-                          <button type="button" class="msg-imgref" title={t("크게 보기")} onClick={() => openImage(pic(), pics(), host())}>
+                          <button type="button" class="msg-imgref" onClick={() => openImage(pic(), pics(), host())}>
                             <Icon name="image" size={12} />
                             Image #{part.n}
                           </button>

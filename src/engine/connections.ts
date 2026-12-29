@@ -1,6 +1,8 @@
 import { accountById } from "../state/store";
 import type { Account, Connection, ConnectionApi, ConnectionModel } from "../state/types";
 import type { FoundModel } from "../lib/native";
+import { canPersist, joinMode, PERSISTENT, speedsOf, splitMode, type ModelRef, type Speed } from "../../extensions/lib/modes";
+import { engineLevels, PICKABLE } from "./modelLevels";
 
 export const APIS: { id: ConnectionApi; label: string }[] = [
   { id: "openai-completions", label: "OpenAI 호환 · Chat Completions" },
@@ -23,6 +25,7 @@ export const PRESETS: Preset[] = [
   { id: "ollama", name: "Ollama", baseUrl: "http://localhost:11434/v1", api: "openai-completions", local: true, key: "none" },
   { id: "lmstudio", name: "LM Studio", baseUrl: "http://localhost:1234/v1", api: "openai-completions", local: true, key: "none" },
   { id: "openrouter", name: "OpenRouter", baseUrl: "https://openrouter.ai/api/v1", api: "openai-completions", key: "required" },
+  { id: "cliproxy", name: "CLIProxyAPI", baseUrl: "", api: "anthropic-messages", key: "required", example: "http://192.168.0.10:8317" },
   { id: "openai", name: "OpenAI 호환", baseUrl: "", api: "openai-completions", key: "optional", example: "https://api.example.com/v1" },
   { id: "anthropic", name: "Anthropic 호환", baseUrl: "", api: "anthropic-messages", key: "optional", example: "https://api.example.com" },
   { id: "custom", name: "직접 입력", baseUrl: "", api: "openai-completions", key: "optional", example: "http://localhost:8000/v1" },
@@ -58,8 +61,29 @@ export function providerId(name: string, taken: string[] = []): string {
   return id;
 }
 
+export const isHub = (preset: string | undefined) => preset === "cliproxy";
+export const hubApi = (id: string): ConnectionApi => (/^claude/i.test(id) ? "anthropic-messages" : /^(gpt|codex|o\d)/i.test(id) ? "openai-responses" : "openai-completions");
+export const hubBase = (api: ConnectionApi, url: string) => (api === "anthropic-messages" ? normalBase(api, url) : `${normalBase("anthropic-messages", url)}/v1`);
+
+function claudeAge(id: string): number {
+  const m = /^claude-[a-z]+-(\d+)(?:-(\d{1,2})(?!\d))?/i.exec(id);
+  return m ? Number(m[1]) + Number(m[2] ?? 0) / 100 : 0;
+}
+
+export function hubModel(m: ConnectionModel): ConnectionModel {
+  const api = hubApi(m.id);
+  if (api === "openai-completions") return m;
+  const age = claudeAge(m.id);
+  const efforts =
+    api === "openai-responses" ? (/5\.[6-9]|^gpt-[6-9]/.test(m.id) ? ["low", "medium", "high", "xhigh", "max"] : ["low", "medium", "high", "xhigh"])
+    : age >= 4.07 ? ["low", "medium", "high", "xhigh", "max"]
+    : age >= 4.06 ? ["low", "medium", "high", "max"]
+    : ["low", "medium", "high"];
+  return { ...m, tools: true, image: true, reasoning: true, efforts };
+}
+
 export function normalBase(api: ConnectionApi, url: string): string {
-  const u = url.trim().replace(/\/+$/, "");
+  const u = url.trim().replace(/\/+$/, "").replace(/\/management\.html$/, "");
   return api === "anthropic-messages" ? u.replace(/\/v1$/, "") : u;
 }
 
@@ -98,6 +122,16 @@ function compatFor(c: Pick<Connection, "api" | "preset" | "baseUrl">): Record<st
   return undefined;
 }
 
+function hubParts(c: Connection, id: string): Record<string, unknown> {
+  if (!isHub(c.preset)) return {};
+  const api = hubApi(id);
+  const compat =
+    api === "anthropic-messages" ? { supportsEagerToolInputStreaming: false, supportsLongCacheRetention: false, ...(claudeAge(id) >= 4.06 ? { forceAdaptiveThinking: true } : {}) }
+    : api === "openai-responses" ? { supportsLongCacheRetention: false, supportsMaxOutputTokens: false }
+    : { supportsDeveloperRole: false, supportsStore: false, maxTokensField: "max_tokens" };
+  return { api, baseUrl: hubBase(api, c.baseUrl), compat };
+}
+
 export function providerEntry(c: Connection, name: string): Record<string, unknown> {
   const compat = compatFor(c);
   return {
@@ -110,6 +144,7 @@ export function providerEntry(c: Connection, name: string): Record<string, unkno
       return {
         id: m.id,
         ...(m.name && m.name !== m.id ? { name: m.name } : {}),
+        ...hubParts(c, m.id),
         reasoning: m.reasoning,
         ...(map ? { thinkingLevelMap: map } : {}),
         input: m.image ? ["text", "image"] : ["text"],
@@ -131,10 +166,19 @@ export function connModel(accountId: string | undefined, model: string | undefin
   return id === undefined ? undefined : c.models.find((m) => m.id === id);
 }
 
-const PICKABLE = ["low", "medium", "high", "xhigh", "max"];
-export function effortLevels(accountId: string | undefined, model: string | undefined): string[] | undefined {
+export function refOf(accountId: string | undefined, model: string | undefined): ModelRef | undefined {
+  if (!model) return undefined;
+  const i = model.indexOf("/");
+  const c = connectionOf(accountId);
+  return { provider: model.slice(0, i), id: model.slice(i + 1), ...(c ? { baseUrl: c.baseUrl, hub: isHub(c.preset) } : {}) };
+}
+export function speedsFor(accountId: string | undefined, model: string | undefined): Exclude<Speed, "">[] {
+  const ref = refOf(accountId, model);
+  return ref ? speedsOf(ref) : [];
+}
+function plainLevels(accountId: string | undefined, model: string | undefined): string[] | undefined {
   const m = connModel(accountId, model);
-  if (!m) return undefined;
+  if (!m) return engineLevels(accountId, model);
   if (!m.reasoning) return [];
   const map = levelMap(m.efforts);
   if (!map) return undefined;
@@ -142,13 +186,37 @@ export function effortLevels(accountId: string | undefined, model: string | unde
   const levels = PICKABLE.filter((l) => takes.has(l));
   return levels.length ? levels : undefined;
 }
-export function effortShown(accountId: string | undefined, model: string | undefined, effort: string): string {
-  const levels = effortLevels(accountId, model);
-  if (!levels) return effort;
+export function effortLevels(accountId: string | undefined, model: string | undefined): string[] | undefined {
+  const levels = plainLevels(accountId, model);
+  const ref = refOf(accountId, model);
+  return ref && canPersist(ref) && levels?.length !== 0 ? [...(levels ?? PICKABLE), PERSISTENT] : levels;
+}
+export function nearLevel(levels: string[] | undefined, effort: string): string {
+  if (!levels) return effort === PERSISTENT ? "xhigh" : effort;
   if (!levels.length) return "";
   if (levels.includes(effort)) return effort;
-  const to = levelMap(connModel(accountId, model)?.efforts)?.[effort];
-  return to && levels.includes(to) ? to : levels[levels.length - 1];
+  const plain = levels.filter((l) => l !== PERSISTENT);
+  const want = RANK[effort === PERSISTENT ? "xhigh" : effort] ?? RANK.high;
+  return plain.reduce((best, l) => (Math.abs(RANK[l] - want) <= Math.abs(RANK[best] - want) ? l : best), plain[0]);
+}
+export function effortShown(accountId: string | undefined, model: string | undefined, value: string): string {
+  const { effort } = splitMode(value);
+  const levels = effortLevels(accountId, model);
+  const to = levels && !levels.includes(effort) ? levelMap(connModel(accountId, model)?.efforts)?.[effort] : undefined;
+  return to && levels?.includes(to) ? to : nearLevel(levels, effort);
+}
+export function modeShown(accountId: string | undefined, model: string | undefined, value: string): string {
+  const { speed } = splitMode(value);
+  const effort = effortShown(accountId, model, value);
+  return speed && effort && speedsFor(accountId, model).includes(speed) ? joinMode(effort, speed) : effort;
+}
+
+export function modeLists(accountId: string, models: string[]): { levels: Record<string, string[]>; speeds: Record<string, string[]> } {
+  const some = (of: (m: string) => string[] | undefined, empty: boolean) => Object.fromEntries(models.flatMap((m) => {
+    const l = of(m);
+    return l && (empty || l.length) ? [[m, l]] : [];
+  }));
+  return { levels: some((m) => effortLevels(accountId, m), true), speeds: some((m) => speedsFor(accountId, m), false) };
 }
 
 export function canUseTools(accountId: string | undefined, model: string | undefined): boolean {

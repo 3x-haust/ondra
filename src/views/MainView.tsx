@@ -1,3 +1,5 @@
+import { chatPermission, setChatPermission } from "../state/permission";
+import { setDraft } from "../state/drafts";
 import { awaitsMerge } from "../state/needs";
 import { AlarmLine, RoutineCard } from "./Routines";
 import { GuardCard } from "./GuardCard";
@@ -8,9 +10,9 @@ import { skillAsk } from "../ui/Aside";
 import { holdScroll, keepBottom, toBottomSent } from "../ui/stick";
 import { inSpace, kept, peek, put } from "../state/viewState";
 import { AnsweredCard, answerOf, DecisionCard } from "../ui/DecisionCard";
-import { chooseAccount, createTask, decide, finishTask, modelPool, NO_ACCOUNT, pickSpaceModel } from "../engine/tasks";
-import { createEffect, createMemo, createResource, createRoot, onCleanup, For, type JSX, Match, on, Show, Switch } from "solid-js";
-import { accountById, accountsIn, addProject, allDecisions, allTasks, decisionFor, projectById, projectsShown, tasksShown, repoHome, setState, spaceById, kidsOf, state, taskById } from "../state/store";
+import { chooseAccount, createTask, decide, finishTask, modelPool, NO_ACCOUNT, pickSpaceModel, togglePin } from "../engine/tasks";
+import { batch, createEffect, createMemo, createResource, createSignal, createRoot, onCleanup, For, type JSX, Match, on, Show, Switch } from "solid-js";
+import { accountById, accountsIn, addProject, allDecisions, allTasks, decisionFor, projectById, projectsShown, tasksShown, repoHome, spaceById, kidsOf, state, taskById } from "../state/store";
 import { ProjectBadge } from "../ui/ProjectBadge";
 import { switchSpace } from "../state/workspace";
 import { discarded } from "../state/progress";
@@ -20,10 +22,10 @@ import { HostCtx, listFiles, sendFiles, srcOf } from "../engine/far";
 import { splitProjectId } from "../state/mirror";
 import { jobShot, resultOfTask } from "../engine/results";
 import { expand, tilde } from "../engine/rpc";
-import type { CaptainMessage, Decision, Status, Task } from "../state/types";
-import { closePane, focusId, focusPane, hoverTask, inPane, jumpMsg, layout, newTaskOpen, openPanel, openTask, paneCount, paneDraft, paneState, panelOpen, hoverOn, setJumpMsg, setNewTaskOpen, setPaneDraft, setPaneView, setView, splitPane, toast, view, type Draft, type View, previewFile } from "../state/ui";
+import type { CaptainMessage, Decision, Permission, Status, Task } from "../state/types";
+import { deeper, selectTab, addTab, blankPane, closePane, closeTab, setTyped, stepView, workTabs, focusId, focusPane, hoverTask, inPane, jumpMsg, layout, newTaskOpen, openPanel, openTask, paneCount, paneDraft, paneState, hoverOn, setJumpMsg, setNewTaskOpen, setPaneDraft, setPaneView, setView, splitPane, toast, view, type Draft, type View, previewFile } from "../state/ui";
 import { usePane, usePaneFocused, useView } from "../state/panes";
-import { chatKey, editMain, inChat, mainDraft, mainThought, resetMain, STEP_MARK, stopMain, throwThought, warmMain } from "../engine/captain";
+import { chatKey, editMain, inChat, mainDraft, mainThought, resetMain, retryMain, STEP_MARK, thoughtOf, stopMain, throwThought, warmMain } from "../engine/captain";
 import { messagesIn } from "../state/shared";
 import { addMemory } from "../engine/memory";
 import { BtwCard, btwCommand, plusFor, skillCommands } from "../ui/Aside";
@@ -35,7 +37,10 @@ import { engine } from "../engine/rpc";
 import { agoIn, compact, endedAt, midTrim, now, short, soon, statusLabel, titleOf } from "../ui/bits";
 import { BlockView } from "../ui/Blocks";
 import { Composer, hasDraft } from "../ui/Composer";
+import { handComposer } from "../ui/glide";
+import { Fold } from "../ui/Fold";
 import { Icon } from "../ui/Icon";
+import { OndraMark } from "../ui/OndraMark";
 import { Markdown } from "../ui/Markdown";
 import { ModelPicker, PermissionPicker, usePop } from "../ui/ModelPicker";
 import { effortFor } from "../engine/models";
@@ -56,6 +61,7 @@ import { Glyph, GlyphMark, SidebarToggle, stateMeta, type GlyphKind } from "./Si
 import { openAddAccount } from "./Settings";
 import { t, t as tr } from "../i18n";
 import { PaneControls, PanelButton } from "./PaneControls";
+import { PageBar } from "./PageBar";
 import { taskContextMenu } from "../ui/taskMenu";
 
 function withName(key: string, name: string) {
@@ -79,21 +85,17 @@ function fill(text: string) {
 }
 
 export const onItsOwn = (m: CaptainMessage) => !!(m.after || m.up);
-export function handed(m: CaptainMessage): { taskId: string; relayed: boolean }[] {
-  const out: { taskId: string; relayed: boolean }[] = [];
+export function handed(m: CaptainMessage): { taskId: string }[] {
+  const out: { taskId: string }[] = [];
   for (const r of m.routes ?? []) {
     if ((r.kind !== "new" && r.kind !== "append") || out.some((x) => x.taskId === r.taskId)) continue;
-    out.push({ taskId: r.taskId, relayed: r.kind === "append" });
+    out.push({ taskId: r.taskId });
   }
   return out;
 }
 export const shows = (m: CaptainMessage) =>
   !!m.error || !!m.reply?.trim() || (m.routes ?? []).some((r) => r.kind === "new" || r.kind === "append" || r.kind === "stop" || r.kind === "remember" || r.kind === "routine" || r.kind === "alarm" || r.kind === "guard" || (r.kind === "answer" && (!!r.text.trim() || r.blocks.length > 0)));
 
-function doingNow(x: Task): string {
-  const s = (x.intent || x.plan.find((p) => p.state === "now")?.text || nowText(x.now) || "").trim();
-  return s && s !== x.title ? s : "";
-}
 const oneLine = (s?: string) => (s ?? "").replace(/\s+/g, " ").trim();
 
 function closingOf(t: Task): { text: string; blocks: Extract<Task["entries"][number], { kind: "block" }>["block"][] } {
@@ -109,7 +111,7 @@ function closingOf(t: Task): { text: string; blocks: Extract<Task["entries"][num
   return { text: text || (blocks.length ? "" : (t.result ?? "").trim()), blocks };
 }
 
-function JobRow(props: { taskId: string; relayed: boolean; live: boolean; active?: boolean; full?: boolean }) {
+function JobRow(props: { taskId: string; live: boolean; active?: boolean; full?: boolean }) {
   const task = () => taskById(props.taskId);
   return (
     <Show when={task()}>
@@ -125,12 +127,7 @@ function JobRow(props: { taskId: string; relayed: boolean; live: boolean; active
           if (t.status === "failed") return oneLine(t.error).slice(0, 200);
           if (t.status === "waiting") return oneLine(decisionFor(t.id)?.question ?? nowText(t.now));
           if (t.status === "done") return discarded(t) ? "" : oneLine(t.digest?.line ?? t.summary);
-          if (t.status === "running") return oneLine(doingNow(t));
           return "";
-        };
-        const line = () => {
-          const sent = props.relayed && (!props.live || meta().tone === "live" || x().status === "queued");
-          return [sent ? t("전달함|row") : "", detail()].filter(Boolean).join(" · ");
         };
         const open = (e: MouseEvent) => {
           const r = result();
@@ -144,12 +141,12 @@ function JobRow(props: { taskId: string; relayed: boolean; live: boolean; active
             classList={{ active: props.active, past: !props.live }}
             onClick={open}
             {...hoverOn(() => x().id)}
-            title={props.relayed ? `${t("{task}에 전달했어요", { task: x().title })}` : x().title}
+            title={x().title}
           >
             <Glyph t={x()} />
             <span class="job-title">{x().title}</span>
-            <Show when={line()}>
-              <span class="job-detail">{line()}</span>
+            <Show when={detail()}>
+              <span class="job-detail">{detail()}</span>
             </Show>
             <Show when={props.live && word()}>
               <span class="job-word">{word()}</span>
@@ -244,9 +241,13 @@ function Thinking(props: { m: CaptainMessage }) {
 }
 
 function Worked(props: { m: CaptainMessage }) {
-  const [open, setOpen] = kept(() => `fold/worked/${props.m.id}`, false, { many: true });
+  const [open, setOpen] = kept(() => `fold/${props.m.error ? "think" : "worked"}/${props.m.id}`, false, { many: true });
   const steps = () => props.m.steps ?? [];
-  const label = () => [stepsSummary(steps()), ...(props.m.took && props.m.took >= 1000 ? [short(props.m.took)] : [])].join(" · ");
+  const lines = () => {
+    const said = props.m.error ? thoughtOf(chatKey(props.m.space, props.m.project), props.m.id).split("\n").map((l) => l.trim()).filter(Boolean) : [];
+    return said.length ? said : steps().map((s) => STEP_MARK + s);
+  };
+  const label = () => [steps().length ? stepsSummary(steps()) : t("생각한 내용"), ...(props.m.took && props.m.took >= 1000 ? [short(props.m.took)] : [])].join(" · ");
   return (
     <div class="reply-think worked" classList={{ open: open() }}>
       <button type="button" class="reply-thinking" aria-expanded={open()} onClick={() => setOpen(!open())}>
@@ -255,20 +256,20 @@ function Worked(props: { m: CaptainMessage }) {
       </button>
       <Show when={open()}>
         <div class="reply-thought">
-          <StepLines lines={steps().map((s) => STEP_MARK + s)} />
+          <StepLines lines={lines()} />
         </div>
       </Show>
     </div>
   );
 }
 
-export function Reply(props: { m: CaptainMessage; retry: () => void; active?: string; lastRow: (taskId: string) => string | undefined; full?: boolean }) {
+export function Reply(props: { m: CaptainMessage; retry?: () => void; active?: string; lastRow: (taskId: string) => string | undefined; full?: boolean }) {
   const routes = () => props.m.routes ?? [];
   const rows = () => handed(props.m);
   const copyText = () => [props.m.reply, ...routes().map((r) => (r.kind === "answer" ? r.text : ""))].filter(Boolean).join("\n\n");
   const firstAnswer = () => routes().findIndex((r) => r.kind === "answer");
   const answerText = () => {
-    if (props.m.pending) return mainDraft(chatKey(props.m.space, props.m.project), props.m.id);
+    if (props.m.pending) return mainDraft(chatKey(props.m.space, props.m.project), props.m.id) || props.m.partial || "";
     if (props.m.error) return "";
     const r = routes()[firstAnswer()];
     return r?.kind === "answer" ? r.text : "";
@@ -290,16 +291,20 @@ export function Reply(props: { m: CaptainMessage; retry: () => void; active?: st
           </Match>
           <Match when={props.m.error}>
             {(err) => (
+              <>
+              <Show when={props.m.steps?.length || thoughtOf(chatKey(props.m.space, props.m.project), props.m.id)}><Worked m={props.m} /></Show>
+              <Show when={props.m.partial}>{(text) => <Markdown class="msg-text" text={text()} />}</Show>
               <div class="reply-error">
                 <Icon name="alert" size={14} />
                 <span>{isNoAccount(err()) ? t("계정 없음|notice") : err()}</span>
                 <Show
                   when={isNoAccount(err())}
-                  fallback={<button class="retry" onClick={props.retry}><Icon name="refresh" size={14} />{t("다시 시도")}</button>}
+                  fallback={<Show when={props.retry}><button class="retry" onClick={props.retry}><Icon name="refresh" size={14} />{t("다시 시도")}</button></Show>}
                 >
                   <button class="retry" onClick={() => addAccount()}><Icon name="plus" size={14} />{t("계정 추가")}</button>
                 </Show>
               </div>
+              </>
             )}
           </Match>
           <Match when={true}>
@@ -309,7 +314,7 @@ export function Reply(props: { m: CaptainMessage; retry: () => void; active?: st
               <div class="reply-error">
                 <Icon name="alert" size={14} />
                 <span>{t("응답을 받지 못했어요")}</span>
-                <button class="retry" onClick={props.retry}><Icon name="refresh" size={14} />{t("다시 시도")}</button>
+                <Show when={props.retry}><button class="retry" onClick={props.retry}><Icon name="refresh" size={14} />{t("다시 시도")}</button></Show>
               </div>
             </Show>
           </Match>
@@ -357,7 +362,7 @@ export function Reply(props: { m: CaptainMessage; retry: () => void; active?: st
             </For>
             <Show when={rows().length}>
               <div class="job-rows">
-                <For each={rows()}>{(r) => <JobRow taskId={r.taskId} relayed={r.relayed} live={props.lastRow(r.taskId) === props.m.id} active={props.active === r.taskId} full={props.full} />}</For>
+                <For each={rows()}>{(r) => <JobRow taskId={r.taskId} live={props.lastRow(r.taskId) === props.m.id} active={props.active === r.taskId} full={props.full} />}</For>
               </div>
             </Show>
         </Show>
@@ -412,10 +417,21 @@ function Hero(props: { project?: string; composer: JSX.Element; asks: Decision[]
 }
 
 export function AskDock(props: { list: Decision[] }) {
+  const [at, setAt] = createSignal<string>();
+  const list = createMemo(() => [...props.list].sort((a, b) => Number(b.taskId.startsWith("main:")) - Number(a.taskId.startsWith("main:"))));
+  const n = () => Math.max(0, list().findIndex((d) => d.id === at()));
   return (
-    <Show when={props.list.length}>
-      <div class="ask-dock">
-        <For each={props.list}>{(d, i) => <DecisionCard d={d} dock keys={i() === 0} ownBelow />}</For>
+    <Show when={list().length}>
+      <div class="ask-stack" classList={{ many: list().length > 1 }}>
+        <div class="ask-dock">
+          <For each={list()}>{(d, i) => <div hidden={i() !== n()}><DecisionCard d={d} dock keys={i() === n()} ownBelow={d.taskId.startsWith("main:")} /></div>}</For>
+        </div>
+        <Show when={list().length > 1}>
+          <button class="ask-next" aria-label={t("다음 질문")} onClick={() => setAt(list()[(n() + 1) % list().length].id)}>
+            {n() + 1}/{list().length}
+            <Icon name="chevron" size={12} />
+          </button>
+        </Show>
       </div>
     </Show>
   );
@@ -495,123 +511,181 @@ function AccountModel(props: { accountId: string; up?: boolean; rest?: string })
   );
 }
 
-createRoot(() => createEffect(on(() => state.space, () => paneCount() < 2 && setNewTaskOpen(null), { defer: true })));
+createRoot(() => createEffect(on(() => state.space, () => paneCount() < 2 && workTabs().length < 2 && setNewTaskOpen(null), { defer: true })));
 const newKey = (pane: string) => `new:${state.space}:${pane}`;
-const draftProject = new Map<string, string | undefined>();
+const lastDraft = new Map<string, Draft>();
+setTyped((pane) => hasDraft(newKey(pane)));
 createRoot(() => createEffect(() => {
-  for (const [id, p] of Object.entries(layout().panes)) if (p.draft) draftProject.set(newKey(id), p.draft.project);
+  for (const [id, p] of Object.entries(layout().panes)) if (p.draft) lastDraft.set(newKey(id), p.draft);
 }));
 function closeNewTask(pane = focusId()) {
   const p = paneState(pane);
   if (p?.fresh && paneCount() > 1) return void closePane(pane);
+  if (p?.fresh && workTabs().length > 1) return void closeTab();
   const from = p?.draft?.from;
   setPaneDraft(pane, null);
   if (from) setPaneView(pane, from);
 }
-export function startNewTask(preset?: string) {
+export function startNewTask(preset?: string, text?: string, pinned?: boolean) {
   const v = view();
   const pane = focusId();
   const p = preset ? projectById(preset) : undefined;
   if (p && p.space !== state.space) switchSpace(p.space, { name: "main" });
-  const kept = !preset && hasDraft(newKey(pane)) && draftProject.has(newKey(pane));
-  const project = preset ?? (kept ? draftProject.get(newKey(pane)) : v.name === "main" ? v.project : v.name === "task" ? taskById(v.id)?.project : undefined);
-  const from = newTaskOpen()?.from ?? v;
-  setPaneView(focusId(), { name: "main" });
-  setNewTaskOpen({ project: project && projectById(project)?.space === state.space ? project : undefined, from });
+  const kept = preset === undefined && hasDraft(newKey(pane)) && lastDraft.has(newKey(pane));
+  const project = preset ?? (kept ? lastDraft.get(newKey(pane))!.project : v.name === "main" ? v.project : v.name === "task" ? taskById(v.id)?.project : undefined);
+  const draft = { project: project && projectById(project)?.space === state.space ? project : undefined, permission: kept ? lastDraft.get(newKey(pane))!.permission : undefined, pinned };
+  if (v.name === "settings") stepView(-1, (x) => x.name !== "settings");
+  const waiting = preset === undefined && !text && !newTaskOpen() ? workTabs().find((x) => Object.values(x.layout.panes).some((p) => p.draft)) : undefined;
+  if (waiting) {
+    selectTab(waiting.id);
+    focusPane(Object.keys(waiting.layout.panes).find((id) => waiting.layout.panes[id].draft)!);
+  } else if (text) batch(() => (addTab({ ...blankPane(), ...deeper(paneState(pane)), draft, fresh: true }), setDraft(newKey(focusId()), text)));
+  else if (newTaskOpen() && paneCount() < 2 && !hasDraft(newKey(focusId()))) preset !== undefined && setNewTaskOpen(draft);
+  else addTab({ ...blankPane(), ...deeper(paneState(pane)), draft, fresh: true });
   setTimeout(() => inPane<HTMLTextAreaElement>("#new-task-input")?.focus(), 30);
 }
 
-function ProjectPick(props: { value?: string; onChange: (id?: string) => void }) {
+function ProjectPick(props: { value?: string; onChange: (id?: string) => void; back: () => void; word?: boolean }) {
   const [open, setOpen] = usePop();
+  const [find, setFind] = createSignal("");
+  const [at, setAt] = createSignal(0);
+  let pop: HTMLDivElement | undefined;
   const cur = () => (props.value ? projectById(props.value) : undefined);
+  const all = () => projectsShown(state.space);
+  const list = createMemo(() => all().filter((p) => `${p.name} ${p.folder}`.toLowerCase().includes(find().trim().toLowerCase())));
+  const twin = (name: string) => all().filter((p) => p.name === name).length > 1;
+  const toggle = () => {
+    if (open()) return setOpen(false);
+    setFind("");
+    setAt(Math.max(0, all().findIndex((p) => p.id === props.value)));
+    setOpen(true);
+  };
+  const pick = (id?: string) => {
+    setOpen(false);
+    props.onChange(id);
+    props.back();
+  };
+  const add = async () => {
+    setOpen(false);
+    const dir = await pickFolder(t("프로젝트 폴더"));
+    if (dir) pick(addProject(state.space, dir));
+  };
+  const keys = (e: KeyboardEvent) => {
+    if (e.isComposing) return;
+    if (e.key === "Escape") (e.preventDefault(), e.stopPropagation(), setOpen(false), props.back());
+    else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      const n = list().length;
+      if (n) setAt((at() + (e.key === "ArrowDown" ? 1 : -1) + n) % n);
+      requestAnimationFrame(() => pop?.querySelector(".pop-item.at")?.scrollIntoView({ block: "nearest" }));
+    } else if (e.key === "Enter") {
+      if (e.target instanceof HTMLButtonElement) return;
+      e.preventDefault();
+      const p = list()[at()];
+      if (p) pick(p.id);
+    }
+  };
   return (
-    <div class="picker" onClick={(e) => e.stopPropagation()}>
-      <button type="button" class="chip proj-chip" classList={{ on: open() }} onClick={() => setOpen(!open())} title={cur()?.folder ? tilde(cur()!.folder) : t("프로젝트|one")}>
-        <Show when={cur()} fallback={<Icon name="folder" size={14} />}>{(c) => <ProjectBadge name={c().name} />}</Show>
-        <span class="proj-chip-name">{cur()?.name ?? t("프로젝트 없음")}</span>
-        <Icon name="down" size={12} class="muted" />
+    <div class="picker" data-pops={props.word ? "down" : "up"} onClick={(e) => e.stopPropagation()}>
+      <button type="button" class={props.word ? "proj-word" : "proj-tab"} classList={{ on: open() }} aria-haspopup="dialog" aria-expanded={open()} onClick={toggle}>
+        <Show when={!props.word}><Icon name="folder" size={16} /></Show>
+        <span class="proj-chip-name">{cur()?.name ?? t("프로젝트 선택")}</span>
       </button>
       <Show when={open()}>
-        <div class="pop proj-pop" role="menu">
-          <div class="pop-label">{t("프로젝트")}</div>
-          <For each={projectsShown(state.space)}>
-            {(p) => (
-              <button type="button" class="pop-item" role="menuitem" onClick={() => (props.onChange(p.id), setOpen(false))}>
-                <ProjectBadge name={p.name} />
-                <span class="pop-item-main">{p.name}</span>
-                <span class="pop-item-sub">{midTrim(tilde(p.folder), 24)}</span>
-                <span class="pop-check">{p.id === props.value && <Icon name="check" size={14} />}</span>
-              </button>
-            )}
-          </For>
+        <div class="pop proj-pop" role="dialog" aria-label={t("프로젝트 선택")} ref={(el) => { pop = el; onCleanup(() => el.contains(document.activeElement) && queueMicrotask(props.back)); }} onKeyDown={keys}>
+          <label class="proj-find">
+            <Icon name="search" size={16} />
+            <input ref={(el) => setTimeout(() => el.focus(), 0)} placeholder={t("프로젝트 검색")} aria-label={t("프로젝트 검색")} spellcheck={false} value={find()} onInput={(e) => (setFind(e.currentTarget.value), setAt(0))} />
+          </label>
           <div class="pop-sep" />
-          <button type="button" class="pop-item" role="menuitem" onClick={() => (props.onChange(undefined), setOpen(false))}>
-            <Icon name="folder" size={14} class="muted" />
-            <span class="pop-item-main">{t("프로젝트 없음")}</span>
-            <span class="pop-check">{!props.value && <Icon name="check" size={14} />}</span>
-          </button>
+          <div class="proj-list">
+            <For each={list()} fallback={<p class="proj-none">{t("찾는 프로젝트가 없어요")}</p>}>
+              {(p, i) => (
+                <button type="button" class="pop-item" classList={{ at: at() === i() }} aria-current={p.id === props.value} title={tilde(p.folder)} onMouseMove={() => setAt(i())} onClick={() => pick(p.id)}>
+                  <Icon name="folder" size={16} />
+                  <span class="pop-item-main">{p.name}</span>
+                  <Show when={twin(p.name)}><span class="pop-item-sub">{midTrim(tilde(p.folder), 24)}</span></Show>
+                  <span class="pop-check">{p.id === props.value && <Icon name="check" size={16} />}</span>
+                </button>
+              )}
+            </For>
+          </div>
           <div class="pop-sep" />
-          <button
-            type="button"
-            class="pop-item"
-            role="menuitem"
-            onClick={async () => {
-              setOpen(false);
-              const dir = await pickFolder(t("프로젝트 폴더"));
-              if (dir) props.onChange(addProject(state.space, dir));
-            }}
-          >
-            <Icon name="plus" size={14} class="muted" />
+          <button type="button" class="pop-item" onClick={() => void add()}>
+            <Icon name="plus" size={16} />
             <span class="pop-item-main">{t("프로젝트 추가")}</span>
           </button>
+          <Show when={props.value}>
+            <button type="button" class="pop-item" onClick={() => pick()}>
+              <Icon name="x" size={16} />
+              <span class="pop-item-main">{t("프로젝트 없이 시작")}</span>
+            </button>
+          </Show>
         </div>
       </Show>
     </div>
   );
 }
 
-function NewTask(props: { project?: string; onProject: (id?: string) => void; pane: string }) {
+function NewTask(props: { project?: string; onProject: (id?: string) => void; permission?: Permission; onPermission: (p: Permission) => void; pane: string; pinned?: boolean }) {
+  const back = () => inPane<HTMLTextAreaElement>("#new-task-input", props.pane)?.focus();
   const p = () => (props.project ? projectById(props.project) : undefined);
   const account = () => chooseAccount(state.space, p()?.name ?? "");
   const computer = () => (p() ? (p()!.host ? { host: p()!.host! } : undefined) : chosenComputer());
-  const send = (text: string, picked?: string[]) => {
+  const permission = () => props.permission ?? chatPermission(state.space, props.project);
+  const send = (text: string, files?: string[]) => {
     const words = text.replace(/^\/skill:\S+\s*(\(also use [^)]*\)\s*)?/, "");
     const id = createTask({
       space: state.space,
       title: titleOf(words || text),
       topic: p()?.name ?? "",
       ask: text,
+      talk: true,
       cwd: p()?.folder,
       project: p()?.id,
       isolate: state.settings.isolate,
+      permission: permission(),
       accountId: account(),
       host: computer()?.host,
       hostSpace: computer()?.space,
       hostAccount: computer() ? hostAccount(computer()!, state.space)?.id : undefined,
       ...(computer() ? hostPick(computer()!) : {}),
     });
-    void rememberPickedFiles("task", id, picked);
-    setPaneDraft(props.pane, null);
-    focusPane(props.pane);
-    openTask(id);
+    if (props.pinned) togglePin(id);
+    void rememberPickedFiles("task", id, files);
+    handComposer(inPane(".composer", props.pane));
+    batch(() => {
+      focusPane(props.pane);
+      setPaneView(props.pane, { name: "task", id });
+    });
   };
   return (
-    <div class="page hero-page new-task-page">
-      <div class="hero">
+    <div class="page new-task-page">
+      <div class="new-head">
+        <OndraMark size={48} />
+        <h2 class="new-title">
+          <Show when={p()} fallback={t("무엇을 만들까요?")}>
+            <For each={t("{p}에서 무엇을 만들까요?", { p: "\u0000" }).split(/(\u0000)/)}>
+              {(x) => (x === "\u0000" ? <ProjectPick word value={props.project} onChange={props.onProject} back={back} /> : x)}
+            </For>
+          </Show>
+        </h2>
+      </div>
+      <div class="new-foot">
         <Composer
           id="new-task-input"
           draftKey={newKey(props.pane)}
           big
-          popDown
           autofocus
-          placeholder={t("작업 내용")}
+          shelf={<ProjectPick value={props.project} onChange={props.onProject} back={back} />}
+          placeholder={t("메시지 보내기|input")}
           files={() => (computer() ? (p() ? listFiles(computer()!.host, p()!.folder).catch(() => []) : Promise.resolve([])) : fsFiles(expand(p()?.folder || spaceById(state.space).folder || "~")))}
           upload={computer() ? (f) => sendFiles(computer()!.host, f) : undefined}
           onSend={send}
           commands={[
             btwCommand(() => `main:${chatKey(state.space, props.project)}`),
             ...feedbackCommands(),
-            ...everyCommands().filter((c) => c.name !== "pet"),
+            ...everyCommands(props.onPermission).filter((c) => c.name !== "pet"),
             { name: "pet", desc: t("펫 만들기 · 뒤에 캐릭터 이름 (픽셀도 돼요)"), icon: "pet", run: (a: string) => send(`/skill:pet-maker ${a.trim() || petWords()}`) },
             ...skillCommands(() => ({ space: state.space, project: p()?.id }), computer() ? { host: computer()!.host, project: splitProjectId(p()?.id)?.id } : undefined).map((c) => ({
               ...c,
@@ -628,10 +702,7 @@ function NewTask(props: { project?: string; onProject: (id?: string) => void; pa
             </Show>
           }
           left={
-            <>
-              <ProjectPick value={props.project} onChange={props.onProject} />
-              <PermissionPicker value={state.settings.permission ?? "auto"} onChange={(x) => setState("settings", "permission", x)} />
-            </>
+            <PermissionPicker value={permission()} onChange={props.onPermission} />
           }
           right={<Show when={computer()} fallback={<AccountModel accountId={account()} />}>{(c) => <HostModel place={c()} />}</Show>}
         />
@@ -678,7 +749,7 @@ export function MainView() {
   const started = (m: CaptainMessage) =>
     (m.routes ?? []).flatMap((r) => (r.kind === "new" ? [taskById(r.taskId)].filter((t): t is Task => !!t) : []));
   const computer = () => (project() ? (project()!.host ? { host: project()!.host! } : undefined) : chosenComputer());
-  const answering = () => ((d) => (d && !d.ui && !d.form?.length ? d : undefined))(asks()[0]);
+  const answering = () => asks().find((d) => d.taskId === `main:${key()}` && !d.ui && !d.form?.length);
   const sendMain = (text: string, picked?: string[]) => {
     const d = answering();
     if (d) {
@@ -693,7 +764,8 @@ export function MainView() {
     for (const m of msgs()) for (const r of handed(m)) at.set(r.taskId, m.id);
     return at;
   });
-  const retry = (m: CaptainMessage) => {
+  const retry = async (m: CaptainMessage) => {
+    if (m.error && (await retryMain(m.id))) return;
     const list = msgs();
     const i = list.findIndex((x) => x.id === m.id);
     const ask = list.slice(0, i).reverse().find((x) => x.from === "me");
@@ -709,16 +781,6 @@ export function MainView() {
     () => (project() ? [project()!.id, notesVersion()] as const : undefined),
     async ([id]) => !!(await readNotes(id)),
   );
-  const projCounts = () => {
-    const p = project();
-    if (!p) return [];
-    const top = projectTasks(p.id);
-    const kept = top.filter((x) => !discarded(x));
-    return [
-      ...(["waiting", "failed", "running", "queued", "paused", "done"] as Status[]).map((st) => [st, kept.filter((x) => x.status === st).length, tr(statusLabel[st])] as const),
-      ["discarded", top.length - kept.length, tr("버림")] as const,
-    ].filter(([, n]) => n);
-  };
   const toBottom = () => queueMicrotask(() => box && (box.scrollTop = box.scrollHeight));
   let shown = key();
   createEffect(
@@ -743,7 +805,7 @@ export function MainView() {
       commands={[
         btwCommand(() => `main:${key()}`),
         ...feedbackCommands(),
-        ...everyCommands(),
+        ...everyCommands((p) => setChatPermission(state.space, project()?.id, p)),
         { name: "clear", desc: t("이 대화 비우기 · 작업과 결과는 그대로"), icon: "refresh", run: () => void resetMain(state.space, project()?.id).then(() => toast(t("대화를 비웠어요"))) },
         ...(computer()
           ?
@@ -759,7 +821,7 @@ export function MainView() {
       running={msgs().some((m) => m.pending)}
       onStop={() => void stopMain(key())}
       stopKind="stop"
-      left={<PermissionPicker value={state.settings.permission ?? "auto"} onChange={(p) => setState("settings", "permission", p)} />}
+      left={<PermissionPicker value={chatPermission(state.space, project()?.id)} onChange={(p) => setChatPermission(state.space, project()?.id, p)} />}
       right={<AccountModel accountId={account()} up={!big} rest="low" />}
     />
   );
@@ -781,9 +843,9 @@ export function MainView() {
       <Show when={drafting()}>
         {(d) => (
           <>
-            <header class="head" data-tauri-drag-region>
+            <Show when={paneCount() > 1}><header class="head draft-head" data-tauri-drag-region>
               <SidebarToggle />
-              <h1 class="head-title">{t("새 작업")}</h1>
+              <h1 class="head-title">{t("새 대화")}</h1>
               <span class="spacer" data-tauri-drag-region />
               <Show when={!(paneState(pid)?.fresh && paneCount() > 1)}>
                 <button class="icon-btn" title={`${t("닫기")} esc`} aria-label={t("닫기")} onClick={() => closeNewTask(pid)}>
@@ -791,15 +853,14 @@ export function MainView() {
                 </button>
               </Show>
               <PaneControls />
-            </header>
-            <NewTask pane={pid} project={d().project} onProject={(id) => setDrafting({ ...drafting()!, project: id })} />
+            </header></Show>
+            <NewTask pane={pid} project={d().project} pinned={d().pinned} onProject={(id) => setDrafting({ ...drafting()!, project: id })} permission={d().permission} onPermission={(p) => setDrafting({ ...drafting()!, permission: p })} />
           </>
         )}
       </Show>
       <Show when={!drafting()}>
       <HostCtx.Provider value={() => computer()?.host}>
-      <header class="head" data-tauri-drag-region>
-        <SidebarToggle />
+      <PageBar place="main-view">
         <h1 class="head-title">
           <Show when={project()} fallback={t("메인")}>
             {(p) => (
@@ -817,20 +878,15 @@ export function MainView() {
             onJump={(id) => (holdScroll(900, box), box?.querySelector(`[data-mid="${id}"]`)?.scrollIntoView({ behavior: "smooth", block: "start" }))}
           />
         </Show>
-        <Show when={projCounts().length}>
-          <span class="head-counts">
-            <For each={projCounts()}>{([st, n, word]) => <span class={`req-tag ${st}`}>{word} {n}</span>}</For>
-          </span>
-        </Show>
         <span class="spacer" data-tauri-drag-region />
         <Show when={project() && hasNotes()}>
-          <button class="icon-btn" title={t("프로젝트 노트 · 작업이 남긴 진행 상황")} onClick={() => previewFile(notesPath(project()!.id))}>
+          <button class="icon-btn" title={t("프로젝트 노트")} onClick={() => previewFile(notesPath(project()!.id))}>
             <Icon name="file" size={16} />
           </button>
         </Show>
-        <PanelButton on={panelOpen() && focused()} />
+        <PanelButton />
         <PaneControls />
-      </header>
+      </PageBar>
       <Show
         when={msgs().length}
         fallback={
@@ -973,7 +1029,8 @@ try {
 
 function RequestBoard(props: { msgs: CaptainMessage[]; started: (m: CaptainMessage) => Task[]; onJump: (id: string) => void }) {
   const open = boardOpen;
-  const setOpen = setBoardOpen;
+  const setOpen = (v: boolean) => (v || setSpread(undefined), setBoardOpen(v));
+  const [spread, setSpread] = createSignal<string>();
   let board!: HTMLDivElement;
   const away = (e: PointerEvent) => open() && board && !board.contains(e.target as Node) && setOpen(false);
   const esc = (e: KeyboardEvent) => {
@@ -1026,16 +1083,9 @@ function RequestBoard(props: { msgs: CaptainMessage[]; started: (m: CaptainMessa
   const ORDER: ReqState[] = ["waiting", "failed", "running", "inreview", "queued", "paused", "done", "merged", "discarded"];
   const counts = () => {
     const of = (sts: ReqState[]) => sts.map((st) => [st, listed().filter((t) => reqState(t) === st).length, tr(REQ_WORD[st])] as const).filter(([, n]) => n);
-    const now = of(["waiting", "failed", "inreview", "running", "paused"]);
+    const n = (sts: ReqState[]) => listed().filter((t) => sts.includes(reqState(t))).length;
+    const now = ([["waiting", n(["waiting", "failed", "inreview"]), tr("확인할 일")], ["running", n(["running"]), tr("진행 중")], ["paused", n(["paused"]), tr(REQ_WORD.paused)]] as [ReqState, number, string][]).filter((x) => x[1]);
     return now.length ? now : of(["queued", "done", "merged", "discarded"]);
-  };
-  const sameAsState = (s: string, st: ReqState) => {
-    const x = s.trim();
-    return x.toLowerCase() === tr(REQ_WORD[st]).toLowerCase() || x.replace(/\s*(중|됨)$/, "") === REQ_WORD[st] || (st === "waiting" && x === "응답 대기 중");
-  };
-  const doing = (t: Task) => {
-    const s = (t.status === "waiting" ? nowText(t.now) : t.intent || nowText(t.now)).trim();
-    return s && s !== t.title && !sameAsState(s, t.status) ? s : "";
   };
   const rowState = (r: Req): ReqState => {
     if (r.state === "done") {
@@ -1045,18 +1095,7 @@ function RequestBoard(props: { msgs: CaptainMessage[]; started: (m: CaptainMessa
     const live = ORDER.filter((st) => st !== "done" && st !== "merged" && st !== "discarded");
     return live.find((st) => r.tasks.some((t) => reqState(t) === st)) ?? (r.state === "review" ? "inreview" : "running");
   };
-  const going = (r: Req) => r.state === "ask" || r.state === "live";
   const resultOf = (r: Req) => [...props.msgs].reverse().find((m) => m.after && shows(m) && r.tasks.some((t) => t.id === m.after))?.id;
-  const steps = (r: Req) => {
-    const ps = r.tasks[0].plan.filter((p) => p.state !== "skip");
-    return ps.length ? { done: ps.filter((p) => p.state === "done").length, all: ps.length } : undefined;
-  };
-  const stepNow = (r: Req) => {
-    const t = focus(r);
-    if (!t) return "";
-    const s = ((t.status === "waiting" ? nowText(t.now) : t.plan.find((p) => p.state === "now")?.text ?? doing(t)) ?? "").trim();
-    return sameAsState(s, rowState(r)) || sameAsState(s, t.status) ? "" : s;
-  };
   const focus = (r: Req) => {
     const all = r.tasks.flatMap((t) => [t, ...kidsOf(t.id)]);
     const pick = (ok: (t: Task) => boolean) => all.find(ok);
@@ -1092,48 +1131,34 @@ function RequestBoard(props: { msgs: CaptainMessage[]; started: (m: CaptainMessa
           <ul class="req-list">
             <For each={reqs()}>
               {(r) => (
-                <li classList={{ "req-paused": rowState(r) === "paused" }}>
-                  <button class="req-row" onClick={() => (r.state === "done" ? props.onJump(resultOf(r) ?? r.id) : openTask(focus(r).id))} onContextMenu={taskContextMenu(focus(r).id)} title={r.text}>
-                    <Switch fallback={<i class={`req-dot ${rowState(r) === "merged" ? "done" : rowState(r)}`} />}>
-                      <Match when={rowState(r) === "discarded"}><GlyphMark g="discarded" class="req-glyph" /></Match>
-                      <Match when={rowState(r) === "inreview"}><GlyphMark g="inreview" class="req-glyph" /></Match>
-                    </Switch>
+                <li classList={{ "req-paused": rowState(r) === "paused", more: r.tasks.length > 1, open: spread() === r.id }}>
+                  <button
+                    class="req-row"
+                    aria-expanded={r.tasks.length > 1 ? spread() === r.id : undefined}
+                    onClick={() => (r.tasks.length > 1 ? setSpread(spread() === r.id ? undefined : r.id) : r.state === "done" ? props.onJump(resultOf(r) ?? r.id) : openTask(focus(r).id))}
+                    onContextMenu={taskContextMenu(focus(r).id)}
+                    title={r.text}
+                  >
                     <span class="req-text">{r.text}</span>
-                    <Show
-                      when={r.tasks.length > 1}
-                      fallback={
-                        <>
-                          <Show when={going(r) && stepNow(r)}>{(n) => <span class="req-step-now">{n()}</span>}</Show>
-                          <Show when={going(r) && steps(r)}>
-                            {(st) => (
-                              <span class="req-steps" title={t("할 일 {done}/{n} 완료", { done: st().done, n: st().all })}>
-                                <i class="req-bar"><b style={{ width: `${(st().done / st().all) * 100}%` }} /></i>
-                                {t("할 일 {done}/{all}", { done: st().done, all: st().all })}
-                              </span>
-                            )}
-                          </Show>
-                        </>
-                      }
-                    >
-                      <span class="req-steps">{t("{n}개 중 {done}개 완료", { done: r.tasks.filter((x) => x.status === "done").length, n: r.tasks.length })}</span>
-                    </Show>
                     <span class={`req-state ${rowState(r)}`}>{tr(REQ_WORD[rowState(r)])}</span>
+                    <span class="req-turn"><Show when={r.tasks.length > 1}><Icon name="chevron" size={12} /></Show></span>
                   </button>
                   <Show when={rowState(r) === "paused"}>
-                    <button class="req-end" title={tr("이 작업을 여기서 끝내요")} onClick={() => r.tasks.filter((x) => x.status === "paused").forEach((x) => finishTask(x.id))}>
+                    <button class="req-end" onClick={() => r.tasks.filter((x) => x.status === "paused").forEach((x) => finishTask(x.id))}>
                       {tr("끝내기")}
                     </button>
                   </Show>
                   <Show when={r.tasks.length > 1}>
-                    <For each={r.tasks}>
-                      {(x) => (
-                        <button class="req-job" onClick={() => openTask(x.id)} title={x.title}>
-                          <span class="req-job-title">{x.title}</span>
-                          <Show when={x.status !== "done" && doing(x)}><span class="req-job-now">{doing(x)}</span></Show>
-                          <span class={`req-job-time ${reqState(x)}`}>{when(x)}</span>
-                        </button>
-                      )}
-                    </For>
+                    <Fold open={spread() === r.id}>
+                      <For each={r.tasks}>
+                        {(x) => (
+                          <button class="req-job" onClick={() => openTask(x.id)} title={x.title}>
+                            <span class="req-job-title">{x.title}</span>
+                            <span class={`req-job-time ${reqState(x)}`}>{when(x)}</span>
+                          </button>
+                        )}
+                      </For>
+                    </Fold>
                   </Show>
                 </li>
               )}
@@ -1152,13 +1177,13 @@ function petCommand(arg: string) {
   else toast(t("펫 만들기 스킬을 찾지 못했어요"));
 }
 
-function everyCommands(): Command[] {
+function everyCommands(pick: (p: Permission) => void): Command[] {
   return [
     { name: "side", desc: t("사이드 채팅 열기"), keys: shortcutHint("side"), icon: "message", run: (a) => (openPanel("side"), a.trim() && void sendSide(sideHere(), a)) },
     { name: "flow", desc: t("작업 흐름 열기"), keys: shortcutHint("flow"), icon: "branch", run: () => openPanel("flow") },
-    { name: "ask", desc: t("권한: {name}", { name: t("매번 묻기") }), icon: "lock", run: () => setState("settings", "permission", "ask") },
-    { name: "auto", desc: t("권한: {name}", { name: t("자동 판단") }), icon: "bolt", run: () => setState("settings", "permission", "auto") },
-    { name: "full", desc: t("권한: {name}", { name: t("전체 권한") }), icon: "shield", run: () => setState("settings", "permission", "full") },
+    { name: "ask", desc: t("권한: {name}", { name: t("매번 묻기") }), icon: "lock", run: () => pick("ask") },
+    { name: "auto", desc: t("권한: {name}", { name: t("자동 판단") }), icon: "bolt", run: () => pick("auto") },
+    { name: "full", desc: t("권한: {name}", { name: t("전체 권한") }), icon: "shield", run: () => pick("full") },
     { name: "pet", desc: t("펫 만들기 · 뒤에 캐릭터 이름 (픽셀도 돼요)"), icon: "pet", run: (a) => petCommand(a) },
     { name: "remember", desc: t("메모리에 저장"), icon: "memory", run: (a) => a.trim() && addMemory(a, "space", { space: state.space }) },
     { name: "memory", desc: t("메모리 열기"), icon: "memory", run: () => setView({ name: "memory" }) },

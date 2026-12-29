@@ -107,11 +107,6 @@ export function flowArc(a: [number, number], b: [number, number], bend = 0.22, t
   return { d: `M${a[0]},${a[1]}Q${c[0]},${c[1]} ${e[0]},${e[1]}`, mid, end: e, angle };
 }
 
-export function bins(min: number, max: number, k = 5): number[] {
-  if (!(max > min)) return [min, max];
-  return Array.from({ length: k + 1 }, (_, i) => min + ((max - min) * i) / k);
-}
-
 export interface Classes {
   kind: "linear" | "quantile" | "diverging";
   min: number;

@@ -101,51 +101,7 @@ export function Frame(props: {
   );
 }
 
-type Scale = ((v: any) => number | undefined) & { ticks?: (n?: number) => any[]; bandwidth?: () => number; domain: () => any[] };
 
-export function Axis(props: { scale: Scale; side: "bottom" | "left" | "top" | "right"; box: Box; ticks?: number; format?: (v: any) => string; grid?: boolean; title?: string }) {
-  const horiz = () => props.side === "bottom" || props.side === "top";
-  const values = () => (props.scale.ticks ? props.scale.ticks(props.ticks ?? (horiz() ? Math.max(2, Math.floor(props.box.iw / 80)) : Math.max(2, Math.floor(props.box.ih / 40)))) : props.scale.domain());
-  const pos = (v: any) => (props.scale(v) ?? 0) + (props.scale.bandwidth ? props.scale.bandwidth() / 2 : 0);
-  const fmt = (v: any) => (props.format ? props.format(v) : typeof v === "number" ? compact(v) : String(v));
-  const b = () => props.box;
-  return (
-    <g class="viz-axis">
-      <For each={values()}>
-        {(v) => (
-          <Show
-            when={horiz()}
-            fallback={
-              <g transform={`translate(0,${b().y0 + pos(v)})`}>
-                <Show when={props.grid}><line class="viz-grid" x1={b().x0} x2={b().x0 + b().iw} /></Show>
-                <text x={props.side === "left" ? b().x0 - 6 : b().x0 + b().iw + 6} dy="0.32em" text-anchor={props.side === "left" ? "end" : "start"}>{fmt(v)}</text>
-              </g>
-            }
-          >
-            <g transform={`translate(${b().x0 + pos(v)},0)`}>
-              <Show when={props.grid}><line class="viz-grid" y1={b().y0} y2={b().y0 + b().ih} /></Show>
-              <text y={props.side === "bottom" ? b().y0 + b().ih + 16 : b().y0 - 6} text-anchor="middle">{fmt(v)}</text>
-            </g>
-          </Show>
-        )}
-      </For>
-      <Show when={props.side === "bottom"}><line class="viz-base" x1={b().x0} x2={b().x0 + b().iw} y1={b().y0 + b().ih} y2={b().y0 + b().ih} /></Show>
-      <Show when={props.side === "left" && !props.scale.bandwidth}><line class="viz-base" x1={b().x0} x2={b().x0} y1={b().y0} y2={b().y0 + b().ih} /></Show>
-      <Show when={props.title}>
-        <text class="viz-axis-title" x={horiz() ? b().x0 + b().iw : b().x0 - 6} y={horiz() ? b().y0 + b().ih + 26 : b().y0 - 2} text-anchor="end">{props.title}</text>
-      </Show>
-    </g>
-  );
-}
-
-export function Lines(props: { text: string; x: number; y: number; max: number; lh?: number; anchor?: "start" | "middle" | "end"; class?: string }) {
-  const lines = () => wrap(props.text, props.max);
-  return (
-    <text class={props.class} x={props.x} y={props.y} text-anchor={props.anchor ?? "middle"}>
-      <For each={lines()}>{(l, i) => <tspan x={props.x} dy={i() ? `${props.lh ?? 1.25}em` : 0}>{l}</tspan>}</For>
-    </text>
-  );
-}
 export function wrap(text: string, max: number): string[] {
   const out: string[] = [];
   let cur = "";

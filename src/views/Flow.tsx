@@ -4,9 +4,8 @@ import { kidsOf as childrenOf, state, taskById, tasksShown } from "../state/stor
 import type { Task } from "../state/types";
 import { goMain, hoverTask, openTask, hoverOn, view } from "../state/ui";
 import { ago, compact, now } from "../ui/bits";
-import { line, plain } from "../ui/ForkCard";
 import { Icon } from "../ui/Icon";
-import { bucket, changes, Glyph } from "./Sidebar";
+import { bucket, Glyph } from "./Sidebar";
 import { discarded, endTime } from "../state/progress";
 import { DiscardGlyph } from "../ui/Review";
 import { t as tr } from "../i18n";
@@ -24,8 +23,7 @@ const openRoot = () => {
 const ended = (t: Task) => (t.status === "done" && t.worktree?.state !== "open") || discarded(t);
 const DAY = 86_400_000;
 
-const ROW = 46;
-const SHORT = 32;
+const ROW = 32;
 const KID = 28;
 const TRUNK = 11;
 const NODE = 27;
@@ -63,7 +61,6 @@ export function Flow() {
     return forced ?? auto ? k : [];
   };
 
-  const brief = (t: Task) => bucket(t) === "you" || bucket(t) === "review" || t.status === "queued" || t.status === "paused" || ended(t);
   const [text, setText] = createSignal<Record<string, number>>({});
   const sizes = new ResizeObserver((es) => {
     const next = { ...text() };
@@ -82,7 +79,7 @@ export function Flow() {
   const order = createMemo(() => {
     const out: { t: Task; kid: boolean; base: number; k: string }[] = [];
     for (const t of shown()) {
-      out.push({ t, kid: false, base: brief(t) ? SHORT : ROW, k: keyOf(t, false) });
+      out.push({ t, kid: false, base: ROW, k: keyOf(t, false) });
       for (const k of kidsShown(t)) out.push({ t: k, kid: true, base: KID, k: keyOf(k, true) });
     }
     return out;
@@ -103,7 +100,7 @@ export function Flow() {
     const r = rows();
     return r.length ? r[r.length - 1].y + r[r.length - 1].h : 0;
   };
-  const cy = (r: Row) => r.y + (r.base === ROW ? 15 : r.base / 2);
+  const cy = (r: Row) => r.y + r.base / 2;
 
   const trunkEnd = () => {
     const last = rows().filter((r) => !r.kid).pop();
@@ -115,8 +112,7 @@ export function Flow() {
       if (r.kid) continue;
       const t = r.t;
       const y = cy(r);
-      const tone = discarded(t) ? "past" : t.status === "failed" ? "bad" : t.status === "queued" ? "wait" : ended(t) ? "past" : t.status === "paused" ? "rest" : bucket(t) === "you" ? "warn" : bucket(t) === "review" ? "ready" : "live";
-      const cls = `${tone} ${t.id === openRoot() ? "on" : ""} ${hoverTask() === t.id ? "hot" : ""}`;
+      const cls = hoverTask() === t.id ? "hot" : "";
       out.push({ d: `M${TRUNK} ${y} L${NODE - 7} ${y}`, cls });
       const ks = rows().filter((k) => k.kid && k.t.parentId === t.id);
       if (ks.length) {
@@ -125,10 +121,6 @@ export function Flow() {
         for (const k of ks.slice(0, -1)) {
           const ky = cy(k);
           out.push({ d: `M${NODE} ${ky - 5} Q${NODE} ${ky}, ${NODE + 5} ${ky}`, cls: `${cls} twig` });
-        }
-        for (const k of ks.filter((k) => k.t.status === "failed")) {
-          const ky = cy(k);
-          out.push({ d: `M${NODE} ${ky - 5} Q${NODE} ${ky}, ${NODE + 5} ${ky}`, cls: `bad twig ${hoverTask() === t.id ? "hot" : ""}` });
         }
       }
     }
@@ -145,17 +137,6 @@ export function Flow() {
     if (t.status === "done") return ago(endTime(t));
     return t.startedAt ? compact(now() - t.startedAt) : "";
   };
-  const sub = (t: Task) => {
-    if (t.status === "done") {
-      if (t.worktree?.state === "open") {
-        const c = changes(t);
-        return c.add || c.del ? `+${c.add} −${c.del}` : tr("변경 없음");
-      }
-      return t.worktree?.state === "merged" ? tr("병합됨") : t.worktree?.state === "discarded" ? tr("버림") : plain(t.digest?.line ?? t.summary ?? "") || tr("완료");
-    }
-    return line(t);
-  };
-
   return (
     <div class="graph" classList={{ "has-jobs": !!roots().length }} style={{ "--gutter": `${GUTTER}px` }}>
       <button class="g-main" data-shortcut="main" onClick={() => goMain()} title={withHint(tr("메인"), "main")} style={{ "--trunk": `${TRUNK}px` }}>
@@ -200,39 +181,23 @@ export function Flow() {
                 <span class="g-line1">
                   <span class="g-name">{r.t.title}</span>
                   <Show when={!r.kid && r.t.browser && r.t.status === "running"}><Icon name="globe" size={11} class="g-badge" /></Show>
-                  <Show when={!r.kid && r.base !== ROW && kidsOf(r.t).length}>
+                  <Show when={!r.kid && kidsOf(r.t).length}>
                     <span
                       class="g-kids"
                       role="button"
+                      aria-label={tr("서브에이전트 {n}개", { n: kidsOf(r.t).length })}
                       aria-expanded={!!kidsShown(r.t).length}
                       onClick={(e) => {
                         e.stopPropagation();
                         setKidsOpen({ ...kidsOpen(), [r.t.id]: !kidsShown(r.t).length });
                       }}
                     >
-                      {tr("서브에이전트 {n}개", { n: kidsOf(r.t).length })}
+                      <Icon name="branch" size={12} />
+                      {kidsOf(r.t).length}
                     </span>
                   </Show>
                   <span class="g-meta" classList={{ "m-review": bucket(r.t) === "review", "m-ask": r.t.status === "waiting", "m-bad": r.t.status === "failed" && !discarded(r.t) }}>{meta(r.t)}</span>
                 </span>
-                <Show when={!r.kid && r.base === ROW}>
-                  <span class="g-line2-wrap">
-                    <span class="g-line2" classList={{ bad: r.t.status === "failed" }}>{sub(r.t)}</span>
-                    <Show when={kidsOf(r.t).length}>
-                      <span
-                        class="g-kids"
-                        role="button"
-                        aria-expanded={!!kidsShown(r.t).length}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setKidsOpen({ ...kidsOpen(), [r.t.id]: !kidsShown(r.t).length });
-                        }}
-                      >
-                        {tr("서브에이전트 {n}개", { n: kidsOf(r.t).length })}
-                      </span>
-                    </Show>
-                  </span>
-                </Show>
               </span>
             </button>
           )}

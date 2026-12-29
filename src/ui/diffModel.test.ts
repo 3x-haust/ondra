@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
-  buildTree, capText, changedFiles, closeTab, cycleTab, fileOrder, folderKeys, foldersOf, hiddenPart, listRows, openTab, parsePatch, pinTab, resultMarks, revealRegion,
-  statusLetter, stepAcross, stepChange, stepFile, tabKey, treeRows, unchangedRegions, type ChangedFile, type Tab,
+  buildTree, capText, changedFiles, closeTab, cycleTab, fileOrder, folderKeys, foldersOf, hiddenPart, listRows, openTab, parsePatch, pinTab,
+  statusLetter, stepAcross, stepChange, stepFile, treeRows, unchangedRegions, type ChangedFile, type Tab,
 } from "./diffModel";
 
 const PATCH = `diff --git a/src/guard.ts b/src/auth/guard.ts
@@ -125,18 +125,18 @@ describe("the source control tree", () => {
 });
 
 describe("the editor's tabs", () => {
-  const diff = (path: string) => ({ kind: "diff" as const, path });
+  const diff = (path: string) => ({ path });
   const keys = (tabs: Tab[]) => tabs.map((t) => `${t.path}${t.pinned ? "" : "*"}`);
   it("replaces the preview tab with the next file opened", () => {
     let s = openTab([], undefined, diff("a.ts"));
     s = openTab(s.tabs, s.active, diff("b.ts"));
     expect(keys(s.tabs)).toEqual(["b.ts*"]);
-    expect(s.active).toBe("diff:b.ts");
+    expect(s.active).toBe("b.ts");
   });
   it("keeps a pinned tab and opens the next preview after the active tab", () => {
     let s = openTab([], undefined, diff("a.ts"), true);
     s = openTab(s.tabs, s.active, diff("b.ts"), true);
-    s = openTab(s.tabs, "diff:a.ts", diff("c.ts"));
+    s = openTab(s.tabs, "a.ts", diff("c.ts"));
     expect(keys(s.tabs)).toEqual(["a.ts", "c.ts*", "b.ts"]);
     s = openTab(s.tabs, s.active, diff("d.ts"));
     expect(keys(s.tabs)).toEqual(["a.ts", "d.ts*", "b.ts"]);
@@ -145,24 +145,19 @@ describe("the editor's tabs", () => {
     let s = openTab([], undefined, diff("a.ts"));
     s = openTab(s.tabs, s.active, diff("a.ts"), true);
     expect(keys(s.tabs)).toEqual(["a.ts"]);
-    expect(keys(pinTab([{ ...diff("x"), pinned: false }], "diff:x"))).toEqual(["x"]);
-  });
-  it("keeps the change and the file as two tabs", () => {
-    let s = openTab([], undefined, diff("a.ts"), true);
-    s = openTab(s.tabs, s.active, { kind: "file", path: "a.ts" }, true);
-    expect(s.tabs.map(tabKey)).toEqual(["diff:a.ts", "file:a.ts"]);
+    expect(keys(pinTab([{ ...diff("x"), pinned: false }], "x"))).toEqual(["x"]);
   });
   it("shows the next tab when the active one closes, the one before at the end", () => {
     const tabs: Tab[] = ["a", "b", "c"].map((p) => ({ ...diff(p), pinned: true }));
-    expect(closeTab(tabs, "diff:b", "diff:b").active).toBe("diff:c");
-    expect(closeTab(tabs, "diff:c", "diff:c").active).toBe("diff:b");
-    expect(closeTab(tabs, "diff:a", "diff:c").active).toBe("diff:a");
-    expect(closeTab([tabs[0]], "diff:a", "diff:a")).toEqual({ tabs: [], active: undefined });
+    expect(closeTab(tabs, "b", "b").active).toBe("c");
+    expect(closeTab(tabs, "c", "c").active).toBe("b");
+    expect(closeTab(tabs, "a", "c").active).toBe("a");
+    expect(closeTab([tabs[0]], "a", "a")).toEqual({ tabs: [], active: undefined });
   });
   it("cycles round the ends (⌃Tab)", () => {
     const tabs: Tab[] = ["a", "b"].map((p) => ({ ...diff(p), pinned: true }));
-    expect(cycleTab(tabs, "diff:b", 1)).toBe("diff:a");
-    expect(cycleTab(tabs, "diff:a", -1)).toBe("diff:b");
+    expect(cycleTab(tabs, "b", 1)).toBe("a");
+    expect(cycleTab(tabs, "a", -1)).toBe("b");
     expect(cycleTab([], undefined, 1)).toBeUndefined();
   });
 });
@@ -239,27 +234,5 @@ describe("the hidden unchanged lines", () => {
   });
   it("hides a file with no change whole", () => {
     expect(unchangedRegions([], 50, 50).map(hiddenPart)).toEqual([{ from: 0, count: 50 }]);
-  });
-  it("shows 20 more above or below, or all of it", () => {
-    const r = unchangedRegions(chunks, 100, 102)[1];
-    expect(hiddenPart(revealRegion(r, "above"))).toEqual({ from: 23, count: 4 });
-    expect(hiddenPart(revealRegion(r, "below"))).toEqual({ from: 3, count: 4 });
-    expect(hiddenPart(revealRegion(revealRegion(r, "above"), "below"))).toBeNull();
-    expect(hiddenPart(revealRegion(r, "all"))).toBeNull();
-  });
-});
-
-describe("the applied file's gutter", () => {
-  it("marks added, changed and removed lines", () => {
-    const m = resultMarks(
-      [
-        { fromA: 2, toA: 2, fromB: 2, toB: 4 },
-        { fromA: 5, toA: 6, fromB: 7, toB: 8 },
-        { fromA: 9, toA: 11, fromB: 11, toB: 11 },
-        { fromA: 20, toA: 21, fromB: 30, toB: 30 },
-      ],
-      29,
-    );
-    expect([...m]).toEqual([[2, "add"], [3, "add"], [7, "mod"], [11, "del"], [29, "del"]]);
   });
 });

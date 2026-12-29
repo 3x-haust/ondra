@@ -1,3 +1,4 @@
+import { agentName } from "./agentName";
 import { binding, type ShortcutCommand, type ShortcutId } from "../lib/shortcuts";
 import { nextWaiting, stepFork } from "../views/Sidebar";
 import { deviceSpaces, state, taskById } from "./store";
@@ -8,7 +9,7 @@ import { canClosePane, closeFocused, hasAttention, nextAttention, splitNew } fro
 import { stepZoom } from "./zoom";
 import { t } from "../i18n";
 import { openExternal } from "../lib/native";
-import { activeTab, browserPage, canStep, canSwapPane, equalizePanes, gotoPane, inPane, paneCount, resizePane, toggleZoom, closePanel, closePanelTab, goMain, newPanelTab, openBrowser, openChanges, openPanel, openTask, panelOpen, panelTab, ptabs, setActiveTab, setPaletteMode, setPaletteOpen, setView, stepView, swapPane, togglePanel, toggleSidebar, view, type View } from "./ui";
+import { activeTab, browserPage, canReopenTab, canStep, openView, reopenTab, stepTab, workTabs, canSwapPane, equalizePanes, gotoPane, inPane, paneCount, resizePane, toggleZoom, closePanel, closePanelTab, goMain, newPanelTab, openBrowser, openChanges, openPanel, openTask, panelOpen, panelTab, ptabs, setActiveTab, setPaletteMode, setPaletteOpen, setView, stepView, swapPane, togglePanel, toggleSidebar, view, type View } from "./ui";
 
 const exists = (v: View) => (v.name !== "task" && v.name !== "changes") || !!taskById(v.id);
 const job = () => { const v = view(); return v.name === "task" ? taskById(v.id) : undefined; };
@@ -22,6 +23,7 @@ const inChanges = () => view().name === "changes";
 const changesKey = (id: string) => () => inPane(".cg-view")?.dispatchEvent(new CustomEvent("cg-command", { detail: id }));
 const panelAvailable = () => view().name === "main" || view().name === "task" || view().name === "results";
 const visiblePanel = () => panelAvailable() && panelOpen();
+const inPanel = () => visiblePanel() && !!document.activeElement?.closest?.(".panel");
 const many = () => paneCount() > 1 && view().name !== "settings";
 const notSettings = () => view().name !== "settings";
 const input = () => inPane<HTMLTextAreaElement>('.composer textarea:not(:disabled)');
@@ -33,13 +35,13 @@ const step = (dir: -1 | 1) => {
     if (id) inPane<HTMLTextAreaElement>(`#${id}:not(:disabled)`)?.focus();
   }, 30);
 };
-const stepTab = (dir: number) => {
+const stepPanelTab = (dir: number) => {
   const tabs = ptabs();
   const i = tabs.findIndex((t) => t.id === activeTab());
   if (tabs.length) setActiveTab(tabs[(i + dir + tabs.length) % tabs.length].id);
 };
 function showBoard() {
-  setView({ name: "board" });
+  openView({ name: "board" });
   requestAnimationFrame(() => inPane<HTMLElement>('.cv-mode [role="tab"]:last-child:not([aria-selected="true"])')?.click());
 }
 function showCommands() {
@@ -56,16 +58,18 @@ export function appCommands(): ShortcutCommand[] {
     command("keys", "단축키 목록", "일반", "keyboard", () => void import("../views/ShortcutSheet").then((m) => m.setSheetOpen(true))),
     { id: "keybindings", label: t("단축키 설정"), section: t("일반"), icon: "keyboard", run: () => setView({ name: "settings", tab: "shortcuts" }) },
     command("sidebar", "사이드바 열기·닫기", "일반", "panelLeft", toggleSidebar),
+    command("activity", "활동 보기", "일반", "filter", () => void import("../views/Sidebar").then((m) => m.toggleActivity()), notSettings, true),
     command("zoomIn", "화면 크게", "일반", "plus", () => stepZoom(1), undefined, true),
     command("zoomOut", "화면 작게", "일반", "minus", () => stepZoom(-1), undefined, true),
     command("main", "메인", "이동", "message", () => goMain(), undefined, true),
-    command("new", "새 작업", "이동", "compose", () => void import("../views/MainView").then((m) => m.startNewTask()), undefined, true),
-    command("board", "캔버스", "이동", "canvas", () => setView(view().name === "board" ? { name: "main" } : { name: "board" }), undefined, true),
+    command("new", "새 대화", "이동", "compose", () => void import("../views/MainView").then((m) => m.startNewTask()), undefined, true),
+    command("board", "캔버스", "이동", "canvas", () => openView(view().name === "board" ? { name: "main" } : { name: "board" }), undefined, true),
     { id: "boardList", label: t("보드"), section: t("이동"), icon: "board", run: showBoard },
-    command("memory", "메모리", "이동", "memory", () => setView({ name: "memory" }), undefined, true),
-    command("results", "결과물", "이동", "inbox", () => setView({ name: "results" }), undefined, true),
-    { id: "agentTab", label: t("에이전트"), section: t("이동"), icon: "pet", run: () => setView({ name: "agent" }), enabled: () => !splitSpaceId(state.space) },
-    command("devices", "디바이스", "이동", "phone", () => setView({ name: "devices" }), undefined, true),
+    command("memory", "메모리", "이동", "memory", () => openView({ name: "memory" }), undefined, true),
+    command("results", "결과물", "이동", "inbox", () => openView({ name: "results" }), undefined, true),
+    { id: "agentTab", label: agentName(), section: t("이동"), icon: "pet", run: () => openView({ name: "agent" }), enabled: () => !splitSpaceId(state.space) },
+    command("devices", "디바이스", "이동", "phone", () => openView({ name: "devices" }), undefined, true),
+    { id: "prs", label: t("PR과 이슈"), section: t("이동"), icon: "pr", run: () => openView({ name: "prs" }) },
     command("settings", "설정", "이동", "gear", () => setView({ name: "settings" }), undefined, true),
     command("back", "뒤로", "이동", "back", () => step(-1), () => canStep(-1), true),
     command("forward", "앞으로", "이동", "arrow", () => step(1), () => canStep(1), true),
@@ -95,10 +99,11 @@ export function appCommands(): ShortcutCommand[] {
       ["artifacts", "결과물 탭", "inbox"], ["changes", "변경 사항", "diff"], ["pr", "PR", "pr"],
       ["files", "파일", "file"], ["terminal", "터미널", "shell"], ["overview", "작업 정보", "list"],
     ] as const).map(([id, label, icon]) => command(id, label, "패널", icon, () => openPanel(id), () => !!job())),
-    command("newTab", "새 패널 탭", "패널", "plus", newPanelTab, panelAvailable),
+    command("newTab", "새 탭", "이동", "plus", () => (inPanel() ? newPanelTab() : void import("../views/MainView").then((m) => m.startNewTask())), undefined, true),
+    command("reopenTab", "닫은 탭 다시 열기", "이동", "history", reopenTab, canReopenTab, true),
     command("closeTab", "패널 탭 닫기", "패널", "x", () => closePanelTab(activeTab()), visiblePanel),
-    command("previousTab", "이전 패널 탭", "패널", "back", () => stepTab(-1), () => visiblePanel() && ptabs().length > 1),
-    command("nextTab", "다음 패널 탭", "패널", "arrow", () => stepTab(1), () => visiblePanel() && ptabs().length > 1),
+    command("previousTab", "이전 탭", "이동", "back", () => (inPanel() ? stepPanelTab(-1) : stepTab(-1)), () => (inPanel() ? ptabs().length > 1 : notSettings() && workTabs().length > 1), true),
+    command("nextTab", "다음 탭", "이동", "arrow", () => (inPanel() ? stepPanelTab(1) : stepTab(1)), () => (inPanel() ? ptabs().length > 1 : notSettings() && workTabs().length > 1), true),
     command("focusInput", "메시지 입력", "대화|section", "message", () => input()?.focus(), () => !!input()),
     command("splitRight", "오른쪽으로 나누기", "창", "splitRight", () => splitNew("right"), notSettings, true),
     command("splitDown", "아래로 나누기", "창", "splitDown", () => splitNew("down"), notSettings, true),

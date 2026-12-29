@@ -4,16 +4,16 @@ import { ignoredKey, primaryKey } from "../lib/shortcuts";
 import { projectById, state, taskById } from "../state/store";
 import { inSpace, kept, scrollKept } from "../state/viewState";
 import type { ResultEntry } from "../state/types";
-import { openTask, panelOpen, setJumpMsg, setView, toast } from "../state/ui";
+import { openTask, setJumpMsg, setView, toast } from "../state/ui";
 import { BlockView } from "../ui/Blocks";
 import { discarded, withDiff } from "../state/progress";
 import { Icon } from "../ui/Icon";
 import { Markdown } from "../ui/Markdown";
 import { ProjectBadge } from "../ui/ProjectBadge";
 import { anyPop, closePops } from "../ui/ModelPicker";
-import { SidebarToggle } from "./Sidebar";
 import { lang, t } from "../i18n";
 import { PaneControls, PanelButton } from "./PaneControls";
+import { PageBar } from "./PageBar";
 import { useView } from "../state/panes";
 
 const locale = () => (lang() === "en" ? "en-US" : "ko-KR");
@@ -179,8 +179,7 @@ export function ResultsView() {
 
   return (
     <div class="view res-view">
-      <header class="head" data-tauri-drag-region>
-        <SidebarToggle />
+      <PageBar place="res-view">
         <h1 class="head-title">{t("결과물")}</h1>
         <Show when={all().length}>
           <span class="res-count">{all().length}</span>
@@ -198,9 +197,9 @@ export function ResultsView() {
             <input ref={searchEl} placeholder={t("검색")} aria-label={t("검색")} value={q()} onInput={(e) => setQ(e.currentTarget.value)} onKeyDown={(e) => e.key === "Escape" && (setQ(""), listEl?.focus())} />
           </div>
         </Show>
-        <PanelButton on={panelOpen()} />
+        <PanelButton />
         <PaneControls />
-      </header>
+      </PageBar>
       <Show when={all().length} fallback={<div class="pane-empty res-none"><Icon name="inbox" size={20} /><span>{t("결과물 없음")}</span></div>}>
         <div class="res-body">
           <div class="res-list" ref={(el) => ((listEl = el), scrollKept(() => inSpace(state.space, "results/list"))(el))} tabIndex={0} onKeyDown={keys}>
@@ -242,7 +241,7 @@ export function ResultsView() {
                     <Show when={resultPreview(r)}>
                       <p class="res-prev">{resultPreview(r)}</p>
                     </Show>
-                    <span class="res-where"><Show when={projectOf(r)}><ProjectBadge name={where(r)} /></Show>{where(r)}</span>
+                    <Show when={projectOf(r)}><span class="res-where"><ProjectBadge name={where(r)} />{where(r)}</span></Show>
                   </div>
                 </>
               )}
@@ -274,7 +273,7 @@ export function ResultsView() {
                       <div class="res-top-l">
                         <h2 class="res-head">{r.title}</h2>
                         <div class="res-sub">
-                          {where(r)} · {dayOf(r.at)} {timeOf(r.at)}
+                          {[projectOf(r) ? where(r) : "", `${dayOf(r.at)} ${timeOf(r.at)}`].filter(Boolean).join(" · ")}
                         </div>
                       </div>
                       <div class="res-tools">
@@ -304,7 +303,7 @@ export function ResultsView() {
                             </Show>
                             <Show when={a.blocks.length}>
                               <div class="blocks">
-                                <For each={a.blocks}>{(b) => <BlockView block={withDiff(b, taskById(r.taskId))} />}</For>
+                                <For each={a.blocks}>{(b) => <BlockView block={withDiff(b, taskById(r.taskId))} task={taskById(r.taskId)} />}</For>
                               </div>
                             </Show>
                           </>

@@ -1,3 +1,4 @@
+import { agentNameAt } from "../state/agentName";
 import { createEffect, createMemo, on as onSignal, createSignal, onCleanup, onMount, Show } from "solid-js";
 import { Portal } from "solid-js/web";
 import { invoke } from "@tauri-apps/api/core";
@@ -210,7 +211,7 @@ export function AgentCalls() {
   };
   const restore = async () => {
     if (await invoke<boolean>("lab_restore", { interactive: true }).catch(() => false)) await toggle(true);
-    else toast(t("에이전트 설정에서 봇을 연결해 주세요."), "bad");
+    else toast(t("{name} 설정에서 봇을 연결해 주세요.", { name: agentNameAt() }), "bad");
   };
   const cameraStatus = (c: Call) => c.cameraError ? t("이미지 입력과 모델 연결 확인 필요") : c.cameraLive ? t("카메라 확인 중") : c.frames ? t("영상 수신 중") : "";
   const status = () => {
@@ -254,7 +255,7 @@ export function AgentCalls() {
   return <section class="agent-calls" data-set={t("음성·영상 통화")}>
     <GroupTitle title={t("음성·영상 통화")} />
     <div class="set-group call-group">
-      <CallModelPicker page={page()} set={setCallModel} />
+      <CallModelPicker agent={agentNameAt()} page={page()} set={setCallModel} />
       <Show when={support().checked && !support().runtime}>
         <div class="set-row agent-call-row"><Icon name="alert" /><span class="call-note">{t("이 Mac에 음성 구성 요소가 필요해요. 설치 후 앱을 다시 열어 주세요.")}</span></div>
       </Show>

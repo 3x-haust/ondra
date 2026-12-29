@@ -16,14 +16,14 @@ import { t as tr } from "../i18n";
 import { skillPaths } from "./skillPick";
 import { prepareQuery } from "./vectors";
 import { batch, createEffect, createRoot, on } from "solid-js";
-import { accountById, accountsIn, appQuitting, homeDir, loaded, projectById, projectFor, setState, spaceById, kidsOf, state, taskById, taskProject, uid, updateAccount, updateTask } from "../state/store";
+import { accountById, accountsIn, allTasks, appQuitting, homeDir, lineHead, listed, loaded, projectById, projectFor, setState, spaceById, kidsOf, state, taskById, taskProject, uid, updateAccount, updateTask } from "../state/store";
 import { refreshLimits, snapshot, usageOf } from "../state/limits";
 import { FULL } from "../state/usageTrail";
 import { ctx, noteCall, noteCtx, reuse, setCtx, setReuse } from "../state/ctx";
 import { handoffAt, handoffSteer, windowFor } from "./handoff";
 import { closePlan, moveTo, nextPlan, openAsked, planText, unexplained } from "./plan";
 import type { Account, Block, Decision, Entry, Evidence, Handoff, Permission, Priority, PrWatch, Shell, Size, Task, TokenStats, ToolCall, Usage, Weight } from "../state/types";
-import { setLive, toast } from "../state/ui";
+import { live, setLive, toast } from "../state/ui";
 import { allowedDevices, refreshDevices } from "../state/devices";
 import { secretSet, inTauri, jobDevicesRelease, accountDirPath, agentKill, agentStopCommand, agentSpawn, browserCheck, browserRelease, type Env, gitChanges, spaceEnv, workerEnv, workerExtensions, worktreeCreate, worktreeLanded, worktreeMerge, worktreeRemove, fsRead, ghPrState, gitOnGithub, gitSyncHome, ghWatch } from "../lib/native";
 import { canWake, hasNews, parseSnap, prNews, wakeText, type PrNews } from "./prWatch";
@@ -39,6 +39,7 @@ import { addMemory, KINDS, markUsed, memoryLines } from "./memory";
 import { recallNow, stepThings } from "./stepRecall";
 import { effortFor, failedModelIn, modelFor, nextModel, setModelEffort } from "./models";
 import { ensureModel, offers } from "./modelList";
+import { easier, levelOf, persists, runMode, withoutPersist } from "./mode";
 import { canUseTools, connModel, isDirect, toolsRefused } from "./connections";
 import { hostedToolEvents } from "./hostedSearch";
 import { handoffPrompt, playbookOf, relatedMemory, relatedQuery, taskPrompt, taskSystem } from "./prompts";
@@ -95,6 +96,7 @@ interface Run {
   msgActed?: boolean;
   thinkCut?: boolean;
   cutNote?: string;
+  persist?: boolean;
   heardAt?: number;
   silentCuts?: number;
   limitAsked?: boolean;
@@ -663,9 +665,9 @@ function spawnChild(parent: Task, title: string, ask: string, review = false, ex
     review: review || undefined,
     isolate: false,
     model: parent.model,
-    thinking: parent.thinking,
     permission: parent.permission,
     ...extra,
+    thinking: withoutPersist(extra.thinking ?? parent.thinking),
   };
   setState("tasks", (list) => [...list, child]);
   queueMicrotask(schedule);
@@ -966,7 +968,7 @@ const mergeFailed = (why: string, home: string) =>
   "name the files and ask (an ask block) what to do with them. A conflict: resolve it on your branch (merge the target in, fix, commit). " +
   'Once the way is clear, send {"type":"merge"} with your done to try again.';
 
-async function askMerge(id: string, why?: string) {
+export async function askMerge(id: string, why?: string) {
   const t = taskById(id);
   const w = t?.worktree;
   if (!t || t.parentId || !w || w.kept || t.status !== "done") return;
@@ -980,7 +982,8 @@ async function askMerge(id: string, why?: string) {
   const github = await gitOnGithub(homeDir(t)).catch(() => false);
   if (t.self) return selfLands(id, github);
   const into = github ? null : await homeBranch(t);
-  if (taskById(id)?.worktree?.state !== "open" || state.decisions.some((x) => x.taskId === id)) return;
+  const now = taskById(id);
+  if (now?.status !== "done" || now.worktree?.state !== "open" || state.decisions.some((x) => x.taskId === id)) return;
   const d: Decision = {
     id: uid("d"),
     taskId: id,
@@ -994,9 +997,9 @@ async function askMerge(id: string, why?: string) {
           : tr("바뀐 파일 {n}개를 {home}에 합칠까요?", { n: c.files.length, home })
     }`,
     options: [
-      { id: "pr", label: tr("PR로 올리기"), primary: true, note: tr("브랜치를 올리고 풀 리퀘스트를 열어요") },
+      { id: "pr", label: tr("PR로 올리기"), primary: true },
       ...(github ? [] : [{ id: "merge", label: tr("합치기"), note: into ? tr("원래 폴더의 지금 브랜치({branch})에 합쳐요", { branch: into }) : tr("원래 폴더의 지금 브랜치에 합쳐요") }]),
-      { id: "discard", label: tr("버리기"), note: tr("이 작업이 바꾼 것을 지워요") },
+      { id: "discard", label: tr("버리기") },
     ],
     context: [],
   };
@@ -1014,7 +1017,7 @@ async function askMergePr(id: string, pr: { url: string; n: string }) {
     open = false;
   }
   const now = taskById(id);
-  if (!open || !now || now.worktree?.kept || state.decisions.some((x) => x.taskId === id)) return;
+  if (!open || now?.status !== "done" || now.worktree?.kept || state.decisions.some((x) => x.taskId === id)) return;
   const d: Decision = {
     id: uid("d"),
     taskId: id,
@@ -1230,11 +1233,15 @@ export async function startTask(id: string, resume = false, rewind?: { from: str
   try {
     const t0 = taskById(id)!;
     const t = t0;
-    const env = [...(await workerEnv(id, t0.space)), ...(await accountEnv(account.id)), ...(await spaceEnv(spaceById(t0.space))), ["ONDRA_PERMISSION", t0.permission ?? "auto"] as [string, string], ["ONDRA_SPACE", t0.space] as [string, string], ["ONDRA_GITHUB_WRITE", state.settings.githubWrite === false ? "0" : "1"] as [string, string], ["ONDRA_DEVICES_ALLOWED", allowedDevices(t0.space, id).join(",")] as [string, string], ...dataEnv(t0)];
+    const began = t0.permission ?? "auto";
+    const env = [...(await workerEnv(id, t0.space)), ...(await accountEnv(account.id)), ...(await spaceEnv(spaceById(t0.space))), ["ONDRA_PERMISSION", began] as [string, string], ["ONDRA_SPACE", t0.space] as [string, string], ["ONDRA_GITHUB_WRITE", state.settings.githubWrite === false ? "0" : "1"] as [string, string], ["ONDRA_DEVICES_ALLOWED", allowedDevices(t0.space, id).join(",")] as [string, string], ...dataEnv(t0)];
     env.push(["ONDRA_SKILL_PATHS", JSON.stringify(await skillPaths(t0.space))]);
     const secretProject = taskProject(t0);
     if (secretProject) env.push(["ONDRA_SECRETS", `p:${secretProject}`]);
     const model = t.model || modelFor(account.id) || (await ensureModel(account.id));
+    const mode = runMode(account.id, model, t.thinking || effortFor(account.id, model));
+    run.persist = persists(mode);
+    env.push(["ONDRA_MODE", mode]);
     const talkOnly = !canUseTools(account.id, model);
     if (talkOnly && !resume) updateTask(id, (x) => void push(x, { kind: "note", text: "이 모델은 도구를 못 써서 대화만 해요" }));
     await prepareQuery(relatedQuery(t));
@@ -1251,7 +1258,7 @@ export async function startTask(id: string, resume = false, rewind?: { from: str
       "--no-skills",
       ...(model ? ["--model", model] : []),
       "--thinking",
-      t.thinking || effortFor(account.id, model) || "high",
+      levelOf(mode),
       ...(await workerExtensions()).flatMap((e) => ["--extension", e]),
       ...(talkOnly ? ["--no-tools"] : [...workerTools(), ...offTools(), ...(await mcpArgs(t0.space))]),
       ...(resume ? ["--continue"] : []),
@@ -1260,6 +1267,8 @@ export async function startTask(id: string, resume = false, rewind?: { from: str
     if (runs.get(id) !== run) return agentKill(agent);
     logInfo("engine", `${id} engine started (${model || "account model"}, ${resume ? "resumed" : "new session"}${talkOnly ? ", no tools" : ""}${t.worktree ? ", worktree" : ""})`);
     markAlive(agent);
+    const chosen = taskById(id)!.permission ?? "auto";
+    if (chosen !== began) await request(agent, { type: "prompt", message: `/ondra-permission ${chosen}` });
     const fresh = taskById(id)!;
     if (resume) run.stats = await rawStats(agent);
     else void rawStats(agent);
@@ -1330,6 +1339,12 @@ function releaseDevicesSoon(ms = DEVICE_GRACE_MS) {
   }, ms);
 }
 
+function keepSaid(id: string) {
+  const text = (live[id] ?? "").trim();
+  setLive(id, "");
+  if (text) updateTask(id, (t) => push(t, { kind: "text", text: text.slice(0, 20000) }));
+}
+
 function fail(id: string, message: string) {
   clearExtensionUi(id);
   logError("task", `${id} failed: ${message}`);
@@ -1337,7 +1352,8 @@ function fail(id: string, message: string) {
   runs.delete(id);
   agentKill(agentOf(id));
   markDead(agentOf(id));
-  setLive(id, "");
+  keepSaid(id);
+  setState("decisions", (list) => list.filter((d) => d.taskId !== id));
   const job = taskById(id);
   const out = job && isSignedOut(message) ? accountById(job.accountId) : undefined;
   if (out) updateAccount(out.id, (a) => (a.signedOut = Date.now()));
@@ -1679,6 +1695,25 @@ async function settle(id: string, run: Run) {
     agentKill(agent);
     markDead(agent);
     void startTask(id, false);
+    return;
+  }
+  const mode = runMode(t.accountId, tm, t.thinking || effortFor(t.accountId, tm));
+  const calmer = run.error && !run.done && !run.handoff && !run.asked ? easier(mode, run.error) : undefined;
+  if (run.error && calmer) {
+    const why = run.error;
+    logWarn("task", `${id} ${mode} refused (${why.slice(0, 120)}): going on with ${calmer}`);
+    run.error = undefined;
+    updateTask(id, (x) => {
+      x.thinking = calmer;
+      push(x, { kind: "note", text: persists(mode) && !persists(calmer) ? "이 계정에서 「끝까지」를 쓸 수 없어서 매우 높음으로 이어가요" : "빠른 속도를 쓸 수 없어서 보통 속도로 이어가요" });
+    });
+    try {
+      await sendMode(id, tm);
+      run.turnStart = Date.now();
+      await request(agent, { type: "prompt", message: "(Ondra) That request was refused because of its speed or reasoning mode, which is off now. Carry on from where you stopped; redo the last step only if it didn't finish." });
+    } catch (e) {
+      fail(id, `${why} · ${e instanceof Error ? e.message : String(e)}`);
+    }
     return;
   }
   if (run.error && isModelError(run.error) && run.modelTries < 4) {
@@ -2523,6 +2558,8 @@ export function createTask(f: {
   routine?: string;
   self?: Task["self"];
   agent?: Task["agent"];
+  talk?: boolean;
+  permission?: Permission;
 }): string {
   const id = f.id && !taskById(f.id) ? f.id : uid("t");
   const prev = f.follows ? taskById(f.follows) : undefined;
@@ -2561,10 +2598,11 @@ export function createTask(f: {
     inbox: [],
     origin: f.origin,
     ...(f.issue ? { issue: f.issue } : {}),
+    ...(f.talk ? { talk: true } : {}),
     isolate: f.isolate,
     model: f.model || undefined,
     thinking: f.thinking || undefined,
-    permission: state.settings.permission ?? "auto",
+    permission: f.permission ?? state.settings.permission ?? "auto",
     ...(f.from ? { from: f.from } : {}),
     ...(f.routine ? { routine: f.routine } : {}),
     ...(f.self ? { self: f.self } : {}),
@@ -2734,8 +2772,8 @@ function sleptSinceLastLook(): number {
 export function stopStalledCommands(now = Date.now()) {
   for (const [id, run] of runs) {
     if (!run.streaming) continue;
-    if (!run.thinkCut && !run.msgActed && run.msgAt && now - run.msgAt > THINK_MAX_MS) void cutThinking(id, run);
-    else if (!run.thinkCut && !run.compacting && !run.tools.size && run.heardAt && now - run.heardAt > MODEL_SILENT_MS && (run.silentCuts ?? 0) < 3) void cutSilent(id, run);
+    if (!run.persist && !run.thinkCut && !run.msgActed && run.msgAt && now - run.msgAt > THINK_MAX_MS) void cutThinking(id, run);
+    else if (!run.thinkCut && !run.compacting && !run.tools.size && run.heardAt && now - run.heardAt > (run.persist ? 6 : 1) * MODEL_SILENT_MS && (run.silentCuts ?? 0) < 3) void cutSilent(id, run);
     for (const s of taskById(id)?.shells ?? []) {
       if (!run.tools.has(s.id)) continue;
       const seen = { ...s, changedAt: run.changed?.get(s.id) };
@@ -3170,7 +3208,7 @@ export function pauseTask(id: string) {
   runs.delete(id);
   agentKill(agentOf(id));
   markDead(agentOf(id));
-  setLive(id, "");
+  keepSaid(id);
   updateTask(id, (t) => {
     t.status = "paused";
     t.now = "일시정지됨";
@@ -3275,21 +3313,43 @@ export function removeTask(id: string) {
   setState("tasks", (list) => list.filter((t) => t.id !== id));
 }
 
+const permitting = new Map<string, { held?: Permission; left: number }>();
 export async function setTaskPermission(id: string, p: Permission) {
   { const r = far(id, "setTaskPermission", [id, p]); if (r) return r as never; }
+  const was = taskById(id)?.permission;
   updateTask(id, (t) => {
     t.permission = p;
   });
   const agent = agentOf(id);
   if (!isAlive(agent)) return;
+  const turn = permitting.get(id) ?? { held: was, left: 0 };
+  permitting.set(id, turn);
+  turn.left++;
+  const settle = () => {
+    if (--turn.left) return;
+    permitting.delete(id);
+    updateTask(id, (t) => (t.permission = turn.held));
+  };
   try {
     await request(agent, { type: "prompt", message: `/ondra-permission ${p}` });
+    turn.held = p;
+    settle();
   } catch (e) {
+    settle();
     toast(tr("권한을 바꾸지 못했어요 · {why}", { why: e instanceof Error ? e.message : String(e) }), "bad");
   }
 }
 
 const restartBeforeNext = new Set<string>();
+
+async function sendMode(id: string, model: string | undefined) {
+  const t = taskById(id)!;
+  const mode = runMode(t.accountId, model, t.thinking || effortFor(t.accountId, model));
+  const run = runs.get(id);
+  if (run) run.persist = persists(mode);
+  await request(agentOf(id), { type: "set_thinking_level", level: levelOf(mode) });
+  await request(agentOf(id), { type: "prompt", message: `/ondra-mode ${mode}` });
+}
 
 export async function setTaskModel(id: string, model: string, thinking: string) {
   { const r = far(id, "setTaskModel", [id, model, thinking]); if (r) return r as never; }
@@ -3332,7 +3392,7 @@ export async function setTaskModel(id: string, model: string, thinking: string) 
       const i = m.indexOf("/");
       await request(agent, { type: "set_model", provider: m.slice(0, i), modelId: m.slice(i + 1) });
     }
-    if (thinking) await request(agent, { type: "set_thinking_level", level: thinking });
+    await sendMode(id, m);
     updateTask(id, (t) => push(t, { kind: "note", text: `모델 → ${(m ?? "").split("/").pop()}${thinking ? ` · ${thinking}` : ""}` }));
   } catch (e) {
     toast(tr("모델을 바꾸지 못했어요 · {why}", { why: e instanceof Error ? e.message : String(e) }), "bad");
@@ -3490,6 +3550,12 @@ export const togglePin = (id: string) => void (far(id, "togglePin", [id]) ?? upd
 export function markRead(id: string) {
   if (hostOfTask(id)) return markFarRead(id);
   updateTask(id, (x) => (x.unread = false));
+}
+export function readLine(id: string) {
+  const t = taskById(id);
+  if (!t) return;
+  const head = lineHead(t).id;
+  for (const x of allTasks()) if (x.unread && x.createdAt <= t.createdAt && (x.id === id || (listed(x) && lineHead(x).id === head))) markRead(x.id);
 }
 export function lineDown(id: string): string[] {
   const head = taskById(id);

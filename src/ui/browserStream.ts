@@ -90,3 +90,15 @@ export function useBrowserStream(job: () => { id: string; space?: string } | und
   };
   return { frame, size, url, click, fit };
 }
+
+export const paintStill = (src: string, show: () => void) => {
+  const im = new Image();
+  im.src = src;
+  return im
+    .decode()
+    .catch(() => {})
+    .then(() => {
+      show();
+      return new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done())));
+    });
+};

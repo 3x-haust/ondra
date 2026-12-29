@@ -1,9 +1,11 @@
+import { Pulls } from "./Pulls";
 import { createEffect, createMemo, createSignal, For, type JSX, on, onCleanup, onMount, Show, untrack } from "solid-js";
 import { Portal } from "solid-js/web";
 import * as L from "../state/layout";
 import { equalizePanes, focusPane, layout, paneEl, setPaneRoom, setSplitNeed, setSplitRatio, type View } from "../state/ui";
 import { PaneCtx, usePane } from "../state/panes";
 import { drag, needs, setAlone, setZoneAt, zone, type Zone } from "./PaneControls";
+import { composerHanded, onFit, takeComposer } from "../ui/glide";
 import { MainView } from "./MainView";
 import { AgentView } from "./AgentView";
 import { Canvas } from "./Canvas";
@@ -18,20 +20,16 @@ const MIN_W = 360;
 const MIN_H = 220;
 const MAIN: View = { name: "main" };
 
-function Slide(props: { from: 1 | -1; first: () => boolean; children: JSX.Element }) {
+function Slide(props: { children: JSX.Element }) {
   let el!: HTMLDivElement;
   onMount(() => {
-    if (props.first() || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-    el.animate([{ transform: `translateX(${props.from * 24}px)`, opacity: 0 }, { transform: "none", opacity: 1 }], { duration: 280, easing: "cubic-bezier(.32,.72,0,1)" });
+    if (composerHanded()) takeComposer(el);
   });
   return <div class="slide" ref={el}>{props.children}</div>;
 }
 
 function Body() {
   const v = usePane()!.view;
-  let first = true;
-  onMount(() => queueMicrotask(() => (first = false)));
-  const isFirst = () => first;
   const is = (name: View["name"]) => v().name === name;
   return (
     <Show when={v().name === "task" && (v() as { id: string }).id} keyed fallback={
@@ -40,20 +38,20 @@ function Body() {
           <Show when={is("memory")} fallback={
             <Show when={is("results")} fallback={
               <Show when={is("changes")} fallback={
-                <Show when={is("agent")} fallback={<Slide from={-1} first={isFirst}><MainView /></Slide>}>
-                  <Slide from={-1} first={isFirst}><AgentView /></Slide>
+                <Show when={is("agent")} fallback={<Show when={is("prs")} fallback={<Slide><MainView /></Slide>}><Slide><Pulls /></Slide></Show>}>
+                  <Slide><AgentView /></Slide>
                 </Show>
               }>
-                <Slide from={1} first={isFirst}><ChangesView /></Slide>
+                <Slide><ChangesView /></Slide>
               </Show>
             }>
-              <Slide from={-1} first={isFirst}><ResultsView /></Slide>
+              <Slide><ResultsView /></Slide>
             </Show>
-          }><Slide from={-1} first={isFirst}><MemoryView /></Slide></Show>
-        }><Slide from={-1} first={isFirst}><Devices /></Slide></Show>
-      }><Slide from={-1} first={isFirst}><Canvas /></Slide></Show>
+          }><Slide><MemoryView /></Slide></Show>
+        }><Slide><Devices /></Slide></Show>
+      }><Slide><Canvas /></Slide></Show>
     }>
-      {(id) => <Slide from={1} first={isFirst}><TaskView id={id} /></Slide>}
+      {(id) => <Slide><TaskView id={id} /></Slide>}
     </Show>
   );
 }
@@ -71,6 +69,8 @@ export function Panes() {
   const room = (): L.Room => ({ w: box().w, h: box().h, gap: gut, minW: MIN_W, minH: MIN_H });
   setPaneRoom(() => (box().w ? room() : null));
   let quiet: ReturnType<typeof setTimeout> | undefined;
+  let fitted: () => unknown = () => {};
+  onFit(() => void fitted());
   onMount(() => {
     gut = parseFloat(getComputedStyle(host).getPropertyValue("--gut")) || 8;
     const ro = new ResizeObserver(() => {
@@ -80,6 +80,7 @@ export function Panes() {
       quiet = setTimeout(() => setStill(false), 180);
     });
     ro.observe(host);
+    fitted = () => box().w && (box().w !== host.clientWidth || box().h !== host.clientHeight) && (setStill(true), setBox({ w: host.clientWidth, h: host.clientHeight }));
     onCleanup(() => (ro.disconnect(), clearTimeout(quiet), setPaneRoom(() => null)));
   });
 
@@ -213,7 +214,7 @@ export function Panes() {
               el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 220, easing: "cubic-bezier(.2,0,0,1)" });
           });
           return (
-            <PaneCtx.Provider value={{ id, view: v, focused, edge }}>
+            <PaneCtx.Provider value={{ id, view: v, focused, edge, shown: () => !hidden() }}>
               <section
                 ref={el}
                 class="pane"
@@ -240,7 +241,7 @@ export function Panes() {
                   classList={{ on: dragging() === sid }}
                   role="separator"
                   aria-orientation={d().axis === "row" ? "vertical" : "horizontal"}
-                  title={t("끌어서 크기 조절 · 두 번 눌러 같게")}
+                  aria-label={t("너비 조절")}
                   style={style(d())}
                   onPointerDown={(e) => startResize(e, sid)}
                   onDblClick={() => equalizePanes(sid)}

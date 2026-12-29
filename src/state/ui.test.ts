@@ -1,6 +1,6 @@
 import { createRoot } from "solid-js";
 import { beforeEach, describe, expect, it } from "vitest";
-import { hoverOn, hoverTask, setHoverTask, activeTab, newPanelTab, panelOpen, panelTab, ptabs, setActiveTab, setPanelOpen, setPanelTab, setPtabs, setRoomy, setSidebarHidden, sidebarAway, sidebarHidden, toggleSidebar, togglePanel } from "./ui";
+import { closePanelTab, turnPanelTab, hoverOn, hoverTask, setHoverTask, activeTab, newPanelTab, panelOpen, panelTab, ptabs, setActiveTab, setPanelOpen, setPanelTab, setPtabs, setRoomy, setSidebarHidden, sidebarAway, sidebarHidden, toggleSidebar, togglePanel } from "./ui";
 
 beforeEach(() => {
   setRoomy(true);
@@ -97,5 +97,24 @@ describe("job hover", () => {
       dispose();
     });
     expect(hoverTask()).toBe("b");
+  });
+});
+
+describe("panel tabs", () => {
+  it("turns a new tab into another terminal instead of jumping to the first one", () => {
+    setPanelTab("terminal");
+    newPanelTab();
+    const id = activeTab();
+    turnPanelTab("terminal");
+    expect(activeTab()).toBe(id);
+    expect(ptabs().filter((t) => t.kind === "terminal")).toHaveLength(2);
+  });
+
+  it("leaves a new tab when the last tab closes", () => {
+    setPanelOpen(true);
+    closePanelTab(1);
+    expect(ptabs().map((t) => t.kind)).toEqual(["new"]);
+    expect(activeTab()).toBe(ptabs()[0].id);
+    expect(panelOpen()).toBe(true);
   });
 });

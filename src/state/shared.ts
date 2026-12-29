@@ -59,6 +59,7 @@ export const farMessage = (id: string): { host: string; m: FarMessage } | undefi
   }
   return undefined;
 };
+export const retryFar = (host: string, id: string) => viaHost(host, "mainRetry", [id]).then((v) => v === true, () => false);
 export const editFar = (host: string, id: string, text: string) => viaHost(host, "mainEdit", [id, text]).catch(() => {});
 
 const sends = new Map<string, { value: unknown; timer: ReturnType<typeof setTimeout> }>();

@@ -2,12 +2,27 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { reconcile } from "solid-js/store";
 import { agentDecisions, allDecisions, freshState, listed, setState, state, trimChats } from "./store";
 import type { CaptainMessage, Task } from "./types";
-import { awaitsMerge, bucket, needsYou } from "./needs";
+import { awaitsMerge, bucket, needsYou, unseen } from "./needs";
 
 const job = (id: string, over: Partial<Task> = {}): Task => ({
   id, space: "home", topic: "", title: id, ask: "", cwd: "/repo", status: "waiting",
   priority: 2, weight: "light", accountId: "default", createdAt: 1, now: "", plan: [], legs: [{ startedAt: 1 }],
   entries: [], shells: [], inbox: [], ...over,
+});
+
+describe("finished and not opened yet", () => {
+  beforeEach(() => setState(reconcile(freshState())));
+  const now = Date.now();
+  const done = (id: string, over: Partial<Task> = {}) => job(id, { status: "done", unread: true, finishedAt: now - 1000, ...over });
+
+  it("only marks lately finished work of the list", () => {
+    expect(unseen(done("a"))).toBe(true);
+    expect(unseen(done("b", { unread: false }))).toBe(false);
+    expect(unseen(done("c", { status: "running" }))).toBe(false);
+    expect(unseen(done("d", { archived: true }))).toBe(false);
+    expect(unseen(done("e", { parentId: "a" }))).toBe(false);
+    expect(unseen(done("f", { finishedAt: now - 30 * 24 * 3_600_000 }))).toBe(false);
+  });
 });
 
 describe("내 차례", () => {

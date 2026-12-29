@@ -377,7 +377,6 @@ export function groupsOf(b: any): { label: string; values: number[]; em?: boolea
 }
 export const nums = (v: unknown) => (Array.isArray(v) ? v.map((x) => (typeof x === "number" ? x : typeof x === "string" ? Number(x) : NaN)).filter(Number.isFinite) : []);
 
-export const pm = (m: number, s?: number, d?: number) => (Number.isFinite(s) ? `${fix(m, d)} ± ${fix(s!, d)}` : fix(m, d));
 export function fix(v: number, d?: number): string {
   if (!Number.isFinite(v)) return "–";
   if (d !== undefined) return v.toFixed(d);

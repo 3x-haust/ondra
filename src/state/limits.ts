@@ -1,5 +1,5 @@
 import { createStore } from "solid-js/store";
-import { accountEmail, accountLimits, accountRenew, type Limit } from "../lib/native";
+import { accountEmail, accountLimits, accountRenew, hubLimits, type HubAccount, type Limit } from "../lib/native";
 import { state, updateAccount } from "./store";
 import { t } from "../i18n";
 import { recordLimits } from "./usageTrail";
@@ -9,8 +9,28 @@ const asked = new Map<string, number>();
 
 export { limits };
 
+interface Pool { rows: HubAccount[]; err: string }
+const [pools, setPools] = createStore<Record<string, Pool>>({});
+export const poolOf = (accountId: string): Pool | undefined => pools[accountId];
+const still = (l: Limit, at: number): Limit => (l.resetsAt && l.resetsAt <= at ? { ...l, used: 0, resetsAt: undefined } : l);
+export function pooled(accountId: string, service: string, at = Date.now()): Limit[] {
+  const all = (pools[accountId]?.rows ?? []).filter((r) => r.service === service).flatMap((r) => r.limits.map((l) => still(l, at)));
+  return [...new Set(all.map((l) => l.window))].map((window) => {
+    const same = all.filter((l) => l.window === window);
+    const next = same.flatMap((l) => (l.resetsAt ? [l.resetsAt] : []));
+    return { provider: same[0].provider, window, used: same.reduce((n, l) => n + l.used, 0) / same.length, ...(next.length ? { resetsAt: Math.min(...next) } : {}) };
+  });
+}
+async function refreshPool(accountId: string, provider: string) {
+  try {
+    setPools(accountId, { rows: await hubLimits(accountId, provider), err: "" });
+  } catch (e) {
+    setPools(accountId, { rows: pools[accountId]?.rows ?? [], err: String(e instanceof Error ? e.message : e) });
+  }
+}
+
 export const usageOf = (accountId: string, at = Date.now()): Limit[] =>
-  (limits[accountId] ?? []).filter((l) => l.window > 0).map((l) => (l.resetsAt && l.resetsAt <= at ? { ...l, used: 0, resetsAt: undefined } : l));
+  (limits[accountId] ?? []).filter((l) => l.window > 0).map((l) => still(l, at));
 
 export const creditsOf = (accountId: string): string | undefined => (limits[accountId] ?? []).find((l) => l.window === 0 && l.credits)?.credits;
 
@@ -36,6 +56,8 @@ export async function refreshLimits(accountId: string, force = false) {
   const last = asked.get(accountId) ?? 0;
   if (!force && Date.now() - last < 60_000) return;
   asked.set(accountId, Date.now());
+  const conn = state.accounts.find((x) => x.id === accountId)?.connection;
+  if (conn) return conn.pool ? refreshPool(accountId, conn.provider) : undefined;
   try {
     const renew = await accountRenew(accountId).catch(() => "failed" as const);
     const a = state.accounts.find((x) => x.id === accountId);

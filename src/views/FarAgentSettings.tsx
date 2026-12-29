@@ -1,3 +1,5 @@
+import { farFace, FarPets, farPets } from "./PetSettings";
+import { freshAgent } from "../lib/freshAgent";
 import { createEffect, createResource, createSignal, on, onCleanup, Show } from "solid-js";
 import { createStore, reconcile } from "solid-js/store";
 import { mirror } from "../state/mirror";
@@ -11,6 +13,7 @@ import type { AgentSource, Room } from "./agentSource";
 import { farPicked, GroupTitle, PageHead, sharingDevices } from "./Settings";
 import { CallModelPicker } from "../ui/CallModelPicker";
 import { AgentMessengers, farMessengers } from "./AgentMessengers";
+import { GroupNote } from "../ui/kit";
 
 export function AgentPage() {
   return (
@@ -28,9 +31,8 @@ function Note(props: { host: string; loading?: boolean }) {
   return (
     <>
       <PageHead tab="agent" />
-      <div class="set-group">
-        <div class="empty-line">{props.loading ? t("불러오는 중…") : t("{name}의 Ondra를 업데이트하면 볼 수 있어요", { name: hostName(props.host) })}</div>
-      </div>
+      <GroupNote>{props.loading ? t("불러오는 중…") : t("{name}의 Ondra를 업데이트하면 볼 수 있어요", { name: hostName(props.host) })}</GroupNote>
+      <Show when={!props.loading}><FarPets host={props.host} far={farPets(props.host)} /></Show>
     </>
   );
 }
@@ -86,7 +88,7 @@ function FarAgentSettings(props: { host: string }) {
   };
 
   const src: AgentSource = {
-    a: () => st.page?.a ?? { on: false, name: "메타몽" },
+    a: () => st.page?.a ?? freshAgent(),
     canRun: () => !!st.page?.token,
     status: () => st.page?.status ?? { state: "off" },
     hub: () => st.page?.hub,
@@ -116,6 +118,7 @@ function FarAgentSettings(props: { host: string }) {
     },
   };
 
+  const pets = farPets(props.host);
   const [changing, setChanging] = createSignal(false);
   const selectModel = async (id: string) => {
     if (changing()) return;
@@ -133,13 +136,13 @@ function FarAgentSettings(props: { host: string }) {
 
   return (
     <Show when={st.page} fallback={<Note host={props.host} loading={!st.older} />}>
-      <AgentSettingsPage src={src} place={name()} messengers={<>
+      <AgentSettingsPage src={src} place={name()} face={farFace(pets)} look={<FarPets host={props.host} far={pets} />} messengers={<>
         <AgentMessengers src={messengers} agent={src} />
         <Show when={st.page?.callModels}>{(page) => (
           <section class="agent-calls" data-set={t("음성·영상 통화")}>
             <GroupTitle title={t("음성·영상 통화")} />
             <div class="set-group call-group">
-              <CallModelPicker remote page={page()} busy={changing()} set={(id) => void selectModel(id)} />
+              <CallModelPicker remote agent={src.a().name} page={page()} busy={changing()} set={(id) => void selectModel(id)} />
             </div>
           </section>
         )}</Show>

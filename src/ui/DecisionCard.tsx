@@ -1,4 +1,4 @@
-import { createSignal, For, onCleanup, Show } from "solid-js";
+import { createMemo, createSignal, For, onCleanup, Show } from "solid-js";
 import { createStore } from "solid-js/store";
 import { lineHead, projectById, state, taskById } from "../state/store";
 import type { Block, Decision, Task } from "../state/types";
@@ -8,10 +8,11 @@ import { openBrowser, openTask, paneEl, type View } from "../state/ui";
 import { usePaneFocused, useView } from "../state/panes";
 import { decide } from "../engine/tasks";
 import { initial, missing, takesSecret, type FormValues } from "../engine/form";
+import { Fold } from "./Fold";
 import { FormFields } from "./FormFields";
 import { BlockView } from "./Blocks";
 import { Icon } from "./Icon";
-import { bareLabel, dropAsked } from "./decisionText";
+import { bareLabel, dropAsked, whyOf } from "./decisionText";
 import { ProjectBadge } from "./ProjectBadge";
 import { t as tr } from "../i18n";
 
@@ -29,6 +30,7 @@ export function AnsweredCard(props: { q: string; a: string }) {
 }
 
 const ownDrafts = new Map<string, string>();
+const [tucked, setTucked] = createSignal<ReadonlySet<string>>(new Set());
 
 const inOwnProject = (x: { project?: string }, v: View) => {
   return v.name === "main" && !!x.project && v.project === x.project;
@@ -75,6 +77,18 @@ export function DecisionCard(props: { d: Decision; showTask?: boolean; crumb?: b
   const [hi, setHi] = createSignal(-1);
   const [writing, setWriting] = createSignal(!!typed());
   const [open, setOpen] = createSignal(false);
+  const long = () => !!props.dock && form().length > 2 && !props.d.taskId.startsWith("main:");
+  const shut = () => long() && !open();
+  const small = () => !!props.dock && tucked().has(props.d.id);
+  const headClick = (e: MouseEvent) => {
+    const at = e.target as HTMLElement;
+    if (props.dock && at.closest(".decision-head, .decision-crumb") && !at.closest("button, a") && !getSelection()?.toString()) tuck();
+  };
+  const tuck = () => setTucked((was) => {
+    const next = new Set(was);
+    if (!next.delete(props.d.id)) next.add(props.d.id);
+    return next;
+  });
   let own: HTMLInputElement | undefined;
   let list: HTMLDivElement | undefined;
   let sent = false;
@@ -89,8 +103,14 @@ export function DecisionCard(props: { d: Decision; showTask?: boolean; crumb?: b
     if (gap) return void card?.querySelector<HTMLElement>(".dform-field.missing input, .dform-field.missing textarea, .dform-field.missing button")?.focus();
     sent = true;
     if (loginUrl() !== undefined) await inBrowserShare(t()?.space ?? state.space, loginUrl() || undefined).catch(() => {});
-    void decide(props.d.id, answer, chosen ? { ...values } : undefined);
-    ownDrafts.delete(props.d.id);
+    const id = props.d.id;
+    void decide(id, answer, chosen ? { ...values } : undefined);
+    ownDrafts.delete(id);
+  };
+  const point = (i: number) => {
+    if (i >= n()) return choose(i);
+    setHi(i);
+    card.querySelectorAll<HTMLButtonElement>(".decision-opt:not(.decision-own), .decision-chip:not(.own)")[i]?.focus();
   };
   const choose = (i: number) => {
     if (i < n()) return void send(props.d.options[i].id);
@@ -106,12 +126,12 @@ export function DecisionCard(props: { d: Decision; showTask?: boolean; crumb?: b
   const here = useView();
   const focused = usePaneFocused();
   const anywhere = (e: KeyboardEvent) => {
-    if (props.keys === false || form().length || !focused() || !viewKey(e) || !noModifiers(e) || !/^[1-9]$/.test(e.key) || Number(e.key) > count()) return;
+    if (props.keys === false || small() || form().length || !focused() || !viewKey(e) || !noModifiers(e) || !/^[1-9]$/.test(e.key) || Number(e.key) > count()) return;
     const el = document.activeElement;
     if (el && list?.contains(el)) return;
     if (composing()) return;
     e.preventDefault();
-    choose(Number(e.key) - 1);
+    point(Number(e.key) - 1);
   };
   window.addEventListener("keydown", anywhere);
   onCleanup(() => window.removeEventListener("keydown", anywhere));
@@ -121,14 +141,14 @@ export function DecisionCard(props: { d: Decision; showTask?: boolean; crumb?: b
       e.preventDefault();
       const down = e.key === "ArrowDown";
       const i = hi() < 0 ? (down ? 0 : count() - 1) : (hi() + (down ? 1 : -1) + count()) % count();
-      setHi(i);
-      if (i === n()) own?.focus();
+      if (i === n()) (setHi(i), own?.focus());
+      else point(i);
     } else if (e.key === "Enter" && hi() >= 0) {
       e.preventDefault();
       choose(hi());
     } else if (!form().length && /^[1-9]$/.test(e.key) && Number(e.key) <= count()) {
       e.preventDefault();
-      choose(Number(e.key) - 1);
+      point(Number(e.key) - 1);
     }
   };
   const ownKeys = (e: KeyboardEvent & { currentTarget: HTMLInputElement }) => {
@@ -152,18 +172,16 @@ export function DecisionCard(props: { d: Decision; showTask?: boolean; crumb?: b
       list.focus();
     }
   };
-  const more = () =>
-    !!props.dock && (context().length > 0 || props.d.options.some((o) => o.note) || props.d.question.length > 48 || props.d.question.includes("\n"));
+  const why = createMemo(() => (props.dock ? whyOf(context()) : ""));
+  const more = () => !!props.dock && (long() || context().some((b) => (b as { type?: string }).type !== "text") || context().length > 1 || why().length > 90);
+  const roomy = () => props.d.options.some((o) => o.note) || props.d.options.some((o) => o.label.length > 24);
   let card!: HTMLDivElement;
   const Form = () => (
     <Show when={form().length}>
       <FormFields form={form()} values={values} set={setValues} missing={lacking()} idBase={props.d.id} />
     </Show>
   );
-  const toggle = () => {
-    setOpen(!open());
-    if (open()) setTimeout(() => card?.scrollIntoView({ block: "nearest", behavior: "smooth" }), 180);
-  };
+  const toggle = () => void setOpen(!open());
   const crumb = () => (props.showTask !== false && props.crumb !== false ? t() : undefined);
   const Crumb = (p: { x: Task }) => (
     <button class="decision-src" onClick={() => openTask(p.x.id)} title={lineHead(p.x).title}>
@@ -229,7 +247,7 @@ export function DecisionCard(props: { d: Decision; showTask?: boolean; crumb?: b
     </>
   );
   return (
-    <div class="decision" ref={card} classList={{ stalled: props.d.kind === "stalled", dock: !!props.dock, open: open(), form: form().length > 0 }}>
+    <div class="decision" ref={card} classList={{ stalled: props.d.kind === "stalled", dock: !!props.dock, open: open(), small: small(), form: form().length > 0 }} onClick={headClick}>
       <Show
         when={props.dock}
         fallback={
@@ -244,43 +262,38 @@ export function DecisionCard(props: { d: Decision; showTask?: boolean; crumb?: b
           </>
         }
       >
-        <div class="decision-head" classList={{ more: more() }} onClick={(e) => more() && !(e.target as Element).closest(".decision-src") && toggle()}>
-          <Icon name={props.d.kind === "stalled" ? "pause" : "message"} size={14} />
+        <Show when={crumb()}>{(x) => <Fold open={!small()} class="decision-crumb"><Crumb x={x()} /></Fold>}</Show>
+        <button class="icon-btn sm decision-tuck" aria-expanded={!small()} title={small() ? tr("펼치기") : tr("접기")} aria-label={small() ? tr("펼치기") : tr("접기")} onClick={tuck}>
+          <Icon name="chevron" size={14} />
+        </button>
+        <div class="decision-head">
           <span class="decision-q-text">{props.d.question}</span>
           <Meta />
-          <Show when={crumb()}>{(x) => <Crumb x={x()} />}</Show>
-          <Show when={more()}>
-            <button class="decision-more" aria-expanded={open()} aria-label={open() ? tr("접기") : tr("펼치기")} title={open() ? tr("접기") : tr("펼치기")}>
-              <Icon name="chevron" size={12} />
-            </button>
-          </Show>
         </div>
-      </Show>
-      <Show when={props.dock && more()}>
+        <Fold open={!small()}>
+          <div class="decision-body">
+        <Show when={why() && !open()}><p class="decision-why">{why()}</p></Show>
+        <Show when={more() && !shut()}>
+          <button class="decision-more" aria-expanded={open()} onClick={toggle}>
+            {open() ? tr("접기") : tr("자세히 보기")}
+            <Icon name="chevron" size={12} />
+          </button>
+        </Show>
+      <Show when={more()}>
         <div class="decision-fold" inert={!open()}>
           <div class="decision-fold-in">
             <Show when={context().length}>
               <div class="decision-ctx"><For each={context()}>{(b) => <BlockView block={b} />}</For></div>
             </Show>
-            <Show when={props.d.options.some((o) => o.note)}>
-              <div class="decision-notes">
-                <For each={props.d.options.filter((o) => o.note)}>
-                  {(o) => (
-                    <p>
-                      <b>{bareLabel(o.label)}</b> {o.note}
-                    </p>
-                  )}
-                </For>
-              </div>
-            </Show>
           </div>
         </div>
       </Show>
-      <Show when={props.dock}><Form /></Show>
-      <Show
-        when={!props.dock}
-        fallback={
-          <div class="decision-chips" role="group" aria-label={props.d.question}>
+      <Show when={!shut()}><Form /></Show>
+      <Show when={shut()}>
+        <div class="decision-chips"><button class="decision-chip open" onClick={toggle}>{tr("답하기")}</button></div>
+      </Show>
+          <Show when={!shut()}>
+          <div class="decision-chips" classList={{ rows: roomy(), split: !roomy() && !writing() }} role="group" aria-label={props.d.question}>
             <Show
               when={!writing()}
               fallback={
@@ -301,10 +314,15 @@ export function DecisionCard(props: { d: Decision; showTask?: boolean; crumb?: b
               <Login />
               <For each={props.d.options}>
                 {(o, i) => (
-                  <button class="decision-chip" classList={{ primary: !!o.primary }} onClick={() => choose(i())} title={o.note || undefined}>
+                  <button class="decision-chip" classList={{ primary: !!o.primary }} onClick={() => choose(i())}>
                     <Show when={props.keys !== false && !form().length}><span class="decision-n">{i() + 1}</span></Show>
-                    <span class="decision-label">{bareLabel(o.label)}</span>
-                    <Show when={o.primary && !form().length}><Rec /></Show>
+                    <span class="decision-text">
+                      <span class="decision-top">
+                        <span class="decision-label">{bareLabel(o.label)}</span>
+                        <Show when={o.primary && roomy() && !form().length && !props.d.ui}><Rec /></Show>
+                      </span>
+                      <Show when={o.note}><span class="decision-note">{o.note}</span></Show>
+                    </span>
                   </button>
                 )}
               </For>
@@ -316,8 +334,11 @@ export function DecisionCard(props: { d: Decision; showTask?: boolean; crumb?: b
               </Show>
             </Show>
           </div>
-        }
-      >
+          </Show>
+          </div>
+        </Fold>
+      </Show>
+      <Show when={!props.dock}>
         <Show when={(props.showTask !== false || props.d.context.length) && context().length}>
           <div class="decision-ctx"><For each={context()}>{(b) => <BlockView block={b} />}</For></div>
         </Show>
@@ -325,12 +346,12 @@ export function DecisionCard(props: { d: Decision; showTask?: boolean; crumb?: b
         <div class="decision-list" role="group" aria-label={props.d.question} tabIndex={0} onKeyDown={keys} onMouseLeave={() => hi() < n() && setHi(-1)} ref={list}>
           <For each={props.d.options}>
             {(o, i) => (
-              <button class="decision-opt" classList={{ on: hi() === i(), primary: !!o.primary }} onClick={() => choose(i())}>
+              <button class="decision-opt" classList={{ on: hi() === i(), primary: !!o.primary }} onFocus={() => setHi(i())} onClick={() => choose(i())}>
                 <Show when={!form().length}><span class="decision-n">{i() + 1}</span></Show>
                 <span class="decision-text">
-                  <span class="decision-label">
-                    {bareLabel(o.label)}
-                    <Show when={o.primary && !form().length}><Rec /></Show>
+                  <span class="decision-top">
+                    <span class="decision-label">{bareLabel(o.label)}</span>
+                    <Show when={o.primary && !form().length && !props.d.ui}><Rec /></Show>
                   </span>
                   <Show when={o.note}><span class="decision-note">{o.note}</span></Show>
                 </span>

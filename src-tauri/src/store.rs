@@ -503,6 +503,11 @@ pub fn account_providers(app: AppHandle, account_id: String) -> Vec<String> {
 pub fn account_remove(app: AppHandle, account_id: String) {
     if let Some(dir) = account_dir(&app, &account_id) {
         if dir.starts_with(data_dir(&app)) {
+            if let Ok(text) = std::fs::read_to_string(dir.join("models.json")) {
+                for p in crate::providers::provider_ids(&text).iter().filter(|p| p.starts_with("direct-")) {
+                    crate::providers::secret_delete(crate::providers::SERVICE, &crate::hub::hub_account(&account_id, p));
+                }
+            }
             crate::providers::forget_secrets(&dir);
             let _ = std::fs::remove_dir_all(dir);
         }
@@ -734,15 +739,15 @@ pub fn watch_inbox(app: AppHandle) {
     });
 }
 
-#[derive(serde::Serialize)]
+#[derive(serde::Serialize, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Limit {
-    provider: String,
-    window: u64,
-    used: f64,
-    resets_at: Option<u64>,
+    pub(crate) provider: String,
+    pub(crate) window: u64,
+    pub(crate) used: f64,
+    pub(crate) resets_at: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    credits: Option<String>,
+    pub(crate) credits: Option<String>,
 }
 
 fn curl_json(url: &str, headers: &[(String, String)]) -> Option<serde_json::Value> {
@@ -1050,7 +1055,7 @@ pub async fn account_limits(app: AppHandle, account_id: String) -> Vec<Limit> {
     out
 }
 
-fn chrono_ms(s: &str) -> Option<u64> {
+pub(crate) fn chrono_ms(s: &str) -> Option<u64> {
     let b = s.as_bytes();
     if b.len() < 19 {
         return None;

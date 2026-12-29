@@ -1,12 +1,12 @@
 .sp-list {
   display: grid;
-  gap: var(--s-10);
+  gap: var(--s-8);
   margin-bottom: var(--s-24);
 }
 .sp-card {
   display: grid;
-  gap: var(--s-10);
-  padding: var(--s-14) var(--s-16) var(--s-12);
+  gap: var(--s-8);
+  padding: var(--s-16) var(--s-16) var(--s-12);
   border: 1px solid var(--line);
   border-radius: var(--r-xl);
   background: var(--card);
@@ -31,21 +31,18 @@
 .sp-jobs {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--s-6);
+  gap: var(--s-8);
 }
 .sp-job {
   display: inline-flex;
   align-items: center;
-  gap: var(--s-6);
+  gap: var(--s-8);
   max-width: 100%;
-  height: 26px;
+  height: 28px;
   padding: 0 var(--s-8);
   border-radius: var(--r-md);
   background: var(--hover);
   font-size: var(--fs-xs);
-}
-.sp-job:hover {
-  background: var(--active);
 }
 .sp-job-title {
   overflow: hidden;
@@ -61,23 +58,16 @@
 .sp-diff {
   max-height: 240px;
   overflow: auto;
-  padding: var(--s-6) 0;
+  padding: var(--s-4) 0;
   border-radius: var(--r-md);
   background: var(--code-bg, var(--hover));
   font-size: var(--fs-xs);
   line-height: 1.6;
 }
-.sp-diff .diff-line.h {
-  line-height: 1.2;
-  background: none;
-}
-.sp-diff .diff-line {
-  padding: 0 var(--s-12);
-}
 .sp-why {
   display: flex;
   align-items: flex-start;
-  gap: var(--s-6);
+  gap: var(--s-8);
   margin: 0;
   color: var(--ink-2);
   font-size: var(--fs-sm);
@@ -85,19 +75,12 @@
 .sp-why .icon,
 .sp-why svg {
   flex: none;
-  margin-top: 3px;
+  margin-top: var(--s-4);
   color: var(--accent);
 }
 .sp-foot {
   display: flex;
   align-items: center;
-  gap: var(--s-6);
+  gap: var(--s-8);
   padding-top: var(--s-2);
-}
-.sp-note {
-  overflow: hidden;
-  color: var(--ink-4);
-  font-size: var(--fs-xs);
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }

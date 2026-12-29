@@ -1,3 +1,4 @@
+import { freshAgent } from "../lib/freshAgent";
 import { AUTO_PICKS, autoOf } from "../state/autoPick";
 import { agentHome, deviceAccounts } from "./agentPlaces";
 import { discordTokenFromSecret, discordTokenHas, discordTokenSet } from "../lib/native";
@@ -15,7 +16,7 @@ interface Entry {
   missing?: unknown;
 }
 
-const agent = () => state.settings.agent ?? { on: false, name: "메타몽" };
+const agent = () => state.settings.agent ?? freshAgent();
 const setAgent = async (patch: Record<string, unknown>) => {
   const { setAgent: put, stopAgent } = await import("./discord");
   if (patch.on === true) return (await import("./agentHub")).takeHere();
@@ -56,12 +57,12 @@ export const SETTINGS: Record<string, Entry> = {
   jobSoundVolume: { where: "일반 › 알림과 미리보기 › 소리 크기 (percent)", kind: { type: "int", min: 5, max: 100 }, missing: 50, get: () => Math.round(Math.min(1, Math.max(0, state.settings.jobSoundVolume ?? 0.5)) * 100), set: (v: number) => setState("settings", "jobSoundVolume", v / 100) },
   instructions: { where: "일반 › 공통 지침 (applies to every job)", kind: { type: "text", max: 20_000 }, missing: "", get: () => state.settings.instructions ?? "", set: (v: string) => setState("settings", "instructions", v) },
   remoteAwake: {
-    where: "연결 › 잠자기 방지 (while connected to other devices)",
+    where: "기기 › 잠자기 방지 (while connected to other devices)",
     kind: { type: "bool" },
     get: () => !!state.settings.remoteAwake,
     set: async (v: boolean) => (setState("settings", "remoteAwake", v), (await import("./remote")).keepAwake()),
   },
-  focusGuard: { where: "macOS 권한 › 창 보호", kind: { type: "bool" }, get: () => state.settings.focusGuard, set: (v: boolean) => setState("settings", "focusGuard", v) },
+  focusGuard: { where: "일반 › macOS 권한 › 창 보호", kind: { type: "bool" }, get: () => state.settings.focusGuard, set: (v: boolean) => setState("settings", "focusGuard", v) },
   telemetry: { where: "일반 › 익명 사용 통계 보내기", kind: { type: "bool" }, missing: true, get: () => state.settings.telemetry !== false, set: (v: boolean) => setState("settings", "telemetry", v) },
   skillReflect: { where: "일반 › 확인과 메모리 › 스킬 고치기 제안", kind: { type: "bool" }, get: () => !!state.settings.skillReflect, set: (v: boolean) => setState("settings", "skillReflect", v) },
   "agent.on": { where: "에이전트 › 에이전트 켜기 (needs a bot token: Discord, Telegram or Slack, or iMessage on a Mac)", kind: { type: "bool" }, get: () => agent().on, set: (v: boolean) => setAgent({ on: v }) },

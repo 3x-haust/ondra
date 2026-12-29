@@ -2,7 +2,7 @@ import { Show } from "solid-js";
 import {
   siAndroid, siAnthropic, siApachekafka, siApple, siAmazondynamodb, siAmazons3, siAmazonsqs, siBun, siClaude, siCloudflare, siDeno, siDiscord, siDjango,
   siDocker, siDrizzle, siElasticsearch, siElectron, siExpo, siExpress, siFastapi, siFigma, siFirebase, siFlutter, siGithub, siGithubactions, siGithubcopilot,
-  siGo, siGooglecloud, siGooglegemini, siGrafana, siGraphql, siHono, siHuggingface, siImessage, siJavascript, siKotlin, siKubernetes, siLinear, siMeta, siMongodb,
+  siGmail, siGo, siGooglecalendar, siGooglecloud, siGoogledrive, siGooglegemini, siGrafana, siGraphql, siHono, siHuggingface, siImessage, siJavascript, siKotlin, siKubernetes, siLinear, siMeta, siMongodb,
   siMysql, siNextdotjs, siNginx, siNodedotjs, siNotion, siOllama, siOpenai, siPlanetscale, siPostgresql, siPrisma, siPrometheus, siPython, siRabbitmq,
   siReact, siRedis, siRust, siSentry, siSlack, siSolid, siSqlite, siStripe, siSupabase, siSvelte, siSwift, siTailwindcss, siTauri, siTelegram, siTerraform, siTurso,
   siTypescript, siVercel, siVite, siVuedotjs, siAwslambda,
@@ -12,7 +12,7 @@ import {
 const ALL: SimpleIcon[] = [
   siAndroid, siAnthropic, siApachekafka, siApple, siAmazondynamodb, siAmazons3, siAmazonsqs, siBun, siClaude, siCloudflare, siDeno, siDiscord, siDjango,
   siDocker, siDrizzle, siElasticsearch, siElectron, siExpo, siExpress, siFastapi, siFigma, siFirebase, siFlutter, siGithub, siGithubactions, siGithubcopilot,
-  siGo, siGooglecloud, siGooglegemini, siGrafana, siGraphql, siHono, siHuggingface, siImessage, siJavascript, siKotlin, siKubernetes, siLinear, siMeta, siMongodb,
+  siGmail, siGo, siGooglecalendar, siGooglecloud, siGoogledrive, siGooglegemini, siGrafana, siGraphql, siHono, siHuggingface, siImessage, siJavascript, siKotlin, siKubernetes, siLinear, siMeta, siMongodb,
   siMysql, siNextdotjs, siNginx, siNodedotjs, siNotion, siOllama, siOpenai, siPlanetscale, siPostgresql, siPrisma, siPrometheus, siPython, siRabbitmq,
   siReact, siRedis, siRust, siSentry, siSlack, siSolid, siSqlite, siStripe, siSupabase, siSvelte, siSwift, siTailwindcss, siTauri, siTelegram, siTerraform, siTurso,
   siTypescript, siVercel, siVite, siVuedotjs, siAwslambda,
@@ -25,6 +25,7 @@ const ALIAS: Record<string, string> = {
   next: "nextdotjs", nextjs: "nextdotjs", node: "nodedotjs", nodejs: "nodedotjs", vue: "vuedotjs", vuejs: "vuedotjs",
   ts: "typescript", js: "javascript", golang: "go", solidjs: "solid", tailwind: "tailwindcss",
   kafka: "apachekafka", s3: "amazons3", sqs: "amazonsqs", dynamodb: "amazondynamodb", dynamo: "amazondynamodb", lambda: "awslambda",
+  "google-calendar": "googlecalendar", "google-drive": "googledrive",
   gcp: "googlecloud", gemini: "googlegemini", google: "googlegemini", copilot: "githubcopilot", "github-copilot": "githubcopilot",
   chatgpt: "openai", codex: "openai", "openai-codex": "openai", gpt: "openai",
   elastic: "elasticsearch", es: "elasticsearch", rabbit: "rabbitmq", mongo: "mongodb", gh: "github", actions: "githubactions",

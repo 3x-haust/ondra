@@ -4,9 +4,9 @@ import { kept, ofJob, spot } from "../state/viewState";
 import { openImage } from "./Lightbox";
 import { srcOf, useHost } from "../engine/far";
 import { Fold } from "./Fold";
-import { createEffect, onCleanup, onMount, createMemo, createSignal, For, Index, type JSX, Match, on, Show, Switch, untrack } from "solid-js";
+import { createEffect, onCleanup, onMount, createMemo, createSignal, For, Index, type JSX, Match, on, Show, Switch, untrack, useContext } from "solid-js";
 import type { Block, Entry, Shell, Task, ToolCall, Usage } from "../state/types";
-import { live, previewFile } from "../state/ui";
+import { live, openPanel, previewFile } from "../state/ui";
 import { kidsOf, queueWith, taskById } from "../state/store";
 import { editTurn, startTask } from "../engine/tasks";
 import { describeBrowser, describeCommand, describeComputer, mainCommand } from "../engine/describe";
@@ -14,7 +14,7 @@ import { ForkCard } from "./ForkCard";
 import { BlockView, type ProofBlock } from "./Blocks";
 import { vizOf } from "./viz";
 import { discarded, withDiff } from "../state/progress";
-import { long, now, short, statusLabel } from "./bits";
+import { long, now, short, TOOL_VERB } from "./bits";
 import { Icon } from "./Icon";
 import { UsageLine } from "./Usage";
 import { Markdown } from "./Markdown";
@@ -24,6 +24,7 @@ import { costDetail, jobCost } from "./cost";
 import { Glyph } from "../views/Sidebar";
 import { t as tr } from "../i18n";
 import { SiteIcons } from "./SiteBits";
+import { Term } from "./Term";
 import { CiProgress, JobCtx } from "./CiProgress";
 import { waitsOnCi } from "../engine/ciRun";
 
@@ -92,6 +93,7 @@ const lastAt = (es: Entry[], ok: (e: Entry) => boolean) => {
   return -1;
 };
 
+const broken = (t: Task) => t.status === "failed" || t.status === "paused";
 const halted = (t: Task) => t.status !== "running" && t.status !== "waiting";
 
 type Halt = "search" | "wait";
@@ -123,6 +125,7 @@ function rowCount(entries: Entry[]): number {
 function Items(props: { entries: Entry[]; task: Task; live: boolean; openTools?: boolean }) {
   const items = createMemo<Item[]>((prev) => keep(prev, group(props.entries), sameItem));
   const stopped = () => halted(props.task);
+  const rests = () => stopped() && !broken(props.task);
   const halts = createMemo(() => haltsOf(props.task.entries));
   return (
     <JobCtx.Provider value={() => props.task}>
@@ -132,7 +135,7 @@ function Items(props: { entries: Entry[]; task: Task; live: boolean; openTools?:
           <Match when={item().kind === "tools" && (item() as Item & { kind: "tools" })}>
             {(g) => (
               <Show
-                when={(stopped() || settled(g().tools)) && runs(g().tools).length > 1 && (!props.live || stopped() || i < items().length - 1)}
+                when={(stopped() || settled(g().tools)) && runs(g().tools).length > 1 && (!props.live || rests() || i < items().length - 1)}
                 fallback={
               <Index each={runs(g().tools)}>
                 {(r) => (
@@ -329,17 +332,6 @@ const ICON: Record<ToolCall["kind"], string> = {
   test: "test",
   other: "tools",
 };
-const VERB: Record<ToolCall["kind"], [string, string]> = {
-  read: ["읽는 중", "읽음"],
-  search: ["찾는 중", "찾음"],
-  edit: ["수정 중", "수정함"],
-  write: ["만드는 중", "만듦"],
-  bash: ["실행 중", "실행함"],
-  browser: ["브라우저 쓰는 중", "브라우저 씀"],
-  desktop: ["앱 조작 중", "앱 조작함"],
-  test: ["테스트 중", "테스트 돌림"],
-  other: ["도구 쓰는 중", "도구 씀"],
-};
 
 const TELL: [string, string] = ["전달하는 중", "전달함"];
 
@@ -358,7 +350,7 @@ export function liveVerb(t: Task): string | undefined {
     if (x.kind === "bash" || x.kind === "browser") return (x.kind === "browser" ? describeBrowser(x.target ?? "") : describeCommand(x.target ?? "")).now;
     if (x.name === "job_tell") return tr(TELL[0]);
     if (isComputer(x)) return computerSaid(x).now;
-    return tr(VERB[x.kind][0]);
+    return tr(TOOL_VERB[x.kind][0]);
   }
   return undefined;
 }
@@ -405,7 +397,7 @@ function PictureGroup(props: { tools: ToolEntry[]; stopped?: boolean }) {
         <div class="pic-thumbs">
           <For each={shown()}>
             {(e) => (
-              <button class="pic-thumb" title={tr("크게 보기")} aria-label={tr("크게 보기")} onClick={() => openImage(e.tool.image!, [e.tool.image!], host())}>
+              <button class="pic-thumb" aria-label={tr("크게 보기")} onClick={() => openImage(e.tool.image!, [e.tool.image!], host())}>
                 <img src={srcOf(e.tool.image!, host())} alt="" loading="lazy" />
               </button>
             )}
@@ -458,13 +450,13 @@ function CallGroup(props: { tools: ToolEntry[]; shells: Shell[]; stopped?: boole
   const lead = () => (fam() === "explore" ? "read" : fam() === "edit" ? "edit" : fam() === "run" ? "bash" : fam() === "computer" ? "desktop" : "browser") as ToolCall["kind"];
   return (
     <div class="tool group" classList={{ open: open() }}>
-      <button class="tool-row click" onClick={() => setOpen(!open())} aria-expanded={open()}>
+      <button class="tool-row click" onClick={(e) => (holdScroll(800, e.currentTarget), setOpen(!open()))} aria-expanded={open()}>
         <Show when={live()} fallback={<Icon name={ICON[lead()]} size={14} />}>
           <span class="spin" />
         </Show>
         <span class="tool-verb" classList={{ shimmer: !!live() }}>{summary()}</span>
         <Show when={fam() === "browser"}><SiteIcons hosts={hosts()} /></Show>
-        <span class="tool-target" classList={{ cmd: fam() === "run" }}>{detail()}</span>
+        <span class="tool-target" classList={{ cmd: fam() === "run" }}>{fam() === "explore" && open() ? "" : detail()}</span>
         <span class="tool-end">
           <Show when={step() || fam() === "computer"}><span class="tool-count">{tr("{n}단계|count", { n: props.tools.length })}</span></Show>
           <Show when={failed()}><span class="tool-fail">{tr("실패 {n}", { n: failed() })}</span></Show>
@@ -500,7 +492,7 @@ function doneLabel(run: ToolEntry[]): string {
   if (isComputer(t)) return computerSaid(t).label;
   if (t.kind === "bash") return describeCommand(t.target ?? "").label;
   if (t.kind === "browser") return describeBrowser(t.target ?? "").label;
-  return tr((t.name === "job_tell" ? TELL : VERB[t.kind])[1]);
+  return tr((t.name === "job_tell" ? TELL : TOOL_VERB[t.kind])[1]);
 }
 
 function WorkLine(props: { tools: ToolEntry[]; shells: Shell[]; stopped?: boolean; halts?: Map<string, Halt> }) {
@@ -521,7 +513,7 @@ function WorkLine(props: { tools: ToolEntry[]; shells: Shell[]; stopped?: boolea
   };
   return (
     <div class="tool group work-line" classList={{ open: open() }}>
-      <button class="tool-row click" onClick={() => setOpen(!open())} aria-expanded={open()}>
+      <button class="tool-row click" onClick={(e) => (holdScroll(800, e.currentTarget), setOpen(!open()))} aria-expanded={open()}>
         <Icon name={familyOf(props.tools[0]) === "image" ? "image" : ICON[kind()]} size={14} />
         <span class="tool-verb">{label()}</span>
         <span class="tool-end">
@@ -569,16 +561,23 @@ function ToolLine(props: { e: Entry & { kind: "tool" }; shells: Shell[]; stopped
   const what = () =>
     isComputer(t()) ? (computerSaid(t()).target ?? t().app ?? "") : ((b) => (b && b.action !== "other" ? (b.target ?? "") : shortName(t())))(browser());
   const [open, setOpen] = folded(() => `fold/tool/${props.e.id}`);
-  const canOpen = () => !!shell() || t().kind === "other" || t().kind === "search" || !!t().note;
+  const canOpen = () => !!t().note || (shell() ? !shell()!.endedAt || !!shell()!.tail?.trim() : (t().kind === "other" || t().kind === "search") && !!t().detail?.trim());
+  const file = () => (t().detail?.startsWith("/") ? t().detail!.split("\n")[0] : undefined);
+  const live = () => canOpen() || !!file();
+  const job = useContext(JobCtx);
   const click = () => {
     if (canOpen()) setOpen(!open());
-    else if (t().detail?.startsWith("/")) previewFile(t().detail!.split("\n")[0]);
+    else if (t().kind === "edit" && file() && job()) openPanel("changes", file(), "diff");
+    else if (file()) previewFile(file()!);
   };
-  let pre: HTMLPreElement | undefined;
-  createEffect(on(() => shell()?.tail, () => queueMicrotask(() => pre && (pre.scrollTop = pre.scrollHeight))));
+  const ended = () => {
+    const s = shell();
+    if (!s?.endedAt) return undefined;
+    return `${props.halt ? tr("멈춤|tool") : s.stopped ? tr("중단됨") : s.ok === false ? tr("실패") : tr("완료")} · ${long(s.endedAt - s.startedAt)}`;
+  };
   return (
     <div class="tool" classList={{ bad: t().ok === false && !props.halt, halted: !!props.halt }}>
-      <button class="tool-row click" onClick={click} title={t().detail}>
+      <button class="tool-row" classList={{ click: live() }} disabled={!live()} onClick={click} title={t().detail}>
         <Show when={running()} fallback={<Icon name={ICON[t().kind]} size={14} />}>
           <span class="spin" />
         </Show>
@@ -589,7 +588,7 @@ function ToolLine(props: { e: Entry & { kind: "tool" }; shells: Shell[]; stopped
               ? ((d) => (running() ? d.now : d.label))(computerSaid(t()))
               : t().kind === "bash" || t().kind === "browser"
               ? ((d) => (running() ? d.now : d.label))(browser() ?? describeCommand(t().target ?? ""))
-              : tr((t().name === "job_tell" ? TELL : VERB[t().kind])[running() ? 0 : 1])}
+              : tr((t().name === "job_tell" ? TELL : TOOL_VERB[t().kind])[running() ? 0 : 1])}
         </span>
         <span class="tool-target" classList={{ cmd: !t().note && (t().kind === "bash" || t().kind === "test") }}>{what()}</span>
         <span class="tool-end">
@@ -616,21 +615,8 @@ function ToolLine(props: { e: Entry & { kind: "tool" }; shells: Shell[]; stopped
           <button class="btn sm ghost" onClick={() => t().detail && previewFile(t().detail!.split("\n")[0])}>{tr("파일 열기")}</button>
         </div>
       </Fold>
-      <Fold open={open() && !t().note}>
-        <pre class="tool-out" ref={pre}>
-          <Show when={shell()} fallback={t().detail}>
-            {(s) => (
-              <>
-                {s().tail.trim() || (s().endedAt ? tr("출력 없음") : tr("출력 대기 중…"))}
-                <Show when={s().endedAt}>
-                  <span class="exit" classList={{ bad: s().ok === false && !props.halt, cut: !!s().stopped || !!props.halt }}>
-                    {props.halt ? tr("멈춤|tool") : s().stopped ? tr("중단됨") : s().ok === false ? tr("실패") : tr("완료")} · {long((s().endedAt ?? 0) - s().startedAt)}
-                  </span>
-                </Show>
-              </>
-            )}
-          </Show>
-        </pre>
+      <Fold open={open() && canOpen() && !t().note}>
+        <Term text={shell()?.tail ?? t().detail ?? ""} empty={tr("출력 대기 중…")} end={ended()} bad={shell()?.ok === false && !props.halt && !shell()?.stopped} />
       </Fold>
     </div>
   );
@@ -725,21 +711,11 @@ function EntryView(props: { e: Entry; task: Task }) {
       </Match>
       <Match when={as("spawn")}>
         {(x) => {
-          const kids = () => x().childIds.map((id) => taskById(id)).filter(Boolean);
-          const tally = () =>
-            [
-              ...(["running", "waiting", "failed", "queued", "paused", "done"] as const).map((st) => [tr(statusLabel[st]), kids().filter((k) => k!.status === st && !discarded(k!)).length] as const),
-              [tr("버림"), kids().filter((k) => discarded(k!)).length] as const,
-            ]
-              .filter(([, n]) => n)
-              .map(([word, n]) => tr("{n}개 {state}", { n, state: word.toLowerCase() }))
-              .join(" · ");
           return (
             <div class="sub-group">
               <div class="sub-head">
                 <Icon name="branch" size={13} />
                 <b>{tr("서브에이전트 {n}개", { n: x().childIds.length })}</b>
-                <span>{tally()}</span>
               </div>
               <For each={x().childIds}>{(id) => <ForkCard id={id} compact />}</For>
             </div>
@@ -789,6 +765,10 @@ export function Transcript(props: { task: Task; agentId: string; footer?: JSX.El
   const summaryOnly = () => !props.task.entries.some((e) => e.kind !== "user") && props.task.status === "done" && !!props.task.summary;
   const liveText = () => live[props.agentId] ?? "";
   const working = () => props.task.status === "running";
+  const [early, setEarly] = createSignal(Date.now() - props.task.createdAt < 3000);
+  const earlyTimer = setTimeout(() => setEarly(false), Math.max(0, props.task.createdAt + 3000 - Date.now()));
+  onCleanup(() => clearTimeout(earlyTimer));
+  const justSaid = () => props.task.status === "queued" && early();
   const settled = () => props.task.status === "done" || props.task.status === "failed";
   const runningTool = () => {
     const es = props.task.entries;
@@ -839,7 +819,7 @@ export function Transcript(props: { task: Task; agentId: string; footer?: JSX.El
             <TurnView
               turn={t()}
               task={props.task}
-              open={!settled()}
+              open={props.task.status !== "done"}
               last={i === list().length - 1}
               end={i === list().length - 1 && !summaryOnly() && hasEnd(props.task)}
             />
@@ -854,7 +834,7 @@ export function Transcript(props: { task: Task; agentId: string; footer?: JSX.El
         <Show when={liveText()}>
           <Markdown class="msg-text" text={liveText()} />
         </Show>
-        <Show when={props.task.status === "queued"}>
+        <Show when={props.task.status === "queued" && !justSaid()}>
           <div class="live-line muted queued-line">
             <Icon name="clock" size={14} />
             <span>{queuePos() <= 1 ? tr("다음 차례") : tr("앞에 작업 {n}개", { n: queuePos() - 1 })}</span>
@@ -868,7 +848,7 @@ export function Transcript(props: { task: Task; agentId: string; footer?: JSX.El
             <span>{tr("지금 단계가 끝나면 메시지를 읽어요")}</span>
           </div>
         </Show>
-        <Show when={working() && !liveText() && !toolRunning() && !kidsOf(props.task.id).some((k) => k.status === "running" || k.status === "queued")}>
+        <Show when={(working() || justSaid()) && !liveText() && !toolRunning() && !kidsOf(props.task.id).some((k) => k.status === "running" || k.status === "queued")}>
           <div class="live-line thinking-line">
             <span class="shimmer">{tr("생각 중")}</span>
           </div>

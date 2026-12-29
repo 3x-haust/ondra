@@ -1,29 +1,32 @@
-import { createEffect, createMemo, createResource, createSignal, For, type JSX, lazy, Match, on, Show, Suspense, Switch } from "solid-js";
+import { createEffect, createMemo, createResource, createSignal, For, type JSX, Match, on, Show, Switch } from "solid-js";
 import type { Task } from "../state/types";
-import { openChanges, panelFile, previewFile, previewPath, previewPlace, setPanelFile, setPanelTab, setPreviewPath, toast } from "../state/ui";
+import { openChanges, panelFile, previewFile, previewPath, previewPlace, setPanelFile, setPanelTab } from "../state/ui";
 import { Markdown } from "./Markdown";
 import { expand } from "../engine/rpc";
-import { pdfSrc, type GitChanges, fileManager, revealLabel } from "../lib/native";
-import { changesIn, editorOn, farError, grepFiles, HostCtx, listFiles, localCopy, pageSrcOf, pageTooBig, readText, revealOn, srcOf, tooBig, writeText, type Cut, type Where } from "../engine/far";
+import { pdfSrc, type GitChanges } from "../lib/native";
+import { changesIn, farError, grepFiles, HostCtx, listFiles, localCopy, pageSrcOf, pageTooBig, readText, srcOf, tooBig, type Cut, type Where } from "../engine/far";
 import { taskById } from "../state/store";
 import { splitProjectId } from "../state/mirror";
 import { Fold } from "./Fold";
 import { openImage } from "./Lightbox";
 import { Icon } from "./Icon";
 import { GlyphMark } from "../views/Sidebar";
-import { langOf, tokenize, type Tok } from "./highlight";
+import { langOf, tokenize } from "./highlight";
 import { t as tr } from "../i18n";
-import { chordLabel, primaryChord, withHint } from "../lib/shortcuts";
+import { withHint } from "../lib/shortcuts";
 import { discarded, rememberDiff } from "../state/progress";
 
-import { parsePatch, type DiffFile, type Hunk, type Line } from "./diffModel";
+import { parsePatch, type DiffFile, type Line } from "./diffModel";
+import { CodeText, useToks, Woven } from "./Woven";
+import { openMenuAt, type MenuEntry } from "./taskMenu";
+import { FileBar } from "./FileBar";
+import { Empty, Seg } from "./kit";
 export { parsePatch, type DiffFile, type Line };
 
 const split = (p: string) => {
   const i = p.lastIndexOf("/");
   return i < 0 ? ["", p] : [p.slice(0, i + 1), p.slice(i + 1)];
 };
-const STATUS: Record<DiffFile["status"], string> = { A: "새 파일", M: "수정", D: "삭제", R: "이름 바뀜" };
 
 export function useChanges(t: () => Task, enabled: () => boolean = () => true) {
   const [data, { refetch }] = createResource(
@@ -42,166 +45,55 @@ export function useChanges(t: () => Task, enabled: () => boolean = () => true) {
   return [data, refetch] as const;
 }
 
-function withMark(toks: Tok[], mark?: [number, number]): (Tok & { em?: boolean })[] {
-  if (!mark) return toks;
-  const out: (Tok & { em?: boolean })[] = [];
-  let at = 0;
-  for (const t of toks) {
-    const a = at;
-    const b = at + t.text.length;
-    at = b;
-    const cuts = [a, Math.min(Math.max(mark[0], a), b), Math.min(Math.max(mark[1], a), b), b];
-    for (let i = 0; i < 3; i++) if (cuts[i + 1] > cuts[i]) out.push({ ...t, text: t.text.slice(cuts[i] - a, cuts[i + 1] - a), em: i === 1 });
-  }
-  return out;
-}
-
-const indent = (text: string) => {
-  const lead = /^[ \t]*/.exec(text)?.[0] ?? "";
-  return Math.min(40, [...lead].reduce((n, c) => n + (c === "\t" ? 2 : 1), 0));
-};
-
-function CodeText(props: { text: string; toks?: Tok[]; mark?: [number, number] }) {
-  const runs = () => {
-    const out: { em: boolean; parts: Tok[] }[] = [];
-    for (const t of withMark(props.toks ?? [{ text: props.text }], props.mark)) {
-      const em = !!t.em;
-      if (out.length && out[out.length - 1].em === em) out[out.length - 1].parts.push(t);
-      else out.push({ em, parts: [t] });
-    }
-    return out;
-  };
-  const tok = (t: Tok) => (t.c ? <span class="tk" style={{ color: t.c, "--d": t.d ?? t.c }}>{t.text}</span> : t.text);
-  return (
-    <span class="dv-code" style={{ "--ind": `${indent(props.text)}ch` }}>
-      <For each={runs()}>{(r) => (r.em ? <span class="em">{r.parts.map(tok)}</span> : r.parts.map(tok))}</For>
-      <Show when={!props.text}>{" "}</Show>
-    </span>
-  );
-}
-
-function marks(lines: Hunk["lines"]): ([number, number] | undefined)[] {
-  const out: ([number, number] | undefined)[] = lines.map(() => undefined);
-  let i = 0;
-  while (i < lines.length) {
-    if (lines[i].kind !== "del") {
-      i++;
-      continue;
-    }
-    let d = i;
-    while (d < lines.length && lines[d].kind === "del") d++;
-    let a = d;
-    while (a < lines.length && lines[a].kind === "add") a++;
-    const n = Math.min(d - i, a - d);
-    for (let k = 0; k < n; k++) {
-      const x = lines[i + k].text;
-      const y = lines[d + k].text;
-      let p = 0;
-      while (p < x.length && p < y.length && x[p] === y[p]) p++;
-      let q = 0;
-      while (q < x.length - p && q < y.length - p && x[x.length - 1 - q] === y[y.length - 1 - q]) q++;
-      if (p + q >= Math.min(x.length, y.length) * 0.4) {
-        const trim = (t: string, a: number, b: number): [number, number] | undefined => {
-          while (a < b && /\s/.test(t[a])) a++;
-          while (b > a && /\s/.test(t[b - 1])) b--;
-          return b > a ? [a, b] : undefined;
-        };
-        out[i + k] = trim(x, p, x.length - q);
-        out[d + k] = trim(y, p, y.length - q);
-      }
-    }
-    i = a;
-  }
-  return out;
-}
-
-function HunkView(props: { h: Hunk; toks?: (Tok[] | undefined)[]; annot?: (l: Line) => JSX.Element | undefined }) {
-  const m = createMemo(() => marks(props.h.lines));
-  return (
-    <>
-      <div class="dv-hunk">
-        <span class="dv-hunk-at">{props.h.head.match(/^@@[^@]*@@/)?.[0] ?? props.h.head}</span>
-        <Show when={props.h.where}><span class="dv-hunk-where">{props.h.where}</span></Show>
-      </div>
-      <For each={props.h.lines}>
-        {(l, i) => (
-          <>
-          <div class={`dv-row ${l.kind}`}>
-            <span class="dv-num">{l.old ?? ""}</span>
-            <span class="dv-num">{l.new ?? ""}</span>
-            <span class="dv-sign">{l.kind === "add" ? "+" : l.kind === "del" ? "−" : ""}</span>
-            <CodeText text={l.text} toks={props.toks?.[i()]} mark={m()[i()]} />
-          </div>
-          {props.annot?.(l)}
-          </>
-        )}
-      </For>
-    </>
-  );
-}
-
-export function DiffCard(props: { f: DiffFile; root: string; open: boolean; toggle: () => void; ref?: (el: HTMLElement) => void; annot?: (l: Line) => JSX.Element | undefined; remote?: boolean; badge?: JSX.Element; big?: () => void }) {
+export function DiffCard(props: { f: DiffFile; root: string; open: boolean; toggle: () => void; ref?: (el: HTMLElement) => void; annot?: (l: Line) => JSX.Element | undefined; pick?: (l: Line) => void; remote?: boolean; badge?: JSX.Element; big?: () => void }) {
   const [dir, name] = split(props.f.path);
   const big = () => props.f.add + props.f.del > 600;
   const [force, setForce] = createSignal(false);
-  const [toks] = createResource(
-    () => (props.open && !props.f.binary ? props.f : false),
-    async (f) => {
-      const all = (f as DiffFile).hunks.flatMap((h) => h.lines.map((l) => l.text));
-      const t = await tokenize(all.join("\n"), langOf(f.path));
-      if (!t) return null;
-      let k = 0;
-      return (f as DiffFile).hunks.map((h) => h.lines.map(() => t[k++]));
-    },
-  );
+  const toks = useToks(() => props.open && !props.f.binary && props.f.hunks.map((h) => h.lines), () => props.f.path);
+  const fresh = () => props.f.status === "A";
   return (
-    <section class="dv-file" classList={{ open: props.open }} ref={props.ref}>
+    <section class="dv-file" classList={{ open: props.open, gone: props.f.status === "D" }} ref={props.ref}>
       <header class="dv-head" onClick={props.toggle}>
         <Icon name="chevron" size={12} class="chev" />
-        <span class={`dv-st ${props.f.status}`} title={tr(STATUS[props.f.status])}>{props.f.status}</span>
         <span class="dv-path" title={props.f.path}>
           <span class="dv-dir">{dir}</span>
           <span class="dv-name">{name}</span>
         </span>
+        {props.badge}
         <span class="dv-count">
           <Show when={props.f.add}><span class="add">+{props.f.add}</span></Show>
           <Show when={props.f.del}><span class="del">−{props.f.del}</span></Show>
         </span>
-        <Show when={props.f.add + props.f.del}>
-          <span class="dv-bar" aria-hidden="true">
-            <Show when={props.f.add}><i class="a" style={{ flex: props.f.add }} /></Show>
-            <Show when={props.f.del}><i class="d" style={{ flex: props.f.del }} /></Show>
-          </span>
-        </Show>
-        {props.badge}
-        <Show when={props.big}>
-          {(open) => (
+        <span class="dv-acts">
+          <Show when={props.big}>
+            {(open) => (
+              <button
+                class="dv-open"
+                title={tr("크게 보기|diff")}
+                aria-label={tr("크게 보기|diff")}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  open()();
+                }}
+              >
+                <Icon name="splitRight" size={13} />
+              </button>
+            )}
+          </Show>
+          <Show when={!props.remote}>
             <button
               class="dv-open"
-              title={tr("크게 보기|diff")}
-              aria-label={tr("크게 보기|diff")}
+              title={tr("파일 보기")}
               onClick={(e) => {
                 e.stopPropagation();
-                open()();
+                setPanelTab("files");
+                setPanelFile({ path: props.f.path, mode: "file", n: Date.now() });
               }}
             >
-              <Icon name="zoom" size={13} />
+              <Icon name="file" size={14} />
             </button>
-          )}
-        </Show>
-        <Show when={!props.remote}>
-        <button
-          class="dv-open"
-          title={tr("파일 보기")}
-          onClick={(e) => {
-            e.stopPropagation();
-            setPanelTab("files");
-            setPanelFile({ path: props.f.path, mode: "file", n: Date.now() });
-          }}
-        >
-          <Icon name="file" size={14} />
-        </button>
-        </Show>
+          </Show>
+        </span>
       </header>
       <Fold open={props.open}>
         <div class="dv-body">
@@ -217,7 +109,14 @@ export function DiffCard(props: { f: DiffFile; root: string; open: boolean; togg
                 </button>
               }
             >
-              <For each={props.f.hunks}>{(h, i) => <HunkView h={h} toks={toks()?.[i()]} annot={props.annot} />}</For>
+              <For each={props.f.hunks}>
+                {(h, i) => (
+                  <>
+                    <Show when={i()}><div class="dv-gap">⋯</div></Show>
+                    <Woven lines={h.lines} toks={toks()?.[i()]} fresh={fresh()} annot={props.annot} pick={props.pick} />
+                  </>
+                )}
+              </For>
             </Show>
           </Show>
         </div>
@@ -238,12 +137,17 @@ export function ChangesPane(props: { t: Task; top?: any }) {
       return n;
     });
   const allOpen = () => files().every((f) => isOpen(f.path));
+  let root!: HTMLDivElement;
   const refs = new Map<string, HTMLElement>();
+  const facing = () => {
+    const top = root.closest(".panel-body")?.getBoundingClientRect().top ?? 0;
+    return files().find((f) => (refs.get(f.path)?.getBoundingClientRect().bottom ?? 0) > top + 48)?.path;
+  };
   createEffect(
-    on([panelFile, files], ([pf]) => {
+    on([panelFile, files, data], ([pf]) => {
       if (!pf || pf.mode !== "diff") return;
       const f = files().find((x) => x.path === pf.path || pf.path.endsWith(`/${x.path}`) || x.path.endsWith(pf.path));
-      if (!f) return;
+      if (!f) return void (data() && pf.path.startsWith("/") && previewFile(pf.path));
       setClosed((s) => {
         const n = new Set(s);
         n.delete(f.path);
@@ -252,36 +156,27 @@ export function ChangesPane(props: { t: Task; top?: any }) {
       queueMicrotask(() => refs.get(f.path)?.scrollIntoView({ block: "start", behavior: "smooth" }));
     }),
   );
-  const totals = () => (data()?.files ?? []).reduce((a, f) => [a[0] + f.add, a[1] + f.del], [0, 0]);
+  const barItems = (): MenuEntry[] => [
+    ...(files().length ? [{ id: "fold", label: allOpen() ? tr("모두 접기") : tr("모두 펼치기"), icon: "fold", run: () => void setClosed(allOpen() ? new Set(files().map((f) => f.path)) : new Set<string>()) }] : []),
+    { id: "again", label: tr("새로고침"), icon: "refresh", run: () => void refetch() },
+  ];
   return (
-    <div class="review">
+    <div class="review" ref={root}>
       {props.top}
       <Show when={!discarded(props.t)}>
-      <Show when={data()} fallback={<div class="pane-empty" />}>
+      <Show when={data()} fallback={<Empty />}>
         {(d) => (
           <Show when={d().isRepo} fallback={<WrittenFiles t={props.t} />}>
             <div class="rv-bar">
               <span class="rv-count">{tr("파일 {n}개", { n: d().files.length })}</span>
-              <Show when={d().cut}><span class="rv-cut muted" title={tr("변경이 커서 앞부분만 받아 왔어요")}>{tr("일부만")}</span></Show>
-              <span class="add">+{totals()[0]}</span>
-              <span class="del">−{totals()[1]}</span>
+              <Show when={d().cut}><span class="rv-cut muted" title={tr("앞부분만 표시")}>{tr("일부만")}</span></Show>
               <span class="spacer" />
               <Show when={files().length}>
-                <button class="link-btn" onClick={() => setClosed(allOpen() ? new Set(files().map((f) => f.path)) : new Set())}>
-                  {allOpen() ? tr("모두 접기") : tr("모두 펼치기")}
-                </button>
+                <button class="btn ghost sm rv-big" title={withHint(tr("크게 보기|diff"), "changesEditor")} onClick={() => openChanges(props.t.id, facing())}><Icon name="splitRight" size={14} />{tr("크게 보기|diff")}</button>
               </Show>
-              <button class="icon-btn sm" title={tr("새로고침")} onClick={() => refetch()}>
-                <Icon name="refresh" size={14} />
-              </button>
-              <Show when={files().length}>
-                <button class="btn sm ghost rv-big" title={withHint(tr("에디터로 열기"), "changesEditor")} onClick={() => openChanges(props.t.id)}>
-                  <Icon name="zoom" size={13} />
-                  {tr("에디터로 열기")}
-                </button>
-              </Show>
+              <button class="icon-btn sm" title={tr("더 보기")} aria-label={tr("더 보기")} aria-haspopup="menu" onClick={(e) => openMenuAt("rv", barItems, e.currentTarget.getBoundingClientRect(), e.detail === 0)}><Icon name="more" size={14} /></button>
             </div>
-            <Show when={files().length} fallback={<div class="pane-empty">{tr("변경 없음")}</div>}>
+            <Show when={files().length} fallback={<Empty>{tr("변경 없음")}</Empty>}>
               <div class="rv-files">
                 <For each={files()}>
                   {(f) => <DiffCard f={f} root={expand(props.t.cwd)} open={isOpen(f.path)} toggle={() => toggle(f.path)} ref={(el) => refs.set(f.path, el)} big={() => openChanges(props.t.id, f.path)} />}
@@ -310,7 +205,7 @@ function WrittenFiles(props: { t: Task }) {
     return [...m.values()];
   });
   return (
-    <Show when={files().length} fallback={<div class="pane-empty">{tr("변경 없음")}</div>}>
+    <Show when={files().length} fallback={<Empty>{tr("변경 없음")}</Empty>}>
       <div class="rv-bar"><span class="rv-count">{tr("작업이 쓴 파일 {n}개", { n: files().length })}</span></div>
       <div class="written">
         <For each={files()}>
@@ -349,41 +244,45 @@ export function PreviewPane() {
   const pdf = () => /\.pdf$/i.test(full());
   const dir = () => full().split("/").slice(0, -1).join("/");
   const name = () => full().split("/").pop() ?? "";
+  const root = createMemo(() => {
+    const cwd = expand(taskById(previewPlace() ?? "")?.cwd ?? "");
+    return cwd && full().startsWith(`${cwd}/`) ? cwd : dir();
+  });
+  const rel = () => full().slice(root().length + 1);
+  const [around, { refetch }] = createResource(() => treeOn() && !!path() && ([root(), host()] as const), ([r, h]) => listFiles(h, r).catch(() => [] as string[]));
   return (
-    <Show when={path()} fallback={<div class="pane-empty">{tr("미리 볼 파일 없음")}</div>}>
+    <Show when={path()} fallback={<Empty>{tr("미리 볼 파일 없음")}</Empty>}>
+      <Beside list={<FileList root={root()} host={host()} list={around()} at={rel()} pick={(p) => previewFile(`${root()}/${p}`)} refetch={() => void refetch()} />}>
       <div class="pv">
         <Show when={kind() !== "code"}>
-          <div class="fv-head">
-            <span class="dv-path" title={full()}><span class="dv-dir">{dir().replace(/^\/Users\/[^/]+/, "~")}/</span><span class="dv-name">{name()}</span></span>
-            <span class="spacer" />
+          <FileBar root={root()} path={rel()} host={host()} tree={treeButton}>
             <Show when={kind() === "image"}>
-              <button class="icon-btn sm" title={tr("크게 보기")} aria-label={tr("크게 보기")} onClick={() => openImage(full(), [full()], host())}><Icon name="zoom" size={14} /></button>
+              <button class="icon-btn sm" title={tr("크게 보기")} aria-label={tr("크게 보기")} onClick={() => openImage(full(), [full()], host())}><Icon name="zoom" size={16} /></button>
             </Show>
-            <button class="btn sm ghost" title={host() ? tr("그 기기의 편집기에서 열기") : tr("편집기에서 열기")} onClick={() => void editorOn(host(), full())}><Icon name="external" size={14} />{tr("편집기")}</button>
-            <button class="btn sm ghost" title={host() ? tr("그 기기에서 위치 보기") : revealLabel()} onClick={() => void revealOn(host(), full())}><Icon name="folder" size={14} />{fileManager()}</button>
-          </div>
+          </FileBar>
         </Show>
         <div class="pv-body">
           <Switch>
-            <Match when={kind() !== "code" && kind() !== "md" && (tooBig(full(), host()) || (kind() === "page" && pageTooBig(full(), host())))}><div class="pane-empty">{tr("파일이 너무 커서 그 기기에서 가져오지 않았어요")}</div></Match>
+            <Match when={kind() !== "code" && kind() !== "md" && (tooBig(full(), host()) || (kind() === "page" && pageTooBig(full(), host())))}><Empty>{tr("파일이 너무 커서 그 기기에서 가져오지 않았어요")}</Empty></Match>
             <Match when={kind() === "page"}>
               <Show when={pdf()} fallback={
-                <Show when={pageSrcOf(full(), host())} fallback={<div class="pane-empty" />}>
+                <Show when={pageSrcOf(full(), host())} fallback={<Empty />}>
                   {(src) => <iframe class="aframe" sandbox="allow-scripts allow-popups allow-forms" src={src()} />}
                 </Show>
               }>
-                <Show when={here()} fallback={<div class="pane-empty" />}>
+                <Show when={here()} fallback={<Empty />}>
                   <iframe class="aframe" src={pdfSrc(here())} title={name()} />
                 </Show>
               </Show>
             </Match>
-            <Match when={kind() === "image"}><div class="fv-img"><img src={srcOf(full(), host())} alt={name()} title={tr("크게 보기")} onClick={() => openImage(full(), [full()], host())} /></div></Match>
+            <Match when={kind() === "image"}><div class="fv-img"><img src={srcOf(full(), host())} alt={name()} onClick={() => openImage(full(), [full()], host())} /></div></Match>
             <Match when={kind() === "video"}><video class="pv-video" src={srcOf(full(), host())} controls /></Match>
             <Match when={kind() === "md"}><div class="pv-md"><HostCtx.Provider value={host}><Markdown text={md() ?? ""} /></HostCtx.Provider></div></Match>
-            <Match when={kind() === "code"}><Viewer root={dir()} path={name()} host={host()} startDiff={false} back={() => setPreviewPath(null)} /></Match>
+            <Match when={kind() === "code"}><Show when={full()} keyed>{(_) => <Viewer root={root()} path={rel()} host={host()} startDiff={false} tree={treeButton} />}</Show></Match>
           </Switch>
         </div>
       </div>
+      </Beside>
     </Show>
   );
 }
@@ -413,14 +312,11 @@ function tree(paths: string[]): Node {
 }
 
 const IMG = /\.(png|jpe?g|gif|webp|svg|avif|ico)$/i;
-const Editor = lazy(() => import("./Editor").then((m) => ({ default: m.Editor })));
 
-function Viewer(props: { root: string; path: string; host?: Where; changed?: DiffFile; startDiff: boolean; back: () => void; line?: number }) {
+function Viewer(props: { root: string; path: string; host?: Where; changed?: DiffFile; startDiff: boolean; line?: number; tree?: { on: boolean; toggle: () => void } }) {
   const full = () => `${props.root}/${props.path}`;
-  const [mode, setMode] = createSignal<"file" | "diff" | "edit">(props.startDiff && props.changed ? "diff" : "file");
-  const [dirty, setDirty] = createSignal(false);
-  let editor: { save: () => void } | undefined;
-  const [text, { refetch }] = createResource(
+  const [mode, setMode] = createSignal<"file" | "diff">(props.startDiff && props.changed ? "diff" : "file");
+  const [text] = createResource(
     () => (IMG.test(props.path) ? null : full()),
     async (p) => {
       try {
@@ -435,78 +331,25 @@ function Viewer(props: { root: string; path: string; host?: Where; changed?: Dif
     () => (text()?.text ? [text()!.text!.replace(/\n$/, ""), props.path] as const : false),
     ([code, path]) => tokenize(code, langOf(path)),
   );
-  const [dir, name] = split(props.path);
-  let seen = 0;
-  createEffect(() => {
-    const m = (text() as { modified?: number } | undefined)?.modified;
-    if (m && mode() !== "edit") seen = m;
-  });
-  const write = async (body: string, force = false): Promise<boolean> => {
-    try {
-      seen = await writeText(props.host, full(), body, force ? undefined : seen);
-      toast(tr("저장했어요"));
-      return true;
-    } catch (e) {
-      if (String(e).includes("CHANGED")) {
-        toast(tr("그사이 파일이 바뀌었어요"), "bad", { label: tr("덮어쓰기"), run: () => void write(body, true).then((ok) => ok && setDirty(false)) });
-      } else toast(tr("저장하지 못했어요 · {err}", { err: String(e) }), "bad");
-      return false;
-    }
-  };
-  const close = () => {
-    setDirty(false);
-    setMode("file");
-    void refetch();
-  };
-  const leave = () => (dirty() ? toast(tr("저장하지 않은 변경이 있어요"), "info", { label: tr("버리고 닫기"), run: close }) : close());
+  const name = split(props.path)[1];
   return (
     <div class="fv">
-      <div class="fv-head">
-        <button class="icon-btn sm" title={tr("목록")} onClick={props.back}><Icon name="back" size={14} /></button>
-        <span class="dv-path" title={props.path}>
-          <span class="dv-dir">{dir}</span>
-          <span class="dv-name">{name}</span>
-        </span>
-        <Show when={dirty()}><i class="fv-dirty" title={tr("저장 안 됨")} /></Show>
-        <span class="spacer" />
-        <Show
-          when={mode() === "edit"}
-          fallback={
-            <>
-              <Show when={props.changed}>
-                <div class="seg sm">
-                  <button classList={{ on: mode() === "file" }} onClick={() => setMode("file")}>{tr("파일")}</button>
-                  <button classList={{ on: mode() === "diff" }} onClick={() => setMode("diff")}>{tr("변경|diff")}</button>
-                </div>
-              </Show>
-              <Show when={text()?.text != null}>
-                <button class="icon-btn sm" title={tr("편집")} onClick={() => setMode("edit")}><Icon name="pencil" size={14} /></button>
-              </Show>
-            </>
-          }
-        >
-          <button class="btn sm primary" disabled={!dirty()} title={chordLabel(primaryChord("KeyS"))} onClick={() => editor?.save()}>{tr("저장")}</button>
-          <button class="btn sm ghost" onClick={leave}>{tr("닫기")}</button>
+      <FileBar root={props.root} path={props.path} host={props.host} tree={props.tree}>
+        <Show when={props.changed}>
+          <Seg sm value={mode()} options={[["file", tr("파일")], ["diff", tr("변경|diff")]]} pick={setMode} />
         </Show>
-        <button class="icon-btn sm" title={props.host ? tr("그 기기의 편집기에서 열기") : tr("편집기에서 열기")} onClick={() => void editorOn(props.host, full())}><Icon name="external" size={14} /></button>
-        <button class="icon-btn sm" title={props.host ? tr("그 기기에서 위치 보기") : revealLabel()} onClick={() => void revealOn(props.host, full())}><Icon name="folder" size={14} /></button>
-      </div>
-      <div class="fv-body" classList={{ editing: mode() === "edit" }}>
-        <Show when={mode() !== "edit"} fallback={
-          <Suspense fallback={<div class="pane-empty" />}>
-            <Editor path={props.path} text={text()?.text ?? ""} onSave={(b) => write(b)} onDirty={setDirty} ref={(api) => (editor = api)} />
-          </Suspense>
-        }>
+      </FileBar>
+      <div class="fv-body">
         <Show
           when={mode() === "file"}
           fallback={<DiffCard f={props.changed!} root={props.root} open toggle={() => setMode("file")} />}
         >
-          <Show when={!IMG.test(props.path)} fallback={<div class="fv-img"><img src={srcOf(full(), props.host)} alt={name} title={tr("크게 보기")} onClick={() => openImage(full(), [full()], props.host)} /></div>}>
-            <Show when={text()} fallback={<div class="pane-empty" />}>
+          <Show when={!IMG.test(props.path)} fallback={<div class="fv-img"><img src={srcOf(full(), props.host)} alt={name} onClick={() => openImage(full(), [full()], props.host)} /></div>}>
+            <Show when={text()} fallback={<Empty />}>
               {(t) => (
                 <Show
                   when={t().text !== null}
-                  fallback={<div class="pane-empty">{(t() as any).error ?? (t().binary ? tr("바이너리 파일") : props.host ? tr("파일이 너무 커서 그 기기에서 가져오지 않았어요") : tr("파일이 너무 커요"))}</div>}
+                  fallback={<Empty>{(t() as any).error ?? (t().binary ? tr("바이너리 파일") : props.host ? tr("파일이 너무 커서 그 기기에서 가져오지 않았어요") : tr("파일이 너무 커요"))}</Empty>}
                 >
                   <div class="code" ref={(el) => props.line && queueMicrotask(() => el.querySelector(".code-row.hit")?.scrollIntoView({ block: "center" }))}>
                     <For each={lines()}>
@@ -522,7 +365,6 @@ function Viewer(props: { root: string; path: string; host?: Where; changed?: Dif
               )}
             </Show>
           </Show>
-        </Show>
         </Show>
       </div>
     </div>
@@ -542,24 +384,17 @@ function mark(text: string, needle: string): JSX.Element {
   return <>{out}</>;
 }
 
-export function FilesPane(props: { t: Task }) {
-  const root = () => expand(props.t.cwd);
-  const host = () => props.t.host;
-  const [err, setErr] = createSignal("");
-  const [list, { refetch }] = createResource(
-    () => [root(), host()] as const,
-    ([r, h]) => (setErr(""), listFiles(h, r).catch((e) => (setErr(farError(e)), [] as string[]))),
-  );
-  const [changes] = useChanges(() => props.t);
-  const changed = createMemo(() => new Map(parsePatch(changes()?.patch ?? "").map((f) => [f.path, f])));
+const EMPTY = new Map<string, DiffFile>();
+function FileList(props: { root: string; host?: Where; list: string[] | undefined; err?: string; changed?: Map<string, DiffFile>; at?: string; pick: (path: string, line?: number) => void; refetch: () => void }) {
+  const list = () => props.list;
+  const changed = () => props.changed ?? EMPTY;
   const [q, setQ] = createSignal("");
-  const [open, setOpen] = createSignal<Set<string>>(new Set());
-  const [sel, setSel] = createSignal<{ path: string; diff: boolean; line?: number } | null>(null);
+  const [open, setOpen] = createSignal(new Set((props.at ?? "").split("/").slice(0, -1).map((_, i, a) => a.slice(0, i + 1).join("/"))));
   const [inside, setInside] = createSignal(false);
   const [needle, setNeedle] = createSignal("");
   let wait: ReturnType<typeof setTimeout> | undefined;
   const [found] = createResource(
-    () => (inside() && needle().trim().length >= 2 ? ([root(), needle().trim(), host()] as const) : false),
+    () => (inside() && needle().trim().length >= 2 ? ([props.root, needle().trim(), props.host] as const) : false),
     ([r, n, h]) => grepFiles(h, r, n).catch(() => []),
   );
   const foundByFile = createMemo(() => {
@@ -567,14 +402,6 @@ export function FilesPane(props: { t: Task }) {
     for (const h of found() ?? []) m.set(h.path, [...(m.get(h.path) ?? []), h]);
     return [...m];
   });
-  createEffect(
-    on(panelFile, (pf) => {
-      if (!pf || pf.mode !== "file") return;
-      const all = list() ?? [];
-      const path = all.find((p) => p === pf.path || pf.path.endsWith(`/${p}`)) ?? pf.path.replace(`${root()}/`, "");
-      setSel({ path, diff: false });
-    }),
-  );
   const t = createMemo(() => tree(list() ?? []));
   const hits = createMemo(() => {
     const s = q().trim().toLowerCase();
@@ -600,9 +427,9 @@ export function FilesPane(props: { t: Task }) {
     <>
       <button
         class="ft-row"
-        classList={{ dir: rp.n.dir, touched: touched().has(rp.n.path) }}
-        style={{ "padding-left": `calc(var(--s-8) + ${rp.depth} * var(--s-14))` }}
-        onClick={() => (rp.n.dir ? toggle(rp.n.path) : setSel({ path: rp.n.path, diff: false }))}
+        classList={{ dir: rp.n.dir, touched: touched().has(rp.n.path), sel: !rp.n.dir && props.at === rp.n.path }}
+        style={{ "padding-left": `calc(var(--s-8) + ${rp.depth} * var(--s-16))` }}
+        onClick={() => (rp.n.dir ? toggle(rp.n.path) : props.pick(rp.n.path))}
         title={rp.n.path}
       >
         <Show when={rp.n.dir} fallback={<Icon name="file" size={14} class="ft-ic" />}>
@@ -618,99 +445,126 @@ export function FilesPane(props: { t: Task }) {
   );
 
   return (
-    <div class="files">
-      <Show
-        when={sel()}
-        keyed
-        fallback={
-          <>
-            <div class="ft-search">
-              <Icon name="search" size={14} />
-              <input
-                placeholder={inside() ? tr("내용 검색") : tr("파일 검색")}
-                value={inside() ? needle() : q()}
-                onInput={(e) => {
-                  const v = e.currentTarget.value;
-                  if (!inside()) return setQ(v);
-                  clearTimeout(wait);
-                  wait = setTimeout(() => setNeedle(v), 250);
-                }}
-                onKeyDown={(e) => inside() && e.key === "Enter" && (clearTimeout(wait), setNeedle(e.currentTarget.value))}
-              />
-              <div class="seg sm ft-mode">
-                <button classList={{ on: !inside() }} onClick={() => setInside(false)}>{tr("이름")}</button>
-                <button classList={{ on: inside() }} onClick={() => setInside(true)}>{tr("내용")}</button>
-              </div>
-              <button class="icon-btn sm" title={tr("새로고침")} onClick={() => refetch()}><Icon name="refresh" size={14} /></button>
-            </div>
-            <Show when={inside()}>
-              <div class="ft grep">
-                <Show when={needle().trim().length >= 2} fallback={<div class="pane-empty">{tr("두 글자 이상")}</div>}>
-                  <Show when={!found.loading} fallback={<div class="pane-empty" />}>
-                    <Show when={foundByFile().length} fallback={<div class="pane-empty">{tr("결과 없음")}</div>}>
-                      <div class="grep-count">{(found() ?? []).length >= 500 ? tr("500곳 이상") : tr("{n}곳", { n: (found() ?? []).length })} · {tr("파일 {n}개", { n: foundByFile().length })}</div>
-                      <For each={foundByFile()}>
-                        {([path, hits]) => {
-                          const [dir, name] = split(path);
-                          return (
-                            <div class="grep-file">
-                              <div class="grep-head" title={path}>
-                                <Icon name="file" size={14} class="ft-ic" />
-                                <span class="ft-name">{name}</span>
-                                <span class="ft-dir">{dir}</span>
-                                <span class="grep-n">{hits.length}</span>
-                              </div>
-                              <For each={hits}>
-                                {(h) => (
-                                  <button class="grep-row" onClick={() => setSel({ path, diff: false, line: h.line })}>
-                                    <span class="dv-num">{h.line}</span>
-                                    <span class="grep-text">{mark(h.text, needle().trim())}</span>
-                                  </button>
-                                )}
-                              </For>
-                            </div>
-                          );
-                        }}
-                      </For>
-                    </Show>
-                  </Show>
-                </Show>
-              </div>
+    <>
+      <div class="ft-search">
+        <Icon name="search" size={14} />
+        <input
+          placeholder={inside() ? tr("내용 검색") : tr("파일 검색")}
+          value={inside() ? needle() : q()}
+          onInput={(e) => {
+            const v = e.currentTarget.value;
+            if (!inside()) return setQ(v);
+            clearTimeout(wait);
+            wait = setTimeout(() => setNeedle(v), 250);
+          }}
+          onKeyDown={(e) => inside() && e.key === "Enter" && (clearTimeout(wait), setNeedle(e.currentTarget.value))}
+        />
+        <Seg sm class="ft-mode" value={inside()} options={[[false, tr("이름")], [true, tr("내용")]]} pick={setInside} />
+        <button class="icon-btn sm" title={tr("새로고침")} onClick={() => props.refetch()}><Icon name="refresh" size={14} /></button>
+      </div>
+      <Show when={inside()}>
+        <div class="ft grep">
+          <Show when={needle().trim().length >= 2} fallback={<Empty>{tr("두 글자 이상")}</Empty>}>
+            <Show when={!found.loading} fallback={<Empty />}>
+              <Show when={foundByFile().length} fallback={<Empty>{tr("결과 없음")}</Empty>}>
+                <div class="grep-count">{(found() ?? []).length >= 500 ? tr("500곳 이상") : tr("{n}곳", { n: (found() ?? []).length })} · {tr("파일 {n}개", { n: foundByFile().length })}</div>
+                <For each={foundByFile()}>
+                  {([path, hits]) => {
+                    const [dir, name] = split(path);
+                    return (
+                      <div class="grep-file">
+                        <div class="grep-head" title={path}>
+                          <Icon name="file" size={14} class="ft-ic" />
+                          <span class="ft-name">{name}</span>
+                          <span class="ft-dir">{dir}</span>
+                          <span class="grep-n">{hits.length}</span>
+                        </div>
+                        <For each={hits}>
+                          {(h) => (
+                            <button class="grep-row" onClick={() => props.pick(path, h.line)}>
+                              <span class="dv-num">{h.line}</span>
+                              <span class="grep-text">{mark(h.text, needle().trim())}</span>
+                            </button>
+                          )}
+                        </For>
+                      </div>
+                    );
+                  }}
+                </For>
+              </Show>
             </Show>
-            <Show when={!inside() && list()} fallback={<Show when={!inside()}><div class="pane-empty" /></Show>}>
-              <div class="ft">
-                <Show
-                  when={q().trim()}
-                  fallback={
-                    <Show when={t().kids.length} fallback={<div class="pane-empty">{err() || tr("파일 없음")}</div>}>
-                      <For each={t().kids}>{(k) => <Row n={k} depth={0} />}</For>
-                    </Show>
-                  }
-                >
-                  <Show when={hits().length} fallback={<div class="pane-empty">{tr("결과 없음")}</div>}>
-                    <For each={hits()}>
-                      {(p) => {
-                        const [dir, name] = split(p);
-                        return (
-                          <button class="ft-row" onClick={() => setSel({ path: p, diff: false })} title={p}>
-                            <Icon name="file" size={14} class="ft-ic" />
-                            <span class="ft-name">{name}</span>
-                            <span class="ft-dir">{dir}</span>
-                            <Show when={changed().get(p)}>{(f) => <span class={`ft-st ${f().status}`}>{f().status}</span>}</Show>
-                          </button>
-                        );
-                      }}
-                    </For>
-                  </Show>
-                </Show>
-              </div>
-            </Show>
-          </>
-        }
-      >
-        {(s) => <Viewer root={root()} path={s.path} host={host()} changed={changed().get(s.path)} startDiff={s.diff} line={s.line} back={() => setSel(null)} />}
+          </Show>
+        </div>
       </Show>
-    </div>
+      <Show when={!inside() && list()} fallback={<Show when={!inside()}><Empty /></Show>}>
+        <div class="ft">
+          <Show
+            when={q().trim()}
+            fallback={
+              <Show when={t().kids.length} fallback={<Empty>{props.err || tr("파일 없음")}</Empty>}>
+                <For each={t().kids}>{(k) => <Row n={k} depth={0} />}</For>
+              </Show>
+            }
+          >
+            <Show when={hits().length} fallback={<Empty>{tr("결과 없음")}</Empty>}>
+              <For each={hits()}>
+                {(p) => {
+                  const [dir, name] = split(p);
+                  return (
+                    <button class="ft-row" classList={{ sel: props.at === p }} onClick={() => props.pick(p)} title={p}>
+                      <Icon name="file" size={14} class="ft-ic" />
+                      <span class="ft-name">{name}</span>
+                      <span class="ft-dir">{dir}</span>
+                      <Show when={changed().get(p)}>{(f) => <span class={`ft-st ${f().status}`}>{f().status}</span>}</Show>
+                    </button>
+                  );
+                }}
+              </For>
+            </Show>
+          </Show>
+        </div>
+      </Show>
+    </>
+  );
+}
+
+const [treeOn, setTreeOn] = createSignal(false);
+const treeButton = { get on() { return treeOn(); }, toggle: () => setTreeOn(!treeOn()) };
+const Beside = (props: { list: JSX.Element; children: JSX.Element }) => (
+  <div class="fs" classList={{ tree: treeOn() }}>
+    <div class="fs-main">{props.children}</div>
+    <Show when={treeOn()}><aside class="fs-side files">{props.list}</aside></Show>
+  </div>
+);
+
+export function FilesPane(props: { t: Task }) {
+  const root = () => expand(props.t.cwd);
+  const host = () => props.t.host;
+  const [err, setErr] = createSignal("");
+  const [list, { refetch }] = createResource(
+    () => [root(), host()] as const,
+    ([r, h]) => (setErr(""), listFiles(h, r).catch((e) => (setErr(farError(e)), [] as string[]))),
+  );
+  const [changes] = useChanges(() => props.t);
+  const changed = createMemo(() => new Map(parsePatch(changes()?.patch ?? "").map((f) => [f.path, f])));
+  const [sel, setSel] = createSignal<{ path: string; line?: number } | null>(null);
+  createEffect(
+    on(panelFile, (pf) => {
+      if (!pf || pf.mode !== "file") return;
+      const all = list() ?? [];
+      const path = all.find((p) => p === pf.path || pf.path.endsWith(`/${p}`)) ?? pf.path.replace(`${root()}/`, "");
+      setSel({ path });
+    }),
+  );
+  const files = () => <FileList root={root()} host={host()} list={list()} err={err()} changed={changed()} at={sel()?.path} pick={(path, line) => setSel({ path, line })} refetch={() => void refetch()} />;
+  return (
+    <Show when={sel()} fallback={<div class="files">{files()}</div>}>
+      <Beside list={files()}>
+        <Show when={sel()} keyed>
+          {(s) => <Viewer root={root()} path={s.path} host={host()} changed={changed().get(s.path)} startDiff={false} line={s.line} tree={treeButton} />}
+        </Show>
+      </Beside>
+    </Show>
   );
 }
 

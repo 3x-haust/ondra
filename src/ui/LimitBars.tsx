@@ -9,10 +9,10 @@ export const COLOR: Record<string, string> = { Claude: "#d97757", Gemini: "#8e75
 
 const LOW = 20;
 
-const PACE: Record<Pace, { icon: string; label: string }> = {
-  ahead: { icon: "trendUp", label: "빨리 쓰고 있어요. {w} 중 {p} 지났는데 {u}% 썼어요" },
-  on: { icon: "gauge", label: "알맞게 쓰고 있어요. {w} 중 {p} 지났고 {u}% 썼어요" },
-  under: { icon: "trendDown", label: "여유 있게 쓰고 있어요. {w} 중 {p} 지났는데 {u}%만 썼어요" },
+const PACE: Record<Pace, string> = {
+  ahead: "빨리 쓰고 있어요. {w} 중 {p} 지났는데 {u}% 썼어요",
+  on: "알맞게 쓰고 있어요. {w} 중 {p} 지났고 {u}% 썼어요",
+  under: "여유 있게 쓰고 있어요. {w} 중 {p} 지났는데 {u}%만 썼어요",
 };
 const spanOf = (min: number) => (min >= 10_000 && min <= 10_100 ? t("일주일") : windowLabel(min));
 
@@ -28,32 +28,14 @@ export function resetsIn(ms: number): string {
 function view(l: Limit, now: number) {
   const left = Math.round(100 - Math.max(0, Math.min(100, l.used)));
   const e = elapsedOf(l, now);
-  const even = e === undefined ? undefined : Math.round((1 - e) * 100);
   const reset = l.resetsAt ? resetsIn(l.resetsAt - now) : "";
   const title = [
     t("{w} {n}% 남음", { w: windowLabel(l.window), n: left }),
     ...(reset ? [t("{t} 후 초기화", { t: reset })] : []),
-    ...(even === undefined ? [] : [t("세로선: 고르게 썼다면 지금쯤 {n}% 남아 있었을 거예요", { n: even })]),
   ].join("\n");
   const pace = paceOf(l, now);
-  const paceText = pace && e !== undefined ? t(PACE[pace].label, { w: spanOf(l.window), p: resetsIn(e * l.window * 60_000), u: 100 - left }) : undefined;
-  return { left, even, reset, title, pace, paceText, low: left <= LOW };
-}
-
-function Bar(p: { v: ReturnType<typeof view> }) {
-  return (
-    <span class="lim-bar" role="img" aria-label={p.v.title} title={p.v.title}>
-      <span class="lim-paint">
-        <span class="lim-fill" style={{ width: `${p.v.left}%` }} />
-        <span class="lim-used" style={{ width: `${100 - p.v.left}%` }} />
-      </span>
-      <Show when={p.v.even !== undefined}><span class="lim-tick" style={{ left: `clamp(1px, ${p.v.even}%, calc(100% - 1px))` }} /></Show>
-      <span class="lim-text">
-        <span class="lim-left">{p.v.left > 0 ? `${p.v.left}%` : t("다 씀")}</span>
-        <Show when={p.v.reset}><span class="lim-reset"><Icon name="rotate" size={11} stroke={2} />{p.v.reset}</span></Show>
-      </span>
-    </span>
-  );
+  const paceText = pace && e !== undefined ? t(PACE[pace], { w: spanOf(l.window), p: resetsIn(e * l.window * 60_000), u: 100 - left }) : undefined;
+  return { left, reset, title, paceText, low: left <= LOW };
 }
 
 const Credits = (p: { credits?: string }) => (
@@ -77,9 +59,11 @@ export function LimitBars(props: { limits: Limit[]; service?: string; now?: numb
           {(l) => {
             const v = () => view(l, now());
             return (
-              <div class="lim-row" classList={{ low: v().low }}>
-                <span class="lim-name">{windowLabel(l.window)}</span>
-                <Bar v={v()} />
+              <div class="lim-row" classList={{ low: v().low }} title={v().title}>
+                <span>{windowLabel(l.window)}</span>
+                <span class="lim-line-bar"><i style={{ width: `${v().left}%` }} /></span>
+                <b>{v().left > 0 ? `${v().left}%` : t("다 씀")}</b>
+                <Show when={v().low && v().reset}><em>{t("{t} 후 초기화", { t: v().reset })}</em></Show>
               </div>
             );
           }}
@@ -90,39 +74,22 @@ export function LimitBars(props: { limits: Limit[]; service?: string; now?: numb
   );
 }
 
-export function LimitCards(props: { limits: Limit[]; service?: string; now?: number; credits?: string }) {
-  const now = () => props.now ?? Date.now();
+export function LimitLine(props: { limits: Limit[]; service?: string; now?: number }) {
+  const v = () => {
+    const now = props.now ?? Date.now();
+    const l = props.limits.reduce<Limit | undefined>((a, b) => (a && a.used >= b.used ? a : b), undefined);
+    return l && { name: windowLabel(l.window), ...view(l, now) };
+  };
   return (
-    <Show when={props.limits.length || props.credits}>
-      <div class="lim-cards" style={colorOf(props.service)}>
-        <For each={props.limits}>
-          {(l) => {
-            const v = () => view(l, now());
-            return (
-              <div class="lim-card" classList={{ low: v().low }}>
-                <div class="lim-head">
-                  <span class="lim-card-name">{windowLabel(l.window)}</span>
-                  <span class="lim-big" title={v().paceText}>
-                    <b>{v().left}%</b>
-                    <span class="lim-unit">
-                      <span>{t("남음")}</span>
-                      <Show when={v().pace}>
-                        {(p) => (
-                          <span class="lim-pace" classList={{ ahead: p() === "ahead" }} role="img" aria-label={v().paceText}>
-                            <Icon name={PACE[p()].icon} size={14} />
-                          </span>
-                        )}
-                      </Show>
-                    </span>
-                  </span>
-                </div>
-                <Bar v={v()} />
-              </div>
-            );
-          }}
-        </For>
-        <Credits credits={props.credits} />
-      </div>
+    <Show when={v()}>
+      {(x) => (
+        <span class="lim-line" classList={{ low: x().low }} style={colorOf(props.service)} title={x().paceText ? `${x().title}\n${x().paceText}` : x().title}>
+          <span class="lim-line-name">{x().name}</span>
+          <span class="lim-line-bar"><i style={{ width: `${x().left}%` }} /></span>
+          <b>{x().left > 0 ? `${x().left}%` : t("다 씀")}</b>
+          <span class="lim-line-reset"><Show when={x().reset}><Icon name="rotate" size={12} />{x().reset}</Show></span>
+        </span>
+      )}
     </Show>
   );
 }

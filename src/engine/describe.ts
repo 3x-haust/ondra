@@ -1,3 +1,4 @@
+import { splitMode } from "../../extensions/lib/modes";
 import { lang, t } from "../i18n";
 import { runsProgram } from "./commandKind";
 
@@ -82,7 +83,8 @@ const PROOF_PARTS: Record<string, string> = {
   "남은 작업 있음": "남은 작업 있음|proof",
   "아직 할 일이 남음": "남은 작업 있음|proof",
 };
-const EFFORT_WORDS: Record<string, string> = { low: "낮음", medium: "보통", high: "높음", xhigh: "매우 높음", max: "최대" };
+const EFFORT_WORDS: Record<string, string> = { low: "낮음", medium: "보통", high: "높음", xhigh: "매우 높음", max: "최대", persistent: "끝까지" };
+const SPEED_WORDS = { "": "", fast: "빠르게", ultrafast: "초고속" };
 
 function modelName(m: string): string {
   const id = m.split("/").pop() || m;
@@ -96,7 +98,8 @@ function modelName(m: string): string {
 
 const modelPart = (m: string) => {
   const [id, effort] = m.split(" · ");
-  return [modelName(id.trim()), ...(effort ? [EFFORT_WORDS[effort.trim()] ? t(EFFORT_WORDS[effort.trim()]) : effort] : [])].join(" · ");
+  const mode = splitMode(effort);
+  return [modelName(id.trim()), ...(mode.effort ? [EFFORT_WORDS[mode.effort] ? t(EFFORT_WORDS[mode.effort]) : mode.effort] : []), ...(mode.speed ? [t(SPEED_WORDS[mode.speed])] : [])].join(" · ");
 };
 
 const formRe = (f: string) => ({ keys: [...f.matchAll(/\{(\w+)\}/g)].map((m) => m[1]), re: new RegExp(`^${escape(f).replace(/\{\w+\}/g, "([\\s\\S]+?)")}$`) });

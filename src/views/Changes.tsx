@@ -3,24 +3,27 @@ import { createEffect, createMemo, createResource, createSignal, For, lazy, on, 
 import { taskById } from "../state/store";
 import { kept, ofJob, scrollKept } from "../state/viewState";
 import type { Task } from "../state/types";
-import { openTask, setPaneView, shownIn, toast } from "../state/ui";
+import { openTask, setPaneView, shownIn } from "../state/ui";
 import { usePane, usePaneFocused, useView } from "../state/panes";
 import { discarded } from "../state/progress";
 import { expand } from "../engine/rpc";
 import type { FileAt } from "../lib/native";
-import { editorOn, fileAtRev, mergedIn, revealOn } from "../engine/far";
-import { ignoredKey, matchesShortcut, shortcutLabel, withHint } from "../lib/shortcuts";
+import { editorOn, fileAtRev, mergedIn, revealOn, srcOf } from "../engine/far";
+import { ignoredKey, matchesShortcut, withHint } from "../lib/shortcuts";
 import { useChanges } from "../ui/Review";
 import {
   buildTree, capText, changedFiles, closeTab, cycleTab, fileOrder, folderKeys, foldersOf, listRows, MAX_LINES, openTab, pinTab, splitPath, stepAcross, stepFile,
-  tabKey, treeRows, type ChangedFile, type FileStatus, type Row, type Tab,
+  treeRows, type ChangedFile, type FileStatus, type Row, type Tab,
 } from "../ui/diffModel";
-import type { DiffApi, DiffMode } from "../ui/DiffEditor";
+import type { DiffApi } from "../ui/DiffEditor";
+import { copyPath as copy, OpenWith } from "../ui/FileBar";
 import { Icon } from "../ui/Icon";
+import { openImage } from "../ui/Lightbox";
 import { openMenuAt, type MenuEntry } from "../ui/taskMenu";
-import { SidebarToggle } from "./Sidebar";
 import { claimClose, closedHere, openInSplit, PaneControls } from "./PaneControls";
+import { PageBar } from "./PageBar";
 import { t } from "../i18n";
+import { Empty } from "../ui/kit";
 
 const DiffEditor = lazy(() => import("../ui/DiffEditor").then((m) => ({ default: m.DiffEditor })));
 
@@ -28,16 +31,13 @@ const STATUS: Record<FileStatus, string> = { A: "추가됨", M: "수정됨|statu
 
 interface Prefs {
   view: "tree" | "list";
-  inline: boolean;
-  autoInline: boolean;
   collapse: boolean;
   wrap: boolean;
-  result: boolean;
   scm: { wide: boolean; narrow: boolean };
   scmWidth: number;
 }
 const PREFS = "ondra.changes";
-const DEFAULTS: Prefs = { view: "tree", inline: false, autoInline: true, collapse: true, wrap: false, result: false, scm: { wide: true, narrow: false }, scmWidth: 260 };
+const DEFAULTS: Prefs = { view: "tree", collapse: true, wrap: false, scm: { wide: true, narrow: false }, scmWidth: 260 };
 function readPrefs(): Prefs {
   try {
     const p = JSON.parse(localStorage.getItem(PREFS) ?? "{}") ?? {};
@@ -54,33 +54,14 @@ function keepPrefs(p: Prefs) {
 }
 const NARROW = 720;
 
-const GLYPHS: [RegExp, string, string][] = [
-  [/\.(c|m)?tsx?$/, "TS", "var(--accent)"],
-  [/\.(c|m)?jsx?$/, "JS", "var(--warn)"],
-  [/\.jsonc?$/, "{}", "var(--warn)"],
-  [/\.mdx?$/, "M↓", "var(--live)"],
-  [/\.(css|scss|sass|less)$/, "#", "var(--live)"],
-  [/\.html?$/, "<>", "var(--hl-tag)"],
-  [/\.vue$/, "V", "var(--ok)"],
-  [/\.svelte$/, "S", "var(--hl-tag)"],
-  [/\.rs$/, "R", "var(--hl-tag)"],
-  [/\.py$/, "py", "var(--accent)"],
-  [/\.go$/, "GO", "var(--live)"],
-  [/\.swift$/, "S", "var(--hl-tag)"],
-  [/\.(sh|zsh|bash|fish)$/, "$", "var(--ok)"],
-  [/\.(ya?ml|toml|ini)$/, "!", "var(--hl-type)"],
-  [/\.(png|jpe?g|gif|webp|ico|svg|avif|bmp)$/, "", "var(--hl-type)"],
-];
-function FileIcon(props: { name: string }) {
-  const g = () => GLYPHS.find(([re]) => re.test(props.name.toLowerCase()));
-  return (
-    <span class="cg-fi" style={{ color: g()?.[2] ?? "var(--ink-4)" }} aria-hidden="true">
-      <Show when={g()?.[1]} fallback={<Icon name={g() ? "image" : props.name.endsWith(".lock") ? "lock" : "file"} size={14} />}>
-        {g()![1]}
-      </Show>
-    </span>
-  );
-}
+
+const IMG = /\.(png|jpe?g|gif|webp|ico|svg|avif|bmp)$/i;
+const Lines = (props: { add: number; del: number }) => (
+  <span class="cg-lines">
+    <Show when={props.add}><span class="add">+{props.add}</span></Show>
+    <Show when={props.del}><span class="del">−{props.del}</span></Show>
+  </span>
+);
 
 export function ChangesView() {
   const v = useView();
@@ -89,7 +70,7 @@ export function ChangesView() {
     return x.name === "changes" ? taskById(x.id) : undefined;
   };
   return (
-    <Show when={task()} keyed fallback={<div class="view cg-view"><div class="pane-empty">{t("작업이 없어요")}</div></div>}>
+    <Show when={task()} keyed fallback={<div class="view cg-view"><Empty>{t("작업이 없어요")}</Empty></div>}>
       {(x) => <Body t={x} />}
     </Show>
   );
@@ -103,9 +84,8 @@ interface Source {
   files: ChangedFile[];
 }
 const MISSING: FileAt = { text: null, size: 0, binary: false, missing: true, cut: false };
-type Sides = { key: string; path: string; binary: true } | { key: string; path: string; binary: false; a: string; b: string; cut: boolean; unread: boolean; utf8: boolean };
+type Sides = { key: string; path: string; binary: true } | { key: string; path: string; binary: false; a: string; b: string; cut: boolean; unread: boolean };
 const readable = (s: Sides) => (s.binary ? undefined : s);
-const GROUP = "#changes";
 
 function Body(props: { t: Task }) {
   const pane = usePane();
@@ -158,11 +138,7 @@ function Body(props: { t: Task }) {
   const [shut, setShut] = kept<string[]>(() => ofJob(props.t.id, "changes.closed"), []);
   const closed = createMemo<ReadonlySet<string>>(() => new Set(shut()));
   const setClosed = (s: ReadonlySet<string>) => setShut([...s]);
-  const rows = createMemo<Row[]>(() => {
-    const group: Row = { key: GROUP, kind: "dir", depth: 0, name: t("변경 사항"), open: !closed().has(GROUP) };
-    if (!group.open) return [group];
-    return [group, ...(prefs().view === "tree" ? treeRows(tree(), closed(), 1, GROUP) : listRows(files(), 1, GROUP))];
-  });
+  const rows = createMemo<Row[]>(() => (prefs().view === "tree" ? treeRows(tree(), closed()) : listRows(files())));
   const order = createMemo(() => fileOrder(files(), prefs().view));
   const toggleDir = (key: string, open?: boolean) => {
     const next = new Set(closed());
@@ -171,20 +147,20 @@ function Body(props: { t: Task }) {
     setClosed(next);
   };
   const collapseAll = () => setClosed(new Set(folderKeys(tree())));
-  const [focusRow, setFocusRow] = createSignal<string>(GROUP);
+  const [focusRow, setFocusRow] = createSignal("");
   let treeEl: HTMLDivElement | undefined;
 
   const [tabs, setTabs] = createSignal<Tab[]>([]);
   const [active, setActive] = createSignal<string>();
-  const tab = () => tabs().find((x) => tabKey(x) === active());
+  const tab = () => tabs().find((x) => x.path === active());
   const fileOf = (path: string): ChangedFile => files().find((f) => f.path === path) ?? { path, status: "M", add: 0, del: 0, binary: false };
   const current = () => (tab() ? fileOf(tab()!.path) : undefined);
   const [start, setStart] = createSignal<"first" | "last">("first");
   let api: DiffApi | undefined;
   let groupEl: HTMLDivElement | undefined;
 
-  function open(f: ChangedFile, o: { pin?: boolean; kind?: Tab["kind"]; focus?: boolean; at?: "first" | "last" } = {}) {
-    const r = openTab(tabs(), active(), { kind: o.kind ?? "diff", path: f.path }, o.pin);
+  function open(f: ChangedFile, o: { pin?: boolean; focus?: boolean; at?: "first" | "last" } = {}) {
+    const r = openTab(tabs(), active(), { path: f.path }, o.pin);
     setStart(o.at ?? "first");
     setTabs(r.tabs);
     setActive(r.active);
@@ -205,15 +181,14 @@ function Body(props: { t: Task }) {
     if (!key) return;
     setStart("first");
     setActive(key);
-    const p = tabs().find((x) => tabKey(x) === key)?.path;
-    if (p) reveal(p);
+    reveal(key);
   };
 
   function reveal(path: string) {
     const folders = prefs().view === "tree" ? foldersOf(tree(), path) : [];
-    if (closed().has(GROUP) || folders.some((k) => closed().has(k))) {
+    if (folders.some((k) => closed().has(k))) {
       const next = new Set(closed());
-      for (const k of [GROUP, ...folders]) next.delete(k);
+      for (const k of folders) next.delete(k);
       setClosed(next);
     }
     setFocusRow(path);
@@ -247,7 +222,7 @@ function Body(props: { t: Task }) {
       return x && s ? { x, f: fileOf(x.path), s } : false;
     },
     async ({ x, f, s }): Promise<Sides> => {
-      const key = tabKey(x);
+      const key = x.path;
       if (f.binary) return { key, path: f.path, binary: true };
       const [a, b] = await Promise.all([
         f.status === "A" || f.status === "U" ? MISSING : fileAtRev(props.t.host, s.cwd, s.from, f.old ?? f.path).catch(() => MISSING),
@@ -256,24 +231,14 @@ function Body(props: { t: Task }) {
       if (a.binary || b.binary) return { key, path: f.path, binary: true };
       const ca = capText(a.text ?? "", MAX_LINES, a.cut);
       const cb = capText(b.text ?? "", MAX_LINES, b.cut);
-      const utf8 = !(a.text ?? "").includes("�") && !(b.text ?? "").includes("�");
-      return { key, path: f.path, binary: false, a: ca.text, b: cb.text, cut: ca.cut || cb.cut, unread: a.missing && b.missing, utf8 };
+      return { key, path: f.path, binary: false, a: ca.text, b: cb.text, cut: ca.cut || cb.cut, unread: a.missing && b.missing };
     },
   );
   const shown = () => sides.latest;
-  const mode = (): DiffMode => (tab()?.kind === "file" || prefs().result ? "result" : prefs().inline || (prefs().autoInline && narrow()) ? "inline" : "split");
   const [count, setCount] = createSignal({ cur: -1, total: 0 });
-  const [cursor, setCursor] = createSignal<{ line: number; col: number }>();
-  const [language, setLanguage] = createSignal("");
   const hasDiff = () => {
     const s = shown();
-    return !!s && !s.binary && !s.unread && !(mode() === "result" && current()?.status === "D");
-  };
-  const eol = () => {
-    const s = shown();
-    if (!s || s.binary) return "";
-    const text = s.b || s.a;
-    return text.includes("\r\n") ? "CRLF" : text.includes("\n") ? "LF" : "";
+    return !!s && !s.binary && !s.unread;
   };
 
   function change(dir: 1 | -1) {
@@ -324,7 +289,7 @@ function Body(props: { t: Task }) {
       const to = list[Math.max(0, Math.min(list.length - 1, n))];
       if (to) setFocusRow(to.key), inSight(to.key);
     };
-    const page = Math.max(1, Math.floor((treeEl?.clientHeight ?? 220) / 22) - 1);
+    const page = Math.max(1, Math.floor((treeEl?.clientHeight ?? 320) / 32) - 1);
     if (e.key === "ArrowDown") move(i + 1);
     else if (e.key === "ArrowUp") move(i - 1);
     else if (e.key === "PageDown") move(i + page);
@@ -363,18 +328,7 @@ function Body(props: { t: Task }) {
   };
 
   const full = (path: string) => (source() ? `${source()!.root}/${path}` : "");
-  const copy = async (text: string) => {
-    try {
-      await navigator.clipboard.writeText(text);
-      toast(t("경로를 복사했어요"));
-    } catch {
-      toast(t("복사하지 못했어요"), "bad");
-    }
-  };
   const fileItems = (f: ChangedFile): MenuEntry[] => [
-    { id: "open", label: t("파일 열기|scm"), icon: "goto", run: () => open(f, { kind: "file" }) },
-    { id: "changes", label: t("변경 사항 열기|scm"), icon: "diff", run: () => open(f) },
-    "sep",
     { id: "copy", label: t("경로 복사"), icon: "copy", run: () => void copy(full(f.path)) },
     { id: "copyRel", label: t("상대 경로 복사"), icon: "copy", run: () => void copy(f.path) },
     ...(f.status === "D"
@@ -385,44 +339,34 @@ function Body(props: { t: Task }) {
           { id: "editor", label: props.t.host ? t("그 기기의 편집기에서 열기") : t("편집기에서 열기"), icon: "external", run: () => void editorOn(props.t.host, full(f.path)) },
         ]),
   ];
-  const moreItems = (): MenuEntry[] => {
-    const p = prefs();
-    const f = current();
-    const diff = tab()?.kind === "diff";
-    return [
-      ...(diff
-        ? [
-            { id: "inline", label: t("인라인 보기"), icon: "", checked: p.inline, run: () => set({ inline: !p.inline, result: false }) },
-            { id: "auto", label: t("공간이 좁으면 인라인 보기"), icon: "", checked: p.autoInline, run: () => set({ autoInline: !p.autoInline }) },
-            { id: "collapse", label: t("변경 안 된 영역 접기"), icon: "", checked: p.collapse, run: () => set({ collapse: !p.collapse }) },
-            { id: "result", label: t("적용된 결과 보기"), icon: "", checked: p.result, run: () => set({ result: !p.result }) },
-          ]
-        : []),
-      { id: "wrap", label: t("자동 줄 바꿈"), icon: "", checked: p.wrap, run: () => set({ wrap: !p.wrap }) },
-      ...(f ? (["sep", ...fileItems(f).filter((x) => x === "sep" || !["open", "changes"].includes(x.id))] as MenuEntry[]) : []),
-    ].filter((x, i, all) => !(x === "sep" && (i === 0 || all[i - 1] === "sep")));
-  };
+  const moreItems = (): MenuEntry[] => [
+    { id: "collapse", label: t("바뀐 곳만 보기"), icon: "", checked: prefs().collapse, run: () => set({ collapse: !prefs().collapse }) },
+    { id: "wrap", label: t("자동 줄 바꿈"), icon: "", checked: prefs().wrap, run: () => set({ wrap: !prefs().wrap }) },
+  ];
   const tabItems = (x: Tab): MenuEntry[] => [
-    { id: "close", label: t("닫기"), icon: "x", run: () => close(tabKey(x)) },
-    { id: "others", label: t("다른 탭 닫기"), icon: "x", run: () => (setTabs([x]), setActive(tabKey(x))) },
+    { id: "close", label: t("닫기"), icon: "x", run: () => close(x.path) },
+    { id: "others", label: t("다른 탭 닫기"), icon: "x", run: () => (setTabs([x]), setActive(x.path)) },
     { id: "all", label: t("모두 닫기"), icon: "x", run: () => (setTabs([]), setActive(undefined)) },
-    ...(x.pinned ? [] : [{ id: "keep", label: t("계속 열어 두기"), icon: "pin", run: () => setTabs(pinTab(tabs(), tabKey(x))) }]),
+    ...(x.pinned ? [] : [{ id: "keep", label: t("계속 열어 두기"), icon: "pin", run: () => setTabs(pinTab(tabs(), x.path)) }]),
     "sep",
-    ...fileItems(fileOf(x.path)).filter((i) => i === "sep" || i.id !== (x.kind === "file" ? "open" : "changes")),
+    ...fileItems(fileOf(x.path)),
   ];
 
-  const tabTitle = (x: Tab) => {
-    const name = splitPath(x.path)[1];
-    if (x.kind === "file") return name;
-    const f = fileOf(x.path);
-    const side = f.status === "D" ? t("삭제됨") : merged() && source()?.from && source()?.to ? `${short(source()!.from!)} ↔ ${short(source()!.to!)}` : t("작업 트리");
-    return `${name} (${side})`;
+  const nameOf = (path: string) => splitPath(path)[1];
+  const dirOf = (path: string) => splitPath(path)[0];
+  const [broken, setBroken] = createSignal<string>();
+  const picture = () => {
+    const f = current();
+    return f && f.path !== broken() && !merged() && f.status !== "D" && IMG.test(f.path) ? full(f.path) : undefined;
   };
-  const short = (rev: string) => (/^[0-9a-f]{12,}$/.test(rev) ? rev.slice(0, 7) : rev);
+  const listItems = (): MenuEntry[] => [
+    { id: "tree", label: t("폴더로 묶기"), icon: "", checked: prefs().view === "tree", run: () => set({ view: prefs().view === "tree" ? "list" : "tree" }) },
+    ...(prefs().view === "tree" ? [{ id: "fold", label: t("모두 접기|scm"), icon: "collapseAll", run: collapseAll }] : []),
+    ...(merged() ? [] : [{ id: "again", label: t("새로고침"), icon: "refresh", run: () => void refetch() }]),
+  ];
 
   const chatBeside = () => !!shownIn({ name: "task", id: props.t.id }, pane?.id ?? "");
   const where = () => (merged() ? (w()?.into ? t("{into}에 병합됨", { into: w()!.into! }) : t("병합됨")) : "");
-  const branch = () => (w()?.state === "open" ? w()!.branch : merged() ? w()?.into : undefined);
 
   function sashDown(e: PointerEvent) {
     if (e.button !== 0) return;
@@ -434,53 +378,37 @@ function Body(props: { t: Task }) {
     window.addEventListener("pointerup", up);
   }
 
-  const act = (icon: string, label: string, run: (e: MouseEvent) => void, extra: { pressed?: boolean; disabled?: boolean; hint?: Parameters<typeof withHint>[1] } = {}): JSX.Element => (
-    <button
-      class="cg-act"
-      classList={{ on: !!extra.pressed }}
-      aria-pressed={extra.pressed}
-      disabled={extra.disabled}
-      title={extra.hint ? withHint(label, extra.hint) : label}
-      aria-label={label}
-      onClick={run}
-    >
+  const act = (icon: string, label: string, run: (e: MouseEvent) => void, hint?: Parameters<typeof withHint>[1]): JSX.Element => (
+    <button class="icon-btn sm" title={hint ? withHint(label, hint) : label} aria-label={label} onClick={run}>
       <Icon name={icon} size={16} />
     </button>
   );
+  const menu = (id: string, label: string, items: () => MenuEntry[]) =>
+    act("more", label, (e) => openMenuAt(id, items, (e.currentTarget as HTMLElement).getBoundingClientRect(), e.detail === 0));
 
   return (
     <div class="view cg-view" ref={root} classList={{ narrow: narrow() }} onKeyDown={keys}>
-      <header class="head cg-head" data-tauri-drag-region>
-        <SidebarToggle />
-        <button class="icon-btn sm" title={withHint(t("작업 대화로"), "changesEditor")} aria-label={t("작업 대화로")} onClick={() => openTask(props.t.id)}>
-          <Icon name="back" size={14} />
-        </button>
-        <h1 class="head-title">{t("변경 사항")}</h1>
-        <span class="cg-job" title={props.t.title}>{props.t.title}</span>
+      <PageBar place="cg-view" class="cg-head">
+        <h1 class="head-title">{props.t.title}</h1>
+        <span class="cg-here">{t("변경 사항")}</span>
         <Show when={where()}><span class="cg-pill">{where()}</span></Show>
         <span class="spacer" data-tauri-drag-region />
-        <button class="icon-btn sm" classList={{ on: scmShown() }} aria-pressed={scmShown()} title={t("소스 제어 보기")} aria-label={t("소스 제어 보기")} onClick={toggleScm}>
-          <Icon name="panelLeft" size={14} />
+        <button class="icon-btn sm" classList={{ on: scmShown() }} aria-pressed={scmShown()} title={t("파일 목록")} aria-label={t("파일 목록")} onClick={toggleScm}>
+          <Icon name="panelLeft" size={16} />
         </button>
-        <Show when={!chatBeside()}>
-          <button class="icon-btn sm" title={t("옆에 작업 대화 열기")} aria-label={t("옆에 작업 대화 열기")} onClick={() => openInSplit(props.t.id, "right")}>
-            <Icon name="message" size={14} />
-          </button>
-        </Show>
+        <Show when={!chatBeside()}>{act("message", t("대화 나란히"), () => openInSplit(props.t.id, "right"))}</Show>
+        {act("x", t("작업 대화로"), () => openTask(props.t.id), "changesEditor")}
         <PaneControls />
-      </header>
-      <Show when={source() !== undefined} fallback={<div class="pane-empty cg-empty" />}>
-        <Show when={source()} fallback={<div class="pane-empty cg-empty">{why()}</div>}>
+      </PageBar>
+      <Show when={source() !== undefined} fallback={<Empty />}>
+        <Show when={source() && files().length} fallback={<Empty>{why() || t("변경 없음")}</Empty>}>
           <div class="cg-body">
             <Show when={scmShown()}>
-              <aside class="scm" style={{ width: `${scmWidth()}px` }} aria-label={t("소스 제어")}>
+              <aside class="scm" style={{ width: `${scmWidth()}px` }} aria-label={t("파일 목록")}>
                 <div class="scm-title">
-                  <span class="scm-title-text">{t("소스 제어")}</span>
-                  <span class="scm-title-acts">
-                    {act(prefs().view === "tree" ? "listFlat" : "listTree", prefs().view === "tree" ? t("목록으로 보기") : t("트리로 보기"), () => set({ view: prefs().view === "tree" ? "list" : "tree" }))}
-                    <Show when={prefs().view === "tree"}>{act("collapseAll", t("모두 접기|scm"), collapseAll)}</Show>
-                    <Show when={!merged() && !gone()}>{act("refresh", t("새로고침"), () => refetch())}</Show>
-                  </span>
+                  <span>{t("파일 {n}개", { n: files().length })}</span>
+                  <span class="spacer" />
+                  {menu("cg-list", t("더 보기"), listItems)}
                 </div>
                 <div
                   class="scm-tree"
@@ -494,13 +422,13 @@ function Body(props: { t: Task }) {
                   <For each={rows()}>
                     {(r) => {
                       const selected = () => !!r.file && r.file.path === tab()?.path;
-                      const group = r.key === GROUP;
                       return (
                         <div
                           id={`cg-row-${r.key}`}
                           data-key={r.key}
                           class="scm-row"
-                          classList={{ group, file: !!r.file, sel: selected(), focus: focusRow() === r.key, [`st-${r.file?.status}`]: !!r.file }}
+                          classList={{ file: !!r.file, sel: selected(), focus: focusRow() === r.key, gone: r.file?.status === "D" }}
+                          style={{ "padding-left": `calc(var(--s-8) + ${r.depth} * var(--s-16))` }}
                           role="treeitem"
                           aria-level={r.depth + 1}
                           aria-expanded={r.kind === "dir" ? !!r.open : undefined}
@@ -522,150 +450,93 @@ function Body(props: { t: Task }) {
                             openMenuAt(`cg:${f.path}`, () => fileItems(f), e);
                           }}
                         >
-                          <For each={Array.from({ length: r.depth })}>{(_, i) => <span class="scm-guide" classList={{ first: i() === 0 }} />}</For>
-                          <span class="scm-twistie">
-                            <Show when={r.kind === "dir"}>
-                              <Icon name={r.open ? "down" : "chevron"} size={16} />
-                            </Show>
-                          </span>
-                          <Show when={r.file}>{(f) => <FileIcon name={splitPath(f().path)[1]} />}</Show>
+                          <Icon name={r.file ? (IMG.test(r.name) ? "image" : "file") : r.open ? "down" : "chevron"} size={16} />
                           <span class="scm-name">{r.name}</span>
                           <Show when={r.dir}><span class="scm-dir">{r.dir}</span></Show>
-                          <span class="scm-fill" />
-                          <Show when={r.file}>
-                            {(f) => (
-                              <span class="scm-acts">
-                                <button
-                                  class="cg-act"
-                                  title={t("파일 열기|scm")}
-                                  aria-label={t("파일 열기|scm")}
-                                  tabIndex={-1}
-                                  onClick={(e) => (e.stopPropagation(), open(f(), { kind: "file" }))}
-                                  onDblClick={(e) => e.stopPropagation()}
-                                >
-                                  <Icon name="goto" size={16} />
-                                </button>
-                              </span>
-                            )}
-                          </Show>
-                          <Show when={group}><span class="scm-badge">{files().length}</span></Show>
-                          <Show when={r.file}>{(f) => <span class="scm-st" title={t(STATUS[f().status])}>{f().status}</span>}</Show>
+                          <span class="spacer" />
+                          <Show when={r.file}>{(f) => <Lines add={f().add} del={f().del} />}</Show>
                         </div>
                       );
                     }}
                   </For>
-                  <Show when={!files().length}><div class="scm-none">{t("변경 없음")}</div></Show>
                 </div>
               </aside>
-              <div class="cg-vsash" role="separator" aria-orientation="vertical" aria-label={t("소스 제어 너비")} onPointerDown={sashDown} onDblClick={() => set({ scmWidth: DEFAULTS.scmWidth })} />
+              <div class="cg-vsash" role="separator" aria-orientation="vertical" aria-label={t("파일 목록 너비")} onPointerDown={sashDown} onDblClick={() => set({ scmWidth: DEFAULTS.scmWidth })} />
             </Show>
             <section class="eg" ref={groupEl} tabIndex={-1} aria-label={t("편집기")}>
-              <Show
-                when={tab()}
-                fallback={
-                  <div class="eg-empty">
-                    <dl>
-                      <dt>{t("다음 변경")}</dt>
-                      <dd>F7</dd>
-                      <dt>{t("다음 파일")}</dt>
-                      <dd>{shortcutLabel("nextFileChange")}</dd>
-                    </dl>
-                  </div>
-                }
-              >
+              <Show when={tab()} fallback={<Empty>{t("볼 파일을 골라 주세요")}</Empty>}>
                 {(x) => (
                   <>
                     <div class="eg-bar">
-                      <div class="eg-tabs" role="tablist">
-                        <For each={tabs()}>
-                          {(y) => (
-                            <div
-                              class="eg-tab"
-                              classList={{ active: tabKey(y) === active(), preview: !y.pinned, [`st-${fileOf(y.path).status}`]: true }}
-                              role="tab"
-                              aria-selected={tabKey(y) === active()}
-                              title={full(y.path)}
-                              onClick={() => show(tabKey(y))}
-                              onDblClick={() => setTabs(pinTab(tabs(), tabKey(y)))}
-                              onAuxClick={(e) => e.button === 1 && close(tabKey(y))}
-                              onContextMenu={(e) => (e.preventDefault(), openMenuAt(`cg-tab:${tabKey(y)}`, () => tabItems(y), e))}
-                            >
-                              <FileIcon name={splitPath(y.path)[1]} />
-                              <span class="eg-tab-label">{tabTitle(y)}</span>
-                              <button
-                                class="eg-tab-x"
-                                title={tabKey(y) === active() ? withHint(t("닫기"), "closePane") : t("닫기")}
-                                aria-label={t("닫기")}
-                                onClick={(e) => (e.stopPropagation(), close(tabKey(y)))}
+                      <Show
+                        when={tabs().length > 1}
+                        fallback={
+                          <div class="eg-file" title={full(x().path)}>
+                            <Show when={dirOf(x().path)}><span class="eg-dir">{dirOf(x().path)}/</span></Show>
+                            <span class="eg-name">{nameOf(x().path)}</span>
+                          </div>
+                        }
+                      >
+                        <div class="eg-tabs" role="tablist">
+                          <For each={tabs()}>
+                            {(y) => (
+                              <div
+                                class="eg-tab"
+                                classList={{ active: y.path === active() }}
+                                role="tab"
+                                aria-selected={y.path === active()}
+                                title={full(y.path)}
+                                onClick={() => show(y.path)}
+                                onDblClick={() => setTabs(pinTab(tabs(), y.path))}
+                                onAuxClick={(e) => e.button === 1 && close(y.path)}
+                                onContextMenu={(e) => (e.preventDefault(), openMenuAt(`cg-tab:${y.path}`, () => tabItems(y), e))}
                               >
-                                <Icon name="x" size={14} />
-                              </button>
-                            </div>
-                          )}
-                        </For>
-                      </div>
-                      <div class="eg-acts">
-                        <Show
-                          when={x().kind === "diff"}
-                          fallback={act("diff", t("변경 사항 열기|scm"), () => open(fileOf(x().path)))}
-                        >
-                          {act("goto", t("파일 열기|scm"), () => open(fileOf(x().path), { kind: "file" }), { disabled: current()?.status === "D" })}
-                          {act("arrowUp", t("이전 변경"), () => change(-1), { hint: "previousChange" })}
-                          {act("arrowDown", t("다음 변경"), () => change(1), { hint: "nextChange" })}
-                          {act("fold", t("변경 안 된 영역 접기"), () => set({ collapse: !prefs().collapse }), { pressed: prefs().collapse, disabled: mode() === "result" })}
-                        </Show>
-                        {act("more", t("기타 작업"), (e) => openMenuAt("cg-more", moreItems, (e.currentTarget as HTMLElement).getBoundingClientRect(), e.detail === 0))}
-                      </div>
+                                <span class="eg-tab-label">{nameOf(y.path)}</span>
+                                <button
+                                  class="eg-tab-x"
+                                  title={y.path === active() ? withHint(t("닫기"), "closePane") : t("닫기")}
+                                  aria-label={t("닫기")}
+                                  onClick={(e) => (e.stopPropagation(), close(y.path))}
+                                >
+                                  <Icon name="x" size={14} />
+                                </button>
+                              </div>
+                            )}
+                          </For>
+                        </div>
+                      </Show>
+                      <Show when={hasDiff() && count().total > 1}>
+                        <span class="eg-count">{Math.max(0, count().cur) + 1}/{count().total}</span>
+                        {act("arrowUp", t("이전 변경"), () => change(-1), "previousChange")}
+                        {act("arrowDown", t("다음 변경"), () => change(1), "nextChange")}
+                      </Show>
+                      <Show when={current()?.status !== "D"}><OpenWith path={full(x().path)} host={props.t.host} /></Show>
+                      {menu("cg-more", t("더 보기"), moreItems)}
                     </div>
-                    <nav class="eg-crumbs" aria-label={t("경로|crumbs")}>
-                      <For each={splitPath(x().path)[0] ? splitPath(x().path)[0].split("/") : []}>
-                        {(part, i) => (
-                          <>
-                            <button
-                              class="eg-crumb"
-                              onClick={() => {
-                                const dir = `${splitPath(x().path)[0].split("/").slice(0, i() + 1).join("/")}/`;
-                                const row = rows().find((r) => r.kind === "dir" && (r.key === dir || dir.startsWith(r.key)) && r.key !== GROUP);
-                                if (!scmShown()) toggleScm();
-                                reveal(x().path);
-                                if (row) setFocusRow(row.key);
-                                queueMicrotask(() => treeEl?.focus({ preventScroll: true }));
-                              }}
-                            >
-                              {part}
-                            </button>
-                            <Icon name="chevron" size={14} class="eg-sep" />
-                          </>
-                        )}
-                      </For>
-                      <span class="eg-crumb last">
-                        <FileIcon name={splitPath(x().path)[1]} />
-                        {splitPath(x().path)[1]}
-                      </span>
-                    </nav>
                     <Show when={shown() && readable(shown()!)?.cut}><div class="eg-note">{t("파일이 커서 일부만 보여요")}</div></Show>
                     <div class="eg-body">
-                      <Show when={shown()} fallback={<div class="pane-empty" />}>
+                      <Show when={shown()} fallback={<Empty />}>
                         {(s) => (
-                          <Show when={readable(s())} fallback={<div class="pane-empty cg-note">{t("바이너리 파일이라 편집기에 표시하지 않아요")}</div>}>
+                          <Show
+                            when={readable(s())}
+                            fallback={
+                              <Show when={picture()} fallback={<Empty>{current()?.status === "D" ? t("삭제된 파일이에요") : t("미리 볼 수 없는 파일이에요")}</Empty>}>
+                                {(at) => <div class="fv-img eg-img"><img src={srcOf(at(), props.t.host)} alt={nameOf(at())} onError={() => setBroken(current()?.path)} onClick={() => openImage(at(), [at()], props.t.host)} /></div>}
+                              </Show>
+                            }
+                          >
                             {(d) => (
-                              <Show
-                                when={!(mode() === "result" && current()?.status === "D") && !d().unread}
-                                fallback={<div class="pane-empty cg-note">{d().unread ? t("내용을 읽지 못했어요") : t("삭제된 파일이에요")}</div>}
-                              >
-                                <Suspense fallback={<div class="pane-empty" />}>
+                              <Show when={!d().unread} fallback={<Empty>{t("내용을 읽지 못했어요")}</Empty>}>
+                                <Suspense fallback={<Empty />}>
                                   <DiffEditor
                                     path={d().key}
                                     a={d().a}
                                     b={d().b}
-                                    mode={mode()}
                                     wrap={prefs().wrap}
                                     collapse={prefs().collapse}
                                     start={start()}
                                     onCount={(cur, total) => setCount({ cur, total })}
                                     onEdge={edge}
-                                    onCursor={(line, col) => setCursor({ line, col })}
-                                    onLanguage={setLanguage}
                                     onEscape={() => treeEl?.focus({ preventScroll: true })}
                                     ref={(x) => (api = x)}
                                   />
@@ -681,24 +552,6 @@ function Body(props: { t: Task }) {
               </Show>
             </section>
           </div>
-          <footer class="cg-status" aria-label={t("상태 표시줄")}>
-            <Show when={branch()}>
-              <span class="cg-si" title={t("브랜치")}>
-                <Icon name="branch" size={14} />
-                {branch()}
-              </span>
-            </Show>
-            <Show when={tab()?.kind === "diff" && hasDiff()}>
-              <span class="cg-si">{count().cur >= 0 ? t("변경 {i}/{n}", { i: count().cur + 1, n: count().total }) : t("변경 {n}개", { n: count().total })}</span>
-            </Show>
-            <span class="spacer" />
-            <Show when={hasDiff() && cursor()}>{(c) => <span class="cg-si">{t("줄 {line}, 열 {col}", { line: c().line, col: c().col })}</span>}</Show>
-            <Show when={hasDiff()}>
-              <span class="cg-si">{language() || t("일반 텍스트")}</span>
-              <Show when={readable(shown()!)?.utf8}><span class="cg-si">UTF-8</span></Show>
-              <Show when={eol()}><span class="cg-si">{eol()}</span></Show>
-            </Show>
-          </footer>
         </Show>
       </Show>
     </div>

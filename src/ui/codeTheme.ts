@@ -1,10 +1,5 @@
-import { onCleanup, onMount } from "solid-js";
-import { basicSetup } from "codemirror";
-import { EditorView, keymap } from "@codemirror/view";
-import { Compartment, EditorState } from "@codemirror/state";
-import { indentWithTab } from "@codemirror/commands";
-import { HighlightStyle, LanguageDescription, syntaxHighlighting } from "@codemirror/language";
-import { languages } from "@codemirror/language-data";
+import { EditorView } from "@codemirror/view";
+import { HighlightStyle } from "@codemirror/language";
 import { tags as t } from "@lezer/highlight";
 
 export const theme = EditorView.theme({
@@ -45,52 +40,3 @@ export const colors = HighlightStyle.define([
   { tag: [t.heading], fontWeight: "600" },
   { tag: [t.link, t.url], color: "var(--accent)", textDecoration: "underline" },
 ]);
-
-export function Editor(props: {
-  path: string;
-  text: string;
-  onSave: (text: string) => Promise<boolean>;
-  onDirty?: (dirty: boolean) => void;
-  ref?: (api: { save: () => void }) => void;
-}) {
-  let host!: HTMLDivElement;
-  let view: EditorView | undefined;
-  let saved = props.text;
-  const lang = new Compartment();
-  onMount(() => {
-    view = new EditorView({
-      parent: host,
-      state: EditorState.create({
-        doc: props.text,
-        extensions: [
-          basicSetup,
-          keymap.of([
-            indentWithTab,
-            { key: "Mod-s", preventDefault: true, run: () => (save(), true) },
-          ]),
-          lang.of([]),
-          theme,
-          syntaxHighlighting(colors),
-          EditorView.updateListener.of((u) => {
-            if (u.docChanged) props.onDirty?.(u.state.doc.toString() !== saved);
-          }),
-        ],
-      }),
-    });
-    props.ref?.({ save });
-    view.focus();
-    const desc = LanguageDescription.matchFilename(languages, props.path.split("/").pop() ?? "");
-    void desc?.load().then((support) => view?.dispatch({ effects: lang.reconfigure(support) }));
-  });
-  onCleanup(() => view?.destroy());
-  function save() {
-    if (!view) return;
-    const text = view.state.doc.toString();
-    void props.onSave(text).then((ok) => {
-      if (!ok || !view) return;
-      saved = text;
-      props.onDirty?.(view.state.doc.toString() !== saved);
-    });
-  }
-  return <div class="cm-host" ref={host} onKeyDown={(e) => e.stopPropagation()} />;
-}

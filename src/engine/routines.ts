@@ -330,12 +330,7 @@ export function routineLine(r: Routine, now = Date.now()): string {
     return at ? t("사용 한도 · {when}에 다시 돌아요", { when: dayTime(at, now) }) : t("사용 한도 · 한도가 풀리면 다시 돌아요");
   }
   if (r.when.kind === "event") return r.lastError ? t("확인 못 함: {why}", { why: r.lastError.slice(0, 60) }) : t("{n}분마다 확인해요", { n: EVENT_EVERY / 60_000 });
-  if (r.nextAt) {
-    const d = new Date(r.nextAt);
-    const today = new Date(now).toDateString() === d.toDateString();
-    const when = today ? `${pad(d.getHours())}:${pad(d.getMinutes())}` : `${d.getMonth() + 1}/${d.getDate()} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
-    return r.alarm ? t("다음 알림 {when}", { when }) : t("다음 실행 {when}", { when });
-  }
+  if (r.nextAt) return "";
   return t("끝났어요");
 }
 

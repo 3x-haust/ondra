@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { setState } from "../state/store";
 import type { Connection } from "../state/types";
-import { canUseTools, connModelLabel, firstModel, levelMap, modelFromFound, normalBase, PRESETS, presetForm, providerEntry, providerId, toolsRefused } from "./connections";
+import { canUseTools, connModelLabel, firstModel, hubApi, hubBase, hubModel, levelMap, modelFromFound, normalBase, PRESETS, presetForm, providerEntry, providerId, toolsRefused } from "./connections";
 
 const conn = (over: Partial<Connection> = {}): Connection => ({
   provider: "direct-ollama",
@@ -19,7 +19,7 @@ const conn = (over: Partial<Connection> = {}): Connection => ({
 
 describe("presets", () => {
   it("fill the form", () => {
-    expect(PRESETS.map((p) => p.id)).toEqual(["ollama", "lmstudio", "openrouter", "openai", "anthropic", "custom"]);
+    expect(PRESETS.map((p) => p.id)).toEqual(["ollama", "lmstudio", "openrouter", "cliproxy", "openai", "anthropic", "custom"]);
     expect(presetForm("ollama")).toEqual({ preset: "ollama", name: "Ollama", baseUrl: "http://localhost:11434/v1", api: "openai-completions", needsKey: false, keyless: true });
     expect(presetForm("lmstudio").baseUrl).toBe("http://localhost:1234/v1");
     expect(presetForm("openrouter")).toMatchObject({ baseUrl: "https://openrouter.ai/api/v1", api: "openai-completions", needsKey: true });
@@ -94,5 +94,24 @@ describe("tools", () => {
     expect(toolsRefused("400 registry.ollama.ai/library/gemma:2b does not support tools")).toBe(true);
     expect(toolsRefused("Function calling is not enabled for this model")).toBe(true);
     expect(toolsRefused("401 invalid api key")).toBe(false);
+  });
+
+  it("sends each hub model through the API its maker speaks", () => {
+    expect(["claude-opus-5-6", "gpt-5.6-sol", "gemini-3-pro"].map(hubApi)).toEqual(["anthropic-messages", "openai-responses", "openai-completions"]);
+    expect(hubBase("anthropic-messages", "http://10.0.0.2:8317/management.html")).toBe("http://10.0.0.2:8317");
+    expect(hubBase("openai-responses", "http://10.0.0.2:8317/v1/")).toBe("http://10.0.0.2:8317/v1");
+  });
+  it("knows which hub models can think and how hard", () => {
+    const m = (id: string) => hubModel({ id, contextWindow: 200000, maxTokens: 64000, tools: false, reasoning: false, image: false });
+    expect(m("claude-opus-4-6").efforts).toEqual(["low", "medium", "high", "max"]);
+    expect(m("claude-opus-5-6").efforts).toContain("xhigh");
+    expect(m("claude-sonnet-4-20250514").efforts).toEqual(["low", "medium", "high"]);
+    expect(m("gemini-3-pro").reasoning).toBe(false);
+  });
+  it("writes a hub as one provider with an address per model", () => {
+    const models = ["claude-opus-5-6", "gpt-5.6-sol"].map((id) => hubModel({ id, contextWindow: 200000, maxTokens: 64000, tools: true, reasoning: true, image: true }));
+    const e = providerEntry(conn({ preset: "cliproxy", api: "anthropic-messages", baseUrl: "http://10.0.0.2:8317", models }), "Hub") as { baseUrl: string; models: { api?: string; baseUrl?: string }[] };
+    expect(e.baseUrl).toBe("http://10.0.0.2:8317");
+    expect(e.models[1]).toMatchObject({ api: "openai-responses", baseUrl: "http://10.0.0.2:8317/v1" });
   });
 });

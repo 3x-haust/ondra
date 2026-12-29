@@ -434,7 +434,7 @@ async function checkConnection(v: unknown, provider?: string): Promise<Connectio
     need(m.efforts === undefined || (Array.isArray(m.efforts) && m.efforts.length <= 10 && m.efforts.every((e) => str(e, 20))));
     return { id: m.id as string, ...(m.name ? { name: m.name as string } : {}), contextWindow: m.contextWindow as number, maxTokens: m.maxTokens as number, tools: m.tools as boolean, reasoning: m.reasoning as boolean, image: m.image as boolean, ...(m.efforts ? { efforts: m.efforts as string[] } : {}) };
   });
-  return { provider: c.provider as string, preset: c.preset as string, baseUrl: c.baseUrl as string, api: c.api as Connection["api"], headers: c.headers as string[], hasKey: c.hasKey as boolean, models };
+  return { provider: c.provider as string, preset: c.preset as string, baseUrl: c.baseUrl as string, api: c.api as Connection["api"], headers: c.headers as string[], hasKey: c.hasKey as boolean, ...(c.pool === true ? { pool: true } : {}), models };
 }
 
 const caught = <R,>(p: Promise<R>) => p.then((ok) => ({ ok }), (fail) => ({ fail }));
@@ -466,12 +466,12 @@ async function accountsOp(v: unknown): Promise<unknown> {
       return caught(providerCheck(await checkTarget(o.target), o.id as string, o.reasoning as boolean));
     case "connSave": {
       const sv = (o.save ?? {}) as Record<string, unknown>;
-      need(typeof sv.accountId === "string" && ACCOUNT_ID.test(sv.accountId) && ownSpace(sv.space) && typeof sv.editing === "boolean" && str(sv.label, 80) && (sv.key === null || str(sv.key, 10_000)));
+      need(typeof sv.accountId === "string" && ACCOUNT_ID.test(sv.accountId) && ownSpace(sv.space) && typeof sv.editing === "boolean" && str(sv.label, 80) && (sv.key === null || str(sv.key, 10_000)) && (sv.poolKey === undefined || str(sv.poolKey, 10_000)));
       const was = sv.editing ? ownAccount(sv.accountId) : undefined;
       need(sv.editing ? was?.connection && was.id === o.editing : !state.accounts.some((a) => a.id === sv.accountId));
       const next = await checkConnection(sv.next, was?.connection?.provider);
       const { saveConnection } = await import("../views/Connection");
-      return saveConnection({ accountId: sv.accountId as string, space: sv.space as string, editing: sv.editing as boolean, label: sv.label as string, key: sv.key as string | null, headers: checkHeaders(sv.headers), next });
+      return saveConnection({ accountId: sv.accountId as string, space: sv.space as string, editing: sv.editing as boolean, label: sv.label as string, key: sv.key as string | null, ...(sv.poolKey === undefined ? {} : { poolKey: sv.poolKey as string }), headers: checkHeaders(sv.headers), next });
     }
     case "tools": {
       need(ownSpace(o.space));

@@ -1,9 +1,11 @@
+import type { EngineModel } from "../engine/modelLevels";
+import type { MergeWay, PrReview } from "../engine/pulls";
 import { Channel, convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { t } from "../i18n";
 import { state } from "../state/store";
 import { logWarn } from "./log";
-import { FIXTURE_USAGE } from "../state/fixture";
+import { FIXTURE_HUB, FIXTURE_HUB_MODELS, FIXTURE_USAGE } from "../state/fixture";
 
 export const inTauri = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 
@@ -42,13 +44,27 @@ export const agentSend = (id: string, command: Record<string, unknown>) => call<
 export const agentKill = (id: string) => call<void>("agent_kill", { id });
 export const agentStopCommand = (id: string, program: string, arg?: string) => call<number>("agent_stop_command", { id, program, arg: arg ?? null }, 0);
 export const agentAlive = () => call<string[]>("agent_alive", undefined, []);
-export const engineModels = (accountId: string) => call<string[]>("engine_models", { accountId }, ["openai-codex/gpt-5.6-terra"]);
+const DEMO_LEVELS = { low: "low", medium: "medium", high: "high", xhigh: "xhigh", max: "max" };
+const demoModel = (id: string, full = true): EngineModel => ({ id, reasoning: true, map: full ? DEMO_LEVELS : null });
+export const engineModels = (accountId: string) =>
+  call<(string | EngineModel)[]>("engine_models", { accountId }, accountId === "default"
+    ? ["gpt-6.3-astra", "gpt-6.2-sol", "gpt-6.1-terra", "gpt-5.6-terra", "gpt-5.6-sol", "gpt-5.6-luna"].map((m) => demoModel(`openai-codex/${m}`))
+    : [demoModel("anthropic/claude-opus-5-6"), demoModel("anthropic/claude-opus-5-5"), demoModel("anthropic/claude-sonnet-4-5", false), demoModel("anthropic/claude-opus-4-5", false), demoModel("anthropic/claude-haiku-4-5", false)]);
 
-export const ptyOpen = (id: string, cwd: string, command: string | null, args: string[], env: Env, cols: number, rows: number) =>
-  call<void>("pty_open", { id, cwd, command, args, env, cols, rows });
-export const ptyWrite = (id: string, data: string) => call<void>("pty_write", { id, data });
+const fakeShell = () => (import.meta.env.DEV && !inTauri ? import("../state/fixtureShell") : undefined);
+export const ptyOpen = async (id: string, cwd: string, command: string | null, args: string[], env: Env, cols: number, rows: number) => {
+  (await fakeShell())?.openShell(id, cwd);
+  await call<void>("pty_open", { id, cwd, command, args, env, cols, rows });
+};
+export const ptyWrite = async (id: string, data: string) => {
+  (await fakeShell())?.typeShell(id, data);
+  await call<void>("pty_write", { id, data });
+};
 export const ptyResize = (id: string, cols: number, rows: number) => call<void>("pty_resize", { id, cols, rows });
-export const ptyClose = (id: string) => call<void>("pty_close", { id });
+export const ptyClose = async (id: string) => {
+  (await fakeShell())?.closeShell(id);
+  await call<void>("pty_close", { id });
+};
 
 export const stateLoad = () => call<string | null>("state_load", undefined, null);
 export const stateSaveParts = (names: string[], fields: Record<string, string>, order: string[], tasks: Record<string, string>) =>
@@ -63,8 +79,17 @@ export const openNotices = () => call<void>("open_notices", {});
 export const logAppend = (day: string, lines: string[], keepFrom?: string) => call<void>("log_append", { day, lines, keepFrom: keepFrom ?? null });
 export const logsRecent = (maxBytes: number) => call<string>("logs_recent", { maxBytes }, "2026-11-10 17:20:01 INFO  [app] start 0.38.5 · Mac OS X 15.1\n2026-11-10 17:21:44 ERROR [task] t1 failed: 엔진 종료 (코드 1)\n");
 export const osVersion = () => call<string>("os_version", undefined, "macOS");
+export interface OpenApp {
+  name: string;
+  path: string;
+  icon: string;
+}
+const sampleApp = (name: string): OpenApp => ({ name, path: `/Applications/${name}.app`, icon: `/src-tauri/target/app-icons/${name}.png` });
+const sampleApps = (path: string) => (/\.(png|jpe?g|gif|webp)$/i.test(path) ? ["Preview", "Safari"] : ["Visual Studio Code", "Xcode", "TextEdit"]).map(sampleApp);
+export const appsFor = (path: string) => call<OpenApp[]>("apps_for", { path }, inTauri ? [] : sampleApps(path));
+export const openWith = (path: string, app: string) => call<void>("open_with", { path, app });
+export const saveCopy = (path: string) => call<boolean>("save_copy", { path }, false);
 export const openInEditor = (path: string) => call<void>("open_in_editor", { path });
-export const openInTerminal = (path: string, env: Env = []) => call<void>("open_in_terminal", { path, env });
 
 export interface GitFile {
   path: string;
@@ -166,7 +191,7 @@ export interface FileText {
   modified?: number;
 }
 export const fsRead = (path: string) =>
-  call<FileText>("fs_read", { path }, { text: "import { restore } from './auth/session';\n\nexport async function guard(to) {\n  await restore();\n  return to;\n}\n", size: 80, binary: false });
+  call<FileText>("fs_read", { path }, path.endsWith("/AGENT.md") ? { text: "멘션하지 않아도 #배포 채널은 듣기\n결과는 한 줄로 먼저 말하기", size: 80, binary: false } : { text: "import { restore } from './auth/session';\n\nexport async function guard(to) {\n  await restore();\n  return to;\n}\n", size: 80, binary: false });
 export const fsGrep = (cwd: string, query: string, scoped = false) =>
   call<{ path: string; line: number; text: string }[]>("fs_grep", { cwd, query, scoped }, [
     { path: "src/router.ts", line: 4, text: "await restore();" },
@@ -200,7 +225,7 @@ const SAMPLE: FoundModel[] = [
   { id: "llama3.1:8b", tools: true },
   { id: "gemma3:4b", tools: false, image: true },
 ];
-export const providerModels = (target: ProviderTarget) => call<FoundModel[]>("provider_models", { target }, SAMPLE);
+export const providerModels = (target: ProviderTarget) => call<FoundModel[]>("provider_models", { target }, target.api === "anthropic-messages" ? FIXTURE_HUB_MODELS : SAMPLE);
 export const providerCheck = (target: ProviderTarget, model: string, reasoning: boolean) =>
   call<{ tools: boolean | null; ms: number }>("provider_check", { target, model, reasoning }, { tools: !model.includes("gemma"), ms: 420 });
 export const providerSave = (accountId: string, provider: string, entry: object, key: string | null, headers: { name: string; value: string | null }[]) =>
@@ -289,16 +314,21 @@ export interface Limit {
 export const accountLimits = (accountId: string) =>
   call<Limit[]>("account_limits", { accountId }, FIXTURE_USAGE[accountId]?.limits ?? [
     { provider: "openai-codex", window: 300, used: 41, resetsAt: Date.now() + 2.4 * 3_600_000 },
-    { provider: "openai-codex", window: 10080, used: 100, resetsAt: Date.now() + 5.1 * 86_400_000 },
+    { provider: "openai-codex", window: 10080, used: 71, resetsAt: Date.now() + 5.1 * 86_400_000 },
     { provider: "openai-codex", window: 0, used: 0, credits: "12.5" },
   ]);
+export interface HubAccount { id: string; name: string; service: string; limits: Limit[]; fail?: string }
+export const hubLimits = (accountId: string, provider: string) => call<HubAccount[]>("hub_limits", { accountId, provider }, FIXTURE_HUB);
+export const hubKeySave = (accountId: string, provider: string, key: string) => call<void>("hub_key_save", { accountId, provider, key });
 export const accountRenew = (accountId: string) => call<"fresh" | "signedOut" | "failed" | "none">("account_renew", { accountId }, "fresh");
 export const accountEmail = (accountId: string) => call<string | null>("account_email", { accountId }, FIXTURE_USAGE[accountId]?.email ?? "me@example.com");
 export const gitCommit = (cwd: string, message: string, env: Env = []) => call<string>("git_commit", { cwd, message, env }, "abc1234");
 export const gitPush = (cwd: string, env: Env = []) => call<string>("git_push", { cwd, env }, "task/demo");
 export const ghPrState = (url: string, env: Env = []) => call<string>("gh_pr_state", { url, env }, "");
+const demoPulls = () => import("../state/fixturePulls");
 export const ghRunView = (cwd: string, run: string, repo: string | undefined, fields: string, env: Env = []) =>
-  call<string>("gh_run_view", { cwd, run, repo: repo ?? null, fields, env }, "");
+  inTauri ? call<string>("gh_run_view", { cwd, run, repo: repo ?? null, fields, env }, "") : demoPulls().then((m) => m.ciRun(run));
+export const ghRunLog = (job: string, repo: string, env: Env = []) => (inTauri ? call<string>("gh_run_log", { job, repo, env }, "") : demoPulls().then((m) => m.ciLog()));
 export const ghRunList = (cwd: string, workflow: string, repo: string | undefined, env: Env = []) =>
   call<string>("gh_run_list", { cwd, workflow, repo: repo ?? null, env }, "[]");
 export const ghPrChecks = (cwd: string, pr: string, repo: string | undefined, env: Env = []) =>
@@ -310,8 +340,12 @@ export const ghIssues = (cwd: string, search: string, env: Env = []) =>
     { number: 198, title: "다크 모드에서 표 테두리가 안 보여요", state: "OPEN", labels: [{ name: "design", color: "fbca04" }], assignees: [], author: { login: "me" }, updatedAt: new Date(Date.now() - 2.6e8).toISOString(), url: "https://github.com/acme/web/issues/198" },
   ]));
 export const ghIssue = (cwd: string, number: number, env: Env = []) =>
-  call<string>("gh_issue", { cwd, number, env }, JSON.stringify({ number, title: "로그인 후 대시보드로 가지 않아요", state: "OPEN", body: "로그인하면 `/login`에 그대로 머물러요.\n\n- 크롬, 사파리 둘 다\n- 새로고침하면 대시보드로 가요", labels: [{ name: "bug", color: "d73a4a" }], assignees: [], author: { login: "mina" }, url: `https://github.com/acme/web/issues/${number}`, comments: [] }));
-export const ghPrView = (url: string, env: Env = []) => call<string>("gh_pr_view", { url, env }, "");
+  call<string>("gh_issue", { cwd, number, env }, JSON.stringify({ number, title: "로그인 후 대시보드로 가지 않아요", state: "OPEN", body: "로그인하면 `/login`에 그대로 머물러요.\n\n- 크롬, 사파리 둘 다\n- 새로고침하면 대시보드로 가요", labels: [{ name: "bug", color: "d73a4a" }], assignees: [], author: { login: "mina" }, url: `https://github.com/acme/web/issues/${number}`, comments: [{ author: { login: "jun" }, body: "저도 같아요. 세션을 되살리기 전에 화면이 먼저 넘어가는 것 같아요.", createdAt: new Date(Date.now() - 1.8e6).toISOString() }] }));
+export const ghPrView = (url: string, env: Env = []) => (inTauri ? call<string>("gh_pr_view", { url, env }, "") : demoPulls().then((m) => m.view(url)));
+export const ghPrList = (cwds: string[], env: Env = [], state = "open") => (inTauri ? call<string>("gh_pr_list", { cwds, env, state }, "") : demoPulls().then((m) => m.list(state)));
+export const ghPrReview = (url: string, review: PrReview, env: Env = []) => (inTauri ? call<string>("gh_pr_review", { url, review, env }, "") : demoPulls().then((m) => m.review(url, review)));
+export const ghPrReply = (url: string, comment: number, body: string, env: Env = []) => (inTauri ? call<string>("gh_pr_reply", { url, comment, body, env }, "") : demoPulls().then((m) => m.reply(url, comment, body)));
+export const ghPrMerge = (url: string, how: MergeWay, sha: string, env: Env = []) => (inTauri ? call<string>("gh_pr_merge", { url, how, sha, env }, "") : demoPulls().then((m) => m.merge(url)));
 export const gitOnGithub = (cwd: string) => call<boolean>("git_on_github", { cwd }, false);
 export type Synced = { state: "updated" | "current" | "skipped"; branch: string; note: string };
 export const gitSyncHome = (cwd: string, env: Env = []) => call<Synced>("git_sync_home", { cwd, env }, { state: "current", branch: "main", note: "" });
@@ -418,7 +452,11 @@ export const applyKeys = (keys: { capture: string | null; quit: string | null; c
   call<string[]>("keys_apply", { keys, save }, []);
 
 const drivePath = (path: string) => /^[a-z]:[\\/]/i.test(path);
-export const fileSrc = (path: string) => (inTauri && (path.startsWith("/") || drivePath(path)) ? convertFileSrc(path) : path);
+export const sampleFiles = new Map<string, string>();
+export const fileSrc = (path: string) => {
+  if (inTauri) return path.startsWith("/") || drivePath(path) ? convertFileSrc(path) : path;
+  return [...sampleFiles].find(([end]) => path.endsWith(`/${end}`))?.[1] ?? path;
+};
 export const pageSrc = (path: string) => {
   if (!inTauri) return path;
   if (drivePath(path)) return convertFileSrc("") + path.replace(/\\/g, "/").split("/").map(encodeURIComponent).join("/");
@@ -427,7 +465,7 @@ export const pageSrc = (path: string) => {
 export const pdfSrc = (path: string, modified?: number) => `/pdf.html?${new URLSearchParams({ file: fileSrc(path) + (modified === undefined ? "" : `?v=${modified}`) })}`;
 
 export function onEvent<T>(name: string, fn: (payload: T) => void): Promise<UnlistenFn> {
-  if (!inTauri) return Promise.resolve(() => {});
+  if (!inTauri) return name.startsWith("pty:") && fakeShell() ? fakeShell()!.then((m) => m.hearShell(name, fn as (p: unknown) => void)) : Promise.resolve(() => {});
   return listen<T>(name, (e) => fn(e.payload));
 }
 export const savePaste = (bytes: number[], ext: string) => call<string | null>("save_paste", { bytes, ext }, null);
@@ -486,7 +524,7 @@ export const jobDevicesRelease = (keep: string[]) => call<string[]>("job_devices
 export const deviceBoot = (d: Device) => call<void>("device_boot", { platform: d.platform, id: d.id });
 export const deviceShutdown = (d: Device) => call<void>("device_shutdown", { platform: d.platform, id: d.id, serial: d.serial ?? null });
 export const deviceDelete = (d: Device) => call<void>("device_delete", { platform: d.platform, id: d.id });
-export const deviceShot = (d: Device) => call<string>("device_shot", { platform: d.platform, id: d.id, serial: d.serial ?? null }, "");
+export const deviceShot = (d: Device) => !inTauri ? import("../state/fixturePhone").then((m) => m.fixtureShot(d.platform)) : call<string>("device_shot", { platform: d.platform, id: d.id, serial: d.serial ?? null }, "");
 export type DeviceAction = "tap" | "swipe" | "text" | "home" | "back" | "enter";
 export const deviceInput = (d: Device, action: DeviceAction, o: { x?: number; y?: number; x2?: number; y2?: number; text?: string; ms?: number } = {}) =>
   call<void>("device_input", { platform: d.platform, id: d.id, serial: d.serial ?? null, action, x: o.x ?? null, y: o.y ?? null, x2: o.x2 ?? null, y2: o.y2 ?? null, text: o.text ?? null, ms: o.ms ?? null });
@@ -689,7 +727,7 @@ export const telegramSendAlbum = (chat: string, paths: string[], o: { caption?: 
 export const telegramSaveFile = (file: string, name?: string) => call<string>("telegram_save_file", { file, name });
 export const telegramTokenSet = (token: string) => call<void>("telegram_token_set", { token });
 export const telegramTokenHas = () => call<boolean>("telegram_token_has", undefined, false);
-export const telegramTokenFromSecret = (name: string) => call<void>("telegram_token_from_secret", { name });
+
 export const slackStart = () => call<void>("slack_start");
 export const slackStop = () => call<void>("slack_stop", undefined, undefined);
 export const slackApi = (method: string, body?: unknown) => call<any>("slack_api", { method, body });
@@ -697,7 +735,7 @@ export const slackSendFile = (channel: string, path: string, o: { text?: string;
 export const slackSaveFile = (url: string, name?: string) => call<string>("slack_save_file", { url, name });
 export const slackTokenSet = (which: "bot" | "app", token: string) => call<void>("slack_token_set", { which, token });
 export const slackTokenHas = () => call<{ bot: boolean; app: boolean }>("slack_token_has", undefined, { bot: false, app: false });
-export const slackTokenFromSecret = (which: "bot" | "app", name: string) => call<void>("slack_token_from_secret", { which, name });
+
 export type IMessageRow = { row: number; guid: string; chat: string; ident?: string | null; title?: string | null; group: boolean; handle?: string | null; mine: boolean; text: string; files: string[]; at: number; reaction: boolean; reply?: string | null };
 export const imessageStart = () => call<void>("imessage_start");
 export const imessageStop = () => call<void>("imessage_stop", undefined, undefined);

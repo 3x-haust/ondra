@@ -2,7 +2,9 @@ import { createSignal, For, Show } from "solid-js";
 import { applyEdits, applyProposal, dismissProposal, lineDiff, openProposals } from "../engine/skillReflect";
 import { openTask } from "../state/ui";
 import type { SkillProposal } from "../state/types";
+import type { Line } from "../ui/diffModel";
 import { Icon } from "../ui/Icon";
+import { Woven } from "../ui/Woven";
 import { agoIn } from "../ui/bits";
 import { t } from "../i18n";
 import { GroupTitle } from "./Settings";
@@ -20,7 +22,12 @@ function Proposal(props: { p: SkillProposal; src: ProposalSource }) {
   const [busy, setBusy] = createSignal(false);
   const diff = () => {
     const after = applyEdits(props.p.base, props.p.edits);
-    return after == null ? [] : lineDiff(props.p.base, after);
+    const out: Line[][] = [[]];
+    for (const d of after == null ? [] : lineDiff(props.p.base, after)) {
+      if (d.kind === "gap") out.push([]);
+      else out[out.length - 1].push({ kind: d.kind === "same" ? "ctx" : d.kind, text: d.text });
+    }
+    return out.filter((h) => h.length);
   };
   return (
     <div class="sp-card">
@@ -33,7 +40,7 @@ function Proposal(props: { p: SkillProposal; src: ProposalSource }) {
       <div class="sp-jobs">
         <For each={props.p.lessons}>
           {(l) => (
-            <button class="sp-job" title={props.src.openJob ? t("작업 열기") : undefined} disabled={!props.src.openJob} onClick={() => props.src.openJob?.(l.taskId)}>
+            <button class="sp-job" disabled={!props.src.openJob} onClick={() => props.src.openJob?.(l.taskId)}>
               <span class="sp-job-title">{l.title ?? t("작업")}</span>
               <span class="sp-job-why">{l.problem.split(" · ").map((x) => t(x)).join(" · ")}</span>
             </button>
@@ -42,16 +49,7 @@ function Proposal(props: { p: SkillProposal; src: ProposalSource }) {
       </div>
       <Show when={diff().length}>
         <div class="sp-diff" aria-label={t("바뀌는 내용")}>
-          <For each={diff()}>
-            {(d) => (
-              <Show when={d.kind !== "gap"} fallback={<span class="diff-line h">⋯</span>}>
-                <span class="diff-line" classList={{ a: d.kind === "add", d: d.kind === "del" }}>
-                  {d.kind === "add" ? "+ " : d.kind === "del" ? "− " : "  "}
-                  {d.text}
-                </span>
-              </Show>
-            )}
-          </For>
+          <For each={diff()}>{(h, i) => <><Show when={i()}><div class="dv-gap">⋯</div></Show><Woven lines={h} /></>}</For>
         </div>
       </Show>
       <Show when={props.p.why}>
@@ -61,9 +59,6 @@ function Proposal(props: { p: SkillProposal; src: ProposalSource }) {
         </p>
       </Show>
       <div class="sp-foot">
-        <Show when={props.p.kind !== "mine"}>
-          <span class="sp-note">{t("기본 스킬은 내 사본으로 고쳐요 · 원래대로 되돌릴 수 있어요")}</span>
-        </Show>
         <span class="spacer" />
         <button class="btn ghost sm" disabled={busy()} onClick={() => props.src.dismiss(props.p.id)}>{t("무시")}</button>
         <button class="btn primary sm" disabled={busy()} onClick={() => (setBusy(true), void props.src.apply(props.p.id).finally(() => setBusy(false)))}>{t("적용")}</button>
