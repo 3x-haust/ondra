@@ -634,6 +634,7 @@ export function Sidebar() {
   const onMain = () => view().name === "main" && !curProject() && !newTaskOpen();
   const waitingDraft = () => !newTaskOpen() && workTabs().some((x) => Object.entries(x.layout.panes).some(([id, p]) => !!p.draft && paneTyped(id)));
   const mainBusy = () => messagesIn(state.space).some((m) => !m.project && m.pending);
+  const running = () => roots().filter((t) => t.status === "running" && !discarded(t)).length;
   const farAgent = () => { const far = splitSpaceId(state.space); return far ? mirror.hosts[far.host]?.agent : undefined; };
   const agentChat = () => messagesIn(state.space).filter((m) => m.project === AGENT_CHAT);
   const agentJobs = () => tasksShown(state.space).filter((x) => x.agent);
@@ -727,7 +728,8 @@ export function Sidebar() {
           <button class="sb-row sb-home" classList={{ on: onMain() }} aria-current={onMain() ? "page" : undefined} data-shortcut="main" onMouseDown={(e) => e.preventDefault()} onClick={() => goMain()}>
             <span class="sb-home-ic"><OndraMark size={20} /></span>
             <span class="sb-title">{tr("메인")}</span>
-            <Show when={mainBusy()}><span class="wtab-end"><Working /></span></Show>
+            <Show when={running() > 1}><span class="sb-live">{running()}</span></Show>
+            <Show when={mainBusy() || running()}><span class="wtab-end"><Working /></span></Show>
           </button>
           <button class="sb-new" classList={{ on: !!newTaskOpen() && view().name === "main", draft: waitingDraft() }} data-shortcut="newTab" aria-label={tr("새 대화")} title={`${waitingDraft() ? tr("쓰던 대화 이어 쓰기") : tr("새 대화")} ${shortcutHint("newTab")}`} onClick={() => void import("./MainView").then((m) => m.startNewTask())}>
             <Icon name="compose" size={18} />

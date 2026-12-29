@@ -3321,6 +3321,14 @@ button.jp-item:hover {
   color: var(--accent-text);
 }
 
+.sb-live {
+  flex: none;
+  margin-right: calc(-1 * var(--s-4));
+  color: var(--ink-3);
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
+}
+
 .wtab-live {
   display: inline-flex;
   gap: var(--s-2);
