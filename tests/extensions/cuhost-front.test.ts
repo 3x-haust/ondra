@@ -76,7 +76,7 @@ describe("computer-use helper keeps the target behind the user's windows", () =>
   it("the pointer that reaches the off-screen display stops at the edge of the screen it was on", () => {
     const src = readFileSync(SOURCE, "utf8");
     const keeper = src.slice(src.indexOf("func keepUserOffBackdrop()"), src.indexOf("var keeperTap"));
-    expect(keeper).toContain("let back = putBack(p, last: fresh, screens: userDisplayBounds())");
+    expect(keeper).toContain("let back = putBack(p, last: fresh, screens: screens)");
     expect(keeper).toContain("keeperLast = (p, now)");
     const back = src.slice(src.indexOf("func putBack("), src.indexOf("func clearedOrigin("));
     expect(back).toContain("x: min(max(p.x, s.minX), s.maxX - 1), y: min(max(p.y, s.minY), s.maxY - 1)");
