@@ -13,7 +13,10 @@ import { sharedSettings, setAgentShared, setShared } from "./appSettings";
 import * as captain from "./captain";
 import { permissionOf } from "../state/persist";
 import type { CaptainMessage, Decision, SpaceId, Task } from "../state/types";
-import type { FarAgent, FarAgentSettings, FarAsk, HostInfo } from "../state/mirror";
+import { SHELVES, type FarAgent, type FarAgentSettings, type FarAsk, type HostInfo, type ShelfName } from "../state/mirror";
+import { shelfEntries, shelvesOf } from "./farShelf";
+import "../state/shelf";
+import { appCall, appClosed, appMsg, type AppPeer } from "./farApp";
 import { roomName } from "./discordPeople";
 import { creditsOf, emails, loadEmail, usageOf } from "../state/limits";
 import { toast } from "../state/ui";
@@ -71,6 +74,8 @@ interface Conn {
   settingsSent?: string;
   agentSent?: string;
   hubSent?: string;
+  shelves?: Set<ShelfName>;
+  shelfSent?: Map<ShelfName, Map<string, string>>;
 }
 const conns = new Map<number, Conn>();
 const send = (conn: number, data: Record<string, unknown>) => remoteCmd({ cmd: "send", conn, data }).catch(() => {});
@@ -79,12 +84,14 @@ const dirty = new Set<string>();
 let dirtyAll = false;
 let projectsDirty = false;
 let sharedDirty = false;
+const shelfDirty = new Set<ShelfName>();
 viewState.onPut((k) => k.startsWith("sp:") && ((sharedDirty = true), soon()));
 onDraft(() => ((sharedDirty = true), soon()));
 onWrite((args) => {
   if (!conns.size) return;
   if (args[0] === "projects") projectsDirty = true;
   if (args[0] === "captain" || args[0] === "decisions" || args[0] === "canvas" || args[0] === "settings" || args[0] === "agentNotes" || args[0] === "routines") sharedDirty = true;
+  for (const n of shelvesOf(args)) shelfDirty.add(n);
   if (args[0] !== "tasks") return soon();
   const sel = args[1];
   if (args.length < 3) dirtyAll = true;
@@ -151,9 +158,45 @@ function flush() {
   const answering = sharedDirty || state.captain.some((m) => m.pending);
   for (const [conn, c] of conns) if (answering || !c.chatSent) sendShared(conn, c);
   sharedDirty = false;
+  for (const [conn, c] of conns) sendShelves(conn, c);
+  shelfDirty.clear();
   dirty.clear();
   dirtyAll = false;
   projectsDirty = false;
+}
+
+function sendShelves(conn: number, c: Conn) {
+  if (!c.shelves?.size || !sharesWith(c)) return;
+  const paths = mirrorReplacer(engine.info.home);
+  const sent = (c.shelfSent ??= new Map());
+  for (const name of c.shelves) {
+    const was = sent.get(name);
+    if (was && !shelfDirty.has(name)) continue;
+    const had = was ?? new Map<string, string>();
+    const now = new Set<string>();
+    let set: [string, unknown][] = [];
+    let size = 0;
+    let first = !was;
+    const ship = (last: boolean, gone: string[] = []) => {
+      if (set.length || gone.length || (last && first)) void send(conn, { t: "shelf", name, set, ...(gone.length ? { gone } : {}), ...(first ? { all: true } : {}) });
+      first = false;
+      set = [];
+      size = 0;
+    };
+    for (const [key, value] of shelfEntries(name)) {
+      now.add(key);
+      const json = JSON.stringify(value, paths);
+      if (json === undefined || had.get(key) === json) continue;
+      had.set(key, json);
+      set.push([key, JSON.parse(json)]);
+      size += json.length;
+      if (size > 2 << 20) ship(false);
+    }
+    const gone = [...had.keys()].filter((k) => !now.has(k));
+    for (const k of gone) had.delete(k);
+    ship(true, gone);
+    sent.set(name, had);
+  }
 }
 
 function sharesWith(c: Pick<Conn, "device" | "same">) {
@@ -426,6 +469,7 @@ function info(device: string): HostInfo {
       }),
     pick: Object.fromEntries(spaces.map((s) => [s.id, jobs.chooseAccount(s.id, "")])),
     agentTalk: true,
+    app: !may,
   };
 }
 
@@ -606,11 +650,19 @@ const peerOf = (conn: number, c: Conn): FarPeer => {
   return { conn, device: c.device, watch, sees: (t) => !t.host && wanted(c, t), send: (data) => void send(conn, data) };
 };
 
+const appPeer = (conn: number, c: Conn): AppPeer => ({ conn, device: c.device, send: (data) => void send(conn, data) });
+
 async function handle(conn: number, msg: Record<string, unknown>) {
   const c = conns.get(conn);
   if (!c) return;
   if (msg.t === "pty-in" || msg.t === "pty-size") return farMsg(peerOf(conn, c), msg);
+  if (typeof msg.t === "string" && msg.t.startsWith("app-")) return void (sharesWith(c) && appMsg(appPeer(conn, c), msg));
   switch (msg.t) {
+    case "shelves":
+      c.shelves = new Set((Array.isArray(msg.names) ? msg.names : []).filter((n): n is ShelfName => SHELVES.includes(n as ShelfName)));
+      for (const n of c.shelfSent?.keys() ?? []) if (!c.shelves.has(n)) c.shelfSent!.delete(n);
+      soon();
+      break;
     case "projects":
       await sendProjects(conn);
       c.info = undefined;
@@ -622,7 +674,7 @@ async function handle(conn: number, msg: Record<string, unknown>) {
       c.sessions = msg.sessions === true;
       c.same = msg.same === true;
       c.agent = msg.agent === true;
-      c.chatSent = c.uiSent = c.asksSent = c.settingsSent = c.agentSent = c.hubSent = undefined;
+      c.chatSent = c.uiSent = c.asksSent = c.settingsSent = c.agentSent = c.hubSent = c.shelfSent = undefined;
       if (c.agent) void readAgentWays();
       c.all = true;
       soon();
@@ -658,6 +710,9 @@ async function handle(conn: number, msg: Record<string, unknown>) {
           const f = farCall(peerOf(conn, c), fn);
           if (!f) throw new Error(`unknown: ${fn}`);
           value = await f(...args);
+        } else if (fn.startsWith("app.")) {
+          if (!sharesWith(c)) throw new Error("bad request");
+          value = await appCall(appPeer(conn, c), fn.slice(4), args);
         } else if (SHARED_CALLS[fn]) {
           value = await SHARED_CALLS[fn](c, args);
         } else if (PROJECT_CALLS[fn]) {
@@ -815,6 +870,7 @@ export function initRemote() {
         const conn = Number(ev.conn);
         conns.delete(conn);
         farClosed(conn);
+        appClosed(conn);
         setRemote((r) => {
           const live = { ...r.live };
           delete live[conn];
@@ -838,7 +894,7 @@ export function initRemote() {
         break;
       case "stopped":
         helperGone();
-        for (const conn of conns.keys()) farClosed(conn);
+        for (const conn of conns.keys()) (farClosed(conn), appClosed(conn));
         conns.clear();
         const linking = !!remote().pair;
         setRemote((r) => ({ ...r, id: undefined, live: {}, asks: [], pair: undefined }));

@@ -342,6 +342,7 @@ export function onPeer(ev: Record<string, unknown>) {
       if (hostOf(host)?.pair || hostOf(host)?.back) setState("settings", "hosts", (l) => (l ?? []).map((x) => (x.id === host ? { ...x, pair: undefined, back: undefined } : x)));
       void sendTo(host, { t: "projects" }).catch(() => {});
       watch(host);
+      peerKinds.get("@open")?.(host, {});
     } else if (s === "waiting") status(host, "waiting");
     else if (s === "connecting") status(host, "connecting");
     else if (s === "denied") denied(host, String(ev.reason ?? ""));
