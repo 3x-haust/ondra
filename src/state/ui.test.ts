@@ -1,6 +1,6 @@
 import { createRoot } from "solid-js";
 import { beforeEach, describe, expect, it } from "vitest";
-import { closePanelTab, turnPanelTab, hoverOn, hoverTask, setHoverTask, activeTab, newPanelTab, panelOpen, panelTab, ptabs, setActiveTab, setPanelOpen, setPanelTab, setPtabs, setRoomy, setSidebarHidden, sidebarAway, sidebarHidden, toggleSidebar, togglePanel } from "./ui";
+import { closePanelTab, turnPanelTab, hoverOn, hoverTask, setHoverTask, activeTab, newPanelTab, panelOpen, panelTab, ptabs, setActiveTab, setPanelOpen, setPanelTab, setPtabs, setRoomy, setSidebarHidden, setTabFits, sidebarAway, sidebarHidden, toggleSidebar, togglePanel } from "./ui";
 
 beforeEach(() => {
   setRoomy(true);
@@ -110,11 +110,36 @@ describe("panel tabs", () => {
     expect(ptabs().filter((t) => t.kind === "terminal")).toHaveLength(2);
   });
 
-  it("leaves a new tab when the last tab closes", () => {
+  it("closes the panel when the last tab closes", async () => {
     setPanelOpen(true);
     closePanelTab(1);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(panelOpen()).toBe(false);
     expect(ptabs().map((t) => t.kind)).toEqual(["new"]);
     expect(activeTab()).toBe(ptabs()[0].id);
+  });
+
+  it("closes the panel when only tabs hidden here are left, and keeps those", async () => {
+    setTabFits((_, kind) => (kind === "files" ? "keep" : "use"));
+    setPtabs([{ id: 1, kind: "browser" }, { id: 2, kind: "files" }]);
+    setPanelOpen(true);
+    closePanelTab(1);
+    await Promise.resolve();
+    await Promise.resolve();
+    setTabFits(() => "use");
+    expect(panelOpen()).toBe(false);
+    expect(ptabs().map((t) => t.kind)).toEqual(["files", "new"]);
+  });
+
+  it("moves to the tab beside it while others are left", () => {
+    setPtabs([{ id: 1, kind: "flow" }, { id: 2, kind: "browser" }, { id: 3, kind: "side" }]);
+    setActiveTab(2);
+    setPanelOpen(true);
+    closePanelTab(2);
+    expect(activeTab()).toBe(3);
+    closePanelTab(3);
+    expect(activeTab()).toBe(1);
     expect(panelOpen()).toBe(true);
   });
 });

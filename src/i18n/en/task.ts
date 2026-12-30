@@ -134,6 +134,8 @@ export default {
   "브라우저 없음": "No browser yet",
   "연결 중": "Connecting",
   "{name} 브라우저 크게 보기": "Open {name}'s browser",
+  "{name} 브라우저 미리보기 펼치기": "Expand {name}'s browser preview",
+  "최소화": "Minimize",
   "브라우저 닫힘": "Browser closed",
   "마지막 스크린샷": "Last screenshot",
   "뒤로": "Back",

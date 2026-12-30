@@ -393,6 +393,21 @@
   font-size: var(--fs-xs);
 }
 
+.pip.mini {
+  width: max-content;
+  max-width: 240px;
+}
+
+.pip.mini .pip-tag {
+  position: static;
+  max-width: none;
+  height: 32px;
+  background: none;
+  color: var(--ink);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
 .pip-live {
   position: relative;
   flex: none;
