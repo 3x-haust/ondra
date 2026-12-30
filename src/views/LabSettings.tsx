@@ -2,9 +2,10 @@ import { createMemo, createResource, createSignal, For, onCleanup, onMount, Show
 import { fileSrc, petList, type PetConfig } from "../lib/native";
 import { labOn, labPatch, petConfig, type LabKey } from "../engine/pet";
 import { talkNow } from "../engine/petTalk";
-import { BUILTIN, parseSpec, pictureBody, type PetSpec, drawnAs } from "../pet/spec";
+import { BUILTIN, drawnAs, parseSpec, pictureBody, type PetSpec } from "../pet/spec";
 import type { Act } from "../pet/brain";
-import { labNote } from "../pet/talk";
+import { installVoice, voiceInstall } from "../engine/voice";
+import { labNote, voiceNote } from "../pet/talk";
 import { setState, state } from "../state/store";
 import { t } from "../i18n";
 import { FarLoaded } from "./farData";
@@ -54,7 +55,8 @@ export function FarLab(props: { host: string }) {
 function LabPage(props: { src: LabSource }) {
   const src = props.src;
   const on = (key: LabKey) => labOn(src.cfg(), key);
-  const note = () => (src.near && on("talk") ? labNote(talkNow(), src.pet().name) : undefined);
+  const files = () => (src.near ? voiceNote(voiceInstall()) : undefined);
+  const note = (): { text: string; bad?: boolean; ready?: boolean; again?: boolean } | undefined => (src.near && on("talk") ? files() ?? labNote(talkNow(), src.pet().name) : undefined);
   const toggle = (key: LabKey, title: string) => <Switch_ label={title} on={on(key)} set={(v) => src.set(key, v)} />;
   return (
     <>
@@ -64,6 +66,9 @@ function LabPage(props: { src: LabSource }) {
         <Row title={t("펫에게 말로 일 시키기")} note={t("켜 두면 마이크가 계속 켜져 있어요. 부르기 전에 들은 말은 이 Mac 안에서만 확인하고 버려요. 부른 뒤에 한 말은 글로 바꿔서 고른 AI로 보내요")}>
           {toggle("hands", t("펫에게 말로 일 시키기"))}
         </Row>
+        <Show when={!on("hands") && voiceInstall()?.state === "absent" && files()}>
+          {(f) => <div class="set-row"><span class="lab-now"><i />{f().text}</span></div>}
+        </Show>
         <Show when={on("hands")}>
           <div class="set-row" data-set={t("마이크로 듣기")}>
             <div class="set-label">
@@ -72,7 +77,10 @@ function LabPage(props: { src: LabSource }) {
                 {(n) => <span class="lab-now" classList={{ bad: !!n().bad, ready: !!n().ready }} role="status"><i />{n().text}</span>}
               </Show>
             </div>
-            <div class="set-value">{toggle("talk", t("마이크로 듣기"))}</div>
+            <div class="set-value">
+              <Show when={note()?.again}><button class="btn sm" onClick={() => void installVoice()}>{t("다시 받기")}</button></Show>
+              {toggle("talk", t("마이크로 듣기"))}
+            </div>
           </div>
         </Show>
       </div>

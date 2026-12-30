@@ -1,37 +1,12 @@
 {
   "releases": [
     {
-      "version": "1.0.3",
+      "version": "1.1.0",
       "cards": [
         {
-          "id": "devices",
-          "ko": { "title": "다른 기기 작업도 여기서 바꿔 보세요", "points": ["다른 기기가 맡은 작업을 열고 입력창 아래 계정을 누르세요.", "모델을 누르면 빠르게와 끝까지도 고를 수 있어요. 두 기기 모두 1.0.3이어야 해요."] },
-          "en": { "title": "Change tasks on your other devices", "points": ["Open a task another device runs and press the account under the message box.", "Press the model to pick Fast or Persistent. Both devices need 1.0.3."] }
-        },
-        {
-          "fixes": true,
-          "ko": { "title": "수정된 문제", "points": ["지금 쓰는 모델이 모델 목록에서 빠지지 않아요.", "다른 기기 작업에서 계정 로고와 이름이 붙어 보이지 않아요."] },
-          "en": { "title": "Fixes", "points": ["The model in use no longer goes missing from the model list.", "The account logo and name no longer touch in tasks on another device."] }
-        }
-      ]
-    },
-    {
-      "version": "1.0.0",
-      "cards": [
-        {
-          "id": "projects",
-          "ko": { "title": "프로젝트와 대화를 한곳에서", "points": ["프로젝트가 사이드바에 폴더로 보이고 그 아래에 대화가 모여요.", "대화를 끌어서 프로젝트에 넣거나 맨 위에 고정하세요."] },
-          "en": { "title": "Projects and chats in one place", "points": ["Projects are folders in the sidebar, with their chats underneath.", "Drag a chat into a project, or pin it to the top."] }
-        },
-        {
-          "id": "activity",
-          "ko": { "title": "확인할 일만 모아 보세요", "points": ["사이드바 위의 활동 보기를 누르거나 ⌥⌘U를 누르세요.", "확인할 일, 진행 중, 새 결과가 한곳에 모여요."] },
-          "en": { "title": "See only what needs you", "points": ["Press Activity at the top of the sidebar, or ⌥⌘U.", "To check, running and new results sit in one place."] }
-        },
-        {
-          "id": "pulls",
-          "ko": { "title": "PR 리뷰를 앱 안에서", "points": ["PR과 이슈를 열어 바뀐 파일을 보고 바로 리뷰하세요.", "검사가 실패하면 로그까지 펼쳐져요."] },
-          "en": { "title": "Review pull requests in the app", "points": ["Open PRs and issues, read the changed files and review.", "When a check fails, its log opens too."] }
+          "id": "labs",
+          "ko": { "title": "펫에게 말로 일을 시켜 보세요", "points": ["설정 › 실험실에서 켜고 「온디, 장보기에 식빵 넣어 줘」처럼 부르세요.", "Mac에서만 돼요. 처음 켤 때 목소리 파일 5.9GB를 받아요."] },
+          "en": { "title": "Give your pet work by voice", "points": ["Turn it on in Settings › Labs, then say the pet’s name and what to do.", "Mac only, and it understands Korean for now. The first time, it downloads 5.9 GB."] }
         }
       ]
     }

@@ -585,7 +585,8 @@ export interface ComponentStatus {
   size: number;
   error: string | null;
 }
-export const componentsStatus = () => call<ComponentStatus[]>("components_status", undefined, []);
+export const componentsStatus = (): Promise<ComponentStatus[]> =>
+  inTauri ? call<ComponentStatus[]>("components_status", undefined, []) : import("../state/fixtureLab").then((m) => m.fixtureParts());
 export const onComponents = (f: (list: ComponentStatus[]) => void): Promise<UnlistenFn> =>
   inTauri ? listen<ComponentStatus[]>("components:status", (e) => f(e.payload)) : Promise.resolve(() => {});
 export const componentsInstall = (names: string[]) => call<ComponentStatus[]>("components_install", { names }, []);

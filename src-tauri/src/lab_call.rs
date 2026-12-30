@@ -66,10 +66,9 @@ pub fn lab_call(action: String, options: Option<LabOptions>) -> Result<Value, St
     Ok(bridge.status.clone())
 }
 
-pub const MODELS: [(&str, &str, &str); 3] = [
+pub const MODELS: [(&str, &str, &str); 2] = [
     ("model", "voice-tts", "ONDRA_VOICE_TTS"),
     ("qwen-asr", "voice-asr", "ONDRA_VOICE_ASR"),
-    ("whisper", "voice-whisper", "ONDRA_VOICE_WHISPER"),
 ];
 
 pub fn runs_here(version: &str) -> bool {
@@ -84,7 +83,7 @@ pub fn supported() -> bool {
 
 pub fn complete_runtime(dir: &Path) -> bool {
     ["python/bin/python3.13", "phone_call.py", "call-native", "telegram_voice.py", "discord_live.py", "lab_dialog.py", "lab_presence.py", "lab_media.py",
-     "lab_computer.py", "lab_camera.py", "lab-share", "transport/yamnet.tflite"].iter()
+     "lab_computer.py", "lab_camera.py", "lab-share", "pet_call.py", "pet-ears", "transport/yamnet.tflite"].iter()
         .all(|name| dir.join(name).symlink_metadata().is_ok_and(|m| m.is_file()))
         && dir.join("transport/ai_edge_litert").is_dir()
 }
@@ -323,10 +322,10 @@ mod tests {
         let root = std::env::temp_dir().join(format!("ondra-voice-models-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(root.join("model")).unwrap();
-        let found = |name: &str| (name != "voice-whisper").then(|| PathBuf::from("/c").join(name));
+        let found = |name: &str| (name != "voice-asr").then(|| PathBuf::from("/c").join(name));
         assert!(models(&root, found).is_none());
         let all = models(&root, |name| Some(PathBuf::from("/c").join(name))).unwrap();
-        assert_eq!(all, vec![("ONDRA_VOICE_TTS", root.join("model")), ("ONDRA_VOICE_ASR", PathBuf::from("/c/voice-asr")), ("ONDRA_VOICE_WHISPER", PathBuf::from("/c/voice-whisper"))]);
+        assert_eq!(all, vec![("ONDRA_VOICE_TTS", root.join("model")), ("ONDRA_VOICE_ASR", PathBuf::from("/c/voice-asr"))]);
         let _ = std::fs::remove_dir_all(&root);
     }
 }

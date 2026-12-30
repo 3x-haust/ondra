@@ -1,9 +1,9 @@
 import { componentsInstall, type ComponentStatus } from "../lib/native";
 import { componentOf } from "./components";
 
-export const VOICE = ["voice", "voice-tts", "voice-asr", "voice-whisper"];
+export const VOICE = ["voice", "voice-tts", "voice-asr"];
 
-export type VoiceInstall = { state: "ready" | "absent" | "failed" | "coming"; percent: number; size: number };
+export type VoiceInstall = { state: "ready" | "absent" | "failed" | "coming"; percent: number; size: number; short?: number };
 
 export function voiceState(parts: (ComponentStatus | undefined)[]): VoiceInstall | null {
   if (!parts.length || !parts.every(Boolean)) return null;
@@ -13,7 +13,8 @@ export function voiceState(parts: (ComponentStatus | undefined)[]): VoiceInstall
   const percent = Math.min(100, Math.floor(done / Math.max(1, size)));
   const coming = list.some((c) => c.state === "queued" || c.state === "copying" || c.state === "downloading");
   const state = list.every((c) => c.state === "ready") ? "ready" : coming ? "coming" : list.some((c) => c.state === "absent") ? "absent" : "failed";
-  return { state, percent, size };
+  const short = Math.max(0, ...list.map((c) => (c.state === "failed" ? Number(c.error?.match(/^space:(\d+)$/)?.[1] ?? 0) : 0)));
+  return { state, percent, size, ...(state === "failed" && short ? { short } : {}) };
 }
 
 export const voiceInstall = () => voiceState(VOICE.map(componentOf));

@@ -105,9 +105,9 @@ html.pet-window #root {
 .pet-bubble.pet-talk.live b::before {
   content: "";
   display: inline-block;
-  width: var(--s-6);
-  height: var(--s-6);
-  margin-right: var(--s-6);
+  width: var(--s-8);
+  height: var(--s-8);
+  margin-right: var(--s-8);
   border-radius: var(--r-pill);
   background: var(--accent);
   vertical-align: middle;

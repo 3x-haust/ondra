@@ -10,6 +10,13 @@ use std::{
 use tauri::{AppHandle, Emitter, Manager};
 
 #[derive(Deserialize, Serialize, Clone, Debug, PartialEq)]
+pub struct Piece {
+    pub path: String,
+    pub size: u64,
+    pub sha256: String,
+}
+
+#[derive(Deserialize, Serialize, Clone, Debug, PartialEq)]
 pub struct Component {
     pub name: String,
     pub version: String,
@@ -18,6 +25,8 @@ pub struct Component {
     pub url: String,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub lazy: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub files: Vec<Piece>,
 }
 
 #[derive(Deserialize, Serialize, Default, Debug, PartialEq)]
@@ -36,17 +45,24 @@ fn plain(s: &str) -> bool {
     !s.is_empty() && s.len() <= 96 && !s.starts_with('.') && s.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
 }
 
+fn hex(s: &str) -> bool {
+    s.len() == 64 && s.chars().all(|x| matches!(x, '0'..='9' | 'a'..='f'))
+}
+
 pub fn parse_manifest(text: &str) -> Result<Manifest, String> {
     let m: Manifest = serde_json::from_str(text).map_err(|e| format!("components.json: {e}"))?;
     for (i, c) in m.components.iter().enumerate() {
         if !plain(&c.name) || !plain(&c.version) {
             return Err(format!("components.json: bad name or version: {} {}", c.name, c.version));
         }
-        if c.sha256.len() != 64 || !c.sha256.chars().all(|x| matches!(x, '0'..='9' | 'a'..='f')) {
+        if !hex(&c.sha256) {
             return Err(format!("components.json: {} has no sha256", c.name));
         }
         if !c.url.starts_with("https://") || c.size == 0 {
             return Err(format!("components.json: {} has no https url or size", c.name));
+        }
+        if c.files.iter().any(|f| !f.path.split('/').all(plain) || !hex(&f.sha256)) || (!c.files.is_empty() && c.files.iter().map(|f| f.size).sum::<u64>() != c.size) {
+            return Err(format!("components.json: {} has a bad file list", c.name));
         }
         if m.components[..i].iter().any(|o| o.name == c.name) {
             return Err(format!("components.json: {} twice", c.name));
@@ -110,7 +126,7 @@ pub fn complete(name: &str, dir: &Path) -> bool {
         "chrome" => crate::tools::chrome_in(dir).is_some(),
         "binary-analysis" => dir.join("bin/radare2").is_file(),
         "voice" => crate::lab_call::complete_runtime(dir),
-        "voice-tts" | "voice-asr" | "voice-whisper" => dir.join("config.json").is_file(),
+        "voice-tts" | "voice-asr" => dir.join("config.json").is_file(),
         #[cfg(target_os = "macos")]
         "cef" => crate::chrome::complete(dir),
         _ => dir.is_dir(),
@@ -336,6 +352,12 @@ pub fn components_install(app: AppHandle, names: Vec<String>) -> Vec<Status> {
         let _ = app.emit("components:status", list);
         let app = app.clone();
         tauri::async_runtime::spawn(async move {
+            if let Err(e) = room(&root, jobs.iter().map(|c| needs(&root, c)).sum()) {
+                for c in &jobs {
+                    set(&app, &c.name, State::Failed, 0, Some(e.clone()));
+                }
+                return;
+            }
             for c in jobs {
                 match prepare(&app, &root, &c).await {
                     Ok(()) => set(&app, &c.name, State::Ready, 100, None),
@@ -348,6 +370,65 @@ pub fn components_install(app: AppHandle, names: Vec<String>) -> Vec<Status> {
         });
     }
     components_status()
+}
+
+const SPARE: u64 = 1_000_000_000;
+
+pub fn free_space(dir: &Path) -> Option<u64> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::ffi::OsStrExt;
+        let path = std::ffi::CString::new(dir.as_os_str().as_bytes()).ok()?;
+        let mut stat: libc::statvfs = unsafe { std::mem::zeroed() };
+        if unsafe { libc::statvfs(path.as_ptr(), &mut stat) } != 0 {
+            return None;
+        }
+        #[allow(clippy::unnecessary_cast)]
+        return Some(stat.f_bavail as u64 * stat.f_frsize as u64);
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = dir;
+        None
+    }
+}
+
+fn part_of(root: &Path, c: &Component) -> PathBuf {
+    root.join(".downloads").join(format!("{}-{}.part", c.name, c.version))
+}
+
+fn needs(root: &Path, c: &Component) -> u64 {
+    if complete(&c.name, &root.join(&c.name).join(&c.version)) {
+        return 0;
+    }
+    if c.files.is_empty() {
+        return c.size * 5;
+    }
+    let part = part_of(root, c);
+    c.files.iter().map(|f| f.size.saturating_sub(std::fs::metadata(part.join(&f.path)).map_or(0, |m| m.len()))).sum()
+}
+
+fn short_by(free: u64, need: u64) -> Option<u64> {
+    (need > 0 && free < need + SPARE).then(|| need + SPARE - free)
+}
+
+fn room(root: &Path, need: u64) -> Result<(), String> {
+    let _ = std::fs::create_dir_all(root);
+    match free_space(root).and_then(|free| short_by(free, need)) {
+        Some(short) => Err(format!("space:{short}")),
+        None => Ok(()),
+    }
+}
+
+async fn download_files(c: &Component, part: &Path, progress: &(dyn Fn(i32) + Sync)) -> Result<(), String> {
+    let mut done = 0;
+    for f in &c.files {
+        let (size, sha) = (f.size, f.sha256.clone());
+        let url = format!("{}/{}", c.url.trim_end_matches('/'), f.path);
+        fetch(&url, f.size, &part.join(&f.path), move |p| verify(p, size, &sha), &|have| progress((((done + have) * 100) / c.size.max(1)).min(99) as i32)).await?;
+        done += f.size;
+    }
+    Ok(())
 }
 
 async fn tokio_sleep(d: Duration) {
@@ -381,13 +462,22 @@ async fn prepare(app: &AppHandle, root: &Path, c: &Component) -> Result<(), Stri
             return blocking(move || install_from(&name, &dir2, |tmp| clone_tree(&src, tmp))).await?;
         }
         set(app, &c.name, State::Downloading, 0, None);
-        let part = root.join(".downloads").join(format!("{}-{}.part", c.name, c.version));
+        let part = part_of(root, c);
         let fetching = home.join(".fetching");
-        download(c, &part, &|percent| {
+        if c.lazy {
+            room(root, needs(root, c))?;
+        }
+        let moved = |percent| {
             set(app, &c.name, State::Downloading, percent, None);
             let _ = std::fs::write(&fetching, b"");
-        })
-        .await?;
+        };
+        if !c.files.is_empty() {
+            download_files(c, &part, &moved).await?;
+            set(app, &c.name, State::Copying, 100, None);
+            let (name, dir2) = (c.name.clone(), dir.clone());
+            return blocking(move || install_from(&name, &dir2, |tmp| std::fs::rename(&part, tmp).map_err(|e| e.to_string()))).await?;
+        }
+        download(c, &part, &moved).await?;
         set(app, &c.name, State::Copying, 100, None);
         let (name, dir2, part2) = (c.name.clone(), dir.clone(), part.clone());
         blocking(move || install_from(&name, &dir2, |tmp| unpack(&part2, tmp))).await??;
@@ -618,7 +708,7 @@ fn clean(root: &Path, keep: &[Component]) {
     for e in std::fs::read_dir(root.join(".downloads")).into_iter().flatten().flatten() {
         let n = e.file_name().to_string_lossy().into_owned();
         if !keep.iter().any(|c| n == format!("{}-{}.part", c.name, c.version)) {
-            let _ = std::fs::remove_file(e.path());
+            let _ = if e.path().is_dir() { std::fs::remove_dir_all(e.path()) } else { std::fs::remove_file(e.path()) };
         }
     }
 }
@@ -899,7 +989,55 @@ mod tests {
     fn component(url: &str, body: &[u8]) -> Component {
         use sha2::{Digest, Sha256};
         let sha256 = Sha256::digest(body).iter().map(|b| format!("{b:02x}")).collect();
-        Component { name: "chrome".into(), version: "1".into(), sha256, size: body.len() as u64, url: url.into(), lazy: false }
+        Component { name: "chrome".into(), version: "1".into(), sha256, size: body.len() as u64, url: url.into(), lazy: false, files: vec![] }
+    }
+
+    #[test]
+    fn fetches_a_model_file_by_file_and_moves_it_into_place() {
+        let d = tmp("files");
+        let body: Vec<u8> = (0..50_000u32).map(|i| (i % 249) as u8).collect();
+        let (url, seen) = serve(body.clone(), true, 2);
+        let one = component(&url, &body);
+        let piece = |path: &str| Piece { path: path.into(), size: one.size, sha256: one.sha256.clone() };
+        let c = Component { name: "voice-tts".into(), size: one.size * 2, lazy: true, files: vec![piece("config.json"), piece("speech/model.bin")], ..one.clone() };
+        assert_eq!(needs(&d, &c), 100_000);
+        let part = part_of(&d, &c);
+        std::fs::create_dir_all(&part).unwrap();
+        std::fs::write(part.join("config.json"), &body[..20_000]).unwrap();
+        assert_eq!(needs(&d, &c), 80_000);
+        let told = Mutex::new(Vec::new());
+        tauri::async_runtime::block_on(download_files(&c, &part, &|p| told.lock().unwrap().push(p))).unwrap();
+        assert_eq!(*seen.lock().unwrap(), vec![Some("20000".to_string()), None]);
+        assert!(told.lock().unwrap().iter().all(|p| (0..100).contains(p)));
+        let dir = d.join("voice-tts/1");
+        std::fs::create_dir_all(dir.parent().unwrap()).unwrap();
+        install_from("voice-tts", &dir, |tmp| std::fs::rename(&part, tmp).map_err(|e| e.to_string())).unwrap();
+        assert_eq!(std::fs::read(dir.join("speech/model.bin")).unwrap(), body);
+        assert_eq!(needs(&d, &c), 0);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn says_how_much_storage_is_missing_before_it_downloads() {
+        assert_eq!(short_by(10_000_000_000, 5_000_000_000), None);
+        assert_eq!(short_by(3_000_000_000, 5_000_000_000), Some(3_000_000_000));
+        assert_eq!(short_by(0, 0), None);
+        let d = tmp("room");
+        assert!(room(&d, 1).is_ok() || cfg!(not(unix)) || free_space(&d).unwrap() < SPARE + 1);
+        assert!(!cfg!(unix) || room(&d, u64::MAX / 4).unwrap_err().starts_with("space:"));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn refuses_a_file_list_that_could_escape_or_lie() {
+        let with = |path: &str, size: u64| {
+            entry("voice-tts", "1").replace("\"size\":11", &format!(r#""size":11,"files":[{{"path":"{path}","size":{size},"sha256":"{SHA}"}}]"#))
+        };
+        let read = |e: String| parse_manifest(&format!(r#"{{"components":[{e}]}}"#));
+        assert_eq!(read(with("speech/model.bin", 11)).unwrap().components[0].files.len(), 1);
+        for (path, size) in [("../x", 11), ("/etc/x", 11), ("a//b", 11), (".hidden", 11), ("a", 12)] {
+            assert!(read(with(path, size)).is_err(), "{path} {size}");
+        }
     }
 
     #[test]

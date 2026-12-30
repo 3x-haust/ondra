@@ -154,11 +154,14 @@ class Models:
                         return ""
                 return spoken_text({"text": result.text})
             except (OSError, ValueError, ImportError, RuntimeError):
+                if not (root / "whisper").is_dir():
+                    self.asr = None
+                    raise
                 self.asr = False
         import mlx_whisper
         audio = np.pad(audio, (960, 2400))
         result = mlx_whisper.transcribe(
-            audio, path_or_hf_repo=str(voice_model("ONDRA_VOICE_WHISPER", "whisper")), language="ko",
+            audio, path_or_hf_repo=str(root / "whisper"), language="ko",
             temperature=0.0, condition_on_previous_text=False, verbose=None,
             hallucination_silence_threshold=None, without_timestamps=True, initial_prompt="메타몽, 온드라, 디스코드.",
         )

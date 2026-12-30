@@ -29,6 +29,7 @@ export const sha256File = (path) => createHash("sha256").update(readFileSync(pat
 export function plan(built, previous, tag) {
   const components = built.map((c) => {
     if (!PLAIN.test(c.name) || !PLAIN.test(c.version)) throw new Error(`component name or version not plain: ${c.name} ${c.version}`);
+    if (c.files) return { name: c.name, version: c.version, sha256: c.sha256, size: c.size, url: c.url, lazy: true, files: c.files };
     const before = previous?.components?.find((p) => p.name === c.name && p.version === c.version);
     const { lazy: _, ...kept } = before ?? {};
     const entry = before ? kept : { name: c.name, version: c.version, sha256: c.sha256, size: c.size, url: releaseUrl(tag, c) };

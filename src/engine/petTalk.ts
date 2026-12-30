@@ -5,6 +5,7 @@ import { BUILTIN, parseSpec } from "../pet/spec";
 import { DEFAULT_VOICE } from "./agentVoice";
 import { callMemory, memoryLines } from "./agentMemory";
 import { callHome, callOptions } from "./callModel";
+import { installVoice, voiceInstall } from "./voice";
 
 type Asked = { origin: string; question: string };
 
@@ -16,7 +17,9 @@ let muted = false;
 let tries = 0;
 let again: ReturnType<typeof setTimeout> | undefined;
 let called = "";
-const wanted = () => !!state.settings.pet?.on && !!state.settings.pet.talk;
+const asked = () => !!state.settings.pet?.on && !!state.settings.pet.talk;
+const voiceHere = () => (voiceInstall()?.state ?? "ready") === "ready";
+const wanted = () => asked() && voiceHere();
 const replies = new Map<string, Asked>();
 const jobs = new Map<string, Asked>();
 
@@ -116,6 +119,9 @@ export function startTalk() {
   });
   void import("./captain").then((m) => m.onMainSaid((id) => void readBack(id)));
   const [name] = createResource(() => ({ id: state.settings.pet?.ids?.[0] ?? state.settings.pet?.id, names: { ...state.settings.pet?.names }, v: state.settings.pet?.v }), (p) => talkerName(p.id, p.names));
+  createEffect(() => {
+    if (asked() && voiceInstall()?.state === "absent") void installVoice();
+  });
   createEffect(on([wanted, name], ([may, now]) => {
     const renamed = !!now && now !== called;
     if (now) called = now;
