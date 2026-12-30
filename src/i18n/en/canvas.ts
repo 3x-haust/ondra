@@ -272,6 +272,8 @@ export default {
   "녹화 중지": "Stop recording",
   "녹화 중": "Recording",
   "녹화를 데스크톱에 저장했어요": "Recording saved to Desktop",
+  "스크린샷을 {name}의 데스크톱에 저장했어요": "Screenshot saved to the Desktop of {name}",
+  "녹화를 {name}의 데스크톱에 저장했어요": "Recording saved to the Desktop of {name}",
   "텍스트 입력": "Type text",
   "{name} 삭제할까요?": "Delete {name}?",
   "목록으로 (Esc)": "Back to list (Esc)",

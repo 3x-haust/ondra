@@ -38,6 +38,15 @@ The Mac doing the work checks every call (`src/engine/remoteRules.ts`):
 - Each Mac allowed in can be limited to some workspaces (its ⋯ menu in Settings › 연결; `settings.deviceSpaces`, missing = all). It is sent only those workspaces' projects, accounts and jobs, and can only make jobs and projects there.
 - A message from that device is the user's own: it can't pass for one of this Mac's agents.
 
+## Its screens and ports
+
+- **Ports.** A `localhost` link in a job or workspace of another computer opens that computer's server: the address is carried over the connection to a port here, the same number when it is free and another one when not (`throughHost` in `src/engine/farPorts.ts`). ⌘/⌥-click on a file link shows the file on that computer.
+- **The job's browser.** The browser tab of a job on another computer, its small picture and its canvas card show the live page of that computer. Clicks, scrolling, keys, pasting and **직접 하기** act there, and a login card opens that view (`src/engine/farBrowser.ts`, `src/ui/StreamView.tsx`).
+- **Phones and simulators.** 디바이스 in another computer's workspace lists that computer's own: live screen, touch, keys, on and off, delete, and the workspace each belongs to. Screenshots and recordings are saved on that computer's Desktop (`src/engine/deviceOps.ts`).
+- **Logging in.** When a login on the other computer waits for the browser to come back to `localhost:PORT`, `forwardForLogin(host, url)` holds that very port here until the login is over.
+
+Only a computer that may use every workspace gets these. The host's app answers `app.` calls (`src/engine/farcalls/screens.ts`) and tells the helper which port to allow (`{"cmd":"allow","conn","port"}`), for that connection only. The other helper listens on 127.0.0.1 and ::1 (`forward`, `unforward`), and opens one more QUIC stream per TCP connection that starts with `{"t":"port","port":N}`; the host's helper answers `ok`, `denied` or `closed` and joins it to its own loopback port. Everything closes with the connection (`remote/host/src/ports.rs`). An older host doesn't know the call, and the link says that device needs an update.
+
 ## How it fits together
 
 - **The network.** `remote/host` is the `ondra-remote` helper, written in Rust on iroh. Each Mac keeps a key in `<data dir>/remote/key` (0600); the public half is its address. Macs reach each other over QUIC. That is hole-punched UDP when possible, or a relay when not. Either way the traffic is end-to-end encrypted. Only Macs listed in `remote/devices.json` get in. One helper process plays both sides: it accepts other Macs and dials out to them. It runs while this Mac has a device in either list, or while 기기 추가 is open. The app drives it over stdin/stdout, and the Macs' own first lines are described at the top of `main.rs`.

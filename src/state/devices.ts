@@ -3,9 +3,27 @@ import { createStore, reconcile, unwrap } from "solid-js/store";
 import { devicesList, type Device } from "../lib/native";
 import { setState, state, taskById } from "./store";
 import type { Entry, SpaceId, Task } from "./types";
+import { hostSpaceId, splitSpaceId } from "./mirror";
 
 const [store, setStore] = createStore<{ list: Device[] }>({ list: [] });
 const all = () => store.list;
+export const ownDevices = () => all();
+
+export interface FarDevices { list: Device[]; spaces: Record<string, string>; used: Record<string, string> }
+const [far, setFar] = createStore<Record<string, FarDevices>>({});
+let lookFar: (host: string) => Promise<void> = async () => {};
+export const onLookFar = (f: (host: string) => Promise<void>) => void (lookFar = f);
+export const rawDevice = (d: Device) => splitSpaceId(d.id)?.id ?? d.id;
+const hereIds = (host: string, m: Record<string, string>) => Object.fromEntries(Object.entries(m).map(([id, v]) => [hostSpaceId(host, id), v]));
+export function putFarDevices(host: string, r: FarDevices) {
+  const next = {
+    list: r.list.map((d) => ({ ...d, id: hostSpaceId(host, d.id), host })),
+    spaces: Object.fromEntries(Object.entries(hereIds(host, r.spaces)).map(([id, s]) => [id, hostSpaceId(host, s)])),
+    used: hereIds(host, r.used),
+  };
+  if (far[host]) setFar(host, reconcile(next, { key: "id" }));
+  else setFar(host, next);
+}
 
 function madeBy(d: Device): Task | undefined {
   for (const m of `${d.name} ${d.id}`.matchAll(/\bt[a-z0-9]{10,14}\b/g)) {
@@ -17,12 +35,17 @@ function madeBy(d: Device): Task | undefined {
 const jobsOwn = (d: Device) => /^ondra-/.test(d.name) || /^ondra-/.test(d.id);
 
 export function deviceSpace(d: Device): SpaceId | undefined {
+  if (d.host) return far[d.host]?.spaces[d.id];
   const job = madeBy(d);
   if (job) return job.space;
   return state.spaces.find((s) => s.devices?.includes(d.id))?.id;
 }
 
-export const devicesIn = (space: SpaceId) => all().filter((d) => (deviceSpace(d) ?? space) === space);
+const listIn = (space: SpaceId) => {
+  const host = splitSpaceId(space)?.host;
+  return host ? (far[host]?.list ?? []) : all();
+};
+export const devicesIn = (space: SpaceId) => listIn(space).filter((d) => (deviceSpace(d) ?? space) === space);
 export const devices = () => devicesIn(state.space);
 export const bootedDevices = () => devices().filter((d) => d.booted);
 
@@ -48,7 +71,14 @@ function claim() {
   }
 }
 
+const farHere = () => splitSpaceId(state.space)?.host;
+export function lookDevices(): Promise<void> {
+  const host = farHere();
+  return host ? lookFar(host) : refreshDevices();
+}
+
 let timer: ReturnType<typeof setInterval> | undefined;
+let farAt = 0;
 let busy: Promise<void> | null = null;
 let last = 0;
 export function refreshDevices(): Promise<void> {
@@ -68,7 +98,12 @@ export function watchDevices(hubOpen: () => boolean) {
   if (timer) return;
   const every = () => (hubOpen() ? 4_000 : all().some((d) => d.booted) ? 15_000 : 45_000);
   void refreshDevices();
-  timer = setInterval(() => !document.hidden && Date.now() - last >= every() && void refreshDevices(), 2_000);
+  timer = setInterval(() => {
+    if (document.hidden) return;
+    if (Date.now() - last >= every()) void refreshDevices();
+    const host = farHere();
+    if (host && hubOpen() && Date.now() - farAt >= 4_000) (farAt = Date.now()), void lookFar(host);
+  }, 2_000);
   document.addEventListener("visibilitychange", () => !document.hidden && void refreshDevices());
 }
 
@@ -104,7 +139,17 @@ function lastUser(d: Device, tasks: Task[]): Task | undefined {
   return hits.find((t) => t.status === "running") ?? hits.sort((a, b) => (b.startedAt ?? 0) - (a.startedAt ?? 0))[0];
 }
 
+export function runningUser(d: Device): Task | undefined {
+  const made = madeBy(d);
+  const job = made && jobsOwn(d) ? (taskById(made.parentId ?? "") ?? made) : lastUser(d, state.tasks);
+  return job?.status === "running" ? job : undefined;
+}
+
 export function usedBy(d: Device): Task | undefined {
+  if (d.host) {
+    const job = taskById(far[d.host]?.used[d.id] ?? "");
+    return job?.space === state.space ? job : undefined;
+  }
   const made = madeBy(d);
   if (made && made.space !== state.space) return undefined;
   if (made && jobsOwn(d)) return taskById(made.parentId ?? "") ?? made;

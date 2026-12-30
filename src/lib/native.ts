@@ -494,6 +494,7 @@ export interface Device {
   booted: boolean;
   serial?: string | null;
   lastUsed?: number | null;
+  host?: string;
 }
 export const devicesList = () =>
   call<Device[]>("devices_list", undefined, [
