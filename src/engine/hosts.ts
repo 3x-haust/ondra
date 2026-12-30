@@ -3,6 +3,7 @@ import { produce } from "solid-js/store";
 import { remoteCmd, remoteHostName, remoteStart } from "../lib/native";
 import { askHere, chatHere, hostOfTask, hostSpaceId, mirror, readAt, remoteProjectId, seenHere, setMirror, splitProjectId, splitSpaceId, type FarAgent, type FarAsk, type FarMessage, type HostInfo, type HostMirror, type HostStatus } from "../state/mirror";
 import { accountsIn, projectsIn, setState, spacesOf, state, tasksIn } from "../state/store";
+import { onPeerKind, peerKinds } from "../state/peerKinds";
 import { switchSpace } from "../state/workspace";
 import type { Decision, Entry, Space, Task } from "../state/types";
 import { goMain, toast, view } from "../state/ui";
@@ -78,8 +79,7 @@ export function askHost<T = unknown>(host: string, fn: string, args: unknown[], 
 
 export const tellHost = (host: string, data: Record<string, unknown>) => void sendTo(host, data).catch(() => {});
 
-const peerKinds = new Map<string, (host: string, d: Record<string, unknown>) => void>();
-export const onPeerKind = (kind: string, f: (host: string, d: Record<string, unknown>) => void) => void peerKinds.set(kind, f);
+export { onPeerKind };
 
 export function far(id: string, fn: string, args: unknown[]): Promise<unknown> | undefined {
   for (const [host, h] of Object.entries(mirror.hosts)) if (h.tasks.some((x) => x.id === id)) return viaHost(host, fn, args).catch(() => undefined);
