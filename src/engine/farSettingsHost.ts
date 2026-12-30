@@ -322,6 +322,14 @@ const PAGES: Record<string, { read: (l: Lang) => Promise<unknown>; write?: (v: u
           need(name && state.settings.hosts?.some((h) => h.id === id));
           return void setState("settings", "hosts", (l) => (l ?? []).map((x) => (x.id === id ? { ...x, name } : x)));
         }
+        case "look": {
+          const { checkedLook } = await import("../state/look");
+          const patch = checkedLook(o.patch);
+          need(patch);
+          if (!id) return void setState("settings", "thisMac", (x) => ({ ...(x ?? {}), ...patch }));
+          need(state.settings.hosts?.some((h) => h.id === id));
+          return void setState("settings", "hosts", (l) => (l ?? []).map((h) => (h.id === id ? { ...h, ...patch, name: patch.name ?? h.name } : h)));
+        }
         case "reconnect":
           known();
           return hosts.reconnect(id);

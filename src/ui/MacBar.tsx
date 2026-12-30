@@ -9,13 +9,14 @@ import {
 } from "lucide-solid";
 import { decisionsIn, inOrder, moveMac, setState, spacesOf, state } from "../state/store";
 import { switchSpace } from "../state/workspace";
+import type { Look } from "../state/look";
 import { linkTone, linkWord, mirror } from "../state/mirror";
 import { setView, toast } from "../state/ui";
 import { askRemoveDevice, hostConnectItem } from "./macActions";
 import { ignoredKey, noModifiers, shortcutHint, type ShortcutId } from "../lib/shortcuts";
 import { hostState, thisComputer } from "./ComputerPicker";
 import { projectHue } from "./ProjectBadge";
-import { ctxFor, openMenuAt, type MenuEntry } from "./taskMenu";
+import { ctxFor, openMenuAt, type MenuEntry, type MenuItem } from "./taskMenu";
 import { Icon } from "./Icon";
 import { t } from "../i18n";
 import { EmojiPicker } from "./EmojiPicker";
@@ -38,7 +39,6 @@ const HUES: { h: number; c: number }[] = [
 const LOCAL = "local";
 
 export interface Mac { id: string; name: string; icon?: string; emoji?: string; hue?: number; colors?: { h: number; c: number }[]; grain?: number; theme?: number; local: boolean }
-type Look = Partial<Pick<Mac, "name" | "icon" | "emoji" | "hue" | "colors" | "grain" | "theme">>;
 
 export function macs(): Mac[] {
   const me = state.settings.thisMac;
@@ -63,6 +63,8 @@ export function pickMac(id: string) {
 }
 
 function setLook(id: string, patch: Look) {
+  const o = open();
+  if (o?.there && o.id === id) return o.there.set(patch);
   if (id === LOCAL) setState("settings", "thisMac", (x) => ({ ...(x ?? {}), ...patch }));
   else setState("settings", "hosts", (l) => (l ?? []).map((h) => (h.id === id ? { ...h, ...patch } : h)));
 }
@@ -111,7 +113,26 @@ function MacMark(props: { mac: Mac; size?: number }) {
 }
 
 type Choice = "name" | "icon" | "color";
-const [open, setOpen] = createSignal<{ id: string; at: DOMRect; pick: Choice }>();
+interface There { mac: () => Mac | undefined; set: (patch: Look) => void }
+const [open, setOpen] = createSignal<{ id: string; at: DOMRect; pick: Choice; there?: There }>();
+export const lookItems = (id: string, at: () => DOMRect, there: There): MenuItem[] =>
+  ([["icon", t("아이콘 바꾸기"), "smilePlus"], ["color", t("색 바꾸기"), "palette"]] as const).map(([pick, label, icon]) => ({
+    id: pick, label, icon, run: () => requestAnimationFrame(() => setOpen({ id, at: at(), pick, there })),
+  }));
+
+export function LookPop(props: { there?: boolean }) {
+  return (
+    <Portal>
+      <Show when={!!open()?.there === !!props.there && open()} keyed>
+        {(o) => (
+          <Show when={o.there ? o.there.mac() : macs().find((m) => m.id === o.id)}>
+            {(m) => (o.pick === "name" ? <NamePop mac={m()} at={o.at} /> : o.pick === "icon" ? <IconPop mac={m()} at={o.at} /> : <ColorPop mac={m()} at={o.at} />)}
+          </Show>
+        )}
+      </Show>
+    </Portal>
+  );
+}
 
 function Pop(props: { at: DOMRect; class: string; label: string; style?: JSX.CSSProperties; onClose?: () => void; children: JSX.Element }) {
   let el!: HTMLDivElement;
@@ -555,15 +576,7 @@ export function MacBar() {
           )}
         </For>
       </div>
-      <Portal>
-        <Show when={open()} keyed>
-          {(o) => (
-            <Show when={macs().find((m) => m.id === o.id)}>
-              {(m) => (o.pick === "name" ? <NamePop mac={m()} at={o.at} /> : o.pick === "icon" ? <IconPop mac={m()} at={o.at} /> : <ColorPop mac={m()} at={o.at} />)}
-            </Show>
-          )}
-        </Show>
-      </Portal>
+      <LookPop />
     </>
   );
 }
