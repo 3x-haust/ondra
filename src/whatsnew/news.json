@@ -1,13 +1,8 @@
 {
   "releases": [
     {
-      "version": "1.1.0",
+      "version": "1.2.0",
       "cards": [
-        {
-          "id": "labs",
-          "ko": { "title": "펫에게 말로 일을 시켜 보세요", "points": ["설정 › 실험실에서 켜고 「온디, 장보기에 식빵 넣어 줘」처럼 부르세요.", "Mac에서만 돼요. 처음 켤 때 목소리 파일 5.9GB를 받아요."] },
-          "en": { "title": "Give your pet work by voice", "points": ["Turn it on in Settings › Labs, then say the pet’s name and what to do.", "Mac only, and it understands Korean for now. The first time, it downloads 5.9 GB."] }
-        },
         {
           "id": "drawing",
           "ko": { "title": "엑스칼리드로 그림을 앱 안에서", "points": [".excalidraw 파일을 누르면 대화 옆에서 열려요. 고치면 바로 저장돼요.", "작업에 그림을 부탁하면 에이전트가 그려요. 그리는 동안 같이 고쳐도 돼요."] },
