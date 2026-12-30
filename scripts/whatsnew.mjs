@@ -14,20 +14,33 @@ const FPS = 60;
 const VIEW = { width: 1120, height: 700 };
 const OUT = { width: 1440, height: 900 };
 const MAX_BYTES = 1_500_000;
-const MAX_CARDS = 4;
+const MAX_CARDS = 5;
+const FIXES = { ko: "수정된 문제", en: "Fixes" };
 
-export const readNews = () => JSON.parse(readFileSync(join(root, "src/whatsnew/news.json"), "utf8"));
+export const readNews = () => JSON.parse(readFileSync(join(root, "src/whatsnew/news.json"), "utf8")).releases;
+const line = (version) => version.split(".").slice(0, 2).join(".");
+const order = (a, b) => a.split(".").map(Number).reduce((d, n, i) => d || n - Number(b.split(".")[i]), 0);
 
 export function problems(news = readNews(), files = existsSync(media) ? readdirSync(media).map((f) => [f, statSync(join(media, f)).size]) : []) {
   const found = [];
   const sizes = new Map(files.filter(([f]) => f.endsWith(".mp4")));
-  if (!/^\d+\.\d+\.\d+$/.test(news.version)) found.push(`version ${news.version} is not x.y.z`);
-  if (!news.cards.length || news.cards.length > MAX_CARDS) found.push(`${news.cards.length} cards: keep 1 to ${MAX_CARDS}`);
-  if (new Set(news.cards.map((c) => c.id)).size !== news.cards.length) found.push("two cards share an id");
-  for (const c of news.cards) for (const l of LANGS) {
+  const ids = news.flatMap((r) => r.cards.flatMap((c) => c.id ?? []));
+  if (new Set(ids).size !== ids.length) found.push("two cards share an id");
+  news.forEach((r, i) => {
+    if (!/^\d+\.\d+\.\d+$/.test(r.version)) return void found.push(`version ${r.version} is not x.y.z`);
+    if (i && order(news[i - 1].version, r.version) <= 0) found.push(`${r.version}: keep the newest release first`);
+    if (line(r.version) !== line(news[0].version)) found.push(`${r.version}: only ${line(news[0].version)}.x stays, delete it with its videos and scenes`);
+    if (!r.cards.length || r.cards.length > MAX_CARDS) found.push(`${r.version}: ${r.cards.length} cards, keep 1 to ${MAX_CARDS}`);
+    if (r.cards.slice(0, -1).some((c) => c.fixes)) found.push(`${r.version}: one fixes card, the last`);
+  });
+  for (const c of news.flatMap((r) => r.cards)) for (const l of LANGS) {
+    const who = c.fixes ? "fixes" : c.id;
+    const most = c.fixes ? 3 : 2;
     const name = `${c.id}.${l}.mp4`;
-    if (!c[l]?.title?.trim()) found.push(`${c.id}: no ${l} title`);
-    if (!c[l]?.points?.length || c[l].points.length > 2 || c[l].points.some((p) => !p.trim())) found.push(`${c.id}: ${l} needs 1 or 2 points`);
+    if (!who || (c.fixes && c.id)) found.push("a card needs an id, or fixes: true");
+    if (c.fixes ? c[l]?.title !== FIXES[l] : !c[l]?.title?.trim()) found.push(`${who}: ${c.fixes ? `the ${l} title is ${FIXES[l]}` : `no ${l} title`}`);
+    if (!c[l]?.points?.length || c[l].points.length > most || c[l].points.some((p) => !p.trim())) found.push(`${who}: ${l} needs 1 to ${most} points`);
+    if (c.fixes) continue;
     if (!sizes.has(name)) found.push(`${name} is missing: node scripts/whatsnew.mjs record ${c.id}`);
     else if (sizes.get(name) > MAX_BYTES) found.push(`${name} is ${(sizes.get(name) / 1e6).toFixed(1)} MB: keep it under ${MAX_BYTES / 1e6} MB`);
     sizes.delete(name);
@@ -37,8 +50,10 @@ export function problems(news = readNews(), files = existsSync(media) ? readdirS
 }
 
 export function releaseProblem(version, news = readNews()) {
-  if (!/^\d+\.\d+\.0$/.test(version) || news.version === version) return null;
-  return `${version} is a feature release, but src/whatsnew/news.json is still about ${news.version}. Follow .agents/skills/whats-new, or pass --no-news`;
+  const [newest] = news;
+  if (newest?.version !== version) return `${version} has no news: the newest in src/whatsnew/news.json is ${newest?.version ?? "missing"}. Follow .agents/skills/whats-new, or pass --no-news`;
+  if (version.endsWith(".0") && newest.cards.every((c) => c.fixes)) return `${version} is a feature release: give it a card with a video, or pass --no-news`;
+  return null;
 }
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -251,8 +266,9 @@ async function shoot({ chrome, base, id, lang, scene, words, sheet }) {
 
 async function record(ids, langs, sheet) {
   const { scenes, words } = await import("./whatsnew/scenes.mjs");
-  const cards = readNews().cards.map((c) => c.id);
-  const want = ids.length ? ids : cards;
+  const [newest] = readNews();
+  const cards = readNews().flatMap((r) => r.cards.flatMap((c) => c.id ?? []));
+  const want = ids.length ? ids : newest.cards.flatMap((c) => c.id ?? []);
   for (const id of want) {
     if (!cards.includes(id)) throw new Error(`${id} is not a card in src/whatsnew/news.json`);
     if (!scenes[id]) throw new Error(`no scene ${id} in scripts/whatsnew/scenes.mjs`);
@@ -318,5 +334,5 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     console.error(found.join("\n"));
     process.exit(1);
   }
-  console.log(`what's new ${readNews().version}: ${readNews().cards.length} cards ready`);
+  console.log(readNews().map((r) => `what's new ${r.version}: ${r.cards.length} cards ready`).join("\n"));
 }

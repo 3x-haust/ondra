@@ -40,7 +40,57 @@ export const words = {
 
 const side = { x: 0, y: 0, w: 640, h: 400 };
 
+const FAR = "a".repeat(64);
+const farJob = (lang) => {
+  const ko = lang === "ko";
+  const levels = ["low", "medium", "high", "xhigh", "max"];
+  const now = Date.now();
+  const account = (id, name, services, model, more) => ({ id, space: "work", name, email: `${id}@example.com`, services, limits: [{ provider: "p", window: 300, used: more.used }], models: [model], model, effort: "high", levels: { [model]: more.levels }, speeds: { [model]: more.speeds } });
+  return {
+    status: "ok",
+    projects: [],
+    info: {
+      spaces: [{ id: "work", label: ko ? "회사" : "Work" }],
+      pick: { work: "claude" },
+      accounts: [
+        account("claude", "Claude", ["Claude"], "anthropic/claude-opus-5-6", { used: 72, levels, speeds: [] }),
+        account("chatgpt", "ChatGPT", ["ChatGPT"], "openai-codex/gpt-6.3-astra", { used: 8, levels: [...levels, "persistent"], speeds: ["fast"] }),
+      ],
+    },
+    tasks: [{
+      id: "far", host: FAR, space: `h:${FAR}:work`, topic: "blog", title: ko ? "블로그 이미지 줄이기" : "Shrink blog images", ask: ko ? "블로그 이미지 용량 줄여 줘" : "Make the blog images smaller", cwd: "~/blog",
+      status: "done", priority: 2, weight: "light", accountId: "claude", createdAt: now - 600000, startedAt: now - 600000, finishedAt: now - 60000, now: "", plan: [], legs: [{ startedAt: now - 600000, endedAt: now - 60000 }], shells: [], inbox: [],
+      entries: [
+        { id: "u", at: now - 600000, kind: "user", text: ko ? "블로그 이미지 용량 줄여 줘" : "Make the blog images smaller" },
+        { id: "a", at: now - 60000, kind: "text", text: ko ? "이미지 24장을 줄였어요. 합쳐서 38 MB였는데 지금은 9 MB예요." : "I shrank 24 images. Together they were 38 MB and are now 9 MB." },
+      ],
+    }],
+  };
+};
+
 export const scenes = {
+  devices: async (s) => {
+    const host = JSON.stringify(FAR);
+    const change = (patch) => s.run(`window.__ui.mirror.setMirror("hosts", ${host}, "tasks", 0, ${JSON.stringify(patch)})`);
+    await s.run(`(() => { const { mirror, store } = window.__ui; store.setState("settings", "hosts", [{ id: ${host}, name: "Mac mini" }]); store.setState("spaces", (l) => [...l, { id: "h:" + ${host} + ":work", host: ${host}, label: ${JSON.stringify(s.lang === "ko" ? "회사" : "Work")}, folder: "~", rules: "" }]); mirror.setMirror("hosts", ${host}, ${JSON.stringify(farJob(s.lang))}); })()`);
+    await s.open({ name: "task", id: "far" });
+    await s.wait(0.8);
+    await s.click("#task-input");
+    await s.camera(".composer-wrap", { pad: 60 });
+    await s.click(".status-line .st-acc");
+    await s.wait(0.6);
+    await s.click({ text: "ChatGPT", in: ".acc-pop" });
+    await change({ accountId: "chatgpt" });
+    await s.wait(0.6);
+    await s.click(".composer-bar .model-chip");
+    await s.wait(0.4);
+    await s.click(".eff-speed");
+    await change({ thinking: "high+fast" });
+    await s.wait(0.5);
+    await s.click(".eff-max");
+    await change({ thinking: "persistent+fast" });
+    await s.wait(1.6);
+  },
   projects: async (s) => {
     await s.open({ name: "main" });
     await s.wait(0.6);

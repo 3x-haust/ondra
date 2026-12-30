@@ -101,9 +101,9 @@ describe("ondra_app: what the user could press, main and a job press too", () =>
   });
 
   it("shows what's new again when asked", async () => {
-    setNewsOpen(false);
-    expect(await app("news.show")).toMatchObject({ shown: true, version: NEWS.version });
-    expect(newsOpen()).toBe(true);
-    setNewsOpen(false);
+    setNewsOpen([]);
+    expect(await app("news.show")).toMatchObject({ shown: true, version: NEWS[0].version });
+    expect(newsOpen().map((c) => c.version)).toEqual(NEWS[0].cards.map(() => NEWS[0].version));
+    setNewsOpen([]);
   });
 });
