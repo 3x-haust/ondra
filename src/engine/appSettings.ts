@@ -78,8 +78,8 @@ export const SETTINGS: Record<string, Entry> = {
     set: (id: string) => setCallModel(id),
   },
   "agent.account": { where: "에이전트 › AI 계정 (an account id of its workspace, auto = the workspace's choice, or auto:<service> = switch only among that service's accounts, e.g. auto:Claude)", kind: { type: "enum", of: [] }, missing: "auto", get: () => agent().account ?? "auto", set: (v: string) => setAgent({ account: v === "auto" ? undefined : v }) },
-  "agent.channels": { where: "에이전트 › 대화할 채널 (channel ids; empty = wherever it's called)", kind: { type: "list", max: 20 }, get: () => agent().channels ?? [], set: (v: string[]) => setAgent({ channels: v }) },
-  "agent.voice": { where: "에이전트 › 말투와 성격 (empty = the default voice)", kind: { type: "text", max: 4000 }, get: () => agent().voice ?? "", set: (v: string) => setAgent({ voice: v }) },
+  "agent.channels": { where: "에이전트 › 대화할 채널 (channel ids; empty = wherever it's called)", kind: { type: "list", max: 200 }, get: () => agent().channels ?? [], set: (v: string[]) => setAgent({ channels: v }) },
+  "agent.voice": { where: "에이전트 › 말투와 성격 (empty = the default voice)", kind: { type: "text", max: 20_000 }, get: () => agent().voice ?? "", set: (v: string) => setAgent({ voice: v }) },
 };
 
 export const SHARED_SETTINGS = ["theme", "language", "links", "permission", "isolate", "githubWrite", "autoMergeFixes", "appCheck", "learn", "ruleChecks", "skillReflect", "browserPip", "jobSound", "jobSoundVolume", "instructions", "telemetry"] as const;
@@ -93,11 +93,12 @@ export async function setShared(key: string, v: unknown): Promise<unknown> {
   return SETTINGS[key].get();
 }
 
-export const AGENT_SHARED = ["agent.on", "agent.name", "agent.ownerId", "agent.others", "agent.voice", "agent.space", "agent.account", "agent.callModel", "agent.channels", "agent.token", "agent.tokenValue", "agent.places", "agent.messengerToken", "agent.messengerOn", "agent.unlink", "agent.dmOn", "agent.claim"] as const;
+export const AGENT_SHARED = ["agent.on", "agent.name", "agent.ownerId", "agent.others", "agent.voice", "agent.space", "agent.account", "agent.callModel", "agent.call", "agent.channels", "agent.token", "agent.tokenValue", "agent.places", "agent.messengerToken", "agent.messengerOn", "agent.unlink", "agent.dmOn", "agent.claim"] as const;
 const VIA_KEYS = ["telegram", "slack", "imessage"] as const;
 const SLOTS = ["telegram", "slackBot", "slackApp"] as const;
 export async function setAgentShared(key: string, v: unknown): Promise<unknown> {
   if (!(AGENT_SHARED as readonly string[]).includes(key)) throw new Error(`no setting ${key}`);
+  if (key === "agent.call") return (await import("./callsPage")).callsOp(v);
   if (key === "agent.tokenValue") {
     const token = typeof v === "string" ? v.trim() : "";
     if (!token || token.length > 200) throw new Error("bad request");
