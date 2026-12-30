@@ -1,6 +1,6 @@
 {
   "name": "ondra",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "license": "MIT",
   "private": true,
   "description": "Throw tasks in; a captain splits them and agents run them in parallel.",

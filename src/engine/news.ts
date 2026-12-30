@@ -9,7 +9,7 @@ export interface Shown extends NewsCard { version: string }
 
 export const NEWS: News[] = news.releases;
 export const cardsOf = (list: News[]): Shown[] => {
-  const all = list.flatMap((r) => r.cards.map((c) => ({ ...c, version: r.version })));
+  const all = [...list].reverse().flatMap((r) => r.cards.map((c) => ({ ...c, version: r.version })));
   return [...all.filter((c) => !c.fixes), ...all.filter((c) => c.fixes)];
 };
 const FILES = import.meta.glob<string>("../whatsnew/media/*.mp4", { query: "?url", import: "default", eager: true });

@@ -10,7 +10,7 @@ description: >
 # What's new
 
 After an update, fix releases too, Ondra opens one window with a card per change.
-Only what came after the version the person had shows, fixes last. The videos ship inside the app, so they play offline.
+Only what came after the version the person had shows, the older version first and fixes last. The videos ship inside the app, so they play offline.
 
 | File | What it holds |
 |---|---|
