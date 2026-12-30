@@ -51,12 +51,6 @@ export async function loadReleases(): Promise<ReleaseEntry[]> {
 
 export const newsSince = (last: string, current: string, news = NEWS) => cardsOf(news.filter((r) => newer(r.version, last) && !newer(r.version, current)));
 
-export function showNotes(version: string) {
-  const cards = cardsOf(NEWS.filter((r) => r.version === version));
-  if (cards.length) setNewsOpen(cards);
-  else setNotesFor(version);
-}
-
 export async function afterLaunch(current: string) {
   if (!current) return;
   const last = read(LAST_RUN);
