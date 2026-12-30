@@ -366,15 +366,17 @@ function ColorPop(props: { mac: Mac; at: DOMRect }) {
   return (
     <Pop at={props.at} class="ml-color-pop" label={t("색 바꾸기")} style={tintVars(props.mac)}>
       <div class="ml-bar">
-        <div class="ml-modes" role="radiogroup" aria-label={t("화면 모드")}>
-          <For each={modes}>
-            {(m) => (
-              <button role="radio" aria-checked={state.settings.theme === m.id} classList={{ on: state.settings.theme === m.id }} title={t(m.label)} aria-label={t(m.label)} onClick={() => setState("settings", "theme", m.id)}>
-                <Dynamic component={m.icon} size={18} stroke-width={1.75} />
-              </button>
-            )}
-          </For>
-        </div>
+        <Show when={!open()?.there} fallback={<span />}>
+          <div class="ml-modes" role="radiogroup" aria-label={t("화면 모드")}>
+            <For each={modes}>
+              {(m) => (
+                <button role="radio" aria-checked={state.settings.theme === m.id} classList={{ on: state.settings.theme === m.id }} title={t(m.label)} aria-label={t(m.label)} onClick={() => setState("settings", "theme", m.id)}>
+                  <Dynamic component={m.icon} size={18} stroke-width={1.75} />
+                </button>
+              )}
+            </For>
+          </div>
+        </Show>
         <div class="ml-count">
           <button aria-label={t("색 빼기")} title={t("색 빼기")} disabled={cs().length < 2} onClick={drop}>
             <Minus size={18} stroke-width={1.75} />
