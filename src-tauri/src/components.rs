@@ -375,7 +375,7 @@ pub fn components_install(app: AppHandle, names: Vec<String>) -> Vec<Status> {
 const SPARE: u64 = 1_000_000_000;
 
 pub fn free_space(dir: &Path) -> Option<u64> {
-    #[cfg(unix)]
+    #[cfg(target_os = "macos")]
     {
         use std::os::unix::ffi::OsStrExt;
         let path = std::ffi::CString::new(dir.as_os_str().as_bytes()).ok()?;
@@ -386,7 +386,7 @@ pub fn free_space(dir: &Path) -> Option<u64> {
         #[allow(clippy::unnecessary_cast)]
         return Some(stat.f_bavail as u64 * stat.f_frsize as u64);
     }
-    #[cfg(not(unix))]
+    #[cfg(not(target_os = "macos"))]
     {
         let _ = dir;
         None
@@ -1023,8 +1023,8 @@ mod tests {
         assert_eq!(short_by(3_000_000_000, 5_000_000_000), Some(3_000_000_000));
         assert_eq!(short_by(0, 0), None);
         let d = tmp("room");
-        assert!(room(&d, 1).is_ok() || cfg!(not(unix)) || free_space(&d).unwrap() < SPARE + 1);
-        assert!(!cfg!(unix) || room(&d, u64::MAX / 4).unwrap_err().starts_with("space:"));
+        assert!(room(&d, 1).is_ok() || cfg!(not(target_os = "macos")) || free_space(&d).unwrap() < SPARE + 1);
+        assert!(!cfg!(target_os = "macos") || room(&d, u64::MAX / 4).unwrap_err().starts_with("space:"));
         let _ = std::fs::remove_dir_all(&d);
     }
 

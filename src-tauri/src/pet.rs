@@ -42,9 +42,9 @@ fn join(jobs: &mut Vec<Job>, mut job: Job) -> Value {
 }
 
 fn alive(pid: i64) -> bool {
-    #[cfg(unix)]
+    #[cfg(target_os = "macos")]
     return pid > 0 && unsafe { libc::kill(pid as i32, 0) } == 0;
-    #[cfg(not(unix))]
+    #[cfg(not(target_os = "macos"))]
     return pid > 0;
 }
 
