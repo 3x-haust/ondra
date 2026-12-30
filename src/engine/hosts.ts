@@ -78,8 +78,10 @@ export function askHost<T = unknown>(host: string, fn: string, args: unknown[], 
 
 export const tellHost = (host: string, data: Record<string, unknown>) => void sendTo(host, data).catch(() => {});
 
-const peerKinds = new Map<string, (host: string, d: Record<string, unknown>) => void>();
-export const onPeerKind = (kind: string, f: (host: string, d: Record<string, unknown>) => void) => void peerKinds.set(kind, f);
+type PeerHear = (host: string, d: Record<string, unknown>) => void;
+const peerKinds = new Map<string, Set<PeerHear>>();
+export const onPeerKind = (kind: string, f: PeerHear) => void peerKinds.set(kind, (peerKinds.get(kind) ?? new Set<PeerHear>()).add(f));
+const hearPeer = (kind: string, host: string, d: Record<string, unknown>) => peerKinds.get(kind)?.forEach((f) => f(host, d));
 
 export function far(id: string, fn: string, args: unknown[]): Promise<unknown> | undefined {
   for (const [host, h] of Object.entries(mirror.hosts)) if (h.tasks.some((x) => x.id === id)) return viaHost(host, fn, args).catch(() => undefined);
@@ -342,19 +344,20 @@ export function onPeer(ev: Record<string, unknown>) {
       if (hostOf(host)?.pair || hostOf(host)?.back) setState("settings", "hosts", (l) => (l ?? []).map((x) => (x.id === host ? { ...x, pair: undefined, back: undefined } : x)));
       void sendTo(host, { t: "projects" }).catch(() => {});
       watch(host);
-      peerKinds.get("@open")?.(host, {});
+      hearPeer("@open", host, {});
     } else if (s === "waiting") status(host, "waiting");
     else if (s === "connecting") status(host, "connecting");
     else if (s === "denied") denied(host, String(ev.reason ?? ""));
     else if (s === "closed") {
       dropPending(host);
-      peerKinds.get("@closed")?.(host, {});
+      hearPeer("@closed", host, {});
       if (mirror.hosts[host]?.status === "denied" || mirror.hosts[host]?.status === "off") return;
       status(host, "lost", String(ev.reason ?? ""));
       if (ev.reason !== "dropped") again(host);
     }
     return;
   }
+  if (ev.ev === "forward" || ev.ev === "forward-end") return hearPeer(`@${ev.ev}`, host, ev);
   const d = ev.data as Record<string, unknown> | undefined;
   if (!d) return;
   switch (d.t) {
@@ -394,7 +397,7 @@ export function onPeer(ev: Record<string, unknown>) {
       break;
     }
     default:
-      peerKinds.get(String(d.t))?.(host, d);
+      hearPeer(String(d.t), host, d);
   }
 }
 
