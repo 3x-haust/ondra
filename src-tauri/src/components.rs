@@ -572,12 +572,26 @@ pub async fn download(c: &Component, part: &Path, progress: &(dyn Fn(i32) + Sync
     fetch(&c.url, c.size, part, move |p| verify(p, size, &sha), &|have| progress(((have * 100) / size.max(1)).min(99) as i32)).await
 }
 
+const DROPS: u32 = 5;
+const PAUSE: Duration = Duration::from_secs(if cfg!(test) { 0 } else { 4 });
+
 pub async fn fetch(url: &str, size: u64, part: &Path, check: impl Fn(&Path) -> Result<(), String> + Clone + Send + 'static, progress: &(dyn Fn(u64) + Sync)) -> Result<(), String> {
     std::fs::create_dir_all(part.parent().ok_or("no parent")?).map_err(|e| e.to_string())?;
     let http = client()?;
     let mut fresh = false;
+    let len = || std::fs::metadata(part).map(|m| m.len()).unwrap_or(0);
+    let (mut best, mut stuck) = (len(), DROPS);
     loop {
-        fetch_part(&http, url, size, part, progress).await?;
+        if let Err(e) = fetch_part(&http, url, size, part, progress).await {
+            let have = len();
+            stuck = if have > best { 0 } else { stuck + 1 };
+            best = best.max(have);
+            if stuck >= DROPS {
+                return Err(e);
+            }
+            tokio_sleep(PAUSE * stuck).await;
+            continue;
+        }
         let (p, check) = (part.to_path_buf(), check.clone());
         match blocking(move || check(&p)).await? {
             Ok(()) => return Ok(()),
@@ -588,6 +602,7 @@ pub async fn fetch(url: &str, size: u64, part: &Path, check: impl Fn(&Path) -> R
             Err(_) => {
                 let _ = std::fs::remove_file(part);
                 fresh = true;
+                (best, stuck) = (0, 0);
             }
         }
     }
@@ -953,6 +968,10 @@ mod tests {
     }
 
     fn serve(body: Vec<u8>, ranges: bool, requests: usize) -> (String, std::sync::Arc<Mutex<Vec<Option<String>>>>) {
+        serve_dropping(body, ranges, requests, usize::MAX)
+    }
+
+    fn serve_dropping(body: Vec<u8>, ranges: bool, requests: usize, after: usize) -> (String, std::sync::Arc<Mutex<Vec<Option<String>>>>) {
         use std::io::{BufRead, BufReader};
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("http://{}/c.tar.xz", listener.local_addr().unwrap());
@@ -980,7 +999,7 @@ mod tests {
                 };
                 let head = format!("HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", part.len());
                 stream.write_all(head.as_bytes()).unwrap();
-                stream.write_all(part).unwrap();
+                stream.write_all(&part[..part.len().min(after)]).unwrap();
             }
         });
         (url, seen)
@@ -1038,6 +1057,30 @@ mod tests {
         for (path, size) in [("../x", 11), ("/etc/x", 11), ("a//b", 11), (".hidden", 11), ("a", 12)] {
             assert!(read(with(path, size)).is_err(), "{path} {size}");
         }
+    }
+
+    #[test]
+    fn picks_a_dropped_download_up_by_itself() {
+        let body: Vec<u8> = (0..200_000u32).map(|i| (i * 7 % 251) as u8).collect();
+        let d = tmp("dropped");
+        let part = d.join("chrome-1.part");
+        let run = |c: &Component| tauri::async_runtime::block_on(download(c, &part, &|_| {}));
+
+        let (url, seen) = serve_dropping(body.clone(), true, 3, 80_000);
+        run(&component(&url, &body)).unwrap();
+        assert_eq!(std::fs::read(&part).unwrap(), body);
+        assert_eq!(*seen.lock().unwrap(), vec![None, Some("80000".to_string()), Some("160000".to_string())]);
+
+        std::fs::remove_file(&part).unwrap();
+        let (url, seen) = serve_dropping(body.clone(), true, 9, 0);
+        assert!(run(&component(&url, &body)).is_err());
+        assert_eq!(seen.lock().unwrap().len(), 1);
+
+        let _ = std::fs::remove_file(&part);
+        let (url, _) = serve_dropping(body.clone(), true, 1, 80_000);
+        assert!(run(&component(&url, &body)).is_err());
+        assert_eq!(std::fs::metadata(&part).unwrap().len(), 80_000);
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]
