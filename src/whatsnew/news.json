@@ -1,0 +1,20 @@
+{
+  "version": "1.0.0",
+  "cards": [
+    {
+      "id": "projects",
+      "ko": { "title": "프로젝트와 대화를 한곳에서", "points": ["프로젝트가 사이드바에 폴더로 보이고 그 아래에 대화가 모여요.", "대화를 끌어서 프로젝트에 넣거나 맨 위에 고정하세요."] },
+      "en": { "title": "Projects and chats in one place", "points": ["Projects are folders in the sidebar, with their chats underneath.", "Drag a chat into a project, or pin it to the top."] }
+    },
+    {
+      "id": "activity",
+      "ko": { "title": "확인할 일만 모아 보세요", "points": ["사이드바 위의 활동 보기를 누르거나 ⌥⌘U를 누르세요.", "확인할 일, 진행 중, 새 결과가 한곳에 모여요."] },
+      "en": { "title": "See only what needs you", "points": ["Press Activity at the top of the sidebar, or ⌥⌘U.", "To check, running and new results sit in one place."] }
+    },
+    {
+      "id": "pulls",
+      "ko": { "title": "PR 리뷰를 앱 안에서", "points": ["PR과 이슈를 열어 바뀐 파일을 보고 바로 리뷰하세요.", "검사가 실패하면 로그까지 펼쳐져요."] },
+      "en": { "title": "Review pull requests in the app", "points": ["Open PRs and issues, read the changed files and review.", "When a check fails, its log opens too."] }
+    }
+  ]
+}

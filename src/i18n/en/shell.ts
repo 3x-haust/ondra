@@ -293,6 +293,7 @@ export default {
   "로그인했어요": "Signed in",
 
   "릴리스 노트": "Release notes",
+  "{version} 새 소식": "What's new in {version}",
   "불러오지 못했어요": "Couldn't load",
   "다시 시도": "Try again",
   "현재 버전": "Current",

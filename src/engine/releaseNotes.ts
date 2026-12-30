@@ -1,4 +1,5 @@
 import { createSignal } from "solid-js";
+import { NEWS, setNewsOpen } from "./news";
 
 interface ReleaseEntry { version: string; date?: number; notes: string; url: string }
 
@@ -48,11 +49,19 @@ export async function loadReleases(): Promise<ReleaseEntry[]> {
   return releases();
 }
 
+export const newsDue = (last: string, current: string, news = NEWS.version): boolean => newer(news, last) && !newer(news, current);
+
+export function showNotes(version: string) {
+  if (version === NEWS.version) setNewsOpen(true);
+  else setNotesFor(version);
+}
+
 export async function afterLaunch(current: string) {
   if (!current) return;
   const last = read(LAST_RUN);
   write(LAST_RUN, current);
   if (!last || !newer(current, last)) return;
+  if (newsDue(last, current)) return void setNewsOpen(true);
   const list = await loadReleases();
   if (list.some((r) => r.version === current && r.notes)) setNotesFor(current);
 }

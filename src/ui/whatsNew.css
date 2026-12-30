@@ -1,0 +1,87 @@
+.backdrop.wn-backdrop {
+  place-items: center;
+  padding: var(--s-24);
+}
+.sheet.wn-sheet {
+  position: relative;
+  width: min(720px, calc(100vw - 48px), calc((100vh - 280px) * 1.6));
+  min-width: min(400px, calc(100vw - 48px));
+  max-height: calc(100vh - 48px);
+}
+.wn-x {
+  position: absolute;
+  top: var(--s-12);
+  right: var(--s-12);
+  z-index: 1;
+  background: var(--card);
+  box-shadow: var(--shadow-sm);
+}
+.wn-stage {
+  flex: 0 1 auto;
+  min-height: 0;
+  aspect-ratio: 16 / 10;
+  overflow: hidden;
+  background: var(--muted);
+  border-bottom: 1px solid var(--line-soft);
+}
+.wn-video {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.wn-text {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: var(--s-24) var(--s-24) var(--s-8);
+}
+.wn-sheet > .wn-text:nth-child(2) {
+  padding-right: var(--s-64);
+}
+.wn-version {
+  font-size: var(--fs-sm);
+  line-height: var(--lh-sm);
+  color: var(--ink-3);
+  font-variant-numeric: tabular-nums;
+}
+.wn-title {
+  margin: var(--s-4) 0 var(--s-12);
+  font-size: var(--fs-xl);
+  line-height: var(--lh-lg);
+  font-weight: var(--fw-strong);
+  color: var(--ink);
+}
+.wn-points {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-4);
+  min-height: calc(var(--lh-md) * 2 + var(--s-4));
+  margin: 0;
+  padding-left: var(--s-20);
+  font-size: var(--fs-md);
+  line-height: var(--lh-md);
+  color: var(--ink-2);
+}
+.wn-foot {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--s-8);
+  padding: var(--s-16) var(--s-24) var(--s-20);
+}
+.wn-dots {
+  display: flex;
+  gap: var(--s-8);
+}
+.wn-dots span {
+  width: 6px;
+  height: 6px;
+  border-radius: var(--r-pill);
+  background: var(--line);
+  transition: width var(--dur-fast) var(--ease), background var(--dur-fast) var(--ease);
+}
+.wn-dots .on {
+  width: 20px;
+  background: var(--ink);
+}

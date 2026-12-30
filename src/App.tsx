@@ -47,6 +47,8 @@ import { QuoteBar } from "./ui/QuoteBar";
 import { startUpdates } from "./engine/update";
 import { afterLaunch, notesFor } from "./engine/releaseNotes";
 import { ReleaseNotes } from "./ui/ReleaseNotes";
+import { newsOpen, setNewsOpen } from "./engine/news";
+import { WhatsNew } from "./ui/WhatsNew";
 import { ConfirmHost, ContextMenuHost } from "./ui/taskMenu";
 import { installAppMenu } from "./ui/appMenu";
 import { getVersion } from "@tauri-apps/api/app";
@@ -121,6 +123,7 @@ export default function App() {
     if (labBuild) setView({ name: "settings", tab: "agent" });
     if (import.meta.env.DEV && location.search.includes("fixture=phone")) (setView({ name: "task", id: "t1" }), openPanel("device"));
     if (import.meta.env.DEV && location.search.includes("fixture")) void import("./state/fixtureTalk").then((m) => createRoot(() => m.fixtureTalk()));
+    if (import.meta.env.DEV && new URLSearchParams(location.search).has("news")) setNewsOpen(true);
     setLive({ space: (id) => state.spaces.some((s) => s.id === id), job: (id) => !!taskById(id) });
     if (!labBuild && !location.search.includes("fixture")) seedProjects();
     migrateMemory();
@@ -293,6 +296,7 @@ export default function App() {
       <Show when={sheetOpen()}><ShortcutSheet /></Show>
       <QuoteBar />
       <Show when={notesFor() !== null}><ReleaseNotes current={appVersion()} /></Show>
+      <Show when={newsOpen()}><WhatsNew onClose={() => setNewsOpen(false)} /></Show>
       <FeedbackHost />
       <ShortcutHints commands={appCommands} enabled={() => loaded() && state.onboarded && !anyPop()} />
       <Lightbox />
