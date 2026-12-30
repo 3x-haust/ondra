@@ -1,9 +1,16 @@
 import { createEffect, createSignal, on, onCleanup } from "solid-js";
 import { browserStreamPort } from "../lib/native";
+import { farStreamPort } from "../engine/farBrowser";
+import { primaryKey } from "../lib/shortcuts";
+import { keyMessages, textMessages, type StreamKey } from "./streamKeys";
 
 export const FIT_MS = 1500;
+export interface Spot { x: number; y: number }
 
-export function useBrowserStream(job: () => { id: string; space?: string } | undefined, opts: { fps?: number } = {}) {
+export interface StreamJob { id: string; space?: string; host?: string }
+export const streamPort = (j: StreamJob) => (j.host ? farStreamPort(j.host, j.id) : browserStreamPort(j.id, j.space));
+
+export function useBrowserStream(job: () => StreamJob | undefined, opts: { fps?: number } = {}) {
   const [frame, setFrame] = createSignal<string | null>(null);
   const [size, setSize] = createSignal({ w: 1280, h: 800 });
   const [url, setUrl] = createSignal("");
@@ -34,10 +41,10 @@ export function useBrowserStream(job: () => { id: string; space?: string } | und
     ws?.close();
     ws = undefined;
   };
-  const connect = async (id: string, space: string | undefined, g: number) => {
-    const port = await browserStreamPort(id, space);
+  const connect = async (j: StreamJob, g: number) => {
+    const port = await streamPort(j);
     if (g !== gen) return;
-    if (!port) return void (timer = setTimeout(() => connect(id, space, g), tries++ < 6 ? 700 : 2500));
+    if (!port) return void (timer = setTimeout(() => connect(j, g), tries++ < 6 ? 700 : 2500));
     const sock = new WebSocket(`ws://127.0.0.1:${port}/?maxFps=${opts.fps ?? 10}`);
     ws = sock;
     sock.onopen = sendArea;
@@ -58,7 +65,7 @@ export function useBrowserStream(job: () => { id: string; space?: string } | und
       }
     };
     sock.onclose = () => {
-      if (g === gen) timer = setTimeout(() => connect(id, space, g), 2500);
+      if (g === gen) timer = setTimeout(() => connect(j, g), 2500);
     };
   };
   createEffect(
@@ -70,25 +77,30 @@ export function useBrowserStream(job: () => { id: string; space?: string } | und
         setFrame(null);
         setUrl("");
         const j = job();
-        if (id && j) void connect(id, j.space, gen);
+        if (id && j) void connect({ id, space: j.space, host: j.host }, gen);
       },
     ),
   );
   onCleanup(stop);
 
-  const click = (fx: number, fy: number) => {
-    if (ws?.readyState !== WebSocket.OPEN) return;
-    const x = Math.round(fx * size().w);
-    const y = Math.round(fy * size().h);
-    for (const eventType of ["mousePressed", "mouseReleased"]) ws.send(JSON.stringify({ type: "input_mouse", eventType, x, y, button: "left", clickCount: 1 }));
+  const say = (m: Record<string, unknown>) => ws?.readyState === WebSocket.OPEN && ws.send(JSON.stringify(m));
+  const at = (p: Spot) => ({ x: Math.round(p.x * size().w), y: Math.round(p.y * size().h) });
+  const mouse = (eventType: "mousePressed" | "mouseReleased" | "mouseMoved", p: Spot, o: { down?: boolean; clicks?: number; shift?: boolean } = {}) =>
+    say({ type: "input_mouse", eventType, ...at(p), button: eventType !== "mouseMoved" || o.down ? "left" : "none", clickCount: eventType === "mouseMoved" ? 0 : (o.clicks ?? 1), modifiers: o.shift ? 8 : 0 });
+  const wheel = (p: Spot, deltaX: number, deltaY: number) => say({ type: "input_mouse", eventType: "mouseWheel", ...at(p), deltaX, deltaY });
+  const key = (e: StreamKey) => {
+    const list = keyMessages(e, primaryKey(e));
+    list?.forEach(say);
+    return !!list;
   };
+  const type = (text: string) => textMessages(text).forEach(say);
   const fit = (w: number, h: number) => {
     const next = { width: Math.floor(w), height: Math.floor(h) };
     if (next.width < 50 || next.height < 50 || (area && area.width === next.width && area.height === next.height)) return;
     area = next;
     sendArea();
   };
-  return { frame, size, url, click, fit };
+  return { frame, size, url, mouse, wheel, key, type, fit };
 }
 
 export const paintStill = (src: string, show: () => void) => {
