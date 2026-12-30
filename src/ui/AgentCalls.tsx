@@ -16,6 +16,7 @@ import { CALL_KEYS, callOn, callsPaired, callSupport, labBuild, labStatus, linkA
 import { askHost, hostName } from "../engine/hosts";
 import { followRun } from "../engine/farRuns";
 import { farFail } from "../views/farData";
+import { installVoice, voiceInstall, type VoiceInstall } from "../engine/voice";
 import { GroupTitle, Switch_ } from "../views/Settings";
 
 export { labBuild };
@@ -46,6 +47,13 @@ export function VoiceReview() {
     void (item.phone ? invoke("phone_call", { action: "reply", id: item.id, approved }) :
       invoke("lab_reply", { id: item.id, style: "", memory: "", skip: false, approved })).catch(() => {});
   };
+  createEffect(() => {
+    if ((state.settings.voiceLab || state.settings.phoneCalls) && voiceInstall()?.state === "absent") void installVoice();
+  });
+  createEffect(onSignal(() => voiceInstall()?.state, (now, before) => {
+    if (now === "ready" && before && state.settings.voiceLab && state.settings.agent?.on)
+      void import("../engine/discord").then((m) => m.syncDiscord()).catch(() => {});
+  }, { defer: true }));
   createEffect(onSignal(voiceProfileKey, () => {
     if (!state.settings.agent?.on || (!state.settings.voiceLab && !state.settings.phoneCalls)) return;
     const item = review();
@@ -132,6 +140,7 @@ export interface CallSource {
   restore: () => Promise<boolean>;
   test: () => Promise<AudioResult>;
   link: (remove: boolean) => Promise<boolean>;
+  install: () => Promise<unknown>;
 }
 
 const codeOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -154,6 +163,7 @@ function LocalCalls() {
     if (current === version) (setSupport(result), setChecked(true));
   };
   createEffect(onSignal(() => state.settings.agent?.owners?.telegram, () => void check()));
+  createEffect(onSignal(() => voiceInstall()?.state, (now) => now === "ready" && void check(), { defer: true }));
   onMount(() => {
     let disposed = false;
     let off: (() => void) | undefined;
@@ -189,12 +199,14 @@ function LocalCalls() {
       support: support(),
       call: call(),
       phone: phone(),
+      voice: voiceInstall(),
     }),
     set: (key, on) => (key === "voiceLab" && setCallNow({}), setCall(key, on)),
     stop: () => hangUp(),
     restore: restoreCall,
     test: testAudio,
     link: (remove) => linkAccount(remove).finally(check),
+    install: installVoice,
   }} />;
 }
 
@@ -243,6 +255,7 @@ export function FarCalls(props: { host: string; name: string; page: CallModelPag
         stop: () => then(ask({ op: "stop" })),
         restore: () => then(ask<boolean>({ op: "restore" }, 120_000)),
         test: () => run<AudioResult>({ op: "test" }),
+        install: () => then(ask({ op: "install" })).catch((e) => farFail(props.host, e)),
         link: (remove) => {
           if (!remove) toast(t("{name}의 화면에 뜬 QR로 로그인해 주세요", { name: hostName(props.host) }));
           return then(run<boolean>({ op: "link", remove }));
@@ -260,6 +273,17 @@ function CallsSection(props: { src: CallSource }) {
   const call = () => now().call;
   const paired = () => now().paired;
   const page = () => src.page();
+  const voice = (): VoiceInstall | null | undefined => now().voice;
+  const installable = () => !support().runtime && !!voice();
+  const voiceNote = () => {
+    const v = voice();
+    if (v === undefined) return t("이 Mac에 음성 구성 요소가 필요해요. 설치 후 앱을 다시 열어 주세요.");
+    if (!v) return t("이 Mac에서는 음성 통화를 쓸 수 없어요. macOS 14.2 이상의 Apple Silicon Mac이 필요해요.");
+    if (v.state === "coming") return t("음성 구성 요소를 받는 중… {n}%", { n: v.percent });
+    if (v.state === "failed") return t("음성 구성 요소를 받지 못했어요. 인터넷 연결과 저장 공간을 확인해 주세요.");
+    if (v.state === "absent") return t("통화를 켜면 음성 구성 요소({size}GB)를 받아요.", { size: (v.size / 1e9).toFixed(1) });
+    return "";
+  };
   const [advanced, setAdvanced] = createSignal(false);
   const [audioCheck, setAudioCheck] = createSignal<"idle" | "testing" | "ok" | AudioError>("idle");
   const audioSummary = () => {
@@ -350,8 +374,14 @@ function CallsSection(props: { src: CallSource }) {
     <GroupTitle title={t("음성·영상 통화")} />
     <div class="set-group call-group">
       <CallModelPicker remote={src.remote} busy={src.busy?.()} agent={src.name()} page={page()} set={(id) => src.setModel(id)} />
-      <Show when={src.checked() && !support().runtime}>
-        <div class="set-row agent-call-row"><Icon name="alert" /><span class="call-note">{t("이 Mac에 음성 구성 요소가 필요해요. 설치 후 앱을 다시 열어 주세요.")}</span></div>
+      <Show when={src.checked() && !support().runtime && voiceNote()}>
+        <div class="set-row agent-call-row">
+          <Icon name={installable() ? "download" : "alert"} />
+          <span class="call-note" role="status">{voiceNote()}</span>
+          <Show when={voice()?.state === "failed"}>
+            <button class="btn sm" onClick={() => void src.install()}>{t("다시 받기")}</button>
+          </Show>
+        </div>
       </Show>
       <CallRow icon="mic" label={t("디스코드 음성 채팅")} tip={call().plain
         ? t("음성방에 들어간 뒤 같은 서버 채팅에서 봇 계정이나 봇 전용 역할을 멘션해 보세요.")
@@ -361,12 +391,12 @@ function CallsSection(props: { src: CallSource }) {
         <Show when={now().lab && on() && now().agentOn && now().unavailable && call().phase === "offline"}>
           <button class="btn sm ghost" onClick={() => void restore()}>{t("봇 다시 연결")}</button>
         </Show>
-        <Switch_ label={t("디스코드 음성 채팅")} on={on()} set={(v) => void src.set("voiceLab", v)} disabled={!on() && !support().runtime} />
+        <Switch_ label={t("디스코드 음성 채팅")} on={on()} set={(v) => void src.set("voiceLab", v)} disabled={!on() && !support().runtime && !installable()} />
       </CallRow>
       <CallRow icon="phone" label={t("메신저에서 통화")} status={phoneState()} connected={phone().joined && phone().ready}
         warn={phone().phase === "failed"} tip={t("1대1 채팅에서 부르면 텔레그램으로 전화를 걸어요. iMessage는 Mac에서 FaceTime 발신을 확인하고, Slack은 상대 프로필에서 직접 허들을 시작해요.")}>
         <Show when={inUse()}><button class="btn sm ghost" onClick={() => void stop()}>{t("연결 끊기")}</button></Show>
-        <Switch_ label={t("메신저에서 통화")} on={mobile()} set={(v) => void src.set("phoneCalls", v).catch(cannotStop)} disabled={!mobile() && (!support().runtime || !available().length)} />
+        <Switch_ label={t("메신저에서 통화")} on={mobile()} set={(v) => void src.set("phoneCalls", v).catch(cannotStop)} disabled={!mobile() && ((!support().runtime && !installable()) || !available().length)} />
       </CallRow>
       <Show when={support().registered || paired().includes("telegram")}>
         <CallRow icon="user" label={t("텔레그램 통화 계정")} status={pairedText()} connected={support().connected}

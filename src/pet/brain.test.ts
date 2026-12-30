@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { type Body, groundUnder, hear, joinIn, ledgesOf, meet, MEET_AGAIN_MS, nextAct, type Other, pictureFor, release, shown, step, wallMiddle, wallsOf, worldOf, BORED_MS, WORD_MS } from "./brain";
-import { parseSpec } from "./spec";
+import { type Body, carried, carry, CARRY_MS, groundUnder, hear, joinIn, ledgesOf, letGo, meet, MEET_AGAIN_MS, nextAct, type Other, pictureFor, release, shown, step, wallMiddle, wallsOf, worldOf, BORED_MS, WORD_MS } from "./brain";
+import { drawnAs, parseSpec } from "./spec";
 import { petWord, togglePet } from "../engine/pet";
 
 const work = { x: 0, y: 25, w: 1440, h: 850 };
@@ -217,5 +217,64 @@ describe("with other pets", () => {
   });
   it("a wave without its own picture shows happy", () => {
     expect(pictureFor({ idle: "i", happy: "h" }, "greet")).toBe("h");
+  });
+});
+
+describe("carrying the cursor", () => {
+  const size = { w: 80, h: 90 };
+  it("leaps to the first spot and ends just under the cursor", () => {
+    const b = body();
+    const c = carry(undefined, b, { x: 300, y: 200, ms: 0 }, 1_000)!;
+    expect(carried(b, c, work, 1_000, size)).toMatchObject({ x: 700, y: 875 });
+    const there = carried(b, c, work, 1_000 + c.ms, size);
+    expect(there.act).toBe("greet");
+    expect(Math.abs(there.x - 300)).toBeLessThan(size.w / 2);
+    expect(there.y - size.h).toBeGreaterThan(200);
+    expect(there.on).toBeUndefined();
+  });
+  it("turns around at the right edge and stays on the screen", () => {
+    const b = body();
+    const at = (x: number, y: number) => {
+      const c = carry(undefined, b, { x, y }, 0)!;
+      return carried(b, c, work, c.ms, size);
+    };
+    expect(at(1435, 200)).toMatchObject({ dir: 1 });
+    expect(at(700, 200)).toMatchObject({ dir: -1 });
+    for (const p of [at(5, 200), at(1435, 870)]) {
+      expect(p.x).toBeGreaterThanOrEqual(size.w / 2);
+      expect(p.x).toBeLessThanOrEqual(1440 - size.w / 2);
+      expect(p.y).toBeLessThanOrEqual(875);
+    }
+  });
+  it("types when the step types, dips on a press, and needs a spot before it starts", () => {
+    const b = body();
+    expect(carry(undefined, b, { kind: "type" }, 0)).toBeUndefined();
+    let c = carry(undefined, b, { x: 300, y: 200 }, 0)!;
+    c = carry(c, b, { kind: "type" }, 1_000)!;
+    expect(carried(b, c, work, 1_000, size).act).toBe("work");
+    const still = carried(b, c, work, 2_000, size).y;
+    c = carry(c, b, { press: true }, 2_000)!;
+    expect(carried(b, c, work, 2_110, size).y).toBeGreaterThan(still);
+    expect(c.until).toBe(2_000 + CARRY_MS);
+  });
+  it("puts the pointer's tail on the paw of a pet that says where its paw is", () => {
+    const c = carry(undefined, body(), { x: 700, y: 200 }, 0)!;
+    const p = carried(body(), c, work, c.ms, { ...size, paw: { x: 0.43, y: 0.36 } });
+    expect(p.x + p.dir * size.w * 0.43).toBeCloseTo(709);
+    expect(p.y - size.h * 0.64).toBeCloseTo(217);
+  });
+  it("drops back to the ground when it lets go", () => {
+    const world = worldOf(work, []);
+    let b = letGo(body({ y: 300, on: undefined }), true, 0);
+    for (let i = 0; i < 120; i++) b = step(b, world, work, 1 / 60, i * 16, r(0.5));
+    expect(b).toMatchObject({ y: 875, on: -1 });
+  });
+});
+
+describe("how a picture is drawn", () => {
+  it("shrinks a big picture smoothly and keeps a small one's pixels sharp", () => {
+    expect(drawnAs(276, 88)).toBe("auto");
+    expect(drawnAs(96, 88)).toBe("pixelated");
+    expect(drawnAs(64, 200)).toBe("pixelated");
   });
 });

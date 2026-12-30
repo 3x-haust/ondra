@@ -63,6 +63,8 @@ class VoiceFilter:
 
 
 CALL_TERMS = ["계산기", "카메라", "영상 통화", "컴퓨터", "화면 공유", "메타몽", "온드라", "디스코드", "깃허브", "PR", "커밋", "요약", "끝말잇기"]
+if (called := os.environ.get("ONDRA_CALL_NAME", "").strip()) and called not in CALL_TERMS:
+    CALL_TERMS.append(called)
 
 
 def echoed_terms(text):
@@ -87,15 +89,46 @@ def spoken_text(result):
                   r"\1 세 개", text[:400], flags=re.I)
 
 
+class Leveler:
+    TARGET = 2600
+
+    def __init__(self):
+        self.level = None
+        self.gain = None
+
+    def apply(self, samples):
+        size = 480
+        loud = [float(np.sqrt(np.mean(samples[i:i + size] ** 2))) for i in range(0, len(samples), size)]
+        voiced = [x for x in loud if x > 330]
+        if voiced:
+            now = float(np.sqrt(np.mean(np.square(voiced))))
+            self.level = now if self.level is None else self.level * 0.7 + now * 0.3
+        if self.level is None:
+            return samples
+        want = min(1.7, max(0.6, self.TARGET / self.level))
+        start = want if self.gain is None else self.gain
+        self.gain = start + (want - start) * 0.5
+        return samples * np.linspace(start, self.gain, len(samples), dtype=np.float32)
+
+
+def voice_model(variable, name):
+    return Path(os.environ.get(variable) or root / name)
+
+
 class Models:
+    MANNER = "친한 친구에게 편하게 말하듯, 밝고 자연스럽게 또박또박 말해."
+
     def __init__(self):
         self.tts = self.detector = self.asr = None
         self.recent_speech = {}
+        self.manner = dict(temperature=0.55)
 
     def warm(self):
         from mlx_audio.tts.utils import load_model
         if self.tts is None:
-            self.tts = load_model(str(root / "model"))
+            self.tts = load_model(str(voice_model("ONDRA_VOICE_TTS", "model")))
+            full = getattr(self.tts.config, "tts_model_size", "") == "1b7"
+            self.manner = dict(temperature=0.8, instruct=self.MANNER) if full else dict(temperature=0.55)
 
     def transcribe(self, pcm, warm=False):
         audio = np.frombuffer(pcm, dtype="<i2").astype(np.float32) / 32768
@@ -111,7 +144,7 @@ class Models:
                 import mlx.core as mx
                 if self.asr is None:
                     from mlx_audio.stt.utils import load_model
-                    self.asr = load_model(str(root / "qwen-asr"))
+                    self.asr = load_model(str(voice_model("ONDRA_VOICE_ASR", "qwen-asr")))
                 samples = mx.array(audio)
                 limit = 16 if warm else min(200, 28 + len(audio) // 1100)
                 result = self.asr.generate(samples, language="Korean", max_tokens=limit, hotwords=CALL_TERMS)
@@ -121,6 +154,9 @@ class Models:
                         return ""
                 return spoken_text({"text": result.text})
             except (OSError, ValueError, ImportError, RuntimeError):
+                if not (root / "whisper").is_dir():
+                    self.asr = None
+                    raise
                 self.asr = False
         import mlx_whisper
         audio = np.pad(audio, (960, 2400))
@@ -189,13 +225,15 @@ class Models:
                 source.caption(text)
                 start = time.monotonic()
                 generated = 0
+                level = Leveler()
                 for part in self.tts.generate_custom_voice(
                     text=text, speaker="Sohee", language="Korean", stream=True,
-                    streaming_interval=0.4, temperature=0.55, max_tokens=min(480, 80 + len(text) * 7),
+                    streaming_interval=0.4, **self.manner, max_tokens=min(480, 80 + len(text) * 7),
                 ):
                     if source.cancelled:
                         return ""
-                    mono = (np.clip(np.asarray(part.audio).flatten(), -1, 1) * 32767).astype("<i2").tobytes()
+                    samples = level.apply(np.asarray(part.audio).flatten().astype(np.float32) * 32767)
+                    mono = samples.clip(-32767, 32767).astype("<i2").tobytes()
                     pcm, source.rate = audioop.ratecv(mono, 2, 1, int(part.sample_rate), 48000, source.rate)
                     stereo = audioop.tostereo(pcm, 2, 1, 1)
                     if cache is not None:

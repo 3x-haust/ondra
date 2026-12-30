@@ -35,6 +35,7 @@ mod tools;
 mod remote;
 mod dictate;
 mod lab_call;
+mod pet_call;
 mod phone_call;
 mod worktree;
 mod fs;
@@ -188,6 +189,7 @@ fn set_tray_count(app: AppHandle, running: u32, waiting: u32) {
 fn kill_children(app: &AppHandle) {
     lab_call::stop();
     phone_call::stop(None);
+    pet_call::stop();
     app.state::<engine::Engine>().kill_all();
     app.state::<pty::Ptys>().kill_all();
     browser::stop(app);
@@ -404,6 +406,7 @@ pub fn run() {
             update::update_prepare,
             components::components_status,
             components::components_wait,
+            components::components_install,
             hide_capture,
             pet::pet_list,
             pet::pet_delete,
@@ -417,6 +420,7 @@ pub fn run() {
             pet::pet_tell,
             pet::pet_frame,
             pet::pet_windows,
+            pet_call::pet_call,
             submit_capture,
             set_tray_count,
             keys::keys_apply,

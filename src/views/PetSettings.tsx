@@ -4,7 +4,7 @@ import { PET_SIZE, petConfig, pickPet, removePet, wearPet, type PetConfig } from
 import { askHost, hostName } from "../engine/hosts";
 import { FarGroups } from "./FarSettingsPage";
 import { farData, farFail } from "./farData";
-import { BUILTIN, parseSpec, type PetSpec } from "../pet/spec";
+import { BUILTIN, drawnAs, parseSpec, type PetSpec } from "../pet/spec";
 import { setState, state } from "../state/store";
 import { goMain, toast } from "../state/ui";
 import { fillDraft } from "../ui/Composer";
@@ -256,7 +256,7 @@ function PetPage(props: { src: PetSource }) {
             return (
               <div class="pet-card" classList={{ on: on(), ctx: ctxFor() === `pet:${p.id}` }} onContextMenu={menu}>
                 <button class="pet-card-pick" aria-pressed={on()} aria-label={`${petName(p)} ${on() ? t("화면에서 내리기") : t("화면에 띄우기")}`} onClick={() => src.pick(p.id)}>
-                  <img src={p.actions.idle} alt="" draggable={false} />
+                  <img src={p.actions.idle} alt="" draggable={false} onLoad={(e) => (e.currentTarget.style.imageRendering = drawnAs(e.currentTarget.naturalHeight, e.currentTarget.clientHeight))} />
                   <Show when={on()}>
                     <span class="pet-card-on" aria-hidden="true">
                       <Icon name="check" size={12} />

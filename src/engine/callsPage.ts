@@ -3,6 +3,7 @@ import { setState, state } from "../state/store";
 import { beginRun } from "./farRuns";
 import { enabled, VIAS } from "./messengers";
 import type { Via } from "./messengers/common";
+import { installVoice, voiceInstall, type VoiceInstall } from "./voice";
 import { hangUp, phoneStatus, type PhoneStatus } from "./phoneCalls";
 
 export const labBuild = import.meta.env.VITE_ONDRA_LAB === "1";
@@ -24,6 +25,7 @@ export interface CallsNow {
   support: CallSupport;
   call: LabCall;
   phone: PhoneStatus;
+  voice?: VoiceInstall | null;
 }
 
 export const callOn = (key: CallKey) => (key === "voiceLab" || key === "phoneCalls" ? !!state.settings[key] : state.settings[key] !== false);
@@ -59,6 +61,7 @@ async function callsNow(): Promise<CallsNow> {
     support,
     call,
     phone,
+    voice: voiceInstall(),
   };
 }
 
@@ -78,6 +81,9 @@ export async function callsOp(v: unknown): Promise<unknown> {
       return restoreCall();
     case "test":
       return beginRun(testAudio);
+    case "install":
+      await installVoice();
+      return true;
     case "link":
       if (typeof o.remove !== "boolean") break;
       return beginRun(() => linkAccount(o.remove as boolean));

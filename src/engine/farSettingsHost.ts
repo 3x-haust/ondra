@@ -2,7 +2,7 @@ import { askPermission } from "../lib/permissions";
 import { accountProviders, inTauri, farPiece, farPut, fsRead, hooksLoad, petExport, petImport, petList, providerCheck, providerModels, skillList, spaceGhLogin, spaceTools, toolStatus, type ProviderTarget } from "../lib/native";
 import type { Connection } from "../state/types";
 import { isShortcutId, onWindows, parseChord, UNBOUND } from "../lib/shortcuts";
-import { petConfig, pickPet, removePet, wearPet } from "./pet";
+import { labPatch, petConfig, pickPet, removePet, wearPet } from "./pet";
 import { menuHidden } from "./skillMenu";
 import { ownSpaces, projectsShown, setState, state, uid, updateAccount } from "../state/store";
 import { addCustomServer, addServer, PRESETS, readServers, removeServer, serverConfig, serverStates, setEnabled, signIn, signInRelay } from "./services";
@@ -180,6 +180,10 @@ const PAGES: Record<string, { read: (l: Lang) => Promise<unknown>; write?: (v: u
         case "on":
           need(typeof o.on === "boolean");
           return void setState("settings", "pet", { ...petConfig(), names: state.settings.pet?.names, on: o.on as boolean });
+        case "hands":
+        case "talk":
+          need(typeof o.on === "boolean");
+          return void setState("settings", "pet", { ...petConfig(), ...labPatch(o.op, o.on as boolean) });
         case "size": {
           const id = await known();
           need(typeof o.n === "number" && o.n >= 48 && o.n <= 160);

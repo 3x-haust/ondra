@@ -1517,7 +1517,7 @@ class Lab(discord.Client):
                 if action["kind"] == "cancel_lookup":
                     self.stop_lookups(uid)
                     return {"reply": line}
-                return {"reply": "" if action["kind"] == "computer" else line, "action": action, "version": version}
+                return {"reply": line, "action": action, "version": version}
             return {}
         if visual and not reply:
             return {"reply": "지금은 영상을 확인하기 어려워."}
@@ -1932,6 +1932,9 @@ class Lab(discord.Client):
         self.voice.stop()
         self.metrics["interrupted"] += 1
 
+    def admit(self, person, text, at, length):
+        return text
+
     async def recognize(self, person, audio, at, frames, preview=None, overlap=None):
         overlap = overlap or self.overlap(person)
         try:
@@ -1941,6 +1944,7 @@ class Lab(discord.Client):
                 text = await self.listener.listen(audio)
             else:
                 text = await self.inference(self.models.transcribe, audio)
+            text = self.admit(person, text, at, len(audio) / 32000)
             uid = person.uid
             if self.people.get(uid) is not person or time.monotonic() - at > 15 or at <= person.turn:
                 return

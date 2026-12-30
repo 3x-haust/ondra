@@ -1740,7 +1740,7 @@ func performAction(pid: pid_t, action: [String: Any], map: AXMap, approved: Bool
             throw ActError.message("LIVE_CHANGED", "live target changed before input")
         }
         func consume() throws -> Double {
-            guard !callerGone(), !userActive(in: pid), isolatedLiveTarget(pid, control.frame) else {
+            guard !callerGone(), !userActive(in: pid), liveTargetInPlace(pid, control.frame) else {
                 throw ActError.message("LIVE_CHANGED", "window changed before input")
             }
             if let feed = control.feed { control.nextReading?.start(feed, version: control.version, previous: control.reading) }
@@ -1773,6 +1773,7 @@ func performAction(pid: pid_t, action: [String: Any], map: AXMap, approved: Bool
             guard AXUIElementPerformAction(el, kAXPressAction as CFString) == .success else {
                 throw ActError.message("AX_ACTION_FAILED", "live button refused AXPress")
             }
+            showLivePress(pid, ref)
             return ["via": "ax", "dispatchMs": elapsed]
         }
         guard kind == "press", let key = action["key"] as? String, ["left", "right", "up", "down"].contains(key),
@@ -2196,6 +2197,69 @@ func giveFrontBack(to pid: pid_t, from target: pid_t, window: AXUIElement? = nil
     return back()
 }
 
+struct JobLook {
+    let title: String
+    let top: NSColor
+    let bottom: NSColor
+
+    private static let hues: [(Int, Int)] = [
+        (0x6BB5F7, 0x1F70D9), (0xFF9A76, 0xE2502F), (0x7ED9A0, 0x1E9458), (0xC39BFF, 0x7A45E0),
+        (0xFFC24D, 0xB06C00), (0xFF93C4, 0xDB3E86), (0x6FDCDD, 0x118E98), (0xA9B4C6, 0x55637A),
+    ]
+    static var current: JobLook?
+
+    static func color(_ hex: Int) -> NSColor {
+        NSColor(srgbRed: CGFloat(hex >> 16 & 255) / 255, green: CGFloat(hex >> 8 & 255) / 255, blue: CGFloat(hex & 255) / 255, alpha: 1)
+    }
+
+    init(title: String, index: Int) {
+        let (a, b) = Self.hues[((index % Self.hues.count) + Self.hues.count) % Self.hues.count]
+        self.title = String(title.replacingOccurrences(of: "\n", with: " ").trimmingCharacters(in: .whitespaces).prefix(24))
+        top = Self.color(a)
+        bottom = Self.color(b)
+    }
+
+    static var paint: JobLook { current ?? JobLook(title: "", index: 0) }
+}
+
+func lettering(_ text: String, size: CGFloat, weight: NSFont.Weight, color: NSColor) -> NSAttributedString {
+    let style = NSMutableParagraphStyle()
+    style.lineBreakMode = .byWordWrapping
+    style.lineBreakStrategy = .hangulWordPriority
+    style.lineSpacing = 1.5
+    return NSAttributedString(string: text, attributes: [.font: NSFont.systemFont(ofSize: size, weight: weight), .foregroundColor: color, .paragraphStyle: style])
+}
+
+final class CardLayer: CALayer {
+    private(set) var size: CGSize = .zero
+
+    init(_ text: NSAttributedString, width: CGFloat, fill: CGColor, pad: CGSize, radius: CGFloat) {
+        super.init()
+        let scale = NSScreen.screens.map(\.backingScaleFactor).max() ?? 2
+        let fit = text.boundingRect(with: CGSize(width: width, height: 400), options: [.usesLineFragmentOrigin, .usesFontLeading])
+        let inner = CGSize(width: ceil(fit.width) + 1, height: ceil(fit.height))
+        size = CGSize(width: inner.width + 2 * pad.width, height: inner.height + 2 * pad.height)
+        bounds = CGRect(origin: .zero, size: size)
+        backgroundColor = fill
+        cornerRadius = min(radius, size.height / 2)
+        cornerCurve = .continuous
+        shadowColor = NSColor.black.cgColor
+        shadowOpacity = 0.24
+        shadowRadius = 7
+        shadowOffset = CGSize(width: 0, height: -2)
+        shadowPath = CGPath(roundedRect: bounds, cornerWidth: cornerRadius, cornerHeight: cornerRadius, transform: nil)
+        let words = CATextLayer()
+        words.string = text
+        words.isWrapped = true
+        words.contentsScale = scale
+        words.frame = CGRect(x: pad.width, y: pad.height, width: inner.width, height: inner.height)
+        addSublayer(words)
+        contentsScale = scale
+    }
+    override init(layer: Any) { super.init(layer: layer) }
+    required init?(coder: NSCoder) { nil }
+}
+
 final class PointerLayer: CALayer {
     static let box = CGSize(width: 32, height: 32)
     static let tip = CGPoint(x: 6, y: 26)
@@ -2212,8 +2276,6 @@ final class PointerLayer: CALayer {
         let r: CGFloat = 15
         ripple.path = CGPath(ellipseIn: CGRect(x: -r, y: -r, width: 2 * r, height: 2 * r), transform: nil)
         ripple.position = Self.tip
-        ripple.fillColor = NSColor(srgbRed: 0.30, green: 0.61, blue: 0.94, alpha: 0.20).cgColor
-        ripple.strokeColor = NSColor(srgbRed: 0.30, green: 0.61, blue: 0.94, alpha: 0.55).cgColor
         ripple.lineWidth = 1.25
         ripple.opacity = 0
         addSublayer(ripple)
@@ -2223,7 +2285,6 @@ final class PointerLayer: CALayer {
         shadowRadius = 3.5
         shadowOffset = CGSize(width: 0, height: -1.5)
         body.frame = bounds
-        body.colors = [NSColor(srgbRed: 0.42, green: 0.71, blue: 0.97, alpha: 1).cgColor, NSColor(srgbRed: 0.12, green: 0.44, blue: 0.85, alpha: 1).cgColor]
         body.startPoint = CGPoint(x: 0.3, y: 1)
         body.endPoint = CGPoint(x: 0.6, y: 0)
         let mask = CAShapeLayer()
@@ -2237,7 +2298,64 @@ final class PointerLayer: CALayer {
         rim.lineJoin = .round
         addSublayer(rim)
         for l in [body, rim, ripple, mask] as [CALayer] { l.contentsScale = contentsScale }
+        dress()
     }
+
+    func dress() {
+        let look = JobLook.paint
+        let middle = look.top.blended(withFraction: 0.5, of: look.bottom) ?? look.bottom
+        ripple.fillColor = middle.withAlphaComponent(0.20).cgColor
+        ripple.strokeColor = middle.withAlphaComponent(0.55).cgColor
+        body.colors = [look.top.cgColor, look.bottom.cgColor]
+    }
+
+    private var tag: CALayer?
+    private var tagSize: CGSize = .zero
+
+    func label(_ title: String, _ words: String) {
+        tag?.removeFromSuperlayer()
+        tag = nil
+        tagSize = .zero
+        guard !title.isEmpty || !words.isEmpty else { return }
+        let look = JobLook.paint
+        let box = CALayer()
+        var cards: [CardLayer] = []
+        if !title.isEmpty {
+            cards.append(CardLayer(lettering(title, size: 11.5, weight: .semibold, color: .white), width: 180, fill: look.bottom.cgColor, pad: CGSize(width: 9, height: 4), radius: 11))
+        }
+        if !words.isEmpty {
+            cards.append(CardLayer(lettering(words, size: 12.5, weight: .medium, color: NSColor(white: 0.1, alpha: 1)), width: 220, fill: NSColor.white.cgColor, pad: CGSize(width: 11, height: 7), radius: 12))
+        }
+        let gap: CGFloat = 4
+        tagSize = CGSize(width: cards.map(\.size.width).max() ?? 0, height: cards.map(\.size.height).reduce(0, +) + gap * CGFloat(cards.count - 1))
+        var y = tagSize.height
+        for card in cards {
+            y -= card.size.height
+            card.anchorPoint = .zero
+            card.position = CGPoint(x: 0, y: y)
+            y -= gap
+            box.addSublayer(card)
+        }
+        box.bounds = CGRect(origin: .zero, size: tagSize)
+        tag = box
+        addSublayer(box)
+        lean(left: leansLeft, up: leansUp)
+    }
+
+    private var leansLeft = false, leansUp = false
+
+    func fits(at p: CGPoint, in area: CGSize) {
+        lean(left: p.x + 22 + tagSize.width > area.width - 6 && p.x - 14 - tagSize.width > 0, up: p.y - 24 - tagSize.height < 6)
+    }
+
+    private func lean(left: Bool, up: Bool) {
+        leansLeft = left; leansUp = up
+        guard let tag else { return }
+        for card in tag.sublayers ?? [] { card.position.x = left ? tagSize.width - card.bounds.width : 0 }
+        tag.anchorPoint = CGPoint(x: left ? 1 : 0, y: up ? 0 : 1)
+        tag.position = CGPoint(x: Self.tip.x + (left ? -6 : 16), y: Self.tip.y + (up ? 10 : -20))
+    }
+
     override init(layer: Any) { super.init(layer: layer) }
     required init?(coder: NSCoder) { nil }
 
@@ -2280,9 +2398,33 @@ final class PointerLayer: CALayer {
     }
 }
 
+var petHands = false
+var shownApps: Set<pid_t> = []
+
+func tellHands(_ fields: [String: Any]) {
+    guard petHands else { return }
+    writeLine(["event": "hand"].merging(fields) { a, _ in a })
+}
+
+func comeForward(_ pid: pid_t) -> Bool {
+    guard let front = NSWorkspace.shared.frontmostApplication?.processIdentifier, front != pid else { return true }
+    let t0 = nowMs()
+    while CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: .keyDown) < 1.5 {
+        if callerGone() || nowMs() - t0 > 4000 { return false }
+        usleep(100_000)
+    }
+    return giveFrontBack(to: pid, from: front)
+}
+
+func awaitQuiet(_ pid: pid_t) {
+    guard shownApps.contains(pid) else { return }
+    let t0 = nowMs()
+    while userActive(in: pid), nowMs() - t0 < 5000, !callerGone() { usleep(100_000) }
+}
+
 final class VirtualCursor {
     static let shared = VirtualCursor()
-    private let margin: CGFloat = 40
+    private let margin: CGFloat = 160
     private var panel: NSPanel?
     private var pointer: PointerLayer?
     private var hide: DispatchWorkItem?
@@ -2292,6 +2434,46 @@ final class VirtualCursor {
     private var lastFrame: CGRect = .zero
     private var shown = false
     private var arrival: CFTimeInterval = 0
+    private var words = ""
+    private var follower: Timer?
+
+    func say(_ text: String) {
+        let clean = String(text.replacingOccurrences(of: "\n", with: " ").trimmingCharacters(in: .whitespaces).prefix(90))
+        DispatchQueue.main.async {
+            guard clean != self.words else { return }
+            self.words = clean
+            self.relabel()
+        }
+    }
+
+    private func relabel() {
+        guard let ptr = pointer, let p = panel else { return }
+        CATransaction.begin(); CATransaction.setDisableActions(true)
+        ptr.dress()
+        ptr.label(petHands ? "" : JobLook.current?.title ?? "", petHands ? "" : words)
+        ptr.fits(at: ptr.position, in: p.frame.size)
+        CATransaction.commit()
+    }
+
+    private func follow() {
+        guard follower == nil else { return }
+        let t = Timer(timeInterval: 0.12, repeats: true) { [weak self] _ in self?.track() }
+        RunLoop.main.add(t, forMode: .common)
+        follower = t
+    }
+
+    private func track() {
+        guard let p = panel, p.isVisible else { follower?.invalidate(); follower = nil; return }
+        lock.lock(); let id = lastWindow; lock.unlock()
+        guard let id else { return }
+        guard let now = windowOnScreen(id) else { hide?.cancel(); vanish(); return }
+        guard now != lastFrame else { return }
+        let shift = CGPoint(x: now.minX - lastFrame.minX, y: now.minY - lastFrame.minY)
+        lock.lock(); if let at = lastAt { lastAt = CGPoint(x: at.x + shift.x, y: at.y + shift.y) }; lock.unlock()
+        lastFrame = now
+        p.setFrame(overlayFrame(now), display: false)
+        p.order(.above, relativeTo: Int(id))
+    }
 
     @discardableResult
     func show(at point: CGPoint, window: EventWindow?, click: Bool) -> TimeInterval {
@@ -2303,6 +2485,7 @@ final class VirtualCursor {
         shown = true
         lock.unlock()
         let travel = from.map { Self.travel(from: $0, to: point) } ?? 0
+        tellHands(["x": Double(point.x), "y": Double(point.y), "ms": Int(travel * 1000), "press": click])
         DispatchQueue.main.async { self.place(point, over: w, from: from, travel: travel, click: click) }
         return travel
     }
@@ -2315,6 +2498,7 @@ final class VirtualCursor {
     func press() {
         lock.lock(); let on = shown; lock.unlock()
         guard on else { return }
+        tellHands(["press": true])
         DispatchQueue.main.async { self.pointer?.press(after: max(0, self.arrival - CACurrentMediaTime())); self.keepAlive() }
     }
 
@@ -2359,6 +2543,8 @@ final class VirtualCursor {
         ptr.opacity = 0
         v.layer?.addSublayer(ptr)
         pointer = ptr
+        panel = p
+        relabel()
         return p
     }
 
@@ -2383,7 +2569,11 @@ final class VirtualCursor {
             lastFrame = w.frame
         }
         p.order(.above, relativeTo: Int(w.id))
+        follow()
         let to = local(point, in: w.frame)
+        CATransaction.begin(); CATransaction.setDisableActions(true)
+        ptr.fits(at: to, in: p.frame.size)
+        CATransaction.commit()
         arrival = CACurrentMediaTime() + travel
         CATransaction.begin(); CATransaction.setDisableActions(true)
         if ptr.opacity < 0.5 || from == nil {
@@ -2431,21 +2621,301 @@ final class VirtualCursor {
         keepAlive()
     }
 
+    private func vanish() {
+        guard let p = panel, let ptr = pointer else { return }
+        lock.lock(); shown = false; lock.unlock()
+        CATransaction.begin()
+        CATransaction.setAnimationDuration(0.3)
+        CATransaction.setCompletionBlock { if ptr.opacity == 0 { p.orderOut(nil) } }
+        ptr.opacity = 0
+        ptr.transform = CATransform3DMakeScale(0.85, 0.85, 1)
+        CATransaction.commit()
+    }
+
     private func keepAlive() {
         hide?.cancel()
-        let work = DispatchWorkItem { [weak self] in
-            guard let self, let p = self.panel, let ptr = self.pointer else { return }
-            self.lock.lock(); self.shown = false; self.lock.unlock()
-            CATransaction.begin()
-            CATransaction.setAnimationDuration(0.3)
-            CATransaction.setCompletionBlock { if ptr.opacity == 0 { p.orderOut(nil) } }
-            ptr.opacity = 0
-            ptr.transform = CATransform3DMakeScale(0.85, 0.85, 1)
-            CATransaction.commit()
-        }
+        let work = DispatchWorkItem { [weak self] in self?.vanish() }
         hide = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 3.0, execute: work)
+        DispatchQueue.main.asyncAfter(deadline: .now() + (JobLook.current != nil && !petHands ? 90 : 3), execute: work)
     }
+}
+
+func windowOnScreen(_ id: CGWindowID) -> CGRect? {
+    guard let info = CGWindowListCopyWindowInfo([.optionIncludingWindow], id) as? [[String: Any]], let d = info.first,
+          (d[kCGWindowIsOnscreen as String] as? Bool) == true, let b = d[kCGWindowBounds as String] as? NSDictionary else { return nil }
+    return CGRect(dictionaryRepresentation: b)
+}
+
+struct Mark {
+    enum Kind: String { case circle, box, underline, highlight, arrow, note }
+    let kind: Kind
+    let area: CGRect
+    let text: String
+    let element: AXUIElement?
+}
+
+final class Board {
+    static let shared = Board()
+    private var panel: NSPanel?
+    private var window: EventWindow?
+    private var marks: [Mark] = []
+    private var ends = 0.0
+    private var timer: Timer?
+    private var checking = false
+    private var generation = 0
+
+    func show(_ marks: [Mark], over window: EventWindow, seconds: Double) {
+        DispatchQueue.main.async {
+            self.generation += 1
+            self.marks = marks
+            self.window = window
+            self.ends = nowMs() + seconds * 1000
+            self.draw(animated: true)
+            guard self.timer == nil else { return }
+            let t = Timer(timeInterval: 0.15, repeats: true) { [weak self] _ in self?.track() }
+            RunLoop.main.add(t, forMode: .common)
+            self.timer = t
+        }
+    }
+
+    func clear(fixedOnly: Bool = false) {
+        DispatchQueue.main.async {
+            guard self.panel != nil, !fixedOnly || self.marks.contains(where: { $0.element == nil }) else { return }
+            self.wipe()
+        }
+    }
+
+    private func wipe() {
+        generation += 1
+        timer?.invalidate(); timer = nil
+        marks = []; window = nil
+        guard let p = panel else { return }
+        panel = nil
+        NSAnimationContext.runAnimationGroup({ $0.duration = 0.22; p.animator().alphaValue = 0 }, completionHandler: { p.orderOut(nil) })
+    }
+
+    private func track() {
+        guard let w = window, nowMs() < ends, let now = windowOnScreen(w.id), sameSize(now.size, w.frame.size) else { return wipe() }
+        let shift = CGPoint(x: now.minX - w.frame.minX, y: now.minY - w.frame.minY)
+        if shift != .zero {
+            window = EventWindow(id: w.id, frame: now)
+            marks = marks.map { Mark(kind: $0.kind, area: $0.area.offsetBy(dx: shift.x, dy: shift.y), text: $0.text, element: $0.element) }
+            draw(animated: false)
+            return
+        }
+        panel?.order(.above, relativeTo: Int(w.id))
+        guard !checking, marks.contains(where: { $0.element != nil }) else { return }
+        checking = true
+        let held = marks, turn = generation
+        DispatchQueue.global(qos: .utility).async {
+            let fresh = held.compactMap { m -> Mark? in
+                guard let el = m.element else { return m }
+                guard let f = visibleFrame(of: el, within: now) ?? axFrame(el), f.width > 0, f.height > 0, now.intersects(f) else { return nil }
+                return Mark(kind: m.kind, area: f, text: m.text, element: el)
+            }
+            DispatchQueue.main.async {
+                self.checking = false
+                guard turn == self.generation else { return }
+                if fresh.isEmpty { return self.wipe() }
+                if fresh.count == held.count, zip(fresh, held).allSatisfy({ nearlySame($0.area, $1.area, 1) }) { return }
+                self.marks = fresh
+                self.draw(animated: false)
+            }
+        }
+    }
+
+    private func sameSize(_ a: CGSize, _ b: CGSize) -> Bool { abs(a.width - b.width) < 4 && abs(a.height - b.height) < 4 }
+
+    private func draw(animated: Bool) {
+        guard let w = window else { return }
+        let primary = NSScreen.screens.first?.frame.height ?? CGDisplayBounds(CGMainDisplayID()).height
+        let center = CGPoint(x: w.frame.midX, y: w.frame.midY)
+        let displays = NSScreen.screens.map { s in CGRect(x: s.visibleFrame.minX, y: primary - s.visibleFrame.maxY, width: s.visibleFrame.width, height: s.visibleFrame.height) }
+        let screen = displays.first { $0.contains(center) } ?? displays.first ?? w.frame
+        let p = panel ?? {
+            let p = NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+            p.isOpaque = false; p.backgroundColor = .clear; p.hasShadow = false
+            p.ignoresMouseEvents = true; p.isReleasedWhenClosed = false; p.hidesOnDeactivate = false
+            p.collectionBehavior = [.transient, .ignoresCycle, .fullScreenAuxiliary]
+            let v = NSView(); v.wantsLayer = true
+            p.contentView = v
+            return p
+        }()
+        panel = p
+        CATransaction.begin(); CATransaction.setDisableActions(true)
+        p.setFrame(NSRect(x: screen.minX, y: primary - screen.maxY, width: screen.width, height: screen.height), display: false)
+        guard let root = p.contentView?.layer else { CATransaction.commit(); return }
+        root.sublayers?.forEach { $0.removeFromSuperlayer() }
+        let flat = { (g: CGRect) in CGRect(x: g.minX - screen.minX, y: screen.maxY - g.maxY, width: g.width, height: g.height) }
+        var taken = marks.map { reach($0.kind, flat($0.area)) }
+        let look = JobLook.paint
+        for (i, m) in marks.enumerated() {
+            let area = flat(m.area)
+            let delay = animated ? Double(i) * 0.35 : 0
+            var card: CardLayer?
+            if !m.text.isEmpty {
+                let c = CardLayer(lettering(m.text, size: 14, weight: .semibold, color: .white), width: 260, fill: look.bottom.cgColor, pad: CGSize(width: 13, height: 9), radius: 13)
+                let spot = place(c.size, by: m.kind == .arrow ? area : reach(m.kind, area).insetBy(dx: 6, dy: 6), in: root.bounds.insetBy(dx: 10, dy: 10), avoiding: taken, gap: m.kind == .arrow ? 54 : 16)
+                c.anchorPoint = .zero
+                c.position = spot.origin
+                taken.append(spot.insetBy(dx: -6, dy: -6))
+                card = c
+            }
+            if m.kind != .note { root.addSublayer(stroke(m.kind, area, from: card?.frame, look: look, delay: animated ? delay : nil)) }
+            if let card {
+                root.addSublayer(card)
+                if animated { appear(card, delay + (m.kind == .note ? 0 : 0.25)) }
+            }
+        }
+        CATransaction.commit()
+        p.alphaValue = 1
+        p.order(.above, relativeTo: Int(w.id))
+    }
+
+    func reach(_ kind: Mark.Kind, _ area: CGRect) -> CGRect {
+        guard kind == .circle else { return area.insetBy(dx: -8, dy: -8) }
+        let w = max(area.width + 28, 40), h = max(area.height + 26, 40)
+        return CGRect(x: area.midX - w / 2, y: area.midY - h / 2, width: w, height: h).insetBy(dx: -7, dy: -7)
+    }
+
+    func place(_ size: CGSize, by area: CGRect, in room: CGRect, avoiding taken: [CGRect], gap: CGFloat) -> CGRect {
+        let spots = [
+            CGPoint(x: area.maxX + gap, y: area.midY - size.height / 2), CGPoint(x: area.midX - size.width / 2, y: area.minY - gap - size.height),
+            CGPoint(x: area.midX - size.width / 2, y: area.maxY + gap), CGPoint(x: area.minX - gap - size.width, y: area.midY - size.height / 2),
+            CGPoint(x: area.maxX + gap, y: area.minY - gap - size.height), CGPoint(x: area.minX - gap - size.width, y: area.minY - gap - size.height),
+            CGPoint(x: area.maxX + gap, y: area.maxY + gap), CGPoint(x: area.minX - gap - size.width, y: area.maxY + gap),
+        ]
+        var best: (CGRect, CGFloat)?
+        for s in spots {
+            let r = CGRect(x: min(max(s.x, room.minX), room.maxX - size.width), y: min(max(s.y, room.minY), room.maxY - size.height), width: size.width, height: size.height)
+            let covered = taken.reduce(CGFloat(0)) { let o = $1.intersection(r); return $0 + (o.isNull ? 0 : o.width * o.height) }
+            if covered == 0 { return r }
+            if best == nil || covered < best!.1 { best = (r, covered) }
+        }
+        return best!.0
+    }
+
+    private func appear(_ layer: CALayer, _ delay: Double) {
+        let fade = CABasicAnimation(keyPath: "opacity")
+        fade.fromValue = 0
+        let grow = CASpringAnimation(keyPath: "transform.scale")
+        grow.fromValue = 0.86; grow.damping = 16; grow.stiffness = 260
+        let g = CAAnimationGroup()
+        g.animations = [fade, grow]
+        g.duration = 0.32
+        g.beginTime = CACurrentMediaTime() + delay
+        g.fillMode = .backwards
+        layer.add(g, forKey: "appear")
+    }
+
+    private func stroke(_ kind: Mark.Kind, _ area: CGRect, from card: CGRect?, look: JobLook, delay: Double?) -> CALayer {
+        let path = CGMutablePath()
+        let around = area.insetBy(dx: -7, dy: -7)
+        switch kind {
+        case .circle:
+            let ring = reach(.circle, area).insetBy(dx: 7, dy: 7)
+            let turn = CGAffineTransform(translationX: ring.midX, y: ring.midY).rotated(by: -0.05)
+            for i in 0...44 {
+                let a = 2.2 - Double(i) / 44 * (2 * .pi + 0.35), grow = 1 + 0.045 * Double(i) / 44
+                let q = CGPoint(x: cos(a) * ring.width / 2 * grow, y: sin(a) * ring.height / 2 * grow)
+                i == 0 ? path.move(to: q, transform: turn) : path.addLine(to: q, transform: turn)
+            }
+        case .underline:
+            path.move(to: CGPoint(x: area.minX, y: area.minY - 3))
+            path.addQuadCurve(to: CGPoint(x: area.maxX, y: area.minY - 2), control: CGPoint(x: area.midX, y: area.minY - 7))
+        case .arrow:
+            let start = card.map { c in CGPoint(x: min(max(area.midX, c.minX + 14), c.maxX - 14), y: c.midY > area.midY ? c.minY : c.maxY) }
+                .flatMap { s in card!.maxX < area.minX ? CGPoint(x: card!.maxX, y: card!.midY) : card!.minX > area.maxX ? CGPoint(x: card!.minX, y: card!.midY) : s }
+                ?? CGPoint(x: area.maxX + 70, y: area.midY - 50)
+            let end = CGPoint(x: min(max(start.x, area.minX - 5), area.maxX + 5), y: min(max(start.y, area.minY - 5), area.maxY + 5))
+            let dx = end.x - start.x, dy = end.y - start.y, d = max(1, hypot(dx, dy))
+            let control = CGPoint(x: (start.x + end.x) / 2 - dy / d * d * 0.18, y: (start.y + end.y) / 2 + dx / d * d * 0.18)
+            path.move(to: start)
+            path.addQuadCurve(to: end, control: control)
+            let a = atan2(end.y - control.y, end.x - control.x)
+            path.move(to: CGPoint(x: end.x - 13 * cos(a - 0.5), y: end.y - 13 * sin(a - 0.5)))
+            path.addLine(to: end)
+            path.addLine(to: CGPoint(x: end.x - 13 * cos(a + 0.5), y: end.y - 13 * sin(a + 0.5)))
+        default:
+            path.addRoundedRect(in: around, cornerWidth: min(10, around.height / 2), cornerHeight: min(10, around.height / 2))
+        }
+        let group = CALayer()
+        for (width, color) in [(CGFloat(7), NSColor.white.withAlphaComponent(0.9)), (CGFloat(4), look.bottom)] {
+            let line = CAShapeLayer()
+            line.path = path
+            line.fillColor = kind == .highlight && width == 4 ? look.top.withAlphaComponent(0.28).cgColor : nil
+            line.strokeColor = kind == .highlight ? nil : color.cgColor
+            line.lineWidth = width
+            line.lineCap = .round
+            line.lineJoin = .round
+            if let delay {
+                let draw = CABasicAnimation(keyPath: kind == .highlight ? "opacity" : "strokeEnd")
+                draw.fromValue = 0
+                draw.duration = 0.38
+                draw.beginTime = CACurrentMediaTime() + delay
+                draw.fillMode = .backwards
+                draw.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+                line.add(draw, forKey: "draw")
+            }
+            group.addSublayer(line)
+        }
+        return group
+    }
+}
+
+func markUp(pid: pid_t, _ specs: [[String: Any]], seconds: Double) throws -> [String: Any] {
+    guard !specs.isEmpty else { Board.shared.clear(); return ["marks": 0] }
+    var marks: [Mark] = []
+    var over: EventWindow?
+    for spec in specs.prefix(8) {
+        let name = spec["kind"] as? String ?? ""
+        let (at, w) = try resolvePoint(spec, pid: pid, map: map)
+        guard let w, windowOnScreen(w.id) != nil else { throw ActError.message("NOT_VISIBLE", "this window is not on the user's screen, so they would not see it") }
+        over = w
+        let el = (spec["ref"] as? String).flatMap { map.element($0) }
+        var area = el.flatMap { visibleFrame(of: $0, within: w.frame) ?? axFrame($0) } ?? CGRect(x: at.x - 14, y: at.y - 14, width: 28, height: 28)
+        if el == nil, let look = lastLook[pid], let dx = (spec["width"] as? NSNumber)?.doubleValue, let dy = (spec["height"] as? NSNumber)?.doubleValue {
+            area = CGRect(x: at.x, y: at.y, width: dx * look.frame.width / Double(max(1, look.width)), height: dy * look.frame.height / Double(max(1, look.height)))
+        }
+        let text = String((spec["text"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines).prefix(160))
+        if name == "point" {
+            VirtualCursor.shared.show(at: CGPoint(x: area.midX, y: area.midY), window: w, click: true)
+            if !text.isEmpty { marks.append(Mark(kind: .note, area: area, text: text, element: el)) }
+            continue
+        }
+        guard let kind = Mark.Kind(rawValue: name) else { throw ActError.message("BAD_MARK", "kind is point, circle, box, underline, highlight, arrow or note") }
+        marks.append(Mark(kind: kind, area: area, text: text, element: el))
+    }
+    if let over, !marks.isEmpty { Board.shared.show(marks, over: over, seconds: min(60, max(2, seconds))) }
+    return ["marks": specs.prefix(8).count]
+}
+
+func makeRoom(_ pid: pid_t, beside others: Set<pid_t>) {
+    guard !others.isEmpty, let window = keyWindowElement(forPid: pid), let mine = axFrame(window) else { return }
+    let list = (CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]]) ?? []
+    let theirs = list.compactMap { d -> CGRect? in
+        guard (d[kCGWindowLayer as String] as? Int) == 0, let p = d[kCGWindowOwnerPID as String] as? Int32, others.contains(p),
+              let b = d[kCGWindowBounds as String] as? NSDictionary else { return nil }
+        return CGRect(dictionaryRepresentation: b)
+    }
+    let covered = { (r: CGRect) in theirs.reduce(CGFloat(0)) { let o = $1.intersection(r); return $0 + (o.isNull ? 0 : o.width * o.height) } }
+    guard covered(mine) > 0 else { return }
+    let primary = NSScreen.screens.first?.frame.height ?? 0
+    var best = (mine.origin, covered(mine))
+    for s in NSScreen.screens where !s.localizedName.hasPrefix("Ondra") {
+        let v = CGRect(x: s.visibleFrame.minX, y: primary - s.visibleFrame.maxY, width: s.visibleFrame.width, height: s.visibleFrame.height)
+        guard mine.width <= v.width, mine.height <= v.height else { continue }
+        for x in [v.minX + 12, v.midX - mine.width / 2, v.maxX - mine.width - 12] {
+            for y in [v.minY + 12, v.midY - mine.height / 2, v.maxY - mine.height - 12] {
+                let c = covered(CGRect(origin: CGPoint(x: x, y: y), size: mine.size))
+                if c < best.1 - 1 { best = (CGPoint(x: x, y: y), c) }
+            }
+        }
+    }
+    guard best.0 != mine.origin else { return }
+    var to = best.0
+    if let v = AXValueCreate(.cgPoint, &to) { AXUIElementSetAttributeValue(window, kAXPositionAttribute as CFString, v) }
+    usleep(60_000)
 }
 
 var axNotifications = 0
@@ -3469,6 +3939,20 @@ func wasSecureField(_ el: AXUIElement, pid: pid_t? = nil) -> Bool {
     }
 }
 
+func plainMainWindow(subrole: String?, modal: Bool?, minimizes: Bool, answers: Bool) -> Bool {
+    subrole == "AXDialog" && modal == false && minimizes && !answers
+}
+
+func isPlainMainWindow(_ window: AXUIElement) -> Bool {
+    func has(_ attr: String) -> Bool {
+        var value: CFTypeRef?
+        return AXUIElementCopyAttributeValue(window, attr as CFString, &value) == .success && value != nil
+    }
+    return plainMainWindow(subrole: axString(window, kAXSubroleAttribute), modal: axBool(window, kAXModalAttribute),
+                           minimizes: has(kAXMinimizeButtonAttribute),
+                           answers: has(kAXDefaultButtonAttribute) || has(kAXCancelButtonAttribute))
+}
+
 func windowSensitivity(pid: pid_t, window: AXUIElement) -> WindowSensitivity {
     secureWindows.removeAll { !targetIsLive($0) }
     secureFields.removeAll { !targetIsLive($0.target) }
@@ -3494,6 +3978,7 @@ func windowSensitivity(pid: pid_t, window: AXUIElement) -> WindowSensitivity {
         let modal = many.map { ($0[2].value as? NSNumber)?.boolValue } ?? axBool(el, kAXModalAttribute)
         var result: WindowSensitivity = ["AXSheet", "AXDialog", "AXSystemDialog"].contains(role) ||
             ["AXDialog", "AXSystemDialog"].contains(subrole ?? "") || modal == true ? .dialog : .ordinary
+        if depth == 0, result == .dialog, role == kAXWindowRole, isPlainMainWindow(el) { result = .ordinary }
         var children: CFTypeRef?
         var error: AXError
         if let m = many { children = m[3].value; error = m[3].error } else { error = AXUIElementCopyAttributeValue(el, kAXChildrenAttribute as CFString, &children) }
@@ -3554,6 +4039,34 @@ func isolatedLiveTarget(_ pid: pid_t, _ frame: CGRect) -> Bool {
     return !userDisplayBounds().contains { $0.intersects(frame) }
 }
 
+func drawnInPlace(_ pid: pid_t, _ frame: CGRect) -> Bool {
+    let infos = (CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]]) ?? []
+    return infos.contains { d in
+        guard (d[kCGWindowOwnerPID as String] as? Int32) == pid, (d[kCGWindowLayer as String] as? Int) == 0,
+              let b = d[kCGWindowBounds as String] as? NSDictionary, let r = CGRect(dictionaryRepresentation: b) else { return false }
+        return nearlySame(r, frame)
+    }
+}
+
+func awaitInPlace(_ pid: pid_t) {
+    guard shownApps.contains(pid) else { return }
+    let t0 = nowMs()
+    while nowMs() - t0 < 1500, !callerGone() {
+        if let f = keyWindowElement(forPid: pid).flatMap(axFrame), drawnInPlace(pid, f) { return }
+        usleep(30_000)
+    }
+}
+
+func liveTargetInPlace(_ pid: pid_t, _ frame: CGRect) -> Bool {
+    if shownApps.contains(pid) { return userDisplayBounds().contains { $0.contains(frame) } && drawnInPlace(pid, frame) }
+    return isolatedLiveTarget(pid, frame)
+}
+
+func showLivePress(_ pid: pid_t, _ ref: String) {
+    guard shownApps.contains(pid), let (p, w) = try? resolvePoint(["ref": ref], pid: pid, map: map) else { return }
+    VirtualCursor.shared.show(at: p, window: w, click: true)
+}
+
 final class LiveControl {
     let window: AXUIElement
     let pid: pid_t
@@ -3581,7 +4094,7 @@ final class LiveControl {
 
     func matches(_ pid: pid_t, _ current: AXUIElement) -> Bool {
         guard self.pid == pid, CFEqual(current, window), let f = axFrame(current),
-              nearlySame(frame, f), isolatedLiveTarget(pid, f), selectedTarget == nil, !capturesRestricted,
+              nearlySame(frame, f), liveTargetInPlace(pid, f), selectedTarget == nil, !capturesRestricted,
               NSRunningApplication(processIdentifier: pid)?.isHidden == false, !securityProcess(pid) else { return false }
         return true
     }
@@ -4129,10 +4642,12 @@ func liveSample(_ id: Any?, pid: pid_t, pixels: Bool, cues: [String]?, meter: [S
     guard pid != hostAppPID, !callerGone(), !capturesRestricted, selectedTarget == nil, !securityProcess(pid) else {
         return fail(id, "LIVE_BLOCKED", "live capture is restricted for this target")
     }
+    awaitQuiet(pid)
+    if liveControl == nil { awaitInPlace(pid) }
     guard NSRunningApplication(processIdentifier: pid)?.isHidden == false,
           let window = keyWindowElement(forPid: pid), let frame = axFrame(window), frame.width >= 1, frame.height >= 1,
-          frame.width * frame.height <= 12_000_000, isolatedLiveTarget(pid, frame), CGPreflightScreenCaptureAccess() else {
-        return fail(id, "LIVE_UNAVAILABLE", "live control requires an isolated Ondra background window and Screen Recording access")
+          frame.width * frame.height <= 12_000_000, liveTargetInPlace(pid, frame), CGPreflightScreenCaptureAccess() else {
+        return fail(id, "LIVE_UNAVAILABLE", "live control requires an isolated Ondra background window, or one shown whole on the user's screen, and Screen Recording access")
     }
     guard let crop = liveCrop(region, frame: frame) else { return fail(id, "BAD_REQUEST", "invalid live region") }
     let rule = LiveReading(labels: cues, meter: meter, row: row)
@@ -4295,7 +4810,7 @@ func handle(_ req: [String: Any]) -> [String: Any] {
     if op == "release" {
         before = ["frontmostPid": NSWorkspace.shared.frontmostApplication.map { Int($0.processIdentifier) } ?? -1]
     } else {
-        before = ["prepare", "changes", "cancel-approval", "observe", "look", "end-feed", "live-frame", "warm-reading"].contains(op) ? [:] : environment(fast: liveTicket != nil)
+        before = ["prepare", "changes", "cancel-approval", "observe", "look", "say", "mark", "end-feed", "live-frame", "warm-reading"].contains(op) ? [:] : environment(fast: liveTicket != nil)
     }
     let userWindow = liveTicket == nil && ["act", "commit-approval", "launch"].contains(op)
         ? (before["frontmostPid"] as? Int).flatMap { $0 > 0 ? appKeyWindow(pid_t($0)) : nil } : nil
@@ -4325,7 +4840,13 @@ func handle(_ req: [String: Any]) -> [String: Any] {
         return ok(id, ["apps": apps, "env": before])
     case "launch", "launch-live":
         let requireLive = op == "launch-live"
-        let preferLive = req["preferLive"] as? Bool == true
+        let show = req["show"] as? Bool == true && !requireLive
+        let wantsLive = req["preferLive"] as? Bool == true
+        let preferLive = wantsLive && !show
+        petHands = req["hands"] as? Bool == true
+        if let job = req["job"] as? [String: Any] {
+            JobLook.current = JobLook(title: job["title"] as? String ?? "", index: job["color"] as? Int ?? 0)
+        }
         guard let name = req["app"] as? String else { return fail(id, "BAD_REQUEST", "missing app") }
         guard let target = appURL(name) else { return fail(id, "LAUNCH_FAILED", "app not found") }
         if let host = hostAppPID, NSRunningApplication(processIdentifier: host)?.bundleURL?.standardizedFileURL == target.standardizedFileURL {
@@ -4333,7 +4854,7 @@ func handle(_ req: [String: Any]) -> [String: Any] {
         }
         let running = Set(NSWorkspace.shared.runningApplications.compactMap { $0.bundleURL?.standardizedFileURL })
         let alreadyOpen = running.contains(target.standardizedFileURL)
-        let kind = alreadyOpen ? AppKind.fallback : detectKind(target)
+        let kind = alreadyOpen || show ? AppKind.fallback : detectKind(target)
         var isolated = false
         if #available(macOS 14.0, *), requireLive || preferLive, kind != .fallback,
            !alreadyOpen, AXIsProcessTrusted(), CGPreflightScreenCaptureAccess(),
@@ -4345,7 +4866,7 @@ func handle(_ req: [String: Any]) -> [String: Any] {
         }
         if callerGone() { return fail(id, "CANCELLED", "cancelled before launch") }
         let aboveAtLaunch = isolated ? [] : pidsAboveFront()
-        let held = isolated ? nil : frontWindowFrame()
+        let held = isolated || show ? nil : frontWindowFrame()
         let t0 = nowMs()
         var pid: pid_t?
         var mode = "hidden"
@@ -4376,7 +4897,7 @@ func handle(_ req: [String: Any]) -> [String: Any] {
                            "userInput": userInputSince(seconds: (nowMs() - envStart) / 1000)])
         }
         if pid == nil {
-            let hide = !alreadyOpen && ((req["hide"] as? Bool) ?? true)
+            let hide = !alreadyOpen && !show && ((req["hide"] as? Bool) ?? true)
             var catcher: LaunchCatcher?
             if hide, Backdrop.shared.ensure(), let exe = runningExecutable(target) {
                 let web = (infoPlist(target)["LSTemplateApplication"] as? Bool) == true
@@ -4392,27 +4913,41 @@ func handle(_ req: [String: Any]) -> [String: Any] {
                 sem.wait()
                 pid = out.0; launchErr = out.1 ?? launchErr
             }
-            mode = alreadyOpen ? "attached" : "hidden"
+            mode = show ? "shown" : alreadyOpen ? "attached" : "hidden"
             if let c = catcher {
                 for _ in 0..<40 where c.caught == 0 { usleep(25_000) }
                 c.stop()
                 if let p = pid, c.caught == p, showOffscreen(p) { mode = "offscreen" }
             }
-            if !alreadyOpen, let p = pid { bgLock.lock(); launchedApps.insert(p); bgLock.unlock() }
+            if !alreadyOpen, !show, let p = pid { bgLock.lock(); launchedApps.insert(p); bgLock.unlock() }
         }
         if let held = held { keepFrame(held) }
         if let p = pid {
             askForWebAccessibility(p)
-            _ = keepUserWindowOnTop(p, aboveAtLaunch)
+            if show {
+                shownApps.insert(p)
+                let t1 = nowMs()
+                while keyWindowElement(forPid: p) == nil, nowMs() - t1 < 4000, !callerGone() { usleep(50_000) }
+                if !alreadyOpen { makeRoom(p, beside: Set((req["beside"] as? [Int] ?? []).map { pid_t($0) })) }
+                _ = comeForward(p)
+                awaitInPlace(p)
+            } else { _ = keepUserWindowOnTop(p, aboveAtLaunch) }
             if bgApp(p) != nil { keepOffUserScreen(p) }
         }
         rescueStrayWindows()
-        let stageRestored = restoreUserStage(before["frontmostPid"] as? Int, since: t0, window: userWindow)
+        let stageRestored = show ? nil : restoreUserStage(before["frontmostPid"] as? Int, since: t0, window: userWindow)
         let after = environment()
         if let pid = pid {
             let preserved = backgroundPreserved(before, after)
             var result: [String: Any] = ["pid": Int(pid), "path": target.path, "mode": mode, "kind": kind.rawValue, "env": after, "envBefore": before, "backgroundPreserved": preserved]
             if preferLive { result["liveReady"] = false }
+            if show {
+                result["shown"] = true
+                if #available(macOS 14.0, *), wantsLive, AXIsProcessTrusted(), CGPreflightScreenCaptureAccess(),
+                   let frame = keyWindowElement(forPid: pid).flatMap(axFrame), liveTargetInPlace(pid, frame) {
+                    result["liveReady"] = true
+                } else if wantsLive { result["liveReady"] = false }
+            }
             if let r = stageRestored { result["stageRestored"] = r }
             let menus = menuBarTitles(pid)
             if !menus.isEmpty { result["menus"] = menus }
@@ -4541,6 +5076,14 @@ func handle(_ req: [String: Any]) -> [String: Any] {
         guard let pidN = req["pid"] as? Int else { return fail(id, "BAD_REQUEST", "missing pid") }
         let ms = min(2000, max(10, (req["ms"] as? NSNumber)?.doubleValue ?? 500))
         return ok(id, ["changed": awaitChange(pid: pid_t(pidN), ms: ms)])
+    case "say":
+        VirtualCursor.shared.say(req["text"] as? String ?? "")
+        return ok(id, [:])
+    case "mark":
+        guard let pidN = req["pid"] as? Int else { return fail(id, "BAD_REQUEST", "missing pid") }
+        do { return ok(id, try markUp(pid: pid_t(pidN), req["marks"] as? [[String: Any]] ?? [], seconds: (req["seconds"] as? NSNumber)?.doubleValue ?? 12)) }
+        catch ActError.message(let code, let msg) { return fail(id, code, msg) }
+        catch { return fail(id, "MARK_FAILED", "\(error)") }
     case "look":
         guard let pidN = req["pid"] as? Int else { return fail(id, "BAD_REQUEST", "missing pid") }
         lastLook.removeValue(forKey: pid_t(pidN))
@@ -4600,6 +5143,9 @@ func handle(_ req: [String: Any]) -> [String: Any] {
         guard let pidN = request["pid"] as? Int, let action = request["action"] as? [String: Any] else {
             return fail(id, "BAD_REQUEST", "missing pid or action")
         }
+        if liveTicket == nil { awaitQuiet(pid_t(pidN)) }
+        if let kind = action["kind"] as? String { tellHands(["kind": kind]) }
+        Board.shared.clear(fixedOnly: true)
         let t0 = nowMs()
         if liveTicket == nil { _ = observer(for: pid_t(pidN)) }
         CFRunLoopRunInMode(.defaultMode, 0, true)

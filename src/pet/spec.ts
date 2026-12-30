@@ -20,9 +20,12 @@ export interface PetSpec {
   name: string;
   faces: "left" | "right";
   actions: Partial<Record<Act, string>>;
+  paw?: { x: number; y: number };
 }
 
-export const BUILTIN: PetSpec = { id: "default", name: "온디", faces: "right", actions: { idle, walk, sit, sleep, fall, drag, happy, alert, sad, work, climb, cling, poke, play, greet } };
+export const BUILTIN: PetSpec = { id: "default", name: "온디", faces: "right", paw: { x: 0.43, y: 0.36 }, actions: { idle, walk, sit, sleep, fall, drag, happy, alert, sad, work, climb, cling, poke, play, greet } };
+
+export const drawnAs = (natural: number, shown: number): "auto" | "pixelated" => (natural > shown * 1.3 ? "auto" : "pixelated");
 
 export function parseSpec(id: string, json: string, src: (file: string) => string): PetSpec | null {
   let j: any;

@@ -132,18 +132,31 @@ describe("live control stays on the isolated Mac display", () => {
 
   it("uses only an enabled AXPress or a pair of unmodified pid-scoped arrow events", () => {
     const path = body("performAction").split('if let token = action["liveTicket"]')[1].split("switch kind")[0];
-    for (const key of ["isolatedLiveTarget(pid", "!userActive(in: pid)", "ageForInput", "containsElement(window, el)",
+    for (const key of ["liveTargetInPlace(pid, control.frame)", "!userActive(in: pid)", "ageForInput", "containsElement(window, el)",
       "liveTexts(el).first == expected", "kAXEnabledAttribute", "kAXButtonRole", "kAXRadioButtonRole", "AXUIElementPerformAction(el, kAXPressAction",
       "down.flags = []", "up.flags = []", "down.postToPid(pid)", "up.postToPid(pid)"]) expect(path).toContain(key);
     expect(path).not.toMatch(/VirtualCursor|WarpMouse|\.post\(|\.activate\(|restoreUserStage/);
+  });
+
+  it("allows the user's screen only for the app the pet was given, whole on one screen", () => {
+    const place = body("liveTargetInPlace");
+    expect(place).toContain("if shownApps.contains(pid) { return userDisplayBounds().contains { $0.contains(frame) } && drawnInPlace(pid, frame) }");
+    expect(place).toContain("return isolatedLiveTarget(pid, frame)");
+    expect(SOURCE.split("shownApps.insert(").length).toBe(2);
+    const launch = body("handle").split('case "launch", "launch-live":')[1].split("shownApps.insert(p)")[0];
+    expect(launch).toContain('let show = req["show"] as? Bool == true && !requireLive');
+    expect(launch.trimEnd().endsWith("if show {")).toBe(true);
+    const path = body("performAction").split('if let token = action["liveTicket"]')[1].split("switch kind")[0];
+    expect(path.indexOf("showLivePress(pid, ref)")).toBeGreaterThan(path.indexOf("AXUIElementPerformAction(el, kAXPressAction"));
+    expect(body("showLivePress")).toContain("guard shownApps.contains(pid)");
   });
 
   it("checks the private display before reading or acting and leaves focus changes alone", () => {
     const isolation = body("isolatedLiveTarget");
     for (const guard of ["bgApp(pid) != nil", "Backdrop.isOurs(display)", "CGDisplayIsInMirrorSet(display) == 0",
       "CGDisplayBounds(display).contains(frame)", "frontmostApplication?.processIdentifier != pid", "!userDisplayBounds()"]) expect(isolation).toContain(guard);
-    expect(body("liveSample")).toContain("isolatedLiveTarget(pid, frame)");
-    expect(body("matches")).toContain("isolatedLiveTarget(pid, f)");
+    expect(body("liveSample")).toContain("liveTargetInPlace(pid, frame)");
+    expect(body("matches")).toContain("liveTargetInPlace(pid, f)");
     const act = body("handle").split('case "act", "commit-approval":')[1].split('case "release":')[0];
     expect(act).toContain("liveTicket == nil ? TopWatch");
     expect(act).toContain("if liveTicket == nil, let was");

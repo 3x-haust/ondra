@@ -432,6 +432,22 @@ export interface PetConfig {
   names?: Record<string, string>;
   sizes?: Record<string, number>;
   v?: number;
+  hands?: boolean;
+  talk?: boolean;
+}
+export type PetCallEvent =
+  | { kind: "call"; phase: "offline" | "starting" | "connecting" | "ready" | "hearing" | "thinking" | "speaking" | "failed"; ready?: boolean; heard?: string; said?: string; awake?: boolean; step?: string; error?: string }
+  | { kind: "confirm"; id: string; title?: string; message?: string; closed?: boolean }
+  | { kind: "turn"; id: string; text: string; recent: string[][] };
+export const petCall = (args: { action: "start" | "configure" | "stop" | "status" | "reply" | "say" | "wake"; options?: LabOptions; style?: string; memory?: string; name?: string; id?: string; approved?: boolean; said?: string; question?: string }) =>
+  inTauri ? call<PetCallEvent>("pet_call", args) : import("../state/fixtureLab").then((m) => m.fixturePetCall(args.action));
+export interface PetHand {
+  x?: number;
+  y?: number;
+  ms?: number;
+  press?: boolean;
+  kind?: string;
+  done?: boolean;
 }
 export type PetWord =
   | { kind: "done" | "waiting" | "failed"; taskId: string; title: string; at: number; ask?: { decisionId: string; question: string; options: { id: string; label: string; primary?: boolean }[] } }
@@ -446,7 +462,7 @@ export const petSet = (config: PetConfig) => call<void>("pet_set", { config });
 export const petGet = () => call<PetConfig | null>("pet_get", undefined, null);
 export const petSay = (word: PetWord) => call<void>("pet_say", { word });
 export const petClicked = (word: { taskId?: string; settings?: boolean }) => call<void>("pet_clicked", { word });
-export const petTell = (word: { answer?: { decisionId: string; optionId: string }; hide?: boolean }) => call<void>("pet_tell", { word });
+export const petTell = (word: { answer?: { decisionId: string; optionId: string }; hide?: boolean; talk?: boolean; mic?: boolean }) => call<void>("pet_tell", { word });
 export const petFrame = (x: number, y: number, w: number, h: number) => call<void>("pet_frame", { x, y, w, h });
 export const petWindows = () => call<{ id: number; x: number; y: number; w: number; h: number }[]>("pet_windows", undefined, []);
 export const applyKeys = (keys: { capture: string | null; quit: string | null; closePane: string | null }, save = true) =>
@@ -566,14 +582,16 @@ export const bridgeEnv = () => call<Env>("bridge_env", undefined, []);
 export interface ComponentStatus {
   name: "engine" | "chrome" | "binary-analysis" | string;
   version: string;
-  state: "queued" | "copying" | "downloading" | "ready" | "failed";
+  state: "queued" | "copying" | "downloading" | "ready" | "failed" | "absent";
   percent: number;
   size: number;
   error: string | null;
 }
-export const componentsStatus = () => call<ComponentStatus[]>("components_status", undefined, []);
+export const componentsStatus = (): Promise<ComponentStatus[]> =>
+  inTauri ? call<ComponentStatus[]>("components_status", undefined, []) : import("../state/fixtureLab").then((m) => m.fixtureParts());
 export const onComponents = (f: (list: ComponentStatus[]) => void): Promise<UnlistenFn> =>
   inTauri ? listen<ComponentStatus[]>("components:status", (e) => f(e.payload)) : Promise.resolve(() => {});
+export const componentsInstall = (names: string[]) => call<ComponentStatus[]>("components_install", { names }, []);
 export const componentsWait = (name: string) => call<ComponentStatus["state"]>("components_wait", { name }, "ready");
 let componentGate: (name: string) => Promise<unknown> = componentsWait;
 export const setComponentGate = (gate: (name: string) => Promise<unknown>) => void (componentGate = gate);
