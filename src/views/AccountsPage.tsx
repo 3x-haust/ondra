@@ -315,7 +315,7 @@ export function FarAccounts(props: { host: string }) {
     rename: (id, v) => op({ op: "rename", id, v }),
     move: (id, space) => op({ op: "move", id, space }),
     remove: (id) => op({ op: "remove", id }),
-    login: (account) => farLogin((o) => far.ask(o, "login"), account),
+    login: (account) => farLogin((o) => far.ask(o, "login"), account, props.host),
     added: async (id, space) => {
       await ask({ op: "added", id, space }).catch(() => {});
       void far.load();

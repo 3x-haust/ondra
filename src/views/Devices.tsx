@@ -1,13 +1,14 @@
 import { onFit } from "../ui/glide";
 import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show, type JSX } from "solid-js";
+import type { AndroidSdk, Device, DeviceAction } from "../lib/native";
 import {
-  deviceBoot, deviceDelete, deviceInput, deviceInputWarm, deviceKey, deviceKeyboard, deviceLandscape, deviceRecord, deviceRecording, deviceRelease,
-  deviceRotate, deviceScreenshot, deviceShot, deviceShutdown, deviceStream, deviceStreamPoke, deviceStreamStop, deviceTouch, fileSrc, revealPath,
-  androidSdkGet, androidSdkStatus, onAndroidSdk, type AndroidSdk, type Device, type DeviceAction,
-} from "../lib/native";
-import { bootedDevices, deviceSpace, devices, refreshDevices, setDeviceSpace, usedBy } from "../state/devices";
+  androidSdkGet, androidSdkStatus, deviceAway, deviceBoot, deviceDelete, deviceInput, deviceInputWarm, deviceKey, deviceKeyboard, deviceLandscape, deviceRecord, deviceRecording, deviceRelease,
+  deviceRotate, deviceScreenshot, deviceShotSrc, deviceShutdown, deviceStream, deviceStreamPoke, deviceStreamStop, deviceTouch, onAndroidSdk, placeDevice, revealShot, savedAt,
+} from "../engine/deviceOps";
+import { splitSpaceId } from "../state/mirror";
+import { bootedDevices, deviceSpace, devices, lookDevices, rawDevice, usedBy } from "../state/devices";
 import { noModifiers, viewKey } from "../lib/shortcuts";
-import { ownSpaces, spaceById, state } from "../state/store";
+import { spaceById, spacesOf, state } from "../state/store";
 import { inSpace, kept, scrollKept } from "../state/viewState";
 import type { SpaceId } from "../state/types";
 import { openTask, setView, toast } from "../state/ui";
@@ -29,7 +30,7 @@ async function act(label: string, f: () => Promise<unknown>) {
   } catch (e) {
     toast(errText(e), "bad");
   }
-  setTimeout(() => void refreshDevices(), 800);
+  setTimeout(() => void lookDevices(), 800);
 }
 
 const [moving, setMoving] = createSignal<string[]>([]);
@@ -37,14 +38,14 @@ const toggle = async (d: Device) => {
   if (moving().includes(d.id)) return;
   setMoving([...moving(), d.id]);
   await act(d.booted ? t("{name} 껐어요", { name: d.name }) : t("{name} 켰어요", { name: d.name }), () => (d.booted ? deviceShutdown(d) : deviceBoot(d)));
-  await refreshDevices();
+  await lookDevices();
   setMoving(moving().filter((x) => x !== d.id));
 };
 
-const ownDevice = (d: Device) => /^ondra-/.test(d.name) || /^ondra-/.test(d.id);
+const ownDevice = (d: Device) => /^ondra-/.test(d.name) || /^ondra-/.test(rawDevice(d));
 
 function manageItems(d: Device): MenuEntry[] {
-  const places: [string, string][] = [["", t("모든 워크스페이스")], ...ownSpaces().map((s) => [s.id, t(s.label)] as [string, string])];
+  const places: [string, string][] = [["", t("모든 워크스페이스")], ...spacesOf(d.host).map((s) => [s.id, t(s.label)] as [string, string])];
   const pick: MenuEntry[] =
     ownDevice(d) || places.length < 3
       ? []
@@ -53,7 +54,7 @@ function manageItems(d: Device): MenuEntry[] {
           label,
           icon: "folder",
           checked: (deviceSpace(d) ?? "") === id,
-          run: () => setDeviceSpace(d, (id || undefined) as SpaceId | undefined),
+          run: () => void placeDevice(d, (id || undefined) as SpaceId | undefined).catch((e) => toast(errText(e), "bad")),
         }));
   const end: MenuEntry[] =
     d.kind === "phone" || d.booted
@@ -113,11 +114,10 @@ function Thumb(props: { d: Device; hidden: boolean; onOpen: () => void }) {
   const grab = async () => {
     if (pending || document.hidden || props.hidden || !seen) return;
     pending = true;
-    const p = await deviceShot(props.d).catch(() => "");
+    const url = await deviceShotSrc(props.d).catch(() => "");
     pending = false;
     if (!alive) return;
-    if (!p) return void (!src() && setLost(true));
-    const url = `${fileSrc(p)}?v=${Date.now()}`;
+    if (!url) return void (!src() && setLost(true));
     const img = new Image();
     img.onload = () => alive && (setSrc(url), setLost(false));
     img.onerror = () => alive && !src() && setLost(true);
@@ -200,13 +200,13 @@ function LiveScreen(props: { d: Device }) {
     const grab = async () => {
       if (pending || document.hidden) return;
       pending = true;
-      const p = await deviceShot(props.d).catch(() => "");
+      const url = await deviceShotSrc(props.d).catch(() => "");
       pending = false;
       if (!alive) return;
-      if (!p) return void (!size() && ++misses >= 2 && setLost(true));
+      if (!url) return void (!size() && ++misses >= 2 && setLost(true));
       const img = new Image();
       img.onload = () => alive && (paint(img, img.naturalWidth, img.naturalHeight), setLost(false));
-      img.src = `${fileSrc(p)}?v=${Date.now()}`;
+      img.src = url;
     };
     void grab();
     pollTimer = setInterval(() => void grab(), 1200);
@@ -229,14 +229,15 @@ function LiveScreen(props: { d: Device }) {
       latest = buf;
       if (!decoding) void pump();
     }).catch(() => null);
-    if (!alive || paused) return void (t != null && deviceStreamStop(t));
-    if (t == null) poll();
+    if (!alive || paused) return void (t != null && deviceStreamStop(props.d, t));
+    if (t == null && deviceAway(props.d)) setTimeout(() => alive && !paused && void start(), 2000);
+    else if (t == null) poll();
     else token = t;
   };
   const visibility = () => {
     if (document.hidden && !paused && !pollTimer) {
       paused = true;
-      if (token != null) void deviceStreamStop(token);
+      if (token != null) void deviceStreamStop(props.d, token);
       token = null;
     } else if (!document.hidden && paused) {
       paused = false;
@@ -244,7 +245,7 @@ function LiveScreen(props: { d: Device }) {
       void start();
     }
   };
-  const poke = () => !ios && token != null && void deviceStreamPoke(token);
+  const poke = () => !ios && token != null && void deviceStreamPoke(props.d, token);
   pokes.set(props.d.id, poke);
   onCleanup(() => pokes.get(props.d.id) === poke && pokes.delete(props.d.id));
   onMount(() => {
@@ -265,7 +266,7 @@ function LiveScreen(props: { d: Device }) {
       document.removeEventListener("visibilitychange", visibility);
       ro.disconnect();
       clearInterval(pollTimer);
-      if (token != null) void deviceStreamStop(token);
+      if (token != null) void deviceStreamStop(props.d, token);
       if (ios) void deviceRelease(props.d);
     });
   });
@@ -402,7 +403,7 @@ function Bar(props: { d: Device; children: JSX.Element }) {
   const ios = props.d.platform === "ios";
   const [kb, setKb] = createSignal(false);
   const rec = () => recording().includes(props.d.id);
-  onMount(() => void deviceRecording().then(setRecording));
+  onMount(() => void deviceRecording(props.d).then(setRecording));
   const run = async (f: () => Promise<unknown>) => {
     pokes.get(props.d.id)?.();
     try {
@@ -411,13 +412,13 @@ function Bar(props: { d: Device; children: JSX.Element }) {
       toast(errText(e), "bad");
     }
   };
-  const saved = (label: string, p: string) => toast(label, "info", { label: t("보기"), run: () => void revealPath(p) });
+  const saved = (label: string, p: string) => toast(label, "info", { label: t("보기"), run: () => void revealShot(props.d, p).catch((e) => toast(errText(e), "bad")) });
   const press = (key: DeviceAction) => run(() => deviceInput(props.d, key));
-  const shoot = () => run(async () => saved(t("스크린샷을 데스크톱에 저장했어요"), await deviceScreenshot(props.d, spaceById(state.space)?.label)));
+  const shoot = () => run(async () => saved(savedAt(props.d, "스크린샷을 데스크톱에 저장했어요", "스크린샷을 {name}의 데스크톱에 저장했어요"), await deviceScreenshot(props.d, spaceById(state.space)?.label)));
   const record = () => run(async () => {
     const p = await deviceRecord(props.d, spaceById(state.space)?.label);
-    setRecording(await deviceRecording());
-    if (p) saved(t("녹화를 데스크톱에 저장했어요"), p);
+    setRecording(await deviceRecording(props.d));
+    if (p) saved(savedAt(props.d, "녹화를 데스크톱에 저장했어요", "녹화를 {name}의 데스크톱에 저장했어요"), p);
   });
   const rotate = () => run(async () => {
     const land = await deviceRotate(props.d);
@@ -528,22 +529,22 @@ const ACCEL_HOW = {
   kvm: "이 컴퓨터는 KVM을 쓸 수 없어요. BIOS에서 가상화(VT-x/AMD-V)를 켜고, KVM을 설치한 뒤 sudo usermod -aG kvm $USER를 실행하고 다시 로그인해 주세요.",
 } as const;
 
-function AndroidSetup() {
+function AndroidSetup(props: { host?: string }) {
   const [s, setS] = createSignal<AndroidSdk>();
   const [license, setLicense] = createSignal(false);
   const load = async () => {
-    const v = await androidSdkStatus(true);
+    const v = await androidSdkStatus(props.host, true);
     setS(v);
-    if (!v.adb && !v.busy) void androidSdkGet("adb");
+    if (!v.adb && !v.busy) void androidSdkGet(props.host, "adb");
   };
   onMount(() => {
-    void load();
-    const off = onAndroidSdk((v) => {
+    void load().catch(() => {});
+    const off = onAndroidSdk(props.host, (v) => {
       const was = s();
       setS({ ...v, size: was?.size ?? v.size, license: was?.license ?? v.license, accel: was?.accel ?? v.accel });
       if (was?.busy && !v.busy) {
-        void load();
-        void refreshDevices();
+        void load().catch(() => {});
+        void lookDevices();
       }
     });
     onCleanup(() => void off.then((f) => f()));
@@ -575,7 +576,7 @@ function AndroidSetup() {
               <Show when={v.license}>
                 <button class="btn sm ghost" onClick={() => setLicense(!license())}>{t("라이선스")}</button>
               </Show>
-              <button class="btn sm" onClick={() => void androidSdkGet("emulator")}>{v.size ? t("동의하고 받기") : t("만들기")}</button>
+              <button class="btn sm" onClick={() => void androidSdkGet(props.host, "emulator").catch((e) => toast(errText(e), "bad"))}>{v.size ? t("동의하고 받기") : t("만들기")}</button>
             </Show>
           </div>
           <Show when={v.accel}>
@@ -596,7 +597,7 @@ export function Devices() {
   const focus = () => { const v = here(); return v.name === "devices" ? v.device : undefined; };
   const setFocus = (device?: string) => setView({ name: "devices", device });
   const focused = () => devices().find((d) => d.id === focus() && d.booted);
-  onMount(() => void refreshDevices());
+  createEffect(() => void lookDevices());
   const shown = () => devices().filter((d) => filter() === "all" || d.platform === filter());
   const on = () => shown().filter((d) => d.booted);
   const off = () => shown().filter((d) => !d.booted).sort(recent);
@@ -611,7 +612,7 @@ export function Devices() {
               <h1 class="head-title">{t("디바이스")}</h1>
               <span class="spacer" />
               <Seg value={filter()} options={[["all", t("전체")], ["ios", "iOS"], ["android", "Android"]]} pick={setFilter} />
-              <button class="icon-btn" title={t("새로고침")} aria-label={t("새로고침")} onClick={() => void refreshDevices()}><Icon name="refresh" size={16} /></button>
+              <button class="icon-btn" title={t("새로고침")} aria-label={t("새로고침")} onClick={() => void lookDevices()}><Icon name="refresh" size={16} /></button>
             </>
           }
         >
@@ -630,7 +631,7 @@ export function Devices() {
       </Show>
       <div class="devices-body" classList={{ hidden: !!focused() }} ref={scrollKept(() => inSpace(state.space, "devices"))}>
         <Show when={filter() !== "ios"}>
-          <AndroidSetup />
+          <For each={[splitSpaceId(state.space)?.host ?? ""]}>{(host) => <AndroidSetup host={host || undefined} />}</For>
         </Show>
         <Show when={on().length}>
           <h2 class="dev-section">{t("켜짐")}</h2>
@@ -666,7 +667,11 @@ export function DevicePane() {
   const [want, setWant] = kept<string>(() => inSpace(state.space, "panel.device"), "");
   const cur = createMemo(() => bootedDevices().find((d) => d.id === want()) ?? bootedDevices()[0]);
   const choices = (): MenuEntry[] => bootedDevices().map((x) => ({ id: x.id, label: x.name, icon: "phone", checked: x.id === cur()?.id, run: () => setWant(x.id) }));
-  onMount(() => void refreshDevices());
+  createEffect(() => void lookDevices());
+  onMount(() => {
+    const timer = setInterval(() => !document.hidden && splitSpaceId(state.space) && void lookDevices(), 5000);
+    onCleanup(() => clearInterval(timer));
+  });
   return (
     <div class="dev-pane">
       <Show

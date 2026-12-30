@@ -1,3 +1,5 @@
+mod ports;
+
 use std::{
     collections::HashMap,
     path::{Path, PathBuf},
@@ -47,6 +49,7 @@ struct Shared {
     out: mpsc::UnboundedSender<Value>,
     peers: Mutex<HashMap<String, (mpsc::UnboundedSender<String>, Connection)>>,
     dialing: Mutex<HashMap<String, u64>>,
+    ports: ports::Ports,
 }
 
 fn now() -> u64 {
@@ -279,6 +282,7 @@ async fn serve(s: Arc<Shared>, conn: Connection) -> Result<()> {
         }
         let _ = send.finish();
     });
+    let carrier = tokio::spawn(ports::carry(s.clone(), conn.clone(), id));
     loop {
         match read_line(&mut lines, &mut buf).await {
             Ok(Some(data)) => s.emit(json!({ "ev": "msg", "conn": id, "data": data })),
@@ -286,6 +290,8 @@ async fn serve(s: Arc<Shared>, conn: Connection) -> Result<()> {
         }
     }
     s.conns.lock().await.remove(&id);
+    s.ports.forget(id);
+    carrier.abort();
     writer.abort();
     s.emit(json!({ "ev": "close", "conn": id }));
     Ok(())
@@ -433,6 +439,7 @@ async fn main() -> Result<()> {
         out,
         peers: Mutex::new(HashMap::new()),
         dialing: Mutex::new(HashMap::new()),
+        ports: Default::default(),
     });
 
     let key = load_key(&dir)?;
@@ -514,6 +521,32 @@ async fn main() -> Result<()> {
                     let _ = tx.send(data.to_string());
                 }
             }
+            "allow" => {
+                if let Some(port) = ports::port_of(&cmd) {
+                    if s.conns.lock().await.contains_key(&conn_id) {
+                        s.ports.allow(conn_id, port);
+                    }
+                }
+            }
+            "forward" => {
+                let peer = cmd.get("peer").and_then(Value::as_str).unwrap_or("").to_string();
+                let exact = cmd.get("exact").and_then(Value::as_bool).unwrap_or(false);
+                let n = cmd.get("n").cloned().unwrap_or(Value::Null);
+                let port = ports::port_of(&cmd).unwrap_or(0);
+                let s = s.clone();
+                tokio::spawn(async move {
+                    let got = if port == 0 { Err(anyhow!("bad port")) } else { ports::forward(&s, &peer, port, exact).await };
+                    s.emit(match got {
+                        Ok(local) => json!({ "ev": "forward", "peer": peer, "port": port, "n": n, "local": local }),
+                        Err(e) => json!({ "ev": "forward", "peer": peer, "port": port, "n": n, "error": format!("{e:#}") }),
+                    });
+                });
+            }
+            "unforward" => {
+                if let Some(port) = ports::port_of(&cmd) {
+                    s.ports.close(cmd.get("peer").and_then(Value::as_str).unwrap_or(""), port);
+                }
+            }
             "hangup" => {
                 let peer = cmd.get("peer").and_then(Value::as_str).unwrap_or("");
                 s.dialing.lock().await.remove(peer);
@@ -571,7 +604,24 @@ mod tests {
         assert_eq!(std::fs::read(path).unwrap(), b"invalid");
     }
 
-    fn dev(id: &str) -> Device {
+    pub(crate) fn shared(devices: Vec<Device>, dir: &Path) -> (Arc<Shared>, mpsc::UnboundedReceiver<Value>) {
+        let (out, rx) = mpsc::unbounded_channel();
+        let s = Shared {
+            dir: dir.into(),
+            devices: Mutex::new(devices),
+            pairing: Mutex::new(None),
+            approvals: Mutex::new(HashMap::new()),
+            conns: Mutex::new(HashMap::new()),
+            next: AtomicU64::new(1),
+            out,
+            peers: Mutex::new(HashMap::new()),
+            dialing: Mutex::new(HashMap::new()),
+            ports: Default::default(),
+        };
+        (Arc::new(s), rx)
+    }
+
+    pub(crate) fn dev(id: &str) -> Device {
         Device { id: id.into(), name: id.into(), added_at: 1, last_seen: 1 }
     }
 
@@ -606,18 +656,7 @@ mod tests {
     #[tokio::test]
     async fn a_host_that_lets_this_mac_in_is_let_in_once() {
         let dir = tempfile::tempdir().unwrap();
-        let (out, mut rx) = mpsc::unbounded_channel();
-        let s = Shared {
-            dir: dir.path().into(),
-            devices: Mutex::new(vec![dev("b")]),
-            pairing: Mutex::new(None),
-            approvals: Mutex::new(HashMap::new()),
-            conns: Mutex::new(HashMap::new()),
-            next: AtomicU64::new(1),
-            out,
-            peers: Mutex::new(HashMap::new()),
-            dialing: Mutex::new(HashMap::new()),
-        };
+        let (s, mut rx) = shared(vec![dev("b")], dir.path());
         s.trust("a", "Studio").await;
         s.trust("a", "Other").await;
         s.trust("b", "Renamed").await;

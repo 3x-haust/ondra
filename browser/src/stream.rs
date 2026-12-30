@@ -200,6 +200,9 @@ impl StreamServer {
                         p.insert(k.into(), json!(v));
                     }
                 }
+                if let Some(c) = m.get("commands").filter(|c| c.is_array()) {
+                    p.insert("commands".into(), c.clone());
+                }
                 if let Some(kc) = m.int("keyCode").or(m.int("windowsVirtualKeyCode")) {
                     p.insert("windowsVirtualKeyCode".into(), json!(kc));
                 }

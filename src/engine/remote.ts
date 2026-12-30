@@ -894,6 +894,8 @@ export function initRemote() {
       }
       case "peer":
       case "peer-msg":
+      case "forward":
+      case "forward-end":
         onPeer(ev);
         break;
       case "stopped":

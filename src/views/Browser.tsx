@@ -1,5 +1,5 @@
 import { createEffect, createSignal, For, on, onCleanup, onMount, Show, untrack } from "solid-js";
-import { chromeCorners, chromeDim, chromeLoginAnswer, chromeLoginFill, chromeSiteLogins, chromeSnapshot, inBrowserGo, inBrowserHide, inBrowserShow, onInBrowserFind, onInBrowserFound, onInBrowserLogin, onInBrowserPage, onInBrowserRec, openExternal } from "../lib/native";
+import { chromeCorners, chromeDim, chromeLoginAnswer, chromeLoginFill, chromeSiteLogins, chromeSnapshot, inBrowserGo, inBrowserHide, inBrowserShow, onInBrowserFind, onInBrowserFound, onInBrowserLogin, onInBrowserPage, onInBrowserRec } from "../lib/native";
 import { state } from "../state/store";
 import { browserTarget, paletteOpen, setBrowserPage, setBrowserTarget, sheetsOpen, toast } from "../state/ui";
 import { anyPop, usePop } from "../ui/ModelPicker";
@@ -10,6 +10,7 @@ import { Sheet } from "../ui/Sheet";
 import { componentNote, componentOf } from "../engine/components";
 import { Icon } from "../ui/Icon";
 import { paintStill } from "../ui/browserStream";
+import { openOutside, reached } from "../ui/links";
 import { t } from "../i18n";
 
 function address(raw: string): string | null {
@@ -274,8 +275,10 @@ export function BrowserView(_props: { embedded?: boolean }) {
     setDraft(null);
     if (!target) return;
     if (untrack(recording)) record({ t: "open", url: target });
-    setUrl(target);
-    void inBrowserGo("open", state.space, target).catch(() => {});
+    reached(target, (u) => {
+      setUrl(u);
+      void inBrowserGo("open", state.space, u).catch(() => {});
+    });
   };
 
   return (
@@ -395,7 +398,7 @@ export function BrowserView(_props: { embedded?: boolean }) {
           <Show when={chromeReady() && !ask()}>
             <ChromeBar space={state.space} />
           </Show>
-          <button class="icon-btn sm" title={t("기본 브라우저에서 열기")} aria-label={t("기본 브라우저에서 열기")} disabled={!url()} onClick={() => void openExternal(url())}>
+          <button class="icon-btn sm" title={t("기본 브라우저에서 열기")} aria-label={t("기본 브라우저에서 열기")} disabled={!url()} onClick={() => openOutside(url())}>
             <Icon name="external" size={14} />
           </button>
         </div>

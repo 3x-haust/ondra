@@ -1351,6 +1351,20 @@ body.resizing .panel,
   justify-content: center;
 }
 
+.bview .bkeys {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 1px;
+  height: 1em;
+  padding: 0;
+  border: 0;
+  outline: none;
+  resize: none;
+  opacity: 0;
+  pointer-events: none;
+}
+
 .bview img {
   width: 100%;
   height: auto;

@@ -10,7 +10,7 @@ import { goMain, live, openChanges, openTask } from "../state/ui";
 import { decide, resumeTask, startTask, tell } from "../engine/tasks";
 import { costDetail, jobCost } from "../ui/cost";
 import { ago, compact, IssueTag, long, soon, statusLabel, taskTitle, tokens, TOOL_VERB } from "../ui/bits";
-import { browserStreamPort } from "../lib/native";
+import { streamPort } from "../ui/browserStream";
 import { HostCtx, srcOf } from "../engine/far";
 import { Icon } from "../ui/Icon";
 import { DotGrid } from "../ui/DotGrid";
@@ -299,7 +299,7 @@ function BrowserThumb(props: { t: Task }) {
   let alive = true;
   const connect = async () => {
     if (!alive || props.t.status !== "running") return;
-    const port = await browserStreamPort(props.t.id, props.t.space);
+    const port = await streamPort(props.t);
     if (!alive) return;
     if (!port) return void (timer = setTimeout(connect, 4000));
     ws = new WebSocket(`ws://127.0.0.1:${port}/?maxFps=3`);

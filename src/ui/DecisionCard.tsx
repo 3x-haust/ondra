@@ -4,9 +4,10 @@ import { lineHead, projectById, state, taskById } from "../state/store";
 import type { Block, Decision, Task } from "../state/types";
 import { inBrowserShare } from "../lib/native";
 import { ignoredKey, noModifiers, shortcutOverlay, viewKey } from "../lib/shortcuts";
-import { openBrowser, openTask, paneEl, type View } from "../state/ui";
+import { openBrowser, openPanel, openTask, paneEl, type View } from "../state/ui";
 import { usePaneFocused, useView } from "../state/panes";
 import { decide } from "../engine/tasks";
+import { askApp } from "../state/shelf";
 import { initial, missing, takesSecret, type FormValues } from "../engine/form";
 import { Fold } from "./Fold";
 import { FormFields } from "./FormFields";
@@ -62,6 +63,11 @@ export function DecisionCard(props: { d: Decision; showTask?: boolean; crumb?: b
     return x.entries.some((e) => e.kind === "tool" && e.tool.kind === "browser") ? "" : undefined;
   };
   const openLogin = () => {
+    const x = t();
+    if (x?.host) {
+      openTask(x.id);
+      return openPanel("browser");
+    }
     const u = loginUrl();
     openBrowser(u || undefined);
   };
@@ -102,7 +108,9 @@ export function DecisionCard(props: { d: Decision; showTask?: boolean; crumb?: b
     setLacking(gap);
     if (gap) return void card?.querySelector<HTMLElement>(".dform-field.missing input, .dform-field.missing textarea, .dform-field.missing button")?.focus();
     sent = true;
-    if (loginUrl() !== undefined) await inBrowserShare(t()?.space ?? state.space, loginUrl() || undefined).catch(() => {});
+    const u = loginUrl();
+    const host = t()?.host;
+    if (u !== undefined) await (host ? askApp(host, "browserShare", [props.d.taskId, u || null], 5_000) : inBrowserShare(t()?.space ?? state.space, u || undefined)).catch(() => {});
     const id = props.d.id;
     void decide(id, answer, chosen ? { ...values } : undefined);
     ownDrafts.delete(id);

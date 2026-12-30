@@ -2,12 +2,13 @@ import { matchFiles, pageOf } from "../lib/findPlace";
 import { createEffect, createMemo, createResource, createSignal, For, on, onCleanup, Show } from "solid-js";
 import type { Task } from "../state/types";
 import { artifacts, kindOf, loadArtifacts } from "../state/artifacts";
-import { openBrowser, openPanel, panelAim, previewFile, turnPanelTab, type PanelTab } from "../state/ui";
+import { openPanel, panelAim, previewFile, turnPanelTab, type PanelTab } from "../state/ui";
 import { shortcutHint, type ShortcutId } from "../lib/shortcuts";
 import { listFiles } from "../engine/far";
 import { ago } from "../ui/bits";
 import { Icon } from "../ui/Icon";
 import { hasApp } from "../state/shelf";
+import { openInside } from "../ui/links";
 import type { ShellPlace } from "../ui/shells";
 import { t } from "../i18n";
 import { MoreButton } from "../ui/kit";
@@ -40,7 +41,7 @@ export function NewTab(props: { t?: Task; place: ShellPlace; tools: Tool[] }) {
   const hits = createMemo((): Hit[] => {
     const url = page();
     return [
-      ...(url ? [{ icon: "globe", name: text().trim(), run: () => openBrowser(url) }] : []),
+      ...(url ? [{ icon: "globe", name: text().trim(), run: () => openInside(url) }] : []),
       ...matchFiles(files.latest ?? [], text()).map((f) => ({
         icon: "file",
         name: nameOf(f),

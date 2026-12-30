@@ -3,6 +3,7 @@ import { refreshModels } from "../engine/modelList";
 import { accountProviders, agentKill, agentSend, agentSpawn, openExternal } from "../lib/native";
 import { engine, listen, request } from "../engine/rpc";
 import { accountEnv } from "../engine/tasks";
+import { forwardForLogin } from "../engine/farPorts";
 import { updateAccount } from "../state/store";
 import { toast } from "../state/ui";
 import { Fold } from "../ui/Fold";
@@ -39,6 +40,7 @@ const say = (m: string) =>
     .replace(/^Enter (.+) API key:?$/i, (_, name) => t("{name} API 키", { name }));
 
 export interface LoginDriver {
+  host?: string;
   start(on: (ev: any) => void): Promise<void>;
   providers(): Promise<Provider[]>;
   login(p: Provider): Promise<void>;
@@ -112,6 +114,14 @@ export function LoginSheet(props: { accountId: string; title?: string; onClose: 
   const [q, setQ] = createSignal("");
   const [answer, setAnswer] = createSignal("");
   let opened = "";
+  let closeLogin: (() => void) | undefined;
+  let shut = false;
+  const openLogin = async (url: string) => {
+    closeLogin?.();
+    closeLogin = driver.host ? await forwardForLogin(driver.host, url) : undefined;
+    if (shut) return closeLogin?.();
+    void openExternal(url);
+  };
 
   const load = async () => {
     try {
@@ -131,7 +141,7 @@ export function LoginSheet(props: { accountId: string; title?: string; onClose: 
     if (ev.type === "login_event") {
       const e = ev.event;
       if (e.type === "auth_url") {
-        if (opened !== e.url) (opened = e.url), void openExternal(e.url);
+        if (opened !== e.url) (opened = e.url), void openLogin(e.url);
         setStep({ ...s, url: e.url });
       } else if (e.type === "device_code") {
         if (opened !== e.verificationUri) {
@@ -156,7 +166,11 @@ export function LoginSheet(props: { accountId: string; title?: string; onClose: 
       setError(e instanceof Error ? e.message : String(e));
     }
   });
-  onCleanup(() => driver.close());
+  onCleanup(() => {
+    shut = true;
+    closeLogin?.();
+    driver.close();
+  });
 
   const reply = (id: string, value: string) => {
     driver.reply(id, value);
@@ -353,7 +367,7 @@ export function LoginSheet(props: { accountId: string; title?: string; onClose: 
   );
 }
 
-export function farLogin(ask: <R>(o: Record<string, unknown>) => Promise<R>, account: string): LoginDriver {
+export function farLogin(ask: <R>(o: Record<string, unknown>) => Promise<R>, account: string, host?: string): LoginDriver {
   let sid = "";
   let timer: ReturnType<typeof setInterval> | undefined;
   let waiting: { ok: () => void; fail: (e: Error) => void } | undefined;
@@ -373,6 +387,7 @@ export function farLogin(ask: <R>(o: Record<string, unknown>) => Promise<R>, acc
     }
   };
   return {
+    host,
     start: async (on) => {
       sid = (await ask<{ sid: string }>({ op: "open", account })).sid;
       timer = setInterval(() => void poll(on), 800);

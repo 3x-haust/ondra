@@ -3,7 +3,7 @@ import { produce } from "solid-js/store";
 import { remoteCmd, remoteHostName, remoteStart } from "../lib/native";
 import { askHere, chatHere, hostOfTask, hostSpaceId, mirror, readAt, remoteProjectId, seenHere, setMirror, splitProjectId, splitSpaceId, type FarAgent, type FarAsk, type FarMessage, type HostInfo, type HostMirror, type HostStatus } from "../state/mirror";
 import { accountsIn, projectsIn, setState, spacesOf, state, tasksIn } from "../state/store";
-import { onPeerKind, peerKinds } from "../state/peerKinds";
+import { hearPeer, onPeerKind } from "../state/peerKinds";
 import { switchSpace } from "../state/workspace";
 import type { Decision, Entry, Space, Task } from "../state/types";
 import { goMain, toast, view } from "../state/ui";
@@ -342,19 +342,20 @@ export function onPeer(ev: Record<string, unknown>) {
       if (hostOf(host)?.pair || hostOf(host)?.back) setState("settings", "hosts", (l) => (l ?? []).map((x) => (x.id === host ? { ...x, pair: undefined, back: undefined } : x)));
       void sendTo(host, { t: "projects" }).catch(() => {});
       watch(host);
-      peerKinds.get("@open")?.(host, {});
+      hearPeer("@open", host, {});
     } else if (s === "waiting") status(host, "waiting");
     else if (s === "connecting") status(host, "connecting");
     else if (s === "denied") denied(host, String(ev.reason ?? ""));
     else if (s === "closed") {
       dropPending(host);
-      peerKinds.get("@closed")?.(host, {});
+      hearPeer("@closed", host, {});
       if (mirror.hosts[host]?.status === "denied" || mirror.hosts[host]?.status === "off") return;
       status(host, "lost", String(ev.reason ?? ""));
       if (ev.reason !== "dropped") again(host);
     }
     return;
   }
+  if (ev.ev === "forward" || ev.ev === "forward-end") return hearPeer(`@${ev.ev}`, host, ev);
   const d = ev.data as Record<string, unknown> | undefined;
   if (!d) return;
   switch (d.t) {
@@ -394,7 +395,7 @@ export function onPeer(ev: Record<string, unknown>) {
       break;
     }
     default:
-      peerKinds.get(String(d.t))?.(host, d);
+      hearPeer(String(d.t), host, d);
   }
 }
 
