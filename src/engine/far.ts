@@ -11,6 +11,7 @@ import {
   fsFiles,
   fsGrep,
   fsRead,
+  fsWrite,
   gitChanges,
   gitFileAt,
   gitMerged,
@@ -44,6 +45,8 @@ export type Cut = { cut?: boolean };
 
 export const listFiles = (host: Where, dir: string) => onMac<string[]>(host, "far.files", [there(dir)], () => fsFiles(dir));
 export const readText = (host: Where, path: string) => onMac<FileText>(host, "far.read", [there(path)], () => fsRead(path));
+export const writeText = (host: Where, path: string, text: string, expect?: number) => onMac<number>(host, "far.write", [there(path), text, expect], () => fsWrite(path, text, expect));
+export const statOf = (host: Where, path: string) => onMac<FarStat | null>(host, "far.stat", [there(path)], () => farStat(path));
 export const grepFiles = (host: Where, dir: string, q: string) =>
   onMac<{ path: string; line: number; text: string }[]>(host, "far.grep", [there(dir), q], () => fsGrep(dir, q));
 export const changesIn = (host: Where, dir: string, base?: string, counts = false) =>

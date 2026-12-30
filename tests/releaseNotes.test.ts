@@ -65,13 +65,13 @@ describe("what's new content", () => {
   const text = { title: "t", points: ["p"] };
   const fixes = { fixes: true, ko: { title: "수정된 문제", points: ["p"] }, en: { title: "Fixes", points: ["p"] } };
   const names = (news: unknown, files: [string, number][] = []) => problems(news as never, files as never).map((p: string) => p.split(":")[0]);
-  it("is complete, with a video in both languages for every card but fixes", () => {
+  it("is complete, with light and dark videos in both languages for every card but fixes", () => {
     expect(problems()).toEqual([]);
-    for (const c of NEWS.flatMap((r) => r.cards)) for (const l of ["ko", "en"] as const) expect(!!clipUrl(c.id, l)).toBe(!c.fixes);
+    for (const c of NEWS.flatMap((r) => r.cards)) for (const l of ["ko", "en"] as const) for (const dark of [false, true]) expect(!!clipUrl(c.id, dark, l)).toBe(!c.fixes);
   });
   it("names what is missing or left over", () => {
     const news = [{ version: "2.0.0", cards: [{ id: "a", ko: text, en: { title: "", points: [] } }] }];
-    expect(names(news, [["a.ko.mp4", 10], ["old.ko.mp4", 10]])).toEqual(["a", "a", "a.en.mp4 is missing", "old.ko.mp4 belongs to no card"]);
+    expect(names(news, [["a.ko.light.mp4", 10], ["a.ko.dark.mp4", 10], ["a.en.dark.mp4", 10], ["old.ko.mp4", 10]])).toEqual(["a", "a", "a.en.light.mp4 is missing", "old.ko.mp4 belongs to no card"]);
   });
   it("takes a fixes card without a video, only at the end", () => {
     expect(names([{ version: "2.0.1", cards: [fixes] }])).toEqual([]);

@@ -640,6 +640,8 @@ export default {
   "{name} 메뉴": "{name} menu",
   "나에 대해 아는 걸 바탕으로 어울리는 펫을 만들어서 화면에 띄워 줘": "Make a pet that suits me, from what you know about me, and put it on my screen",
   "GPT로 이미지를 그려요": "Draws images with GPT",
+  "엑스칼리드로 그림을 그리고 고쳐요": "Draws and edits Excalidraw drawings",
+  "엑스칼리드로 파일에 상자·글자·화살표를 그리고, 그림으로 직접 보며 겹친 곳을 고쳐요": "Draws shapes, text and arrows in an Excalidraw file, looks at the picture and fixes what overlaps",
   "로그인한 GPT 계정으로 이미지를 새로 그리거나 고쳐요. 참고 그림의 캐릭터를 그대로 살려요": "Draws or edits images on your GPT login, keeping the character of reference pictures",
   "디스코드": "Discord",
   "봇 토큰": "Bot token",

@@ -452,6 +452,10 @@
   border: 0;
 }
 
+.aframe.draw-wait {
+  visibility: hidden;
+}
+
 .pv-md {
   padding: var(--s-16) var(--s-20);
 }

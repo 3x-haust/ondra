@@ -95,6 +95,48 @@
     return hits.sort((a, b) => a.textContent.length - b.textContent.length || b.contains(a) - a.contains(b))[0];
   };
 
+  const films = new Map();
+  const film = (url) => {
+    if (!films.has(url)) films.set(url, (async () => {
+      const decoder = new ImageDecoder({ data: await (await fetch(url)).arrayBuffer(), type: "image/gif" });
+      await decoder.tracks.ready;
+      const list = [];
+      for (let i = 0; i < decoder.tracks.selectedTrack.frameCount; i++) {
+        const { image } = await decoder.decode({ frameIndex: i });
+        const canvas = document.createElement("canvas");
+        canvas.width = image.displayWidth;
+        canvas.height = image.displayHeight;
+        canvas.getContext("2d").drawImage(image, 0, 0);
+        list.push({ src: canvas.toDataURL("image/png"), ms: image.duration / 1000 });
+        image.close();
+      }
+      return { list, ms: list.reduce((sum, f) => sum + f.ms, 0) };
+    })());
+    return films.get(url);
+  };
+  const playing = new WeakMap();
+  const gifs = async () => {
+    for (const img of document.images) {
+      if (/\.gif(\?|$)/.test(img.src)) playing.set(img, { url: img.src, from: now });
+      const on = playing.get(img);
+      if (!on) continue;
+      const { list, ms } = await film(on.url);
+      let left = (now - on.from) % ms;
+      const at = list.find((f) => (left -= f.ms) < 0) ?? list[0];
+      if (img.src === at.src) continue;
+      img.src = at.src;
+      await img.decode().catch(() => {});
+    }
+  };
+
+  const inner = () => [...document.querySelectorAll("iframe")].flatMap((f) => {
+    try {
+      return f.contentWindow?.__clip ?? [];
+    } catch {
+      return [];
+    }
+  });
+
   let cursor;
   window.__clip = {
     hold() {
@@ -107,9 +149,15 @@
       cursor.innerHTML = '<svg width="20" height="24" viewBox="0 0 20 24"><path d="M2 2v17l4.6-4.1 2.8 6.4 3-1.3-2.8-6.3H16z" fill="#111" stroke="#fff" stroke-width="1.5" stroke-linejoin="round"/></svg>';
       document.documentElement.append(cursor);
     },
-    step(ms, x, y, press) {
+    async tick(ms) {
+      live = false;
       run(now + ms);
       animate(ms);
+      await gifs();
+      for (const clip of inner()) await clip.tick(ms);
+    },
+    async step(ms, x, y, press) {
+      await this.tick(ms);
       translate();
       cursor.style.transform = `translate(${x - 2}px,${y - 2}px) scale(${press})`;
     },
@@ -118,6 +166,7 @@
       translate();
     },
     box(what) {
+      if (typeof what === "object" && "w" in what) return what;
       const e = find(what);
       if (!e) return null;
       const r = e.getBoundingClientRect();

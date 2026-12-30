@@ -2,18 +2,21 @@ import { createResource, createSignal, For, onCleanup, onMount, Show } from "sol
 import { Portal } from "solid-js/web";
 import { clip, clipUrl, type Shown } from "../engine/news";
 import { lang, t } from "../i18n";
+import { isDark } from "../lib/theme";
 import { ignoredKey, noModifiers } from "../lib/shortcuts";
 import { setSheetsOpen } from "../state/ui";
+import { useDark } from "./dark";
 import { Icon } from "./Icon";
 import { OndraMark } from "./OndraMark";
 import "./whatsNew.css";
 
 function Clip(props: { id?: string; title: string }) {
-  const [src] = createResource(() => clipUrl(props.id), (url) => clip(url).catch(() => ""));
+  const dark = useDark();
+  const [src] = createResource(() => clipUrl(props.id, dark()), (url) => clip(url).catch(() => ""));
   const [broken, setBroken] = createSignal(false);
   const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
   return (
-    <Show when={clipUrl(props.id) && src() !== "" && !broken()} fallback={<div class="wn-stage wn-plain"><OndraMark size={96} /></div>}>
+    <Show when={clipUrl(props.id, dark()) && src() !== "" && !broken()} fallback={<div class="wn-stage wn-plain"><OndraMark size={96} /></div>}>
       <div class="wn-stage">
         <Show when={src()}>
           {(url) => <video class="wn-video" src={url()} aria-label={props.title} muted loop playsinline autoplay={!still} controls={still} disablepictureinpicture onError={() => setBroken(true)} />}
@@ -46,7 +49,7 @@ export function WhatsNew(props: { cards: Shown[]; onClose: () => void }) {
     setSheetsOpen((n) => n + 1);
     main.focus({ preventScroll: true });
     for (const c of props.cards) {
-      const url = clipUrl(c.id);
+      const url = clipUrl(c.id, isDark());
       if (url) void clip(url).catch(() => {});
     }
   });

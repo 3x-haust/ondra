@@ -298,6 +298,8 @@ function jobDevices(): string[] | undefined {
   return out;
 }
 
+const draws = (input: any) => [input.add, input.change, input.remove].some((x) => Array.isArray(x) && x.length);
+
 export default function (pi: any) {
   let mode: Mode = modeOf(process.env.ONDRA_PERMISSION);
   const judged = new Map<string, Verdict>();
@@ -380,7 +382,7 @@ export default function (pi: any) {
       if (mode === "auto" && quietCommand(command)) return undefined;
       question = `명령을 실행해도 될까요?\n\n${command.slice(0, 600)}`;
       action = `Run in a shell (in ${ctx.cwd}):\n${command}`;
-    } else if (name === "edit" || name === "write") {
+    } else if (name === "edit" || name === "write" || (name === "drawing" && draws(input))) {
       if (mode === "auto" && inside(ctx.cwd, input.path)) return undefined;
       const where = inside(ctx.cwd, input.path) ? "" : " (작업 폴더 밖)";
       question = `${name === "write" ? "파일을 만들어도" : "파일을 고쳐도"} 될까요?${where}\n\n${input.path ?? ""}`;

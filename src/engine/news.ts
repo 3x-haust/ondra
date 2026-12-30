@@ -17,7 +17,7 @@ const FILES = import.meta.glob<string>("../whatsnew/media/*.mp4", { query: "?url
 const [newsOpen, setNewsOpen] = createSignal<Shown[]>([]);
 export { newsOpen, setNewsOpen };
 
-export const clipUrl = (id: string | undefined, l: Lang = lang()): string | undefined => FILES[`../whatsnew/media/${id}.${l}.mp4`];
+export const clipUrl = (id: string | undefined, dark: boolean, l: Lang = lang()): string | undefined => FILES[`../whatsnew/media/${id}.${l}.${dark ? "dark" : "light"}.mp4`];
 
 const clips = new Map<string, Promise<string>>();
 export function clip(url: string): Promise<string> {
