@@ -183,6 +183,7 @@ export const worktreeRemove = (repo: string, path: string, branch: string, keepB
   inTauri ? invoke<void>("worktree_remove", { repo, path, branch, keepBranch, env }) : Promise.resolve();
 export const fsRepos = (root: string) => call<string[]>("fs_repos", { root }, ["/Users/me/Work/projects/acme", "/Users/me/Work/projects/acme-web"]);
 export const fsDirs = (path: string) => call<string[]>("fs_dirs", { path }, ["Work", "Personal", "Documents"]);
+export const fsMakeDir = (path: string) => (inTauri ? invoke<void>("fs_make_dir", { path }) : Promise.resolve());
 export const fsFiles = (cwd: string, scoped = false) => call<string[]>("fs_files", { cwd, scoped }, ["src/router.ts", "src/auth/session.ts", "src/auth/oauth.ts", "README.md", "package.json"]);
 export interface FileText {
   text: string | null;

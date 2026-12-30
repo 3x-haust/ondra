@@ -14,7 +14,9 @@ import * as captain from "./captain";
 import { permissionOf } from "../state/persist";
 import type { CaptainMessage, Decision, SpaceId, Task } from "../state/types";
 import { SHELVES, type FarAgent, type FarAgentSettings, type FarAsk, type HostInfo, type ShelfName } from "../state/mirror";
+import { absorbing, notesPending } from "./absorb";
 import { shelfEntries, shelvesOf } from "./farShelf";
+import { tidying } from "./tidy";
 import "../state/shelf";
 import { appCall, appClosed, appMsg, type AppPeer } from "./farApp";
 import { roomName } from "./discordPeople";
@@ -171,7 +173,7 @@ function sendShelves(conn: number, c: Conn) {
   const sent = (c.shelfSent ??= new Map());
   for (const name of c.shelves) {
     const was = sent.get(name);
-    if (was && !shelfDirty.has(name)) continue;
+    if (was && name !== "ctx" && !shelfDirty.has(name)) continue;
     const had = was ?? new Map<string, string>();
     const now = new Set<string>();
     let set: [string, unknown][] = [];
@@ -629,6 +631,8 @@ const JOBS: Record<JobCall, (...a: never[]) => unknown> = {
   setPriority: jobs.setPriority,
   setWeight: jobs.setWeight,
   setTaskAccount: jobs.setTaskAccount,
+  askMerge: jobs.askMerge,
+  passPrNote: jobs.passPrNote,
 };
 
 const PROJECT_CALLS: Record<string, (...a: never[]) => unknown> = {
@@ -647,7 +651,7 @@ function mayUseProject(c: Conn, id: string | undefined) {
 const peerOf = (conn: number, c: Conn): FarPeer => {
   const may = spacesOf(c.device);
   const watch = new Set([...c.watch].filter((id) => { const p = projectById(id); return !!p && !p.host && spaceAllowed(may, p.space); }));
-  return { conn, device: c.device, watch, sees: (t) => !t.host && wanted(c, t), send: (data) => void send(conn, data) };
+  return { conn, device: c.device, watch, sees: (t) => !t.host && wanted(c, t), all: sharesWith(c), send: (data) => void send(conn, data) };
 };
 
 const appPeer = (conn: number, c: Conn): AppPeer => ({ conn, device: c.device, send: (data) => void send(conn, data) });
@@ -913,6 +917,7 @@ export function initRemote() {
     cameIn: (id) => Object.values(remote().live).some((d) => d.id === id),
     removedThere: (id, name) => void forgetDevice(id).then((ok) => ok && forgotten(id, name)),
   });
+  createRoot(() => createEffect(on(() => [tidying(), absorbing(), notesPending().length], () => conns.size && (shelfDirty.add("tidy"), soon()), { defer: true })));
   createRoot(() => createEffect(on(createMemo(() => !!state.settings.remoteAwake && connected()), keepAwake)));
   void startUp();
 }

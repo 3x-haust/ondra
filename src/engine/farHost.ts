@@ -1,5 +1,5 @@
 import { onEvent, artifactsList, farPiece, farPut, farReal, farStat, fsFiles, fsGrep, fsRead, fsWrite, ghIssue, ghIssues, ghPrView, gitChanges, gitCommit, gitFileAt, gitMerged, gitPr, gitPush, openInEditor, ptyClose, ptyOpen, ptyResize, ptyWrite, reverseTrace, revealPath, spaceEnv, type Env } from "../lib/native";
-import { homeDir, spaceById, state } from "../state/store";
+import { homeDir, ownSpaces, spaceById, state } from "../state/store";
 import type { Memory, Project, Task } from "../state/types";
 import { allowedPath, capText, cleanRoots, mentions, mirrorPath, normPath, realPath, repoPath, tooWide, under, windowsHome } from "./farPaths";
 import { engine, expand } from "./rpc";
@@ -12,6 +12,7 @@ export interface FarPeer {
   device: string;
   watch: Set<string>;
   sees: (t: Task) => boolean;
+  all?: boolean;
   send: (data: Record<string, unknown>) => void;
 }
 
@@ -89,6 +90,7 @@ function pickedTargets(p: FarPeer, abs: string): Set<string> {
 async function reach(p: FarPeer, path: unknown, files = false): Promise<string> {
   if (!home() || typeof path !== "string") fail(NOT_THERE);
   const abs = normPath(path as string, home()) ?? fail(NOT_THERE);
+  if (p.all) return realPath((await farReal([abs]))[0], home()) ?? fail(NOT_THERE);
   const roots = rootsFor(p);
   const inProject = allowedPath(abs, roots, home());
   const picks = files && !inProject ? pickedTargets(p, abs) : undefined;
@@ -168,6 +170,17 @@ export function farMsg(p: FarPeer, msg: Record<string, unknown>) {
   else if (msg.t === "pty-size") void ptyResize(key, Number(msg.cols) || 80, Number(msg.rows) || 24).catch(() => {});
 }
 
+async function shellPlace(p: FarPeer, at: string | { space?: string; project?: string }): Promise<{ dir: string; env: Env }> {
+  if (typeof at === "string") {
+    const t = myTask(p, at);
+    return { dir: expand(homeDir(t) || t.cwd), env: await gitEnv(t) };
+  }
+  const pr = at?.project ? myProject(p, at.project) : undefined;
+  const space = ownSpaces().find((s) => s.id === (pr?.space ?? at?.space));
+  if (!p.all || !space) return fail(NOT_THERE);
+  return { dir: expand(pr?.folder || space.folder || "~"), env: await spaceEnv(space).catch(() => []) };
+}
+
 type Fn = (p: FarPeer, ...a: never[]) => unknown;
 const FAR: Record<string, Fn> = {
   "far.files": async (p, dir: string) => fsFiles(await reach(p, dir), true),
@@ -228,14 +241,14 @@ const FAR: Record<string, Fn> = {
     return gitPr(expand(t.cwd), t.title, `${t.ask}\n\n— Ondra`, await gitEnv(t));
   },
   "far.upload": (_p, name: string, offset: number, data: string) => farPut("upload", String(name), Math.max(0, Number(offset) || 0), String(data ?? "")),
-  "far.ptyOpen": async (p, id: string, task: string, cols: number, rows: number) => {
-    const t = myTask(p, task);
+  "far.ptyOpen": async (p, id: string, at: string | { space?: string; project?: string }, cols: number, rows: number) => {
+    const place = await shellPlace(p, at);
     const key = ptyKey(p.conn, id);
     if (!ptys.has(key) && [...ptys.values()].filter((x) => x.conn === p.conn).length >= MAX_PTYS) fail("터미널이 너무 많이 열려 있어요");
     listen();
     ptys.set(key, { conn: p.conn, id: String(id), out: "", send: p.send });
     try {
-      await ptyOpen(key, expand(homeDir(t) || t.cwd), null, [], await gitEnv(t), Number(cols) || 80, Number(rows) || 24);
+      await ptyOpen(key, place.dir, null, [], place.env, Number(cols) || 80, Number(rows) || 24);
     } catch (e) {
       ptys.delete(key);
       throw e;
@@ -250,8 +263,8 @@ const FAR: Record<string, Fn> = {
     ptys.delete(key);
     return ptyClose(key);
   },
-  "far.skills": (p, o: { task?: string; project?: string }) => {
-    const space = o?.task ? myTask(p, o.task).space : o?.project ? myProject(p, o.project).space : state.space;
+  "far.skills": (p, o: { task?: string; project?: string; space?: string }) => {
+    const space = p.all && ownSpaces().some((s) => s.id === o?.space) ? o.space! : o?.task ? myTask(p, o.task).space : o?.project ? myProject(p, o.project).space : state.space;
     return skillsFor(space);
   },
   "far.memList": (p, project: string) => memoryOf(myProject(p, project)).map(sentMemory),

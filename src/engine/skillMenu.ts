@@ -55,12 +55,12 @@ export async function skillsFor(space: SpaceId): Promise<MenuSkill[]> {
 const [far, setFar] = createStore<Record<string, MenuSkill[]>>({});
 const farAt = new Map<string, number>();
 
-export function menuSkills(on?: { host: string; task?: string; project?: string }): MenuSkill[] {
+export function menuSkills(on?: { host: string; task?: string; project?: string; space?: string }): MenuSkill[] {
   if (on) {
-    const key = `${on.host}|${on.task ?? ""}|${on.project ?? ""}`;
+    const key = `${on.host}|${on.task ?? ""}|${on.project ?? ""}|${on.space ?? ""}`;
     if (Date.now() - (farAt.get(key) ?? 0) > 60_000) {
       farAt.set(key, Date.now());
-      void askHost<MenuSkill[]>(on.host, "far.skills", [{ task: on.task, project: on.project }])
+      void askHost<MenuSkill[]>(on.host, "far.skills", [{ task: on.task, project: on.project, space: on.space }])
         .then((l) => void (Array.isArray(l) && setFar(key, l)))
         .catch(() => {});
     }

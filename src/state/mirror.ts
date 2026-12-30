@@ -21,9 +21,9 @@ export interface HostMirror {
   shelf?: Partial<Record<ShelfName, Record<string, unknown>>>;
 }
 
-export const SHELVES = ["results", "routines", "btws", "side", "suggest", "picks", "order", "memory", "journal", "now", "tidy"] as const;
+export const SHELVES = ["results", "routines", "btws", "side", "suggest", "picks", "order", "ctx", "memory", "journal", "now", "tidy"] as const;
 export type ShelfName = (typeof SHELVES)[number];
-export const ALWAYS: readonly ShelfName[] = ["results", "routines", "btws", "side", "suggest", "picks", "order"];
+export const ALWAYS: readonly ShelfName[] = ["results", "routines", "btws", "side", "suggest", "picks", "order", "ctx"];
 
 export interface FarAgent {
   name: string;

@@ -280,7 +280,7 @@ function hear() {
   });
 }
 
-export function farTerm(host: string, task: string, id: string): TermIO {
+export function farTerm(host: string, at: string | { space?: string; project?: string }, id: string): TermIO {
   hear();
   const key = `${host}|${id}`;
   let typed = "";
@@ -296,7 +296,7 @@ export function farTerm(host: string, task: string, id: string): TermIO {
       terms.set(key, { data, exit: (c) => (terms.delete(key), exit(c)) });
       return () => terms.delete(key);
     },
-    open: (cols, rows) => askHost<boolean>(host, "far.ptyOpen", [id, task, cols, rows]).then(() => {}),
+    open: (cols, rows) => askHost<boolean>(host, "far.ptyOpen", [id, at, cols, rows]).then(() => {}),
     write: (d) => {
       typed += d;
       timer ??= setTimeout(flush, 8);

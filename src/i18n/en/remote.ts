@@ -21,4 +21,6 @@ export default {
   "이름이 잘못됐어요": "Invalid name",
   "이 기기의 워크스페이스를 모두 쓸 수 있는 기기만 맡을 수 있어요": "Only a device that may use every workspace here can take it over",
   "{name}이(가) 연결돼 있어야 넘겨받을 수 있어요": "{name} has to be connected to hand it over",
+  "{name}의 Ondra를 업데이트하면 쓸 수 있어요": "Update Ondra on {name} to use this",
+  "{name}이(가) 일부 워크스페이스만 보여 주고 있어요": "{name} only shares some of its workspaces",
 };

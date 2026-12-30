@@ -53,7 +53,7 @@ function checkWhen(v: unknown, alarm: boolean): RoutineWhen {
   return { kind: "event", event: w.event as never, ...(w.filter ? { filter: w.filter as string } : {}) };
 }
 
-function checkPatch(space: SpaceId, alarm: boolean, v: unknown): Partial<Routine> {
+export function checkPatch(space: SpaceId, alarm: boolean, v: unknown): Partial<Routine> {
   const p = (v ?? {}) as Record<string, unknown>;
   const out: Partial<Routine> = {};
   if ("title" in p) need(typeof p.title === "string"), (out.title = p.title.trim().slice(0, 80) || t("루틴"));

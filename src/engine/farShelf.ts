@@ -1,6 +1,8 @@
 import type { ShelfName } from "../state/mirror";
-import { ownSpaces, state } from "../state/store";
+import { ctx, reuse } from "../state/ctx";
+import { ownSpaces, state, taskById } from "../state/store";
 import { absorbing, notesPending } from "./absorb";
+import { engine } from "./rpc";
 import { tidying } from "./tidy";
 
 const FROM: Record<string, ShelfName[]> = {
@@ -42,6 +44,8 @@ export function shelfEntries(name: ShelfName): [string, unknown][] {
       return ownSpaces().map((s) => [s.id, { account: state.accountPick?.[s.id], model: state.modelPick?.[s.id] }]);
     case "order":
       return [["order", state.settings.projectOrder ?? []]];
+    case "ctx":
+      return [...new Set([...Object.keys(ctx), ...Object.keys(reuse)])].filter((k) => k.startsWith("captain:") ? own(k.slice(8).split("~")[0]) : !!taskById(k.slice(2))).map((k) => [k, { ctx: ctx[k], reuse: reuse[k] }]);
     case "memory":
       return byId(state.memory);
     case "journal":
@@ -52,6 +56,7 @@ export function shelfEntries(name: ShelfName): [string, unknown][] {
       return [
         ["tidy", state.memoryTidy ?? null],
         ["busy", { tidying: tidying(), absorbing: absorbing() }],
+        ["home", engine.info.home],
         ["notes", notesPending().map((n) => ({ path: n.path, space: n.space, project: n.project }))],
       ];
   }

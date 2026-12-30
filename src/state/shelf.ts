@@ -1,5 +1,8 @@
 import { createMemo, createRoot } from "solid-js";
-import { askHost, onPeerKind, tellHost, viaHost } from "../engine/hosts";
+import { askHost, hostName, tellHost, viaHost } from "../engine/hosts";
+import { t } from "../i18n";
+import { onPeerKind } from "./peerKinds";
+import { toast } from "./ui";
 import { ALWAYS, deepThere, hostSpaceId, mirror, remoteProjectId, setMirror, splitProjectId, splitSpaceId, type ShelfName } from "./mirror";
 import type { BtwEntry, ResultEntry, Routine, SideMessage } from "./types";
 
@@ -69,8 +72,22 @@ export const hostOfScope = (scope: string): string | undefined => {
 };
 export const hostOfProject = (id: string | undefined) => splitProjectId(id)?.host;
 
-export const onHost = <T = unknown>(host: string, fn: string, ...args: unknown[]): Promise<T> => viaHost<T>(host, `app.${fn}`, args.map((a) => deepThere(host, a)));
-export const askApp = <T = unknown>(host: string, fn: string, args: unknown[], wait?: number): Promise<T> => askHost<T>(host, `app.${fn}`, args.map((a) => deepThere(host, a)), wait);
+export const hasApp = (host: string) => !!mirror.hosts[host]?.info?.app;
+const cannot = (host: string): string | undefined => {
+  const info = mirror.hosts[host]?.status === "ok" ? mirror.hosts[host].info : undefined;
+  if (!info || info.app) return undefined;
+  return info.app === false ? t("{name}이(가) 일부 워크스페이스만 보여 주고 있어요", { name: hostName(host) }) : t("{name}의 Ondra를 업데이트하면 쓸 수 있어요", { name: hostName(host) });
+};
+export function onHost<T = unknown>(host: string, fn: string, ...args: unknown[]): Promise<T> {
+  const no = cannot(host);
+  if (no) return toast(no, "bad"), Promise.reject(new Error(no));
+  return viaHost<T>(host, `app.${fn}`, args.map((a) => deepThere(host, a)));
+}
+export function askApp<T = unknown>(host: string, fn: string, args: unknown[], wait?: number): Promise<T> {
+  const no = cannot(host);
+  if (no) return Promise.reject(new Error(no));
+  return askHost<T>(host, `app.${fn}`, args.map((a) => deepThere(host, a)), wait);
+}
 export const sayHost = (host: string | undefined, fn: string, ...args: unknown[]): boolean => {
   if (!host) return false;
   void onHost(host, fn, ...args).catch(() => {});

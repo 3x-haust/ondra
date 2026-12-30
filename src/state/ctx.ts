@@ -55,6 +55,8 @@ export function noteCall(agent: string, u: any) {
 export const pctText = (p: number) => (p >= 99.9 && p < 100 ? p.toFixed(2) : p.toFixed(1));
 
 export const reusePct = (agent: string) => {
-  const r = reuse[agent];
+  return reuseOf(reuse[agent]);
+};
+export const reuseOf = (r: Reuse | undefined) => {
   return r && r.reusable ? (r.reused / r.reusable) * 100 : undefined;
 };
