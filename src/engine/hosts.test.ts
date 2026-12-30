@@ -11,7 +11,7 @@ vi.mock("../lib/native", async (orig) => ({
   remoteStart: async () => {},
   remoteHostName: async () => "Test Mac",
 }));
-const { addHost, dialBack, fromInSide, hideHostProject, onPeer, removeHost, showHostProject, connectHosts, disconnectHost, reconnect } = await import("./hosts");
+const { addHost, askThrough, dialBack, fromInSide, hideHostProject, onPeer, removeHost, showHostProject, connectHosts, disconnectHost, reconnect } = await import("./hosts");
 
 const A = "a".repeat(64);
 const B = "b".repeat(64);
@@ -154,6 +154,62 @@ describe("that device removed this one", () => {
     peer("denied", "off");
     expect(state.settings.hosts?.map((h) => h.id)).toEqual([A, B]);
     expect(mirror.hosts[A].status).toBe("denied");
+  });
+});
+
+describe("a file asked for while that device restarts", () => {
+  const calls = () => sent.filter((c) => (c.data as { t?: string } | undefined)?.t === "call").map((c) => c.data as { seq: number; fn: string });
+  const answer = (value: unknown) => said({ t: "ret", seq: calls().slice(-1)[0].seq, value });
+
+  it("is asked for again once the device is back, and nobody sees the gap", async () => {
+    const got = askThrough(A, "far.stat", ["/x.png"]);
+    peer("closed", "timed out");
+    await flush();
+    expect(calls()).toHaveLength(1);
+    peer("connecting");
+    peer("ok");
+    await flush();
+    expect(calls().map((c) => c.fn)).toEqual(["far.stat", "far.stat"]);
+    answer({ size: 3 });
+    expect(await got).toEqual({ size: 3 });
+  });
+  it("waits as well when the device was already gone as the file was asked for", async () => {
+    peer("closed", "timed out");
+    const got = askThrough(A, "far.stat", ["/x.png"]);
+    await flush();
+    expect(calls()).toHaveLength(0);
+    peer("ok");
+    await flush();
+    answer("here");
+    expect(await got).toBe("here");
+  });
+  it("gives up 90 seconds after the device went away, for every file at once", async () => {
+    vi.useFakeTimers();
+    try {
+      peer("closed", "timed out");
+      const ends: string[] = [];
+      for (const f of ["a", "b"]) void askThrough(A, "far.stat", [f]).catch(() => ends.push(f));
+      await vi.advanceTimersByTimeAsync(89_000);
+      expect(ends).toEqual([]);
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect(ends).toEqual(["a", "b"]);
+      await expect(askThrough(A, "far.stat", ["c"])).rejects.toThrow();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+  it("does not wait for a device cut off on purpose, or ask again when it refuses the file", async () => {
+    const refused = askThrough(A, "far.stat", ["/secret"]);
+    await flush();
+    said({ t: "ret", seq: calls().slice(-1)[0].seq, error: "no" });
+    await expect(refused).rejects.toThrow("no");
+    expect(calls()).toHaveLength(1);
+    const cut = askThrough(A, "far.stat", ["/x.png"]);
+    disconnectHost(A);
+    await expect(cut).rejects.toThrow();
+    const dropped = askThrough(B, "far.stat", ["/x.png"]);
+    peer("closed", "dropped", B);
+    await expect(dropped).rejects.toThrow();
   });
 });
 

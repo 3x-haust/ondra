@@ -5,6 +5,7 @@ import { checkForUpdate, installUpdate, onUpdateProgress, prepareUpdate } from "
 import { dropToast, toast } from "../state/ui";
 import { flushState, state, setQuitting } from "../state/store";
 import { t } from "../i18n";
+import { restartHeld } from "./busy";
 
 const FIRST = 5_000;
 const EVERY = 3 * 60_000;
@@ -24,7 +25,7 @@ const [ready, setReady] = createSignal<string | null>(null);
 const [queued, setQueued] = createSignal(false);
 export { available, checkedAt, progress as updateProgress, queued as restartQueued, ready as updateReady, status as updateStatus };
 
-export const jobsWorking = () => state.tasks.some((t) => !t.parentId && t.status === "running");
+export const jobsWorking = () => state.tasks.some((t) => !t.parentId && t.status === "running") || state.captain.some((m) => m.pending) || restartHeld();
 
 let idle: ReturnType<typeof setInterval> | undefined;
 export function restartWhenIdle() {

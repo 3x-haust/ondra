@@ -1,10 +1,14 @@
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("./hosts", () => ({
-  askHost: vi.fn(async (_h: string, fn: string, args: unknown[]) => (fn === "far.upload" ? `/there/${String(args[0])}` : { fn, args })),
-  tellHost: vi.fn(),
-  onPeerKind: vi.fn(),
-}));
+vi.mock("./hosts", () => {
+  const askHost = vi.fn(async (_h: string, fn: string, args: unknown[]): Promise<unknown> => (fn === "far.upload" ? `/there/${String(args[0])}` : { fn, args }));
+  return {
+    askHost,
+    askThrough: (h: string, fn: string, args: unknown[]) => askHost(h, fn, args),
+    tellHost: vi.fn(),
+    onPeerKind: vi.fn(),
+  };
+});
 vi.mock("../lib/native", async (orig) => {
   const real = await orig<typeof import("../lib/native")>();
   return {

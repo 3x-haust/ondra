@@ -26,6 +26,7 @@ import { logError, logInfo } from "../lib/log";
 import { applyDigest, callMemory, digestPrompt, memoryLines, type Heard } from "./agentMemory";
 import { readWays, waysNow, waysPath } from "./agentWays";
 import { jobChannel, workTick } from "./workLog";
+import { holdRestart } from "./busy";
 import { expand, isRefusal } from "./rpc";
 import { maybeScout, offerNote } from "./agentScout";
 import { AGENT_CHAT, setState, state, taskById } from "../state/store";
@@ -227,9 +228,9 @@ export async function startAgent() {
   if (!unhook) {
     const { onMainSaid, onJobEndNote } = await import("./captain");
     const off = [
-      onMainSaid((id) => void mainSaid(id)),
+      onMainSaid((id) => void holdRestart(mainSaid(id))),
       onJobEndNote((t) => endNote(t)),
-      onFarMainSaid((id) => (farAsked.delete(id), void mainSaid(id))),
+      onFarMainSaid((id) => (farAsked.delete(id), void holdRestart(mainSaid(id)))),
       onFarSayFailed((id) => farAsked.get(id)?.()),
     ];
     unhook = () => off.forEach((f) => f());

@@ -580,6 +580,45 @@ describe("the whole way round", () => {
     expect(fetched).toHaveBeenCalledWith("h1", "/Users/w/after.png");
   });
 
+  it("a device that restarts while its files are being brought still gets them all into the message", async () => {
+    await ready();
+    const H = "f".repeat(64);
+    const { onPeer } = await import("./hosts");
+    const peer = (state: string, reason?: string) => onPeer({ ev: "peer", peer: H, state, ...(reason ? { reason } : {}) });
+    let up = true;
+    const asked: string[] = [];
+    vi.spyOn(native, "farStat").mockResolvedValue(null);
+    vi.spyOn(native, "farCached").mockResolvedValue(null);
+    vi.spyOn(native, "farPut").mockImplementation(async (_k, name) => `/data/attachments/remote/${name}`);
+    vi.spyOn(native, "remoteCmd").mockImplementation(async (cmd) => {
+      const d = (cmd as { data?: { t?: string; seq: number; fn: string } }).data;
+      if (d?.t !== "call") return;
+      asked.push(d.fn);
+      if (!up) return;
+      const value = d.fn === "far.stat" ? { size: 3, modified: 7, dir: false } : { size: 3, modified: 7, data: "YWJj" };
+      queueMicrotask(() => onPeer({ ev: "peer-msg", peer: H, data: { t: "ret", seq: d.seq, value } }));
+    });
+    const files = vi.spyOn(native, "discordSendFiles").mockResolvedValue(["f3"]);
+    setState("settings", "hosts", [{ id: H, name: "Studio" }]);
+    peer("ok");
+    up = false;
+    setState("tasks", [{ id: "tre", title: "목록", host: H, entries: [], agent: { channel: "c1" } } as never]);
+    setState("captain", (l) => [...l, { id: "endre", at: 5, space: "home", project: "@agent", from: "captain", after: "tre", reply: "(one)\n목록 나왔어요\n![](/Users/w/Application Support/list.png)\n[엑셀](/Users/w/Application Support/list.xlsx)\n[묶음](/Users/w/Application Support/all.zip)" }]);
+    said.hook?.("endre");
+    await vi.waitFor(() => expect(asked).toEqual(["far.stat"]));
+    peer("closed", "timed out");
+    await new Promise((r) => setTimeout(r, 20));
+    expect(files).not.toHaveBeenCalled();
+    expect(native.discordSend).not.toHaveBeenCalled();
+    up = true;
+    peer("ok");
+    await vi.waitFor(() => expect(files).toHaveBeenCalled());
+    const [channel, paths, text] = files.mock.calls[0];
+    expect(channel).toBe("c1");
+    expect(paths.map((x) => x.split(".").pop()).sort()).toEqual(["png", "xlsx", "zip"]);
+    expect(text).toBe("목록 나왔어요\n\n엑셀\n묶음");
+  });
+
   it("pictures in its replies go up as pictures, not as their path", async () => {
     await ready();
     vi.spyOn(native, "discordSendFile").mockResolvedValue(["f1"]);
