@@ -1,8 +1,7 @@
 import { createResource, createSignal, For, Match, Show, Switch } from "solid-js";
 import type { PrCheck } from "../engine/prView";
 import { jobState, parseRun, stepLog, stepName, type CiStep } from "../engine/ciRun";
-import { ghRunLog, ghRunView } from "../lib/native";
-import { pullEnv } from "../state/pulls";
+import { readRun, readRunLog } from "../state/pulls";
 import type { SpaceId } from "../state/types";
 import { t } from "../i18n";
 import { short } from "./bits";
@@ -17,8 +16,8 @@ const LOOK = { done: "ok", failed: "bad", running: "run", queued: "run", cancell
 const took = (s: CiStep) => (s.startedAt && s.completedAt && s.completedAt - s.startedAt >= 1000 ? short(s.completedAt - s.startedAt) : "");
 
 function Steps(props: { space: SpaceId; repo: string; run: string; job: string; bad: boolean }) {
-  const [job] = createResource(async () => parseRun(await ghRunView("", props.run, props.repo, "jobs", await pullEnv(props.space)))?.jobs.find((j) => j.id === props.job));
-  const [log] = createResource(() => props.bad, async () => ghRunLog(props.job, props.repo, await pullEnv(props.space)));
+  const [job] = createResource(async () => parseRun(await readRun(props.space, props.run, props.repo, "jobs"))?.jobs.find((j) => j.id === props.job));
+  const [log] = createResource(() => props.bad, () => readRunLog(props.space, props.job, props.repo));
   const steps = () => job.latest?.steps ?? [];
   return (
     <div class="pl-steps">

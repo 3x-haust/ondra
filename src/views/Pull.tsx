@@ -2,9 +2,9 @@ import { createEffect, createMemo, createSignal, For, Match, onCleanup, onMount,
 import { canSend, noteSpot, printOf, reviewOf, spotOf, spotsIn, type LineNote, type MergeWay, type Verdict } from "../engine/pulls";
 import { Markdown } from "../ui/Markdown";
 import { githubBody, type PrCommit, type PrItem, type PrThread, type PrView } from "../engine/prView";
-import { ghPrMerge, ghPrReply, ghPrReview, inTauri } from "../lib/native";
-import { fetchPull, loadPull, loadPulls, pullAt, pullEnv, rowOf, showPull } from "../state/pulls";
-import { projectsIn, state } from "../state/store";
+import { inTauri } from "../lib/native";
+import { fetchPull, loadPull, loadPulls, mergePull, pullAt, rowOf, sendReply, sendReview, showPull } from "../state/pulls";
+import { projectsShown, state } from "../state/store";
 import { toast } from "../state/ui";
 import { kept } from "../state/viewState";
 import { expand } from "../engine/rpc";
@@ -26,6 +26,7 @@ const MINUTE = 60_000;
 const last = (e: string) => e.trim().split("\n").pop() ?? e;
 const textOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
+const sameFolder = (a: string, b: string) => expand(a) === b || (a.startsWith("~/") && b.endsWith(a.slice(1)));
 type Tab = "sum" | "time" | "code";
 
 export function Pull(props: { url: string }) {
@@ -72,7 +73,7 @@ export function Pull(props: { url: string }) {
     if (!x || sending() || !canSend(own() ? "COMMENT" : event(), text(), notes().length)) return false;
     setSending(true);
     try {
-      await ghPrReview(url, reviewOf(x.sha, files(), notes(), text(), own() ? "COMMENT" : event()), await pullEnv(space));
+      await sendReview(space, url, reviewOf(x.sha, files(), notes(), text(), own() ? "COMMENT" : event()));
       setNotes([]);
       setText("");
       setEvent("COMMENT");
@@ -90,7 +91,7 @@ export function Pull(props: { url: string }) {
   };
   const reply = async (id: number, body: string) => {
     try {
-      await ghPrReply(url, id, body, await pullEnv(space));
+      await sendReply(space, url, id, body);
       void loadPull(space, url);
       return true;
     } catch (e) {
@@ -108,7 +109,7 @@ export function Pull(props: { url: string }) {
       action: t("병합"),
       run: async () => {
         try {
-          await ghPrMerge(url, way()!, v()!.sha, await pullEnv(space));
+          await mergePull(space, url, way()!, v()!.sha);
           toast(inTauri ? t("병합했어요") : t("데모예요. GitHub에는 보내지 않았어요"));
         } catch (e) {
           toast(last(textOf(e)), "bad");
@@ -119,7 +120,7 @@ export function Pull(props: { url: string }) {
     });
   const talk = (more = "") => {
     const folder = row()?.folder;
-    const p = folder ? projectsIn(space).find((x) => expand(x.folder) === folder) : undefined;
+    const p = folder ? projectsShown(space).find((x) => sameFolder(x.folder, folder)) : undefined;
     startNewTask(p?.id, `${url}\n${more}`);
   };
   const lostNotes = createMemo(() => {
