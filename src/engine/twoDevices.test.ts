@@ -420,28 +420,96 @@ describe("a workspace of B is worked on from A as if sitting at B", () => {
   });
 });
 
-describe("a device kept to some workspaces", () => {
-  it("is told what it can't do and gets no lists", async () => {
-    b.m.remote.setDeviceSpaces(A, ["home"]);
-    await wait(() => expect(a.m.mirror.mirror.hosts[B]?.info?.app).toBe(false));
-    await expect(a.m.shelf.askApp(B, "removeResults", [["res"]])).rejects.toThrow();
-    await expect(a.m.hosts.askHost(B, "app.removeResults", [["res"]])).rejects.toThrow("bad request");
-    b.m.remote.setDeviceSpaces(A, undefined);
+describe("a workspace shared with a device kept to some workspaces", () => {
+  const work = `h:${B}:work`;
+  const res = (id: string, space: string) => ({ id, space, title: id, at: 1, answers: [] }) as never;
+  beforeAll(async () => {
+    b.m.store.setState("spaces", (l) => (l.some((x) => x.id === "work") ? l : [...l, { ...l[0], id: "work", label: "회사" } as never]));
+    b.m.store.setState("projects", (l) => [...(l ?? []), { id: "secret", space: "work", name: "secret", folder: "/b/secret" }]);
+    b.m.store.setState("results", [res("mine", "home"), res("theirs", "work")]);
+    b.m.store.setState("memory", []);
+    b.m.memory.addMemory("집에서는 조용히", "space", { space: "home", quiet: true });
+    b.m.memory.addMemory("회사 비밀", "space", { space: "work", quiet: true });
+    b.m.memory.addMemory("어디서나", "global", { quiet: true });
+    b.m.captain.throwThought("회사 얘기", "work");
+    a.m.shelf.openShelves(B, "memory", "journal", "now", "tidy");
+    await wait(() => {
+      expect(Object.keys(a.m.shelf.shelf(B, "results") ?? {})).toHaveLength(2);
+      expect(a.m.shared.chatIn(work).some((m) => m.text === "회사 얘기")).toBe(true);
+    });
+    b.m.remote.shareSpace(A, "work", false);
+    await wait(() => expect(a.m.mirror.mirror.hosts[B]?.info?.part).toBe(true));
+  });
+  afterAll(() => b.m.remote.setDeviceSpaces(A, undefined));
+
+  it("leaves only that workspace there: its chat, results and memory", async () => {
+    expect(b.m.store.state.settings.deviceSpaces?.[A]).toEqual(["home"]);
+    await wait(() => {
+      expect(a.m.mirror.mirror.hosts[B]?.info?.spaces.map((s) => s.id)).toEqual(["home"]);
+      expect(Object.keys(a.m.shelf.shelf(B, "results") ?? {})).toEqual(["mine"]);
+      expect((Object.values(a.m.shelf.shelf(B, "memory") ?? {}) as { text: string }[]).map((m) => m.text)).toEqual(["집에서는 조용히"]);
+      expect(a.m.mirror.mirror.hosts[B]?.chat?.every((m) => m.space === theirs)).toBe(true);
+      expect(Object.keys(a.m.shelf.shelf(B, "picks") ?? {})).toEqual([theirs]);
+      expect(a.m.mirror.mirror.hosts[B]?.projects?.map((p) => p.id)).toEqual(["pomo"]);
+    });
+    expect(a.m.mirror.mirror.hosts[B]?.settings).toBeUndefined();
+    expect(a.m.mirror.mirror.hosts[B]?.agent).toBeUndefined();
   });
 
-  it("gets none of the chats and can't speak to main", async () => {
-    b.m.remote.setDeviceSpaces(A, ["home"]);
-    await expect(a.m.hosts.viaHost(B, "say", [{ space: "home", text: "몰래", me: "x1", reply: "x2" }])).rejects.toThrow();
+  it("main, results, memory and projects work in it as before", async () => {
+    a.m.captain.throwThought("같이 쓰는 메인", theirs);
+    await wait(() => expect(b.m.store.state.captain.some((m) => m.text === "같이 쓰는 메인" && m.space === "home")).toBe(true));
+    const id = b.m.store.state.memory.find((m) => m.text === "집에서는 조용히")!.id;
+    a.m.memory.updateMemory(id, "집에서는 아주 조용히");
+    await wait(() => expect(b.m.store.state.memory.find((m) => m.id === id)?.text).toBe("집에서는 아주 조용히"));
+    await a.m.shelf.askApp(B, "renameProject", ["pomo", "포모"]);
+    expect(b.m.store.projectById("pomo")?.name).toBe("포모");
+    await a.m.shelf.askApp(B, "removeResults", [["mine"]]);
+    await wait(() => expect(b.m.store.state.results?.map((r) => r.id)).toEqual(["theirs"]));
+  });
+
+  it("refuses everything outside it, whatever is asked", async () => {
+    const no = "그 워크스페이스는 쓸 수 없어요";
+    const app = (fn: string, ...args: unknown[]) => a.m.hosts.askHost(B, `app.${fn}`, args);
+    const secret = b.m.store.state.memory.find((m) => m.text === "회사 비밀")!.id;
+    const everywhere = b.m.store.state.memory.find((m) => m.text === "어디서나")!.id;
+    await expect(app("removeResults", ["theirs"])).rejects.toThrow(no);
+    await expect(app("updateMemory", secret, "x")).rejects.toThrow(no);
+    await expect(app("updateMemory", everywhere, "x")).rejects.toThrow(no);
+    await expect(app("addMemory", "x", "global", {})).rejects.toThrow(no);
+    await expect(app("addMemory", "x", "project", { space: "home", project: "/b/secret" })).rejects.toThrow(no);
+    await expect(app("renameProject", "secret", "x")).rejects.toThrow(no);
+    await expect(app("addProject", "work", "/b/x")).rejects.toThrow(no);
+    await expect(app("askBtw", "main:work", "?", [])).rejects.toThrow(no);
+    await expect(app("context", "captain:work", "")).rejects.toThrow(no);
+    await expect(app("memoryHistory")).rejects.toThrow(no);
+    await expect(app("restoreMemoryAt", "abc", "home")).rejects.toThrow(no);
+    await expect(app("run", "x")).rejects.toThrow(no);
+    await expect(a.m.shelf.askApp(B, "memoryHistory", [])).rejects.toThrow("일부 워크스페이스만");
+    await expect(a.m.hosts.viaHost(B, "say", [{ space: "work", text: "몰래", me: "x1", reply: "x2" }])).rejects.toThrow();
+    await expect(a.m.hosts.viaHost(B, "ui", ["sp:work/fold", 1])).rejects.toThrow();
     await expect(a.m.hosts.viaHost(B, "setSetting", ["theme", "dark"])).rejects.toThrow();
     await expect(a.m.hosts.askHost(B, "settingsPage", ["routines", "ko"])).rejects.toThrow("bad request");
+    await expect(a.m.hosts.askHost(B, "far.ptyOpen", ["p1", { space: "work" }, 80, 24])).rejects.toThrow();
     expect(b.m.store.state.captain.some((m) => m.text === "몰래")).toBe(false);
-    b.m.remote.setDeviceSpaces(A, undefined);
+  });
+
+  it("shared again, everything of it is back, and new workspaces come along", async () => {
+    b.m.remote.shareSpace(A, "work", true);
+    expect(b.m.store.state.settings.deviceSpaces?.[A]).toBeUndefined();
+    await wait(() => {
+      expect(a.m.mirror.mirror.hosts[B]?.info?.part).toBe(false);
+      expect(a.m.mirror.mirror.hosts[B]?.settings).toBeDefined();
+      expect(a.m.shared.chatIn(work).some((m) => m.text === "회사 얘기")).toBe(true);
+      expect(Object.keys(a.m.shelf.shelf(B, "results") ?? {})).toEqual(["theirs"]);
+    });
   });
 });
 
-describe("a device that doesn't share its chats (an older Ondra, or one that keeps this device to some workspaces)", () => {
+describe("a device that doesn't share its chats (an older Ondra)", () => {
   it("what is typed in its workspace's main never becomes a job there as typed: main says why", async () => {
-    b.m.remote.setDeviceSpaces(A, ["home"]);
+    await a.m.hosts.tellHost(B, { t: "watch", projects: [], sessions: true });
+    await new Promise((f) => setTimeout(f, 50));
     a.m.mirror.setMirror("hosts", B, "chat", undefined);
     a.m.store.setState("settings", "hosts", (l) => (l ?? []).map((h) => ({ ...h, same: undefined })));
     await a.m.rpc.refreshEngine();
@@ -450,7 +518,7 @@ describe("a device that doesn't share its chats (an older Ondra, or one that kee
     const replyId = a.m.captain.throwThought("옮기기 화면 좀 바꿔 줘", theirs);
     await wait(() => expect(a.m.shared.chatIn(theirs).find((m) => m.id === replyId)?.error).toBe("맥북프로의 메인에 보낼 수 없어요 · 그 기기의 Ondra를 업데이트해 주세요"));
     expect(b.m.store.state.tasks.length).toBe(jobs);
-    b.m.remote.setDeviceSpaces(A, undefined);
+    await a.m.hosts.tellHost(B, { t: "watch", projects: ["pomo"], sessions: true, same: true, agent: true });
   });
 });
 

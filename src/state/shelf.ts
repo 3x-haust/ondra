@@ -2,6 +2,7 @@ import { createMemo, createRoot } from "solid-js";
 import { askHost, hostName, tellHost, viaHost } from "../engine/hosts";
 import { t } from "../i18n";
 import { onPeerKind } from "./peerKinds";
+import { isPartCall } from "./partCalls";
 import { toast } from "./ui";
 import { ALWAYS, deepThere, hostSpaceId, mirror, remoteProjectId, setMirror, splitProjectId, splitSpaceId, type ShelfName } from "./mirror";
 import type { BtwEntry, ResultEntry, Routine, SideMessage } from "./types";
@@ -73,18 +74,18 @@ export const hostOfScope = (scope: string): string | undefined => {
 export const hostOfProject = (id: string | undefined) => splitProjectId(id)?.host;
 
 export const hasApp = (host: string) => !!mirror.hosts[host]?.info?.app;
-const cannot = (host: string): string | undefined => {
+const cannot = (host: string, fn: string): string | undefined => {
   const info = mirror.hosts[host]?.status === "ok" ? mirror.hosts[host].info : undefined;
-  if (!info || info.app) return undefined;
-  return info.app === false ? t("{name}이(가) 일부 워크스페이스만 보여 주고 있어요", { name: hostName(host) }) : t("{name}의 Ondra를 업데이트하면 쓸 수 있어요", { name: hostName(host) });
+  if (!info || (info.app && (!info.part || isPartCall(fn)))) return undefined;
+  return info.app ? t("{name}이(가) 일부 워크스페이스만 보여 주고 있어요", { name: hostName(host) }) : t("{name}의 Ondra를 업데이트하면 쓸 수 있어요", { name: hostName(host) });
 };
 export function onHost<T = unknown>(host: string, fn: string, ...args: unknown[]): Promise<T> {
-  const no = cannot(host);
+  const no = cannot(host, fn);
   if (no) return toast(no, "bad"), Promise.reject(new Error(no));
   return viaHost<T>(host, `app.${fn}`, args.map((a) => deepThere(host, a)));
 }
 export function askApp<T = unknown>(host: string, fn: string, args: unknown[], wait?: number): Promise<T> {
-  const no = cannot(host);
+  const no = cannot(host, fn);
   if (no) return Promise.reject(new Error(no));
   return askHost<T>(host, `app.${fn}`, args.map((a) => deepThere(host, a)), wait);
 }

@@ -1,6 +1,9 @@
+import type { Part } from "./farPart";
+
 export interface AppPeer {
   conn: number;
   device: string;
+  part?: Part;
   send: (data: Record<string, unknown>) => void;
 }
 export type AppCall = (p: AppPeer, ...args: never[]) => unknown;
@@ -15,5 +18,6 @@ export const appClosed = (conn: number) => closed.forEach((f) => f(conn));
 export async function appCall(p: AppPeer, name: string, args: unknown[]): Promise<unknown> {
   const { CALLS } = await import("./farCalls");
   if (!Object.prototype.hasOwnProperty.call(CALLS, name)) throw new Error(`unknown: app.${name}`);
+  if (p.part && !(await import("./farPart")).partMay(p.part, name, args)) throw new Error("그 워크스페이스는 쓸 수 없어요");
   return (CALLS[name] as (p: AppPeer, ...a: unknown[]) => unknown)(p, ...args);
 }

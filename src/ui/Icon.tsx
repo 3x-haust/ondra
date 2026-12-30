@@ -11,11 +11,11 @@ import {
   Flag, Undo2, Hand, CircleArrowUp, FolderPlus, Keyboard, Languages, SunMoon, Columns2, Rows2, Maximize2, Equal, ChevronUp, WrapText,
   ArrowDown, ChevronsDownUp, FileInput, FoldVertical, Image as ImageIcon, List, ListTree, TextQuote, Eye, EyeOff, Unplug, Mic, RotateCw,
   TrendingUp, TrendingDown, Gauge, UserRound, ArrowLeftRight,
-  Users, Infinity as InfinityIcon, ListFilter, ArrowDownUp, GitPullRequestDraft, GitPullRequestClosed, CircleX, CircleDashed, CircleSlash, UserCheck, UserRoundX, Tag, Hammer, Camera, Power,
+  MonitorUp, Users, Infinity as InfinityIcon, ListFilter, ArrowDownUp, GitPullRequestDraft, GitPullRequestClosed, CircleX, CircleDashed, CircleSlash, UserCheck, UserRoundX, Tag, Hammer, Camera, Power,
 } from "lucide-solid";
 
 const map: Record<string, Component<any>> = {
-  users: Users, infinity: InfinityIcon, filter: ListFilter, sort: ArrowDownUp, prDraft: GitPullRequestDraft, prClosed: GitPullRequestClosed, circleX: CircleX, circleDot: CircleDot, circleDashed: CircleDashed, circleSlash: CircleSlash,
+  share: MonitorUp, users: Users, infinity: InfinityIcon, filter: ListFilter, sort: ArrowDownUp, prDraft: GitPullRequestDraft, prClosed: GitPullRequestClosed, circleX: CircleX, circleDot: CircleDot, circleDashed: CircleDashed, circleSlash: CircleSlash,
   userOk: UserCheck, userNo: UserRoundX, tag: Tag, hammer: Hammer,
   quote: TextQuote,
   user: UserRound,

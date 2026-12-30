@@ -6,6 +6,7 @@ import { toBase64 } from "../../lib/base64";
 import { deviceSpace, ownDevices, refreshDevices, runningUser, setDeviceSpace, type FarDevices } from "../../state/devices";
 import { ownSpaces, state } from "../../state/store";
 import type { SpaceId } from "../../state/types";
+import { deviceShown } from "../farPart";
 import { onAppClosed, onAppMsg, type AppCall, type AppPeer } from "../farApp";
 
 const bad = () => new Error("bad request");
@@ -158,9 +159,9 @@ export const screenCalls: Record<string, AppCall> = {
     return browserHold(job.id, job.space, true);
   },
   browserShare: (_p, id: string, url: string | null) => inBrowserShare(jobOf(id).space, typeof url === "string" ? url : undefined),
-  devices: async (): Promise<FarDevices> => {
+  devices: async (p): Promise<FarDevices> => {
     await refreshDevices();
-    const list = ownDevices().map((d) => ({ ...d }));
+    const list = ownDevices().filter((d) => deviceShown(p.part?.spaces, d)).map((d) => ({ ...d }));
     const pairs = (f: (d: Device) => string | undefined) => Object.fromEntries(list.flatMap((d) => (f(d) ? [[d.id, f(d)!]] : [])));
     return { list, spaces: pairs(deviceSpace), used: pairs((d) => runningUser(d)?.id) };
   },

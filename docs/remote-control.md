@@ -20,6 +20,12 @@ Each connected device's mark shows its link: a filled green dot when connected, 
 
 A project of another device has the same menu as one here: rename, sort, settings and remove all act on that device. **목록에서 숨기기** only takes it off the list here: it and its jobs stay off when that device sends its projects again. Settings › 연결 lists the hidden ones under the Mac, each with **다시 보이기**. The hidden set is kept per Mac (`settings.hosts[].hidden`).
 
+## Sharing a workspace
+
+The share button at the top right of a workspace's main chat lists the computers allowed in here, each with a check: whether it has this workspace. **다른 컴퓨터 연결 링크 복사** there makes the same link as Settings › 연결. There is no server and no account: the other computer works live in the workspace on this one, so this one has to be on, and what is asked there runs on this computer's AI accounts.
+
+A computer that just connected has every workspace. Unchecking one keeps it to the others (`shareSpace` in `src/engine/remote.ts`, stored in `settings.deviceSpaces`), and checking all of them again gives it everything, new workspaces included. The same list is in the device's ⋯ menu in Settings › 연결.
+
 ## Disconnecting and removing
 
 Each device has the same two actions, in Settings › 연결 and in the Mac bar's menu. Both act on the connection both ways:
@@ -35,7 +41,7 @@ Jobs that a removed Mac started keep running on the Mac doing the work. A note n
 The Mac doing the work checks every call (`src/engine/remoteRules.ts`):
 
 - A job call (tell, stop, merge, remove, …) goes ahead only on a job that device may reach: a job of a project it keeps, or one it started, and their subagents. Never a job shown here from a third Mac.
-- Each Mac allowed in can be limited to some workspaces (its ⋯ menu in Settings › 연결; `settings.deviceSpaces`, missing = all). It is sent only those workspaces' projects, accounts and jobs, and can only make jobs and projects there.
+- Each Mac allowed in can be limited to some workspaces (its ⋯ menu in Settings › 연결; `settings.deviceSpaces`, missing = all). It is sent only those workspaces' projects, accounts, jobs, chats, results, routines and memory, and can only change things there. This keeps the other workspaces out of sight and out of reach of its buttons; it isn't a sandbox. A job, a terminal or main in a shared workspace runs as this computer's user, and can open what that user can.
 - A message from that device is the user's own: it can't pass for one of this Mac's agents.
 
 ## Its screens and ports
@@ -45,7 +51,7 @@ The Mac doing the work checks every call (`src/engine/remoteRules.ts`):
 - **Phones and simulators.** 디바이스 in another computer's workspace lists that computer's own: live screen, touch, keys, on and off, delete, and the workspace each belongs to. Screenshots and recordings are saved on that computer's Desktop (`src/engine/deviceOps.ts`).
 - **Logging in.** When a login on the other computer waits for the browser to come back to `localhost:PORT`, `forwardForLogin(host, url)` holds that very port here until the login is over.
 
-Only a computer that may use every workspace gets these. The host's app answers `app.` calls (`src/engine/farcalls/screens.ts`) and tells the helper which port to allow (`{"cmd":"allow","conn","port"}`), for that connection only. The other helper listens on 127.0.0.1 and ::1 (`forward`, `unforward`), and opens one more QUIC stream per TCP connection that starts with `{"t":"port","port":N}`; the host's helper answers `ok`, `denied` or `closed` and joins it to its own loopback port. Everything closes with the connection (`remote/host/src/ports.rs`). An older host doesn't know the call, and the link says that device needs an update.
+The host's app answers `app.` calls (`src/engine/farcalls/screens.ts`) and tells the helper which port to allow (`{"cmd":"allow","conn","port"}`), for that connection only. The other helper listens on 127.0.0.1 and ::1 (`forward`, `unforward`), and opens one more QUIC stream per TCP connection that starts with `{"t":"port","port":N}`; the host's helper answers `ok`, `denied` or `closed` and joins it to its own loopback port. Everything closes with the connection (`remote/host/src/ports.rs`). An older host doesn't know the call, and the link says that device needs an update.
 
 ## How it fits together
 
@@ -66,7 +72,7 @@ A workspace belongs to the computer that has it. Its tab on another computer sho
 - **Screen state.** What is folded in the sidebar, the request board open or closed, the canvas's cards where they were dragged, the views' choices kept per workspace (`viewState` keys `sp:<space>/…`, not the canvas camera) and the text typed in a main chat and not sent yet. A change on either computer shows on the other a moment later (`ui`).
 - **Settings.** Settings › 일반 has a **기기** row when a connected computer shares its settings: pick it to see and change its settings there (`setSetting`, the list in `SHARED_SETTINGS` of `src/engine/appSettings.ts`). Zoom, default models, local checks, review models and updates stay per computer.
 
-A device asks for this with `same: true` in its `watch`; the host then sends `{t:"chat"}`, `{t:"ui"}` and `{t:"settings"}` (first all of it, then what changed, and never back what that device just changed). Only a device that may use every workspace gets them: main can hand work to any workspace, and the settings are the whole app's. Each id is the host's own; the client puts them in the workspace tab (`h:<host>:<space>`) and back. A device that once shared keeps its tabs on its own chats while it is away (`settings.hosts[].same`). An older Ondra on either side leaves things as before: its tabs keep this computer's own main. What is typed in a main chat always goes to a main, never straight to that computer as a job: with a computer that doesn't share its chats, this computer's main takes it when the workspace has an account here, and otherwise the chat says that computer's main can't be reached.
+A device asks for this with `same: true` in its `watch`; the host then sends `{t:"chat"}`, `{t:"ui"}` and `{t:"settings"}` (first all of it, then what changed, and never back what that device just changed). A device kept to some workspaces gets the chats and screen state of those only, and never the settings or the Discord agent, which are the whole app's. Each id is the host's own; the client puts them in the workspace tab (`h:<host>:<space>`) and back. A device that once shared keeps its tabs on its own chats while it is away (`settings.hosts[].same`). An older Ondra on either side leaves things as before: its tabs keep this computer's own main. What is typed in a main chat always goes to a main, never straight to that computer as a job: with a computer that doesn't share its chats, this computer's main takes it when the workspace has an account here, and otherwise the chat says that computer's main can't be reached.
 
 ## Files, terminals and memory of those jobs
 
@@ -81,14 +87,14 @@ Everything a job's panels read comes from the Mac it runs on: the changes and th
 
 ## Everything else of that computer
 
-A computer that may use every workspace works there as if sitting at it. Two things carry this:
+A connected computer works there as if sitting at it. Two things carry this:
 
 - **Its lists** (`src/engine/farShelf.ts`, `src/state/shelf.ts`). The host sends results, routines, side questions and chats, suggestions, picked accounts and models, project order and context use as `{t:"shelf",name,…}`, first whole and then only what changed. Memory, the journal and the tidy state are sent only while a page asks for them.
 - **App calls** (`src/engine/farCalls.ts`, `src/engine/farcalls/`). An edit, delete or button on another computer's item is sent as `app.<name>` and the host runs the same function its own window uses. The client picks the computer from the id (`h:<host>:<space>`, `r:<host>:<project>`, a job's `host`).
 
-A computer limited to some workspaces gets neither, and a screen that needs them says so. An older host doesn't say `app` in its info, and the screen says to update it.
+A computer kept to some workspaces (`part` in the host's info) gets the lists of those only, without the memory that applies everywhere. Its app calls are the ones in `src/state/partCalls.ts`, and `src/engine/farPart.ts` checks for each which workspace it touches; a call not listed there is refused. The memory's version history and the app's settings stay with computers that have every workspace, and a screen that needs them says so. An older host doesn't say `app` in its info, and the screen says to update it.
 
-A new feature that changes state needs both sides: the function sends itself to the host when the item isn't this computer's, and the call is listed under `src/engine/farcalls/`. `src/engine/twoDevices.test.ts` runs two devices against each other; add the action there.
+A new feature that changes state needs both sides: the function sends itself to the host when the item isn't this computer's, and the call is listed under `src/engine/farcalls/`. `src/engine/twoDevices.test.ts` runs two devices against each other; add the action there. If it belongs to a workspace, add it to `PART_CALLS` with its rule as well.
 
 ## Not there yet
 

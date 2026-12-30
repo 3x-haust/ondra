@@ -30,6 +30,7 @@ import { effortFor } from "./models";
 import * as jobs from "./tasks";
 import { connectHosts, dialBack, forgotBy, fromInSide, helperGone, hostName, onPeer, removeHost, startHosts, wantsHelper } from "./hosts";
 import { checkCall, jobsFrom, mayReach, spaceAllowed, type JobCall, type Reach } from "./remoteRules";
+import type { Part } from "./farPart";
 import { farCall, farClosed, farMsg, type FarPeer } from "./farHost";
 import { moveCancel, moveImport, movePut } from "./spaceMove";
 import { mirrorReplacer } from "./farMirror";
@@ -168,7 +169,8 @@ function flush() {
 }
 
 function sendShelves(conn: number, c: Conn) {
-  if (!c.shelves?.size || !sharesWith(c)) return;
+  if (!c.shelves?.size || !c.same) return;
+  const may = spacesOf(c.device);
   const paths = mirrorReplacer(engine.info.home);
   const sent = (c.shelfSent ??= new Map());
   for (const name of c.shelves) {
@@ -185,7 +187,7 @@ function sendShelves(conn: number, c: Conn) {
       set = [];
       size = 0;
     };
-    for (const [key, value] of shelfEntries(name)) {
+    for (const [key, value] of shelfEntries(name, may)) {
       now.add(key);
       const json = JSON.stringify(value, paths);
       if (json === undefined || had.get(key) === json) continue;
@@ -204,19 +206,20 @@ function sendShelves(conn: number, c: Conn) {
 function sharesWith(c: Pick<Conn, "device" | "same">) {
   return !!c.same && !spacesOf(c.device);
 }
+const opens = (c: Pick<Conn, "device" | "same">, space: string) => !!c.same && spaceAllowed(spacesOf(c.device), space);
 function showsAgent(c: Pick<Conn, "device" | "same" | "agent">) {
   return !!c.agent && sharesWith(c);
 }
 const ownChat = (space: string) => ownSpaces().some((s) => s.id === space);
 const sharedChat = (space: string, project?: string) => ownChat(space) && !isAgentChat(captain.chatKey(space as SpaceId, project));
-const seenChat = (c: Conn, space: string, project?: string) => sharedChat(space, project) || (showsAgent(c) && ownChat(space));
+const seenChat = (c: Conn, space: string, project?: string) => (sharedChat(space, project) && opens(c, space)) || (showsAgent(c) && ownChat(space));
 const chatOf = (key: string) => {
   const [space, project] = key.split("~");
   return { space: space as SpaceId, project: project || undefined };
 };
 
 function sendShared(conn: number, c: Conn) {
-  if (!sharesWith(c)) return;
+  if (!c.same) return;
   const paths = mirrorReplacer(engine.info.home);
   const all = !c.chatSent;
   const sent = (c.chatSent ??= new Map());
@@ -255,7 +258,7 @@ function sendShared(conn: number, c: Conn) {
   }
   if (part.length || gone.length || asksNew || all) out(true);
 
-  const ui = sharedUi();
+  const ui = Object.fromEntries(Object.entries(sharedUi()).filter(([k]) => opens(c, uiSpace(k) ?? "")));
   const uiAll = !c.uiSent;
   const uiSent = (c.uiSent ??= new Map());
   const set: Record<string, unknown> = {};
@@ -268,6 +271,7 @@ function sendShared(conn: number, c: Conn) {
   for (const k of [...uiSent.keys()]) if (!(k in ui)) (uiSent.delete(k), (set[k] = null));
   if (uiAll || Object.keys(set).length) void send(conn, { t: "ui", set, ...(uiAll ? { all: true } : {}) });
 
+  if (!sharesWith(c)) return;
   const settings = sharedSettings();
   const json = JSON.stringify(settings);
   if (json !== c.settingsSent) (c.settingsSent = json), void send(conn, { t: "settings", settings });
@@ -338,7 +342,7 @@ function sharedChatOf(c: Conn, o: unknown): { space: SpaceId; project?: string }
   const space = String(a.space ?? "") as SpaceId;
   const project = typeof a.project === "string" && a.project ? a.project : undefined;
   const p = project ? projectById(project) : undefined;
-  if (!sharesWith(c) || !sharedChat(space, project) || (project && (!p || p.host || p.space !== space))) throw new Error("그 채팅은 쓸 수 없어요");
+  if (!opens(c, space) || !sharedChat(space, project) || (project && (!p || p.host || p.space !== space))) throw new Error("그 채팅은 쓸 수 없어요");
   return { space, project };
 }
 
@@ -371,7 +375,7 @@ const SHARED_CALLS: Record<string, (c: Conn, args: unknown[]) => unknown> = {
     return captain.retryMain(m.id);
   },
   ui: (c, [key, value]) => {
-    if (!sharesWith(c) || typeof key !== "string" || !uiSpace(key)) throw new Error("bad request");
+    if (typeof key !== "string" || !opens(c, uiSpace(key) ?? "")) throw new Error("bad request");
     applyUi(key, value);
     c.uiSent?.set(key, JSON.stringify(sharedUi()[key] ?? null));
     if (!(key in sharedUi())) c.uiSent?.delete(key);
@@ -471,7 +475,8 @@ function info(device: string): HostInfo {
       }),
     pick: Object.fromEntries(spaces.map((s) => [s.id, jobs.chooseAccount(s.id, "")])),
     agentTalk: true,
-    app: !may,
+    app: true,
+    part: !!may,
   };
 }
 
@@ -651,16 +656,20 @@ function mayUseProject(c: Conn, id: string | undefined) {
 const peerOf = (conn: number, c: Conn): FarPeer => {
   const may = spacesOf(c.device);
   const watch = new Set([...c.watch].filter((id) => { const p = projectById(id); return !!p && !p.host && spaceAllowed(may, p.space); }));
-  return { conn, device: c.device, watch, sees: (t) => !t.host && wanted(c, t), all: sharesWith(c), send: (data) => void send(conn, data) };
+  return { conn, device: c.device, watch, sees: (t) => !t.host && wanted(c, t), all: sharesWith(c), opens: (space) => opens(c, space), send: (data) => void send(conn, data) };
 };
 
-const appPeer = (conn: number, c: Conn): AppPeer => ({ conn, device: c.device, send: (data) => void send(conn, data) });
+const partOf = (c: Conn): Part | undefined => {
+  const spaces = spacesOf(c.device);
+  return spaces && { spaces, sees: (t) => !t.host && wanted(c, t) };
+};
+const appPeer = (conn: number, c: Conn): AppPeer => ({ conn, device: c.device, part: partOf(c), send: (data) => void send(conn, data) });
 
 async function handle(conn: number, msg: Record<string, unknown>) {
   const c = conns.get(conn);
   if (!c) return;
   if (msg.t === "pty-in" || msg.t === "pty-size") return farMsg(peerOf(conn, c), msg);
-  if (typeof msg.t === "string" && msg.t.startsWith("app-")) return void (sharesWith(c) && appMsg(appPeer(conn, c), msg));
+  if (typeof msg.t === "string" && msg.t.startsWith("app-")) return void (c.same && appMsg(appPeer(conn, c), msg));
   switch (msg.t) {
     case "shelves":
       c.shelves = new Set((Array.isArray(msg.names) ? msg.names : []).filter((n): n is ShelfName => SHELVES.includes(n as ShelfName)));
@@ -704,7 +713,7 @@ async function handle(conn: number, msg: Record<string, unknown>) {
         }
         else if (fn === "decide") {
           const d = state.decisions.find((x: Decision) => x.id === args[0]);
-          const ask = d?.taskId.startsWith("main:") && sharesWith(c) && seenChat(c, chatOf(d.taskId.slice(5)).space, chatOf(d.taskId.slice(5)).project);
+          const ask = d?.taskId.startsWith("main:") && c.same && seenChat(c, chatOf(d.taskId.slice(5)).space, chatOf(d.taskId.slice(5)).project);
           if (!d || (!ask && !mayReach(reach(c), taskById(d.taskId), taskById))) throw new Error("그 작업은 쓸 수 없어요");
           value = await jobs.decide(String(args[0]), String(args[1]), args[2] && typeof args[2] === "object" ? (args[2] as FormValues) : undefined);
         } else if (fn === "handOn") {
@@ -715,7 +724,7 @@ async function handle(conn: number, msg: Record<string, unknown>) {
           if (!f) throw new Error(`unknown: ${fn}`);
           value = await f(...args);
         } else if (fn.startsWith("app.")) {
-          if (!sharesWith(c)) throw new Error("bad request");
+          if (!c.same) throw new Error("bad request");
           value = await appCall(appPeer(conn, c), fn.slice(4), args);
         } else if (SHARED_CALLS[fn]) {
           value = await SHARED_CALLS[fn](c, args);
@@ -833,11 +842,20 @@ export function setDeviceSpaces(id: string, spaces: string[] | undefined) {
   for (const [conn, c] of conns) {
     if (c.device !== id) continue;
     c.all = true;
-    c.info = undefined;
+    c.info = c.settingsSent = c.agentSent = undefined;
+    for (const n of c.shelfSent?.keys() ?? []) shelfDirty.add(n);
     void sendProjects(conn);
     sendInfo(conn, c);
   }
+  sharedDirty = true;
   soon();
+}
+
+export const sharesSpace = (device: string, space: string) => spaceAllowed(spacesOf(device), space);
+export function shareSpace(device: string, space: string, on: boolean) {
+  const own = ownSpaces().map((s) => s.id as string);
+  const next = own.filter((id) => (id === space ? on : sharesSpace(device, id)));
+  setDeviceSpaces(device, next.length === own.length ? undefined : next);
 }
 
 const connected = () => !!state.settings.hosts?.length || remote().devices.length > 0;

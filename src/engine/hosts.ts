@@ -365,6 +365,7 @@ export function onPeer(ev: Record<string, unknown>) {
       break;
     case "info":
       setMirror("hosts", host, "info", d.info as HostInfo);
+      if ((d.info as HostInfo)?.part) setMirror("hosts", host, { settings: undefined, agent: undefined });
       syncSpaces();
       linkAll(host);
       break;

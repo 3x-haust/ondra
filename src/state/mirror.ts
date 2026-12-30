@@ -72,6 +72,7 @@ export interface HostInfo {
   pick: Record<string, string>;
   agentTalk?: boolean;
   app?: boolean;
+  part?: boolean;
 }
 
 export interface FarAsk {

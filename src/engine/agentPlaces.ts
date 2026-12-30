@@ -31,7 +31,7 @@ export function talkHost(a: AgentSettings, channel?: string): string | undefined
   if (p.kind !== "device") return undefined;
   const h = mirror.hosts[p.host];
   const shares = !!h?.chat || !!state.settings.hosts?.some((x) => x.id === p.host && x.same);
-  return h?.status === "ok" && h.info?.agentTalk && shares ? p.host : undefined;
+  return h?.status === "ok" && h.info?.agentTalk && !h.info.part && shares ? p.host : undefined;
 }
 
 export function agentHome(a: AgentSettings, channel?: string, far = true): SpaceId {

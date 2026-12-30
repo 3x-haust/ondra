@@ -13,6 +13,7 @@ export interface FarPeer {
   watch: Set<string>;
   sees: (t: Task) => boolean;
   all?: boolean;
+  opens?: (space: string) => boolean;
   send: (data: Record<string, unknown>) => void;
 }
 
@@ -177,7 +178,7 @@ async function shellPlace(p: FarPeer, at: string | { space?: string; project?: s
   }
   const pr = at?.project ? myProject(p, at.project) : undefined;
   const space = ownSpaces().find((s) => s.id === (pr?.space ?? at?.space));
-  if (!p.all || !space) return fail(NOT_THERE);
+  if (!space || !p.opens?.(space.id)) return fail(NOT_THERE);
   return { dir: expand(pr?.folder || space.folder || "~"), env: await spaceEnv(space).catch(() => []) };
 }
 
@@ -264,7 +265,7 @@ const FAR: Record<string, Fn> = {
     return ptyClose(key);
   },
   "far.skills": (p, o: { task?: string; project?: string; space?: string }) => {
-    const space = p.all && ownSpaces().some((s) => s.id === o?.space) ? o.space! : o?.task ? myTask(p, o.task).space : o?.project ? myProject(p, o.project).space : state.space;
+    const space = ownSpaces().some((s) => s.id === o?.space) && p.opens?.(o!.space!) ? o.space! : o?.task ? myTask(p, o.task).space : o?.project ? myProject(p, o.project).space : state.space;
     return skillsFor(space);
   },
   "far.memList": (p, project: string) => memoryOf(myProject(p, project)).map(sentMemory),
