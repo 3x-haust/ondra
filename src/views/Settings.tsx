@@ -4,7 +4,7 @@ import { SETTINGS, type SharedSetting } from "../engine/appSettings";
 import { farSettings, setFarSetting } from "../state/shared";
 import { setZoom, zoom, ZOOMS } from "../state/zoom";
 import { accountName } from "../ui/AccountPicker";
-import { binding, chordLabel, defaultChord, isShortcutId, matchesShortcut, modifierHold, noModifiers, overrides, primaryChord, shortcuts, viewKey, type Overrides, type Shortcut, type ShortcutId } from "../lib/shortcuts";
+import { binding, chordLabel, defaultChord, isShortcutId, matchesShortcut, modifierHold, noModifiers, overrides, primaryChord, shortcuts, viewKey, type Overrides, type Shortcut, type ShortcutId, keysOn } from "../lib/shortcuts";
 import { assign, changed, chordOf, conflictOf, modifierOnly, moveTo, refusal, reset } from "../lib/keybindings";
 import { appCommands } from "../state/commands";
 import { createEffect, createMemo, createResource, createSignal, For, Index, Match, on, onCleanup, onMount, Show, Switch } from "solid-js";
@@ -30,7 +30,7 @@ import { AgentFace } from "../ui/AgentFace";
 import { agentNameAt } from "../state/agentName";
 import { AgentPage } from "./FarAgentSettings";
 import { FarGroups } from "./FarSettingsPage";
-import { farData, FarLoaded } from "./farData";
+import { farData, FarLoaded, openFarJob } from "./farData";
 import type { FarGeneral } from "../engine/generalPage";
 import { ReviewSettings } from "./ReviewSettings";
 import { askPermission } from "../lib/permissions";
@@ -529,6 +529,7 @@ export interface ImportView {
   scan: () => void;
   run: (pick: { rules: boolean; skills: boolean; memories: boolean }) => Promise<{ rules: number; skills: number; memories: number }>;
   sessions: () => { path: string; title: string; cwd: string; updatedAt: number; messages: number; sourceName: string; done: boolean }[];
+  search?: (q: string) => void;
   pickUp: (path: string) => Promise<void>;
 }
 
@@ -555,6 +556,10 @@ function Import() {
 function FarImport(props: { host: string }) {
   const far = farData<{ sources: ReturnType<ImportView["sources"]>; sessions: ReturnType<ImportView["sessions"]>; scanning: boolean }>(props.host, "import");
   const [scanningHere, setScanning] = createSignal(false);
+  const [found, setFound] = createSignal<{ q: string; list: ReturnType<ImportView["sessions"]> }>();
+  let looking = "";
+  let later: ReturnType<typeof setTimeout> | undefined;
+  onCleanup(() => clearTimeout(later));
   const src: ImportView = {
     sources: () => far.data()?.sources ?? [],
     scanning: () => scanningHere() || !!far.data()?.scanning,
@@ -566,11 +571,20 @@ function FarImport(props: { host: string }) {
         void far.load();
       }
     },
-    sessions: () => far.data()?.sessions ?? [],
+    sessions: () => found()?.list ?? far.data()?.sessions ?? [],
+    search: (q) => {
+      looking = q.trim();
+      clearTimeout(later);
+      if (!looking) return void setFound(undefined);
+      later = setTimeout(() => {
+        const asked = looking;
+        void far.ask<ReturnType<ImportView["sessions"]>>({ op: "search", q: asked }).then((list) => asked === looking && setFound({ q: asked, list }), () => {});
+      }, 250);
+    },
     pickUp: async (path) => {
-      await far.ask({ op: "pickUp", path });
-      toast(t("{name}에서 이어받았어요", { name: hostName(props.host) }));
+      const id = await far.ask<string | null>({ op: "pickUp", path });
       void far.load();
+      if (!id || !(await openFarJob(props.host, id))) toast(t("{name}에서 이어받았어요", { name: hostName(props.host) }));
     },
   };
   return (
@@ -655,10 +669,10 @@ function ImportPage(props: { src: ImportView }) {
 
       <GroupTitle title={t("세션")} />
       <div class="set-group">
-        <Show when={src.sessions().length}>
+        <Show when={src.sessions().length || query()}>
           <label class="set-search">
             <Icon name="search" size={14} />
-            <input placeholder={t("세션 검색")} value={query()} onInput={(e) => setQuery(e.currentTarget.value)} />
+            <input placeholder={t("세션 검색")} value={query()} onInput={(e) => (setQuery(e.currentTarget.value), src.search?.(e.currentTarget.value))} />
           </label>
         </Show>
         <For each={sessions()} fallback={<EmptyState icon="message" title={query() ? t("결과 없음") : t("세션 없음")} />}>
@@ -767,17 +781,18 @@ const modCount = (s: Shortcut) => [s.meta, s.ctrl, s.alt, s.shift].filter(Boolea
 
 type KeyNote = { id: string; text: string; chord?: Shortcut; other?: ShortcutId };
 
-interface KeySource { rows: () => KeyRow[]; o: () => Overrides; write: (next: Record<string, string>) => void }
+interface KeySource { rows: () => KeyRow[]; o: () => Overrides; write: (next: Record<string, string>) => void; windows?: () => boolean | undefined }
 
 function Shortcuts() {
   return <ShortcutsPage src={{ rows: keyRows, o: overrides, write: writeBindings }} />;
 }
 
 function FarShortcuts(props: { host: string }) {
-  const far = farData<{ rows: KeyRow[]; o: Record<string, string> }>(props.host, "shortcuts");
+  const far = farData<{ rows: KeyRow[]; o: Record<string, string>; windows?: boolean }>(props.host, "shortcuts");
   const src: KeySource = {
     rows: () => far.data()?.rows ?? [],
     o: () => far.data()?.o ?? {},
+    windows: () => far.data()?.windows,
     write: (next) => {
       far.show((v) => ({ ...v, o: next }));
       void far.write(next);
@@ -785,18 +800,21 @@ function FarShortcuts(props: { host: string }) {
   };
   return (
     <FarLoaded host={props.host} tab="shortcuts" ready={!!far.data()} older={far.older()}>
-      <ShortcutsPage src={src} far />
+      <ShortcutsPage src={src} />
     </FarLoaded>
   );
 }
 
-function ShortcutsPage(props: { src: KeySource; far?: boolean }) {
+function ShortcutsPage(props: { src: KeySource }) {
   const src = props.src;
+  const there = <T,>(f: () => T): T => keysOn(src.windows?.(), f);
   const overrides = () => src.o();
   const writeBindings = (next: Record<string, string>) => src.write(next);
   const keyText = (id: ShortcutId, chord?: Shortcut) => {
-    const b = chord ?? binding(id, overrides());
-    return b ? keyTextOf(id, b) : "";
+    return there(() => {
+      const b = chord ?? binding(id, overrides());
+      return b ? keyTextOf(id, b) : "";
+    });
   };
   const [q, setQ] = createSignal("");
   const [rec, setRec] = createSignal<string | null>(null);
@@ -804,7 +822,7 @@ function ShortcutsPage(props: { src: KeySource; far?: boolean }) {
   const [note, setNote] = createSignal<KeyNote | null>(null);
   let peak: Shortcut | null = null;
   const rows = createMemo(() => src.rows());
-  createEffect(() => !props.far && setRecording(rec() !== null));
+  createEffect(() => setRecording(rec() !== null));
   onCleanup(() => setRecording(false));
   const shown = createMemo(() => {
     const query = q().trim().toLowerCase();
@@ -835,13 +853,13 @@ function ShortcutsPage(props: { src: KeySource; far?: boolean }) {
     queueMicrotask(() => chip(id)?.focus());
   };
   const take = (id: ShortcutId, chord: Shortcut) => {
-    const why = refusal(chord, id);
-    if (why) return void setNote({ id, text: `${chordLabel(chord)} · ${t(why)}` });
-    const other = conflictOf(chord, id, overrides());
-    if (!other) return done(id, assign(overrides(), id, chord));
-    const label = rows().find((r) => r.id === other)?.label ?? other;
+    const r = there(() => ({ keys: chordLabel(chord), why: refusal(chord, id), other: conflictOf(chord, id, overrides()), next: assign(overrides(), id, chord) }));
+    if (r.why) return void setNote({ id, text: `${r.keys} · ${t(r.why)}` });
+    if (!r.other) return done(id, r.next);
+    const other = r.other;
+    const label = rows().find((x) => x.id === other)?.label ?? other;
     stop();
-    setNote({ id, chord, other, text: `${chordLabel(chord)} · ${t("{name}에 쓰고 있어요", { name: label })}` });
+    setNote({ id, chord, other, text: `${r.keys} · ${t("{name}에 쓰고 있어요", { name: label })}` });
     queueMicrotask(() => document.querySelector<HTMLElement>(".kb-note .btn")?.focus());
   };
   const onKey = (e: KeyboardEvent, id: ShortcutId) => {
@@ -852,7 +870,7 @@ function ShortcutsPage(props: { src: KeySource; far?: boolean }) {
     if (modifierOnly(e.code)) {
       const now = chordOf({ code: "", metaKey: e.metaKey, ctrlKey: e.ctrlKey, altKey: e.altKey, shiftKey: e.shiftKey });
       if (!peak || modCount(now) >= modCount(peak)) peak = now;
-      return void setHeld(mods(e));
+      return void setHeld(there(() => mods(e)));
     }
     peak = null;
     if (noModifiers(e) && e.code === "Escape") return (stop(), setNote(null));
@@ -861,7 +879,7 @@ function ShortcutsPage(props: { src: KeySource; far?: boolean }) {
   };
   const onKeyUp = (e: KeyboardEvent, id: ShortcutId) => {
     if (rec() !== id || !modifierOnly(e.code)) return;
-    setHeld(mods(e));
+    setHeld(there(() => mods(e)));
     if (modifierHold(id) && peak && !mods(e)) take(id, peak);
   };
   const cancelNote = (id: string) => {
@@ -897,7 +915,7 @@ function ShortcutsPage(props: { src: KeySource; far?: boolean }) {
                           <span class="kb-help">{modifierHold(r.id) ? t("눌렀다 떼면 바뀌어요") : t("esc 취소 · ⌫ 지우기")}</span>
                         </Show>
                         <Show when={changed(overrides(), r.id) && rec() !== r.id}>
-                          <button class="btn ghost sm kb-reset" title={`${t("기본값으로")} (${keyText(r.id, defaultChord(r.id))})`} aria-label={t("{name} 기본값으로", { name: r.label })} onClick={() => done(r.id, reset(overrides(), r.id))}>
+                          <button class="btn ghost sm kb-reset" title={`${t("기본값으로")} (${keyText(r.id, there(() => defaultChord(r.id)))})`} aria-label={t("{name} 기본값으로", { name: r.label })} onClick={() => done(r.id, reset(overrides(), r.id))}>
                             {t("기본값")}
                           </button>
                         </Show>
@@ -923,7 +941,7 @@ function ShortcutsPage(props: { src: KeySource; far?: boolean }) {
                         <div id="kb-note" class="kb-note" classList={{ refused: !n().chord }} role="alert" data-shortcuts="local" onKeyDown={(e) => e.key === "Escape" && (e.preventDefault(), e.stopPropagation(), cancelNote(r.id))}>
                           <span>{n().text}</span>
                           <Show when={n().chord}>
-                            <button class="btn sm" onClick={() => done(r.id, moveTo(overrides(), r.id, n().chord!))}>{t("바꾸기")}</button>
+                            <button class="btn sm" onClick={() => done(r.id, there(() => moveTo(overrides(), r.id, n().chord!)))}>{t("바꾸기")}</button>
                             <button class="btn sm ghost" onClick={() => cancelNote(r.id)}>{t("취소")}</button>
                           </Show>
                         </div>

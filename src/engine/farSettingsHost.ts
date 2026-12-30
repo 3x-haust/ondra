@@ -1,14 +1,15 @@
 import { askPermission } from "../lib/permissions";
-import { accountProviders, inTauri, farPiece, farPut, fsRead, hooksLoad, petImport, petList, providerCheck, providerModels, skillList, spaceGhLogin, spaceTools, toolStatus, type ProviderTarget } from "../lib/native";
+import { accountProviders, inTauri, farPiece, farPut, fsRead, hooksLoad, petExport, petImport, petList, providerCheck, providerModels, skillList, spaceGhLogin, spaceTools, toolStatus, type ProviderTarget } from "../lib/native";
 import type { Connection } from "../state/types";
-import { isShortcutId, parseChord, UNBOUND } from "../lib/shortcuts";
+import { isShortcutId, onWindows, parseChord, UNBOUND } from "../lib/shortcuts";
 import { petConfig, pickPet, removePet, wearPet } from "./pet";
 import { menuHidden } from "./skillMenu";
-import { ownSpaces, projectsShown, setState, state, updateAccount } from "../state/store";
+import { ownSpaces, projectsShown, setState, state, uid, updateAccount } from "../state/store";
 import { addCustomServer, addServer, PRESETS, readServers, removeServer, serverConfig, serverStates, setEnabled, signIn, signInRelay } from "./services";
 import { beginRun } from "./farRuns";
 import { secretsDelete, secretsDeleteGroup, secretsNow, secretsSet, secretsSync } from "./secretOps";
 import { inLang, t, type Lang } from "../i18n";
+import { splitProjectId } from "../state/mirror";
 import { EVENTS, saveHooks, type Hook } from "./hooksData";
 
 const bad = () => new Error("bad request");
@@ -16,6 +17,7 @@ function need(ok: unknown): asserts ok {
   if (!ok) throw bad();
 }
 const sent = new Map<string, string>();
+const given = new Map<string, string>();
 const spaces = () => ownSpaces().map((s) => ({ id: s.id, label: t(s.label) }));
 
 export interface FarHooks { list: Hook[]; spaces: { id: string; label: string }[] }
@@ -43,6 +45,9 @@ function checkHooks(v: unknown, was: Hook[]): Hook[] {
     return { id: h.id as string, event: h.event as Hook["event"], matcher: (h.matcher as string).trim(), command: h.command as string, enabled: (h.enabled as boolean) && !!(h.command as string).trim(), ...(space ? { space: space as string } : {}) };
   });
 }
+
+type Found = { path: string; title: string; cwd: string; updatedAt: number; messages: number; sourceName: string };
+const sessionRow = (s: Found, tilde: (p: string) => string, imported: Set<string | undefined>) => ({ path: s.path, title: s.title, cwd: tilde(s.cwd), updatedAt: s.updatedAt, messages: s.messages, sourceName: s.sourceName, done: imported.has(s.path) });
 
 const PAGES: Record<string, { read: (l: Lang) => Promise<unknown>; write?: (v: unknown) => Promise<unknown> }> = {
   hooks: {
@@ -204,6 +209,21 @@ const PAGES: Record<string, { read: (l: Lang) => Promise<unknown>; write?: (v: u
           sent.delete(String(o.name));
           return wearPet(await petImport(path));
         }
+        case "export": {
+          const id = await known();
+          need(id !== "default");
+          const path = await petExport(id);
+          const first = await farPiece(path, 0, 1);
+          const key = uid("pet");
+          given.set(key, path);
+          return { key, name: path.split(/[\\/]/).pop() ?? `${id}.ondrapet`, size: first.size };
+        }
+        case "exportPiece": {
+          const path = given.get(String(o.key));
+          need(path && typeof o.at === "number" && o.at >= 0);
+          const piece = await farPiece(path, o.at as number, 512 * 1024);
+          return { data: piece.data, size: piece.size };
+        }
       }
       throw bad();
     },
@@ -246,13 +266,20 @@ const PAGES: Record<string, { read: (l: Lang) => Promise<unknown>; write?: (v: u
       return inLang(l, () => ({
         scanning: imp.scanning(),
         sources: imp.sources().map((s) => ({ id: s.id, name: s.name, found: s.found, loggedIn: s.loggedIn, n: { rules: s.rules.length, skills: s.skills.length, memories: s.memories.length, sessions: s.sessions.length } })),
-        sessions: imp.allSessions().slice(0, 300).map((s) => ({ path: s.path, title: s.title, cwd: tilde(s.cwd), updatedAt: s.updatedAt, messages: s.messages, sourceName: s.sourceName, done: imported.has(s.path) })),
+        sessions: imp.allSessions().slice(0, 300).map((s) => sessionRow(s, tilde, imported)),
       }));
     },
     write: async (v) => {
       const o = (v ?? {}) as Record<string, unknown>;
       const imp = await import("./importer");
       if (o.op === "scan") return void (await imp.scan());
+      if (o.op === "search") {
+        need(typeof o.q === "string" && o.q.length <= 200);
+        const { tilde } = await import("./rpc");
+        const q = o.q.trim().toLowerCase();
+        const imported = new Set(state.tasks.map((x) => x.origin?.path));
+        return imp.allSessions().map((s) => sessionRow(s, tilde, imported)).filter((s) => `${s.title} ${s.cwd} ${s.sourceName}`.toLowerCase().includes(q)).slice(0, 80);
+      }
       const space = ownSpaces().find((s) => s.id === state.space)?.id ?? ownSpaces()[0]?.id;
       need(space);
       if (o.op === "run") return imp.importFrom(imp.sources().filter((s) => s.found), { rules: o.rules === true, skills: o.skills === true, memories: o.memories === true }, space);
@@ -265,7 +292,7 @@ const PAGES: Record<string, { read: (l: Lang) => Promise<unknown>; write?: (v: u
   shortcuts: {
     read: async (l) => {
       const { keyRows } = await import("../views/Settings");
-      return inLang(l, () => ({ rows: keyRows(), o: { ...(state.settings.keybindings ?? {}) } }));
+      return inLang(l, () => ({ rows: keyRows(), o: { ...(state.settings.keybindings ?? {}) }, windows: onWindows() }));
     },
     write: async (v) => {
       need(v && typeof v === "object" && !Array.isArray(v));
@@ -362,10 +389,18 @@ const PAGES: Record<string, { read: (l: Lang) => Promise<unknown>; write?: (v: u
   secrets: {
     read: async (l) => {
       const now = await secretsNow();
-      return inLang(l, () => ({ ...now, spaces: spaces(), projects: Object.fromEntries(ownSpaces().map((s) => [s.id, projectsShown(s.id).filter((p) => !p.host).map((p) => ({ id: p.id, name: p.name }))])) }));
+      return inLang(l, () => ({ ...now, spaces: spaces(), projects: Object.fromEntries(ownSpaces().map((s) => [s.id, projectsShown(s.id).map((p) => ({ id: p.id, name: p.name, ...(p.host ? { host: p.host, hostName: p.hostName } : {}) }))])) }));
     },
     write: async (v) => {
       const o = (v ?? {}) as Record<string, unknown>;
+      if (o.op === "far") {
+        const p = typeof o.project === "string" ? ownSpaces().flatMap((s) => projectsShown(s.id)).find((x) => x.id === o.project && x.host) : undefined;
+        const at = splitProjectId(p?.id);
+        need(at && ["secretSync", "secretSet", "secretDelete"].includes(o.fn as string));
+        const a = (o.arg ?? {}) as Record<string, unknown>;
+        const { askHost } = await import("./hosts");
+        return askHost(at.host, o.fn as string, [o.fn === "secretSync" ? at.id : { ...a, project: at.id }], 60_000);
+      }
       const project = o.project === undefined || o.project === null || o.project === "" ? undefined : o.project;
       need(project === undefined || (typeof project === "string" && (state.projects ?? []).some((p) => p.id === project && !p.host && ownSpaces().some((s) => s.id === p.space))));
       if (o.op === "sync") {
