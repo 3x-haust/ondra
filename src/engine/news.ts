@@ -3,16 +3,21 @@ import { lang, type Lang } from "../i18n";
 import news from "../whatsnew/news.json";
 
 interface NewsText { title: string; points: string[] }
-interface NewsCard { id: string; ko: NewsText; en: NewsText }
-interface News { version: string; cards: NewsCard[] }
+interface NewsCard { id?: string; fixes?: boolean; ko: NewsText; en: NewsText }
+export interface News { version: string; cards: NewsCard[] }
+export interface Shown extends NewsCard { version: string }
 
-export const NEWS: News = news;
+export const NEWS: News[] = news.releases;
+export const cardsOf = (list: News[]): Shown[] => {
+  const all = list.flatMap((r) => r.cards.map((c) => ({ ...c, version: r.version })));
+  return [...all.filter((c) => !c.fixes), ...all.filter((c) => c.fixes)];
+};
 const FILES = import.meta.glob<string>("../whatsnew/media/*.mp4", { query: "?url", import: "default", eager: true });
 
-const [newsOpen, setNewsOpen] = createSignal(false);
+const [newsOpen, setNewsOpen] = createSignal<Shown[]>([]);
 export { newsOpen, setNewsOpen };
 
-export const clipUrl = (id: string, l: Lang = lang()): string | undefined => FILES[`../whatsnew/media/${id}.${l}.mp4`];
+export const clipUrl = (id: string | undefined, l: Lang = lang()): string | undefined => FILES[`../whatsnew/media/${id}.${l}.mp4`];
 
 const clips = new Map<string, Promise<string>>();
 export function clip(url: string): Promise<string> {
