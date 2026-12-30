@@ -33,9 +33,11 @@ fi
 cat "$helpers"/{call_audio,native_call}.swift | xcrun swiftc -O -swift-version 5 -target arm64-apple-macos14.2 - -o "$stage/call-native"
 codesign --force --sign "$signer" "$stage/call-native"
 "$stage/call-native" check
-cp "$helpers"/{lab_media,lab_dialog,lab_presence,lab_camera,lab_computer,discord_live,phone_call,telegram_voice}.py "$stage/"
+xcrun swiftc -O -swift-version 5 -target arm64-apple-macos14.0 "$helpers/pet_ears.swift" -o "$stage/pet-ears"
+codesign --force --sign "$signer" "$stage/pet-ears"
+cp "$helpers"/{lab_media,lab_dialog,lab_presence,lab_camera,lab_computer,discord_live,phone_call,pet_call,telegram_voice}.py "$stage/"
 export HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1
-for suite in lab_call phone_call; do
+for suite in lab_call phone_call pet_call; do
     "$stage/python/bin/python3.13" -IB "$helpers/tests/${suite}_test.py" "$stage"
 done
 mv "$stage" "$dest"

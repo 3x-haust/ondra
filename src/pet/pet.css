@@ -102,6 +102,16 @@ html.pet-window #root {
 .pet-bubble.pet-failed b {
   color: var(--bad-ink);
 }
+.pet-bubble.pet-talk.live b::before {
+  content: "";
+  display: inline-block;
+  width: var(--s-6);
+  height: var(--s-6);
+  margin-right: var(--s-6);
+  border-radius: var(--r-pill);
+  background: var(--accent);
+  vertical-align: middle;
+}
 .pet-bubble.pet-menu {
   padding: var(--s-4);
   gap: 0;

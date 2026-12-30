@@ -121,6 +121,7 @@ export default function App() {
     }
     createRoot(() => keepPanes(() => state.space, (v) => (v.name !== "task" && v.name !== "changes") || !!taskById(v.id)));
     if (labBuild) setView({ name: "settings", tab: "agent" });
+    if (import.meta.env.DEV && location.search.includes("fixture=lab")) setView({ name: "settings", tab: "lab" });
     if (import.meta.env.DEV && location.search.includes("fixture=phone")) (setView({ name: "task", id: "t1" }), openPanel("device"));
     if (import.meta.env.DEV && location.search.includes("fixture")) void import("./state/fixtureTalk").then((m) => createRoot(() => m.fixtureTalk()));
     if (import.meta.env.DEV && new URLSearchParams(location.search).has("news")) setNewsOpen(cardsOf(NEWS));

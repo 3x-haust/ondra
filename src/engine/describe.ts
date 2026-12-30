@@ -431,7 +431,7 @@ export function describeBrowser(cmd: string): Said & { action: BrowserAction } {
   return { label: t(label), now: t(now), nowKo: step.target ? `${now} ${step.target}` : now, target: step.target, action: step.action };
 }
 
-export type ComputerAction = "open" | "look" | "read" | "click" | "dblclick" | "menu" | "type" | "press" | "scroll" | "drag" | "stop" | "other";
+export type ComputerAction = "open" | "look" | "read" | "click" | "dblclick" | "menu" | "type" | "press" | "scroll" | "drag" | "mark" | "stop" | "other";
 const COMPUTER_VERBS: Record<ComputerAction, [string, string]> = {
   open: ["열었음", "여는 중"],
   look: ["화면 봄", "화면 보는 중"],
@@ -443,6 +443,7 @@ const COMPUTER_VERBS: Record<ComputerAction, [string, string]> = {
   press: ["키 누름", "키 누르는 중"],
   scroll: ["스크롤함", "스크롤 중"],
   drag: ["끌어다 놓음", "끌어다 놓는 중"],
+  mark: ["화면에 짚어 줌", "화면에 짚어 주는 중"],
   stop: ["앱 사용 마침", "앱 사용 마치는 중"],
   other: ["앱 조작함", "앱 조작 중"],
 };
@@ -459,6 +460,8 @@ export function computerStep(args: any): { action: ComputerAction; target?: stri
       return { action: "read" };
     case "stop":
       return { action: "stop" };
+    case "mark":
+      return { action: "mark", target: quoted(String((Array.isArray(args.marks) ? args.marks : []).find((m: any) => typeof m?.text === "string" && m.text)?.text ?? "")) };
     case "act":
       switch (input.kind) {
         case "click":

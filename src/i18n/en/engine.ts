@@ -148,6 +148,8 @@ export default {
   "화면 읽는 중": "Reading the screen",
   "메뉴 엶": "Opened menu",
   "메뉴 여는 중": "Opening menu",
+  "화면에 짚어 줌": "Pointed it out on screen",
+  "화면에 짚어 주는 중": "Pointing it out on screen",
   "앱 사용 마침": "Done with the app",
   "앱 사용 마치는 중": "Finishing with the app",
   "위로": "up",

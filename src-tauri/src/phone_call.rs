@@ -194,6 +194,10 @@ fn reap(mut child: Child, cleanup: Option<(std::path::PathBuf, String)>) {
     });
 }
 
+pub fn active() -> bool {
+    ROOM.lock().unwrap().is_some() || TESTING_AUDIO.load(Ordering::Acquire)
+}
+
 pub fn stop(id: Option<&str>) {
     stop_matching(id, None);
 }

@@ -7,11 +7,12 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, join, win32 } from "node:path";
-import { ComputerHostHelper, ComputerHostSession, HostHelperError, type HostHelper, type HostImage } from "./lib/computer-host";
+import { ComputerHostHelper, ComputerHostSession, HostHelperError, type HostHelper, type HostImage, type HostMark } from "./lib/computer-host";
 import { appNote, refusedApp } from "./lib/computer-apps";
 import { CuaHostHelper } from "./lib/computer-windows";
 import { ensureCuaDriver } from "./lib/cua-driver-install";
 import { WindowsConsentGate, windowsHello } from "./lib/windows-consent";
+import { PetHands } from "./lib/pet-hands";
 import { appKey, countRun, fillFlow, flowLine, flowOf, flowsNote, readFlows, saveFlow } from "./lib/computer-flows";
 
 const CONFIRM_MS = 600_000;
@@ -31,7 +32,7 @@ export type ComputerAction =
   | { kind: "wait"; for?: string; gone?: boolean; seconds?: number };
 
 export type ComputerInput = {
-  action: "start" | "live" | "observe" | "look" | "act" | "targets" | "target" | "resume" | "stop" | "save" | "run";
+  action: "start" | "live" | "observe" | "look" | "act" | "targets" | "target" | "resume" | "stop" | "save" | "run" | "mark";
   app?: string;
   ref?: string;
   full?: boolean;
@@ -39,6 +40,11 @@ export type ComputerInput = {
   live?: LiveOptions;
   warm?: boolean;
   liveOnly?: boolean;
+  show?: boolean;
+  title?: string;
+  say?: string;
+  marks?: HostMark[];
+  seconds?: number;
   query?: string;
   input?: ComputerAction;
   steps?: ComputerAction[];
@@ -90,7 +96,7 @@ const step = {
 const parameters = {
   type: "object", additionalProperties: false, required: ["action"],
   properties: {
-    action: { type: "string", enum: ["start", "live", "observe", "look", "act", "targets", "target", "resume", "stop", "save", "run"] },
+    action: { type: "string", enum: ["start", "live", "observe", "look", "act", "targets", "target", "resume", "stop", "save", "run", "mark"] },
     app: { type: "string", description: "start: app name, bundle ID, or absolute .app path. targets: exact name or bundle ID of an already running approval app. save/run: the app the flow is for" },
     flow: { type: "string", description: "save/run: the flow's short name, e.g. send-message" },
     about: { type: "string", description: "save: what the flow does, in a line" },
@@ -98,6 +104,22 @@ const parameters = {
     ref: { type: "string", description: "target: opaque window/sheet ref from the latest targets listing; not an element number" },
     full: { type: "boolean", description: "observe: the whole screen instead of what changed · look: resend an unchanged image" },
     liveOnly: { type: "boolean", description: "Mac start: true requires private live control, never attach or downgrade. Omit for live-first with standard fallback. False selects standard control." },
+    show: { type: "boolean", description: "start/run: apps open on the user's screen; false keeps this one off it" },
+    title: { type: "string", maxLength: 24, description: "start/run: two or three words naming this job in the user's language, shown by its cursor" },
+    say: { type: "string", maxLength: 90, description: "any action: what you are doing right now, a few words in the user's language, shown beside your cursor" },
+    marks: {
+      type: "array", maxItems: 8, description: "mark: what to draw over the app, in the order you explain it; [] wipes the drawings",
+      items: {
+        type: "object", additionalProperties: false, required: ["kind"],
+        properties: {
+          kind: { type: "string", enum: ["point", "circle", "box", "underline", "highlight", "arrow", "note"], description: "point flies your cursor there; note is a card with no drawing" },
+          ref, x: { type: "integer", minimum: 0, description: "instead of ref: pixel of the latest look" }, y: { type: "integer", minimum: 0 },
+          width: { type: "integer", minimum: 1 }, height: { type: "integer", minimum: 1 },
+          text: { type: "string", maxLength: 160, description: "one short sentence on a card beside it, in the user's language" },
+        },
+      },
+    },
+    seconds: { type: "number", minimum: 2, maximum: 60, description: "mark: how long the drawings stay, default 20" },
     live: {
       type: "object", additionalProperties: false, description: "Mac live control for up to 12 seconds after preparation. Start with a live rule to watch immediately. When unavailable, inspect the returned standard observation before acting.",
       properties: {
@@ -160,9 +182,23 @@ function validate(input: ComputerInput): void {
     : input.action === "act" ? ["action", "input", "steps"]
     : ["stop", "resume"].includes(input.action) ? ["action"]
     : input.action === "save" ? ["action", "app", "flow", "about", "steps"]
-    : input.action === "run" ? ["action", "app", "flow", "values"] : [];
+    : input.action === "run" ? ["action", "app", "flow", "values"]
+    : input.action === "mark" && process.platform !== "win32" ? ["action", "marks", "seconds"] : [];
   if (process.platform !== "win32" && (input.action === "start" || input.action === "act")) fields.push("snapshot");
   if (process.platform !== "win32" && input.action === "start") fields.push("warm", "liveOnly", "live");
+  if (process.platform !== "win32" && ["start", "run"].includes(input.action)) fields.push("show", "title");
+  if (process.platform !== "win32" && fields.length) fields.push("say");
+  for (const k of ["title", "say"] as const) if (input[k] !== undefined && typeof input[k] !== "string") throw new Error(`${k} must be text`);
+  if (input.action === "mark") {
+    if (!Array.isArray(input.marks) || input.marks.length > 8) throw new Error("mark needs marks: up to 8 drawings, or [] to wipe them");
+    for (const m of input.marks) {
+      if (!m || typeof m !== "object" || !["point", "circle", "box", "underline", "highlight", "arrow", "note"].includes(m.kind)) throw new Error("each mark needs a kind");
+      if ((m.ref === undefined) === (m.x === undefined || m.y === undefined)) throw new Error("each mark takes ref, or x and y from the latest look");
+      if (m.text !== undefined && typeof m.text !== "string") throw new Error("text must be text");
+    }
+    if (input.seconds !== undefined && !(typeof input.seconds === "number" && input.seconds >= 2 && input.seconds <= 60)) throw new Error("seconds is 2–60");
+  }
+  if (input.show !== undefined && typeof input.show !== "boolean") throw new Error("show must be boolean");
   if (input.liveOnly !== undefined && typeof input.liveOnly !== "boolean") throw new Error("liveOnly must be boolean");
   if (input.warm !== undefined && typeof input.warm !== "boolean") throw new Error("warm must be boolean");
   if (input.snapshot !== undefined && typeof input.snapshot !== "boolean") throw new Error("snapshot must be boolean");
@@ -194,6 +230,8 @@ function validate(input: ComputerInput): void {
   }
 }
 
+const busyApp = (app: string, title: string) => `APP_BUSY: another job (${title || "untitled"}) is working in ${app} now. Do a part that doesn't need it, or wait a little and start again; don't work in the same app side by side.`;
+
 function driverRoot(): string {
   const local = process.env.LOCALAPPDATA && win32.isAbsolute(process.env.LOCALAPPDATA) ? process.env.LOCALAPPDATA : win32.join(homedir(), "AppData", "Local");
   return win32.join(local, "dev.3xhaust.ondra", "components", "cua-driver");
@@ -201,7 +239,7 @@ function driverRoot(): string {
 
 const windowsKinds = { type: "string", enum: ["click", "set-value", "type", "press", "scroll", "drag", "click-at", "action", "menu", "wait"] };
 const windowsStep = { ...step, properties: { ...step.properties, kind: windowsKinds } };
-const { ref: _targetRef, snapshot: _snapshot, live: _live, liveOnly: _liveOnly, ...macOnly } = parameters.properties;
+const { ref: _targetRef, snapshot: _snapshot, live: _live, liveOnly: _liveOnly, show: _show, title: _title, say: _say, marks: _marks, seconds: _seconds, ...macOnly } = parameters.properties;
 const windowsParameters = {
   ...parameters,
   properties: {
@@ -301,6 +339,8 @@ export function registerComputer(pi: any, evaluationModel?: LocalVision) {
   let approvedModel: VisionContext["model"];
   let sessionApp: string | undefined;
 
+  const pet = new PetHands();
+
   let imageGeneration = 0;
   let lastImage: { sha256: string; path: string } | undefined;
   let sentImage: { sha256: string; model: string } | undefined;
@@ -316,6 +356,8 @@ export function registerComputer(pi: any, evaluationModel?: LocalVision) {
     const current = hostSession;
     hostSession = undefined;
     lastImage = undefined;
+    pet.release();
+    pet.leave();
     if (current) await current.stop();
   };
   let disposal: Promise<void> | undefined;
@@ -397,7 +439,7 @@ export function registerComputer(pi: any, evaluationModel?: LocalVision) {
     return { content, details: metadata, ...(!supported ? { isError: true } : {}) };
   }
 
-  async function open(app: string, signal?: AbortSignal, liveOnly = false, preferLive = !windows): Promise<string> {
+  async function open(app: string, signal?: AbortSignal, liveOnly = false, preferLive = !windows, show = false, title = ""): Promise<string> {
     if (evaluationError) throw new Error("Invalid computer evaluation configuration");
     if (hostSession) throw new Error("A computer session is already open: stop it, then start again (one app at a time; to keep using the open one, observe it instead)");
     const refused = refusedApp(app);
@@ -405,11 +447,21 @@ export function registerComputer(pi: any, evaluationModel?: LocalVision) {
     if (!available) throw new Error("Computer use unavailable: the ondra-cuhost helper is not bundled with this app");
     if (!artifacts) throw new Error("Computer use unavailable: no job artifacts directory");
     const cua = gate ? new CuaHostHelper({ gate, driver: (s) => ensureCuaDriver(driverRoot(), { signal: s }) }) : undefined;
-    const helper: HostHelper = cua ?? new ComputerHostHelper(hostBin);
+    const mac = cua ? undefined : new ComputerHostHelper(hostBin);
+    const helper: HostHelper = cua ?? mac!;
+    const visible = !!mac && !liveOnly && show;
+    const seat = visible ? await pet.join(app, title.trim() || app.replace(/^.*\//, "").replace(/\.app$/i, ""), signal) : undefined;
+    if (seat?.busy !== undefined) throw new Error(busyApp(app, seat.busy));
+    const hands = visible && seat!.show && await pet.take(signal);
+    if (hands) mac!.onHand = (hand) => pet.move(hand);
     helper.start();
     hostSession = new ComputerHostSession(helper);
     try {
-      const r = await hostSession.start(app, signal, liveOnly, preferLive);
+      const r = await hostSession.start(app, signal, liveOnly, preferLive, {
+        hands, show: seat?.show === true, ...(seat?.show ? { job: { title: title.trim(), color: seat.color ?? 0 }, beside: seat.beside } : {}),
+      });
+      const other = seat?.show && typeof r.pid === "number" ? await pet.opened(r.pid) : undefined;
+      if (other !== undefined) throw new Error(busyApp(app, other));
       const late = refusedApp(typeof r.path === "string" ? r.path : undefined);
       if (late) throw new Error(late);
       if (cua) {
@@ -435,6 +487,7 @@ export function registerComputer(pi: any, evaluationModel?: LocalVision) {
       sessionApp = app;
       const saved = Object.entries(readFlows()[appKey(app)] ?? {}).map(([n, f]) => flowLine(n, f));
       const flows = saved.length ? `\nSaved flows for this app (run {app, flow, values} does one in a single call): ${saved.join("; ")}` : "";
+      if (r.mode === "shown") return `Opened ${app} on the user's screen${pid}${from}: ${hands ? "their desktop pet does your clicks there" : "your own cursor works there"}, and the app stays open after stop.${hostSession.liveReady ? " Live control works there too." : ""}${note}${menus}${flows}\n${screenBlock(r)}`;
       return `Opened ${app} in the background${how}${pid}${from}.${liveNote}${pointer}${note}${menus}${flows}\n${screenBlock(r)}`;
     }
     catch (error) { try { await stopHost(); } catch {  } throw error; }
@@ -505,11 +558,12 @@ export function registerComputer(pi: any, evaluationModel?: LocalVision) {
 
   async function perform(input: ComputerInput, signal?: AbortSignal, ctx?: ComputerContext, visual = false) {
     if (signal?.aborted) { reset(); throw new Error("Computer operation cancelled"); }
+    if (input.say && hostSession && !windows) await hostSession.say(input.say);
     if (input.action === "stop") {
       approvedModel = undefined;
       evaluationModel?.stop();
       try { return result(hostSession ? await hostSession.stop() : { stopped: true }); }
-      finally { reset(); hostSession = undefined; sessionApp = undefined; lastImage = undefined; }
+      finally { pet.release(); pet.leave(); reset(); hostSession = undefined; sessionApp = undefined; lastImage = undefined; }
     }
     if (input.action === "save") {
       const f = saveFlow(input.app!, input.flow!, input.about ?? "", input.steps);
@@ -526,7 +580,7 @@ export function registerComputer(pi: any, evaluationModel?: LocalVision) {
       if (hostSession && sessionApp !== undefined && appKey(sessionApp) !== appKey(input.app!)) throw new Error(`A session for ${sessionApp} is open: stop it first, then run`);
       const t0 = Date.now();
       let opened = "";
-      if (!hostSession) opened = (await open(input.app!, signal)).split("\n")[0] + "\n";
+      if (!hostSession) opened = (await open(input.app!, signal, false, !windows, input.show !== false, input.title)).split("\n")[0] + "\n";
       const out = await runSteps(steps as ComputerAction[], signal, ctx);
       const stopped = out.isError === true;
       countRun(input.app!, name, stopped);
@@ -538,7 +592,8 @@ export function registerComputer(pi: any, evaluationModel?: LocalVision) {
     let launchMs: number | undefined;
     if (input.action === "start") {
       const at = performance.now();
-      const opened = await open(input.app!, signal, input.liveOnly === true, !windows && input.liveOnly === undefined);
+      const opened = await open(input.app!, signal, input.liveOnly === true, !windows && input.liveOnly === undefined, input.show !== false, input.title);
+      if (input.say) await hostSession?.say(input.say);
       if (!input.live) return result(opened);
       if (!hostSession?.liveReady) {
         return result(JSON.stringify({ started: input.app, mode: "standard", actions: [], reason: "live display unavailable" }) + "\nNo input sent. Continue with the observed screen and act.\n" + opened);
@@ -546,6 +601,10 @@ export function registerComputer(pi: any, evaluationModel?: LocalVision) {
       launchMs = Math.round(performance.now() - at);
     }
     if (!hostSession) throw new Error("No computer session; call start first");
+    if (input.action === "mark") {
+      await hostSession.mark(input.marks!, input.seconds ?? 20, signal);
+      return result(input.marks!.length ? `Drawn on the user's screen for ${input.seconds ?? 20} s; it follows the elements and goes away by itself.` : "The drawings are gone.");
+    }
     if (windows && ["targets", "target", "resume"].includes(input.action)) throw new Error(`${input.action} is not available on Windows: act in the app's own windows (a dialog it opens is on its screen)`);
     if (input.action === "targets") return result(await hostSession.targets(input.app!, signal));
     if (input.action === "target" || input.action === "resume") {
@@ -636,6 +695,8 @@ export function registerComputer(pi: any, evaluationModel?: LocalVision) {
     ] : [
       "Use start {app} by default. It prefers private live control and falls back to standard background control where necessary. When a reversible rule is known, supply live directly on start. A standard result with no input means read the returned screen and continue with act. For strict focus isolation use liveOnly:true and never downgrade. Never replay an interrupted action. Live input is limited to exact buttons or safe arrows. Keep sending, purchases, deletion, sign-in and permissions outside live.",
       "Choose one live rule. A single enabled matching button can react immediately. Map exact lines with cues. Use row with a table region for a unique highlight or status, since a generic goal can guess when zero or multiple rows match. Use meter with ascending cuts for numeric ranges. A visual goal can compare two frames with compare:true. For one moving object use arrows:true and motion:follow or opposite. For numbered buttons with a visible English status after each number, use numbered with match and others. Use a positive goal for other unique captions. For a square of sliding number tiles, use tiles with the side count and arrows:true. Keep region tight around changing evidence. It is required for meter, motion and tiles. Omit engine to send verified frames directly to the selected connected image model after permission. If unavailable, inspect the returned screen and use standard actions. For on-device only requests avoid visual goals, look and snapshot. Only explicit engine:codex uses the separate CLI account.",
+      "When the user turned it on in Settings → Labs, start opens the app on their screen (its result says so; otherwise the app stays in the background and mark is unavailable), and they watch your cursor work there while they go on with their own; several jobs each have their own cursor and their own app at once. Give start a title, and put a few words in say with your calls so the user can follow what you are doing. Live control works there too: use live for choices that must follow the screen. Pass show:false only when you are testing or checking an app you build, or the user wants it out of sight.",
+      "To explain or teach (where is, how do I, what does this mean, check this for me), show it on the screen instead of only writing it: mark circles, boxes, underlines, highlights or points an arrow at elements, each with one short sentence, in the order you explain them. Mark what the user should press rather than pressing it when they asked how. Read the screen first and mark by ref; use look pixels only for things with no ref. Keep it to what matters, usually one to three marks.",
       "Group predictable actions in act.steps. When pixels matter, use snapshot:true on start and act to see the resulting window immediately. On NEEDS_LOOK or WINDOW_MOVED, refresh the observation and locate the target again before using coordinates. Stop at a decision, a changed target or an approval boundary. Use the structured screen alone where it suffices.",
       "Use computer for native Mac app automation. Respect display restrictions and keep the user's focus and cursor where they are. Never drive the host with AppleScript/System Events, cliclick, open with activation or raw CGEvent/AX/PID input.",
       "In ordinary mode, when one way of acting has no effect, take the next one (see the computer-use skill) until the task is done; report a limit only after every way was tried, naming each try.",

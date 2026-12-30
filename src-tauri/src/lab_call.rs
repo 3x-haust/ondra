@@ -80,6 +80,10 @@ pub fn runtime(app: &AppHandle) -> Option<PathBuf> {
 }
 
 pub fn launch(app: &AppHandle, helper: &str) -> Result<Child, String> {
+    launch_with(app, helper, vec![])
+}
+
+pub fn launch_with(app: &AppHandle, helper: &str, env: Vec<(String, String)>) -> Result<Child, String> {
     let root = runtime(app).ok_or("runtime")?;
     let engine = crate::engine::engine_bin(app).ok_or("model")?;
     let resources = app.path().resource_dir().map_err(|_| "runtime")?;
@@ -98,6 +102,7 @@ pub fn launch(app: &AppHandle, helper: &str) -> Result<Child, String> {
         .env("ONDRA_CALL_RESOURCES", resources)
         .env("HF_HUB_OFFLINE", "1")
         .env("TRANSFORMERS_OFFLINE", "1")
+        .envs(env)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())

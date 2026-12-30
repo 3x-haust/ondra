@@ -549,7 +549,7 @@ export interface Settings {
   githubWrite?: boolean;
   extraTools?: string[];
   appCheck?: boolean;
-  pet?: { on: boolean; ids?: string[]; id?: string; size: number; names?: Record<string, string>; sizes?: Record<string, number>; v?: number };
+  pet?: { on: boolean; ids?: string[]; id?: string; size: number; names?: Record<string, string>; sizes?: Record<string, number>; v?: number; hands?: boolean; talk?: boolean };
   autoMergeFixes?: boolean;
   ruleChecks?: boolean;
   telemetry?: boolean;

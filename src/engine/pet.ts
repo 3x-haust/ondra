@@ -4,6 +4,7 @@ import { toast } from "../state/ui";
 import { t } from "../i18n";
 import { decisionFor, setState, state, taskById } from "../state/store";
 import type { Decision, Task } from "../state/types";
+import { startTalk } from "./petTalk";
 
 export const PET_SIZE = 88;
 export const MAX_PETS = 5;
@@ -19,7 +20,13 @@ export const petConfig = (): PetConfig => ({
   names: state.settings.pet?.names,
   sizes: state.settings.pet?.sizes,
   v: state.settings.pet?.v,
+  hands: !!state.settings.pet?.hands,
+  talk: !!state.settings.pet?.talk,
 });
+
+export type LabKey = "talk" | "hands";
+export const labOn = (cfg: PetConfig, key: LabKey) => !!cfg.on && !!cfg.hands && !!cfg[key];
+export const labPatch = (key: LabKey, on: boolean): Partial<PetConfig> => (key === "talk" ? { talk: on } : { hands: on, talk: on, ...(on ? { on: true } : {}) });
 
 export function togglePet(ids: string[], id: string): string[] {
   if (ids.includes(id)) return ids.length > 1 ? ids.filter((x) => x !== id) : ids;
@@ -67,6 +74,7 @@ export async function removePet(id: string) {
 export const pickPet = (id: string) => setState("settings", "pet", { ...petConfig(), on: true, ids: togglePet(petIds(), id) });
 
 export function startPet(open: (t: Task) => void, openSettings: () => void) {
+  startTalk();
   createEffect(on(() => JSON.stringify(petConfig()), () => void petSet(petConfig()).catch(() => {})));
   createEffect(
     on(
