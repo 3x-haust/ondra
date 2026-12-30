@@ -31,14 +31,14 @@ describe("after an update", () => {
     await afterLaunch(NEWS[0].version);
     expect(newsOpen()).toEqual([]);
   });
-  it("covers every release since the one they had, fixes last", () => {
+  it("covers every release since the one they had, older first and fixes last", () => {
     const text = { title: "t", points: ["p"] };
     const news = [
       { version: "1.1.2", cards: [{ id: "c", ko: text, en: text }, { fixes: true, ko: text, en: text }] },
       { version: "1.1.0", cards: [{ id: "a", ko: text, en: text }] },
     ];
     const seen = (last: string, now: string) => newsSince(last, now, news).map((c) => `${c.version} ${c.id ?? "fixes"}`);
-    expect(seen("1.0.9", "1.1.2")).toEqual(["1.1.2 c", "1.1.0 a", "1.1.2 fixes"]);
+    expect(seen("1.0.9", "1.1.2")).toEqual(["1.1.0 a", "1.1.2 c", "1.1.2 fixes"]);
     expect(seen("1.1.1", "1.1.2")).toEqual(["1.1.2 c", "1.1.2 fixes"]);
     expect(seen("1.0.9", "1.1.1")).toEqual(["1.1.0 a"]);
     expect(seen("1.1.2", "1.1.3")).toEqual([]);
