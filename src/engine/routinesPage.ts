@@ -1,7 +1,7 @@
 import { ownSpaces, projectsShown, state } from "../state/store";
 import type { Routine, RoutineWhen, SpaceId } from "../state/types";
 import { inLang, t, type Lang } from "../i18n";
-import { addRoutine, removeRoutine, routineById, routineLine, runRoutine, saveRoutine } from "./routines";
+import { addRoutine, removeRoutine, routineById, routineLine, runRoutine, runsOf, saveRoutine } from "./routines";
 import { EVENT_LABEL, MIN_EVERY, validTime } from "./routineTime";
 
 export interface FarRoutinesPage {
@@ -10,6 +10,7 @@ export interface FarRoutinesPage {
   lines: Record<string, string>;
   projects: Record<string, { id: string; label: string }[]>;
   names: Record<string, string>;
+  lasts?: Record<string, string>;
 }
 
 const mine = (r: Routine) => !r.agent && !r.draft && ownSpaces().some((s) => s.id === r.space);
@@ -25,7 +26,7 @@ export function routinesPage(l: Lang): FarRoutinesPage {
         return { id: p.id, label: p.host ? `${p.name} · ${p.hostName ?? t("기기")}` : p.name };
       });
     }
-    return { spaces: ownSpaces().map((s) => ({ id: s.id, label: t(s.label) })), routines, lines: Object.fromEntries(routines.map((r) => [r.id, routineLine(r)])), projects, names };
+    return { spaces: ownSpaces().map((s) => ({ id: s.id, label: t(s.label) })), routines, lines: Object.fromEntries(routines.map((r) => [r.id, routineLine(r)])), projects, names, lasts: Object.fromEntries(routines.flatMap((r) => { const last = r.lastTask && (runsOf(r.id).slice(-1)[0]?.id ?? r.lastTask); return last ? [[r.id, last]] : []; })) };
   });
 }
 
@@ -70,9 +71,9 @@ function checkPatch(space: SpaceId, alarm: boolean, v: unknown): Partial<Routine
   return out;
 }
 
-export type RoutineChange = { save: string; patch: unknown } | { add: { space: string; alarm?: boolean; patch: unknown } } | { remove: string } | { run: string };
+export type RoutineChange = { save: string; patch: unknown } | { add: { space: string; alarm?: boolean; patch: unknown } } | { remove: string } | { run: string; open?: boolean };
 
-export function routineChange(c: RoutineChange, l: Lang): string | undefined {
+export function routineChange(c: RoutineChange, l: Lang): string | { job: string } | undefined {
   need(c && typeof c === "object");
   if ("add" in c) {
     const a = c.add ?? ({} as never);
@@ -89,7 +90,9 @@ export function routineChange(c: RoutineChange, l: Lang): string | undefined {
   if ("remove" in c) return void removeRoutine(r.id);
   if ("run" in c) {
     need(!r.alarm);
-    return runRoutine(r.id, { manual: true }) ? inLang(l, () => t("시작했어요")) : undefined;
+    const job = runRoutine(r.id, { manual: true });
+    if (!job) return undefined;
+    return c.open === true ? { job } : inLang(l, () => t("시작했어요"));
   }
   const p = checkPatch(r.space, !!r.alarm, c.patch);
   need(!(p.when?.kind === "event" && !(p.project ?? r.project)));

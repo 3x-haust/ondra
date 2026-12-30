@@ -3,7 +3,9 @@ import { createStore, reconcile } from "solid-js/store";
 import { askHost, hostName } from "../engine/hosts";
 import type { FarRoutinesPage, RoutineChange } from "../engine/routinesPage";
 import type { Routine } from "../state/types";
-import { toast } from "../state/ui";
+import { mirror } from "../state/mirror";
+import { openTask, toast } from "../state/ui";
+import { openFarJob } from "./farData";
 import { lang, t } from "../i18n";
 import { uid } from "../state/store";
 import { RoutinesPage, type RoutineSource } from "./Routines";
@@ -30,8 +32,9 @@ export function FarRoutines(props: { host: string }) {
   const [drafts, setDrafts] = createSignal<Routine[]>([]);
   const change = async (c: RoutineChange) => {
     try {
-      const said = await askHost<string | null>(props.host, "routineChange", [c, lang()], 60_000);
-      if (said) toast(said);
+      const said = await askHost<string | { job: string } | null>(props.host, "routineChange", [c, lang()], 60_000);
+      if (typeof said === "string") toast(said);
+      else if (said?.job && !(await openFarJob(props.host, said.job))) toast(t("시작했어요"));
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
       toast(older(e) ? t("{name}의 Ondra를 업데이트하면 바꿀 수 있어요", { name: name() }) : `${t("{name}의 설정을 바꾸지 못했어요", { name: name() })}${msg && msg !== "bad request" ? ` · ${msg}` : ""}`, "bad");
@@ -69,7 +72,11 @@ export function FarRoutines(props: { host: string }) {
       setSt("page", "routines", (l) => l.filter((x) => x.id !== id));
       void change({ remove: id });
     },
-    run: (id) => void change({ run: id }),
+    run: (id) => void change({ run: id, open: true }),
+    last: (r) => {
+      const id = st.page?.lasts?.[r.id];
+      return id && mirror.hosts[props.host]?.tasks.some((x) => x.id === id) ? () => openTask(id) : undefined;
+    },
   };
 
   return (
