@@ -108,8 +108,8 @@ export default function App() {
     onCleanup(() => (un?.(), unq?.(), unl?.(), clearTimeout(away)));
   });
   if (import.meta.env.DEV || import.meta.env.VITE_TEST_HOOKS === "1")
-    void Promise.all([import("./state/store"), import("./engine/tasks"), import("./engine/captain"), import("./state/ui"), import("./lib/native"), import("./engine/memory"), import("./engine/absorb"), import("./engine/tidy"), import("./engine/remote"), import("./engine/hosts"), import("./state/mirror")]).then(
-      ([store, tasks, captain, ui, native, memory, absorb, tidy, remote, hosts, mirror]) => ((window as any).__ui = { setView, store, tasks, captain, ui, native, memory, absorb, tidy, remote, hosts, mirror }),
+    void Promise.all([import("./state/store"), import("./engine/tasks"), import("./engine/captain"), import("./state/ui"), import("./lib/native"), import("./engine/memory"), import("./engine/absorb"), import("./engine/tidy"), import("./engine/remote"), import("./engine/hosts"), import("./state/mirror"), import("./engine/drawings")]).then(
+      ([store, tasks, captain, ui, native, memory, absorb, tidy, remote, hosts, mirror, drawings]) => ((window as any).__ui = { setView, store, tasks, captain, ui, native, memory, absorb, tidy, remote, hosts, mirror, drawings }),
     );
   let unCapture: (() => void) | undefined;
   let unClick: (() => void) | undefined;

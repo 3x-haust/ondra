@@ -52,7 +52,6 @@ import { FarHooks, HooksTab } from "./Hooks";
 import { appName } from "../lib/brand";
 import { getVersion } from "@tauri-apps/api/app";
 import { available, checkedAt, checkUpdate, freshen, installNow, jobsWorking, restartQueued, restartWhenIdle, updateNote, updateReady, updateStatus, updateFailed } from "../engine/update";
-import { showNotes } from "../engine/releaseNotes";
 import { version as appVersion } from "../../package.json";
 import { isBeta } from "../lib/beta";
 import appIcon from "../../src-tauri/icons/128x128@2x.png";
@@ -469,7 +468,6 @@ function FarUpdateRow(props: { u: FarGeneral["update"]; act: (d: "check" | "inst
         <Show when={u().note}><span class="set-sub">{u().note}</span></Show>
       </div>
       <div class="set-value">
-        <button class="btn ghost sm" onClick={() => showNotes(u().available ?? u().version, u().version)}>{t("릴리스 노트")}</button>
         <Show when={!u().busy}>
           <Show when={!u().available && u().restart && !u().queued}>
             <button class="btn sm" onClick={() => props.act(u().working ? "restartIdle" : "restart")}>{u().working ? t("작업 끝나면 다시 시작") : t("다시 시작|update")}</button>
@@ -499,7 +497,6 @@ function UpdateRow() {
         <Show when={updateNote()}><span class="set-sub" title={checkedAt() ? ago(checkedAt()) : undefined}>{updateNote()}</span></Show>
       </div>
       <div class="set-value">
-      <button class="btn ghost sm" onClick={() => showNotes(available() ?? version() ?? "")}>{t("릴리스 노트")}</button>
       <Show when={!busy()}>
         <Show
           when={available()}

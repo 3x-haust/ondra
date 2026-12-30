@@ -1,6 +1,7 @@
 import { defineConfig } from "vite";
 import solid from "vite-plugin-solid";
 import process from "node:process";
+import { drawingFonts } from "./scripts/drawing-fonts.mjs";
 import { simpleIconsAll } from "./scripts/simple-icons-all.mjs";
 const host = process.env.TAURI_DEV_HOST;
 
@@ -15,10 +16,10 @@ const reloadOnCore = {
 };
 
 export default defineConfig(() => ({
-  plugins: [solid(), reloadOnCore, simpleIconsAll()],
+  plugins: [solid(), reloadOnCore, simpleIconsAll(), drawingFonts()],
   build: {
     rollupOptions: {
-      input: { main: "index.html", pdf: "pdf.html" },
+      input: { main: "index.html", pdf: "pdf.html", drawing: "drawing.html" },
       output: {
         assetFileNames: (asset) => asset.originalFileNames.some((name) => /pdfjs-dist\/(cmaps|standard_fonts|wasm)\//.test(name))
           ? "assets/pdf/[name][extname]" : "assets/[name]-[hash][extname]",

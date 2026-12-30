@@ -41,6 +41,27 @@ cp "$helpers"/{lab_media,lab_dialog,lab_presence,lab_camera,lab_computer,discord
 rm -rf "$stage/transport/bin" "$stage/telegram/bin"
 cp "$helpers/../../docs/voice-dependencies.md" "$stage/"
 cp -R "$helpers/../../docs/licenses" "$stage/licenses"
+python="$stage/python/bin/python3.13"
+library="$stage/python/lib/python3.13"
+built_in="$("$python" -IB -c 'import _sysconfigdata__darwin_darwin as d; print(d.build_time_vars["BINDIR"].removesuffix("/bin"))')"
+test -n "$built_in"
+LC_ALL=C grep -rlIF "$built_in" "$library" "$stage/python/lib/pkgconfig" | while IFS= read -r file; do
+    LC_ALL=C sed -i '' "s|$built_in|/install|g" "$file"
+done || true
+chmod u+w "$stage/python/lib/libpython3.13.dylib"
+install_name_tool -id @rpath/libpython3.13.dylib "$stage/python/lib/libpython3.13.dylib"
+codesign --force --sign "$signer" "$stage/python/lib/libpython3.13.dylib"
+modules="$(mktemp)"
+trap 'rm -rf "$stage" "$modules"' EXIT
+find "$stage" -name '*.cpython-313.pyc' | sed -E 's|/__pycache__/([^/]+)\.cpython-313\.pyc$|/\1.py|' | while IFS= read -r file; do
+    test ! -f "$file" || printf '%s\n' "$file"
+done > "$modules"
+find "$stage" -name __pycache__ -type d -prune -exec rm -rf {} +
+"$python" -IB -m compileall -q -f -j 0 -s "$stage" --invalidation-mode unchecked-hash -i "$modules"
+if LC_ALL=C grep -rqaF -e "${built_in%%/.local/*}/" -e "$HOME/" "$library" "$stage/python/lib/libpython3.13.dylib" "$stage/transport" "$stage/telegram"; then
+    echo "voice assets still name a folder of the computer that built them" >&2
+    exit 1
+fi
 export HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1
 for suite in lab_call phone_call pet_call; do
     "$stage/python/bin/python3.13" -IB "$helpers/tests/${suite}_test.py" "$stage"

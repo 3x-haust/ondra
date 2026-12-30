@@ -93,9 +93,11 @@ const BEATS: Beat[] = [
   { ms: 1_200, act: "idle", at: [276, 206], other: [430, 226] },
   { ms: 2_300, act: "greet", at: [276, 206], ask: 0, other: [488, 146] },
   { ms: 2_000, act: "work", at: [112, 204], ask: 0, holds: true, other: [488, 174] },
-  { ms: 2_000, act: "happy", at: [112, 204], say: 0, holds: true, other: [488, 202] },
+  { ms: 1_300, act: "happy", at: [112, 204], say: 0, holds: true, other: [488, 202] },
+  { ms: 900, act: "idle", at: [112, 204], say: 0, holds: true, other: [488, 202] },
   { ms: 2_300, act: "greet", at: [276, 206], ask: 1 },
-  { ms: 3_600, act: "happy", at: [528, 208], ask: 1, say: 1, holds: true },
+  { ms: 1_300, act: "happy", at: [528, 208], ask: 1, say: 1, holds: true },
+  { ms: 2_500, act: "idle", at: [528, 208], ask: 1, say: 1, holds: true },
 ];
 
 function LabStage(props: { pet: PetSpec }) {
@@ -140,7 +142,7 @@ function LabStage(props: { pet: PetSpec }) {
           <span class="lab-dots"><i /><i /><i /></span>
           <b>{t("가계부")}</b>
           <For each={spent()}>
-            {([what, sum], i) => <p>{what}<span class="lab-late" classList={{ on: n() > i(), mark: i() === 2 && n() === 5 }}>{sum}</span></p>}
+            {([what, sum], i) => <p>{what}<span class="lab-late" classList={{ on: n() > i(), mark: i() === 2 && n() > 5 }}>{sum}</span></p>}
           </For>
         </div>
         <div class="lab-cursor" classList={{ off: !now().other }} style={{ left: `${other()[0]}px`, top: `${other()[1]}px` }}>

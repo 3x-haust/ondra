@@ -4,6 +4,7 @@ use std::path::Path;
 
 const MAX_FILES: usize = 20_000;
 const MAX_READ: u64 = 2 * 1024 * 1024;
+const MAX_DRAWING: u64 = 48 * 1024 * 1024;
 const SKIP: &[&str] = &[".git", ".ondra", "node_modules", "target", ".next", "dist", "build", ".venv", "__pycache__", ".DS_Store"];
 
 fn git_files(cwd: &str) -> Option<Vec<String>> {
@@ -82,7 +83,8 @@ fn read(path: &str) -> Result<FileText, String> {
     let meta = std::fs::metadata(path).map_err(|_| "파일이 없어요".to_string())?;
     let size = meta.len();
     let modified = meta.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_millis() as u64);
-    if size > MAX_READ {
+    let most = if path.to_ascii_lowercase().ends_with(".excalidraw") { MAX_DRAWING } else { MAX_READ };
+    if size > most {
         return Ok(FileText { text: None, size, binary: false, modified });
     }
     let bytes = std::fs::read(path).map_err(|e| e.to_string())?;

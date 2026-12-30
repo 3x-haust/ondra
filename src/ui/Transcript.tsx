@@ -22,6 +22,7 @@ import { MsgActions, UserMsg } from "./MsgActions";
 import { AnsweredCard, answerOf } from "./DecisionCard";
 import { costDetail, jobCost } from "./cost";
 import { Glyph } from "../views/Sidebar";
+import { isDrawing } from "../drawing/scene";
 import { t as tr } from "../i18n";
 import { SiteIcons } from "./SiteBits";
 import { Term } from "./Term";
@@ -567,7 +568,7 @@ function ToolLine(props: { e: Entry & { kind: "tool" }; shells: Shell[]; stopped
   const job = useContext(JobCtx);
   const click = () => {
     if (canOpen()) setOpen(!open());
-    else if (t().kind === "edit" && file() && job()) openPanel("changes", file(), "diff");
+    else if (t().kind === "edit" && file() && job() && !isDrawing(file()!)) openPanel("changes", file(), "diff");
     else if (file()) previewFile(file()!);
   };
   const ended = () => {

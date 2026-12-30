@@ -1,4 +1,4 @@
-import { readFileSync, writeFileSync, readdirSync, existsSync } from "node:fs";
+import { readFileSync, writeFileSync, existsSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { join, extname, basename } from "node:path";
 import ts from "typescript";
@@ -479,13 +479,13 @@ export function strip(src, found) {
   return res.join("\n");
 }
 
-const VENDORED = existsSync("notices/skills") ? readdirSync("notices/skills").map((s) => `skills/${s}/`) : [];
+const COPIED = ["skills/modern-web-guidance/"];
 
 export function files() {
   return execFileSync("git", ["ls-files", "-z"], { encoding: "utf8", maxBuffer: 1 << 26 })
     .split("\0")
     .filter(Boolean)
-    .filter((f) => !f.startsWith("notices/") && !VENDORED.some((v) => f.startsWith(v)))
+    .filter((f) => !f.startsWith("notices/") && !COPIED.some((v) => f.startsWith(v)))
     .filter((f) => existsSync(f));
 }
 

@@ -1,5 +1,5 @@
 import { onMount, Show } from "solid-js";
-import { loadReleases, notesFor, notesOn, releases, releasesFailed, releasesLoading, setNotesFor } from "../engine/releaseNotes";
+import { loadReleases, notesFor, releases, releasesFailed, releasesLoading, setNotesFor } from "../engine/releaseNotes";
 import { Markdown } from "./Markdown";
 import { Sheet } from "./Sheet";
 import "./releaseNotes.css";
@@ -31,7 +31,7 @@ export function ReleaseNotes(props: { current: string }) {
             <header class="rn-head">
               <b>{r().version}</b>
               <Show when={isBeta(r().version)}><span class="beta-chip">{t("베타")}</span></Show>
-              <Show when={r().version === (notesOn() ?? props.current)}><span class="rn-now">{t("현재 버전")}</span></Show>
+              <Show when={r().version === props.current}><span class="rn-now">{t("현재 버전")}</span></Show>
               <span class="rn-date">{day(r().date)}</span>
             </header>
             <Show when={r().notes} fallback={<p class="rn-none">{t("내용 없음")}</p>}>

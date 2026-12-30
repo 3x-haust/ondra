@@ -21,6 +21,8 @@ import { parsePatch, type DiffFile, type Line } from "./diffModel";
 import { CodeText, useToks, Woven } from "./Woven";
 import { openMenuAt, type MenuEntry } from "./taskMenu";
 import { FileBar } from "./FileBar";
+import { Drawing } from "./Drawing";
+import { isDrawing } from "../drawing/scene";
 import { Empty, Seg } from "./kit";
 export { parsePatch, type DiffFile, type Line };
 
@@ -238,7 +240,7 @@ export function PreviewPane() {
   const full = () => expand(path() ?? "");
   const kind = () => {
     const p = full().toLowerCase();
-    return /\.(html?|pdf)$/.test(p) ? "page" : IMG.test(p) ? "image" : /\.(mp4|mov|webm)$/.test(p) ? "video" : /\.(md|markdown)$/.test(p) ? "md" : "code";
+    return /\.(html?|pdf)$/.test(p) ? "page" : IMG.test(p) ? "image" : /\.(mp4|mov|webm)$/.test(p) ? "video" : /\.(md|markdown)$/.test(p) ? "md" : isDrawing(p) ? "drawing" : "code";
   };
   const [md] = createResource(() => (kind() === "md" ? ([full(), host()] as const) : false), ([p, h]) => readText(h, p).then((r) => r.text ?? "").catch(() => ""));
   const here = () => (host() ? localCopy(full(), host()) : full());
@@ -264,7 +266,7 @@ export function PreviewPane() {
         </Show>
         <div class="pv-body">
           <Switch>
-            <Match when={kind() !== "code" && kind() !== "md" && (tooBig(full(), host()) || (kind() === "page" && pageTooBig(full(), host())))}><Empty>{tr("파일이 너무 커서 그 기기에서 가져오지 않았어요")}</Empty></Match>
+            <Match when={kind() !== "code" && kind() !== "md" && kind() !== "drawing" && (tooBig(full(), host()) || (kind() === "page" && pageTooBig(full(), host())))}><Empty>{tr("파일이 너무 커서 그 기기에서 가져오지 않았어요")}</Empty></Match>
             <Match when={kind() === "page"}>
               <Show when={pdf()} fallback={
                 <Show when={pageSrcOf(full(), host())} fallback={<Empty />}>
@@ -277,6 +279,7 @@ export function PreviewPane() {
               </Show>
             </Match>
             <Match when={kind() === "image"}><div class="fv-img"><img src={srcOf(full(), host())} alt={name()} onClick={() => openImage(full(), [full()], host())} /></div></Match>
+            <Match when={kind() === "drawing"}><Drawing path={full()} host={host()} /></Match>
             <Match when={kind() === "video"}><video class="pv-video" src={srcOf(full(), host())} controls /></Match>
             <Match when={kind() === "md"}><div class="pv-md"><HostCtx.Provider value={host}><Markdown text={md() ?? ""} /></HostCtx.Provider></div></Match>
             <Match when={kind() === "code"}><Show when={full()} keyed>{(_) => <Viewer root={root()} path={rel()} host={host()} startDiff={false} tree={treeButton} />}</Show></Match>
@@ -318,7 +321,7 @@ function Viewer(props: { root: string; path: string; host?: Where; changed?: Dif
   const full = () => `${props.root}/${props.path}`;
   const [mode, setMode] = createSignal<"file" | "diff">(props.startDiff && props.changed ? "diff" : "file");
   const [text] = createResource(
-    () => (IMG.test(props.path) ? null : full()),
+    () => (IMG.test(props.path) || isDrawing(props.path) ? null : full()),
     async (p) => {
       try {
         return await readText(props.host, p);
@@ -345,6 +348,7 @@ function Viewer(props: { root: string; path: string; host?: Where; changed?: Dif
           when={mode() === "file"}
           fallback={<DiffCard f={props.changed!} root={props.root} open toggle={() => setMode("file")} />}
         >
+          <Show when={!isDrawing(props.path)} fallback={<Drawing path={full()} host={props.host} />}>
           <Show when={!IMG.test(props.path)} fallback={<div class="fv-img"><img src={srcOf(full(), props.host)} alt={name} onClick={() => openImage(full(), [full()], props.host)} /></div>}>
             <Show when={text()} fallback={<Empty />}>
               {(t) => (
@@ -365,6 +369,7 @@ function Viewer(props: { root: string; path: string; host?: Where; changed?: Dif
                 </Show>
               )}
             </Show>
+          </Show>
           </Show>
         </Show>
       </div>

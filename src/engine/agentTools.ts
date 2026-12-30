@@ -29,6 +29,7 @@ const KO: Record<string, string> = {
   web_fetch: "웹 페이지를 읽어요",
   device: "시뮬레이터와 에뮬레이터를 켜고, 화면을 찍고, 눌러요",
   image: "GPT로 이미지를 그려요",
+  drawing: "엑스칼리드로 그림을 그리고 고쳐요",
 };
 
 const KO_MORE: Record<string, string> = {
@@ -50,6 +51,7 @@ const KO_MORE: Record<string, string> = {
   web_fetch: "웹 페이지를 받아 읽을 수 있는 글로 바꿔요",
   device: "iOS 시뮬레이터와 Android 에뮬레이터를 켜고, 화면을 찍고, 누르고, 글자를 입력해요",
   image: "로그인한 GPT 계정으로 이미지를 새로 그리거나 고쳐요. 참고 그림의 캐릭터를 그대로 살려요",
+  drawing: "엑스칼리드로 파일에 상자·글자·화살표를 그리고, 그림으로 직접 보며 겹친 곳을 고쳐요",
 };
 
 const SKILL_LINE: Record<string, string> = {

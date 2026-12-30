@@ -10,6 +10,7 @@ import { CHROME_VARIANT, CHROME_VERSION, chromeZip } from "./chrome.mjs";
 const root = join(import.meta.dirname, "..");
 const media = join(root, "src/whatsnew/media");
 const LANGS = ["ko", "en"];
+const THEMES = ["light", "dark"];
 const FPS = 60;
 const VIEW = { width: 1120, height: 700 };
 const OUT = { width: 1440, height: 900 };
@@ -36,14 +37,16 @@ export function problems(news = readNews(), files = existsSync(media) ? readdirS
   for (const c of news.flatMap((r) => r.cards)) for (const l of LANGS) {
     const who = c.fixes ? "fixes" : c.id;
     const most = c.fixes ? 3 : 2;
-    const name = `${c.id}.${l}.mp4`;
     if (!who || (c.fixes && c.id)) found.push("a card needs an id, or fixes: true");
     if (c.fixes ? c[l]?.title !== FIXES[l] : !c[l]?.title?.trim()) found.push(`${who}: ${c.fixes ? `the ${l} title is ${FIXES[l]}` : `no ${l} title`}`);
     if (!c[l]?.points?.length || c[l].points.length > most || c[l].points.some((p) => !p.trim())) found.push(`${who}: ${l} needs 1 to ${most} points`);
     if (c.fixes) continue;
-    if (!sizes.has(name)) found.push(`${name} is missing: node scripts/whatsnew.mjs record ${c.id}`);
-    else if (sizes.get(name) > MAX_BYTES) found.push(`${name} is ${(sizes.get(name) / 1e6).toFixed(1)} MB: keep it under ${MAX_BYTES / 1e6} MB`);
-    sizes.delete(name);
+    for (const theme of THEMES) {
+      const name = `${c.id}.${l}.${theme}.mp4`;
+      if (!sizes.has(name)) found.push(`${name} is missing: node scripts/whatsnew.mjs record ${c.id}`);
+      else if (sizes.get(name) > MAX_BYTES) found.push(`${name} is ${(sizes.get(name) / 1e6).toFixed(1)} MB: keep it under ${MAX_BYTES / 1e6} MB`);
+      sizes.delete(name);
+    }
   }
   for (const f of sizes.keys()) found.push(`${f} belongs to no card: delete it`);
   return found;
@@ -104,7 +107,7 @@ async function connect(url) {
   return { browser: to(undefined), session: to, close: () => ws.close() };
 }
 
-async function shoot({ chrome, base, id, lang, scene, words, sheet }) {
+async function shoot({ chrome, base, id, lang, theme, scene, words, sheet }) {
   const { browserContextId } = await chrome.browser("Target.createBrowserContext");
   const { targetId } = await chrome.browser("Target.createTarget", { url: "about:blank", browserContextId });
   const { sessionId } = await chrome.browser("Target.attachToTarget", { targetId, flatten: true });
@@ -117,7 +120,7 @@ async function shoot({ chrome, base, id, lang, scene, words, sheet }) {
   await send("Page.enable");
   await send("Emulation.setDeviceMetricsOverride", { ...VIEW, deviceScaleFactor: 2, mobile: false });
   await send("Emulation.setLocaleOverride", { locale: lang === "ko" ? "ko-KR" : "en-US" });
-  await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "light" }] });
+  await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: theme }] });
   await send("Page.addScriptToEvaluateOnNewDocument", {
     source: `Object.defineProperty(navigator,"language",{get:()=>"${lang === "ko" ? "ko-KR" : "en-US"}"});Object.defineProperty(navigator,"languages",{get:()=>["${lang === "ko" ? "ko-KR" : "en-US"}"]});${readFileSync(join(root, "scripts/whatsnew/page.js"), "utf8")}`,
   });
@@ -129,7 +132,7 @@ async function shoot({ chrome, base, id, lang, scene, words, sheet }) {
   await js("document.fonts.ready.then(() => true)");
   await sleep(1500);
 
-  const file = join(media, `${id}.${lang}.mp4`);
+  const file = join(media, `${id}.${lang}.${theme}.mp4`);
   const ff = spawn("ffmpeg", [
     "-loglevel", "error", "-y", "-f", "image2pipe", "-framerate", String(FPS), "-c:v", "mjpeg", "-i", "-",
     "-vf", `scale=${OUT.width}:${OUT.height}:flags=lanczos:out_color_matrix=bt709:out_range=tv,format=yuv420p`, "-c:v", "libx264", "-preset", "slow", "-crf", "24", "-profile:v", "high",
@@ -257,14 +260,14 @@ async function shoot({ chrome, base, id, lang, scene, words, sheet }) {
     await chrome.browser("Target.disposeBrowserContext", { browserContextId }).catch(() => {});
   }
   await ended;
-  console.log(`${id}.${lang}.mp4  ${(shots / FPS).toFixed(1)}s  ${(statSync(file).size / 1e6).toFixed(2)} MB`);
+  console.log(`${id}.${lang}.${theme}.mp4  ${(shots / FPS).toFixed(1)}s  ${(statSync(file).size / 1e6).toFixed(2)} MB`);
   if (sheet) {
     mkdirSync(sheet, { recursive: true });
-    execFileSync("ffmpeg", ["-loglevel", "error", "-y", "-i", file, "-vf", `fps=${(12 / (shots / FPS)).toFixed(4)},scale=480:-1,tile=4x3:padding=6`, "-frames:v", "1", join(sheet, `${id}.${lang}.png`)]);
+    execFileSync("ffmpeg", ["-loglevel", "error", "-y", "-i", file, "-vf", `fps=${(12 / (shots / FPS)).toFixed(4)},scale=480:-1,tile=4x3:padding=6`, "-frames:v", "1", join(sheet, `${id}.${lang}.${theme}.png`)]);
   }
 }
 
-async function record(ids, langs, sheet) {
+async function record(ids, langs, themes, sheet) {
   const { scenes, words } = await import("./whatsnew/scenes.mjs");
   const [newest] = readNews();
   const cards = readNews().flatMap((r) => r.cards.flatMap((c) => c.id ?? []));
@@ -304,7 +307,7 @@ async function record(ids, langs, sheet) {
       await sleep(200);
     }
     const chrome = await connect(address);
-    const jobs = want.flatMap((id) => langs.map((lang) => ({ chrome, base, id, lang, scene: scenes[id], words, sheet })));
+    const jobs = want.flatMap((id) => langs.flatMap((lang) => themes.map((theme) => ({ chrome, base, id, lang, theme, scene: scenes[id], words, sheet }))));
     const lanes = Array.from({ length: Math.min(3, jobs.length) }, async () => {
       for (let job = jobs.shift(); job; job = jobs.shift()) await shoot(job);
     });
@@ -324,9 +327,9 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const value = (k) => (rest.includes(k) ? rest[rest.indexOf(k) + 1] : undefined);
   const ids = rest.filter((a, i) => !a.startsWith("--") && !rest[i - 1]?.startsWith("--"));
   if (cmd === "record") {
-    await record(ids, value("--lang") ? [value("--lang")] : LANGS, value("--sheet"));
+    await record(ids, value("--lang") ? [value("--lang")] : LANGS, value("--theme") ? [value("--theme")] : THEMES, value("--sheet"));
   } else if (cmd !== "check") {
-    console.error("usage: node scripts/whatsnew.mjs check\n       node scripts/whatsnew.mjs record [card…] [--lang ko|en] [--sheet folder]");
+    console.error("usage: node scripts/whatsnew.mjs check\n       node scripts/whatsnew.mjs record [card…] [--lang ko|en] [--theme light|dark] [--sheet folder]");
     process.exit(2);
   }
   const found = problems();

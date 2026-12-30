@@ -1,0 +1,15 @@
+html,
+body,
+#drawing {
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+}
+
+.excalidraw .default-sidebar-trigger,
+.excalidraw .HelpDialog__header {
+  display: none;
+}
+.excalidraw .HintViewer {
+  display: none;
+}

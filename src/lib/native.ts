@@ -191,14 +191,17 @@ export interface FileText {
   binary: boolean;
   modified?: number;
 }
+const demoDrawing = (path: string) => (!inTauri && path.endsWith(".excalidraw") ? import("../state/fixtureDrawing") : undefined);
 export const fsRead = (path: string) =>
+  demoDrawing(path)?.then((m) => m.drawingFile(path)) ??
   call<FileText>("fs_read", { path }, path.endsWith("/AGENT.md") ? { text: "멘션하지 않아도 #배포 채널은 듣기\n결과는 한 줄로 먼저 말하기", size: 80, binary: false } : { text: "import { restore } from './auth/session';\n\nexport async function guard(to) {\n  await restore();\n  return to;\n}\n", size: 80, binary: false });
 export const fsGrep = (cwd: string, query: string, scoped = false) =>
   call<{ path: string; line: number; text: string }[]>("fs_grep", { cwd, query, scoped }, [
     { path: "src/router.ts", line: 4, text: "await restore();" },
     { path: "src/auth/session.ts", line: 12, text: "export async function restore() {" },
   ]);
-export const fsWrite = (path: string, text: string, expect?: number) => call<number>("fs_write", { path, text, expect: expect ?? null }, Date.now());
+export const fsWrite = (path: string, text: string, expect?: number) =>
+  demoDrawing(path)?.then((m) => m.keepDrawing(path, text, expect)) ?? call<number>("fs_write", { path, text, expect: expect ?? null }, Date.now());
 export const fsKeep = (path: string, text: string) => call<number>("fs_write", { path, text, create: true }, Date.now());
 export const mcpServers = (space: string) => call<Record<string, any>>("mcp_servers", { space }, {});
 export const mcpSave = (space: string, servers: Record<string, any>) => call<void>("mcp_save", { space, servers });
@@ -784,7 +787,7 @@ export const secretOverview = () => call<SecretGroup[]>("secret_overview", undef
 export const ghWatch = (cwd: string, event: string, search: string, env: Env = []) => call<string>("gh_watch", { cwd, event, search, env }, "[]");
 
 export interface FarStat { size: number; modified: number; dir: boolean; sensitive?: boolean }
-export const farStat = (path: string) => call<FarStat | null>("far_stat", { path }, null);
+export const farStat = (path: string) => demoDrawing(path)?.then((m) => m.drawingStat(path)) ?? call<FarStat | null>("far_stat", { path }, null);
 export const farPiece = (path: string, offset: number, len: number) =>
   call<{ data: string; size: number; modified: number }>("far_piece", { path, offset, len }, { data: "", size: 0, modified: 0 });
 export const farReal = (paths: string[]) => call<(string | null)[]>("far_real", { paths }, paths);

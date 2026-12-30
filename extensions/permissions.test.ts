@@ -293,6 +293,16 @@ describe("auto: the judge", () => {
     const out = await handlers.get("tool_call")!({ toolName, input }, ctx);
     return { out, select, streamSimple };
   };
+  it("drawing in a file is an edit, looking at one is not", async () => {
+    const add = [{ id: "a", x: 0, y: 0 }];
+    const inside = await run("drawing", { path: "docs/flow.excalidraw", add }, "");
+    expect(inside.out).toBeUndefined();
+    expect(inside.streamSimple).not.toHaveBeenCalled();
+    const outside = await run("drawing", { path: "/elsewhere/flow.excalidraw", add }, '{"allow": false, "why": "밖이에요"}');
+    expect(outside.streamSimple).toHaveBeenCalled();
+    expect(outside.out).toMatchObject({ block: true });
+    expect((await run("drawing", { path: "/elsewhere/flow.excalidraw" }, "")).out).toBeUndefined();
+  });
   it("edits in the folder and quiet commands go through without asking the model", async () => {
     const a = await run("edit", { path: "src/a.ts" }, "");
     expect(a.out).toBeUndefined();

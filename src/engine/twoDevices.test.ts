@@ -232,13 +232,13 @@ describe("another device's app settings", () => {
   });
 
   it("A sees B's agent settings as B has them, and follows when B changes them", async () => {
-    b.m.store.setState("settings", "agent", { on: false, name: "도리", ownerId: "42", channels: ["c1"], places: [{ channel: "c1", label: "#orbit · 서버", space: "home" }] });
+    b.m.store.setState("settings", "agent", { on: false, name: "두부", ownerId: "42", channels: ["c1"], places: [{ channel: "c1", label: "#orbit · 서버", space: "home" }] });
     await wait(() => expect(a.m.mirror.mirror.hosts[B].agent?.settings).toMatchObject({ token: false, ownerId: "42", others: true, channels: ["c1"], places: [{ channel: "c1", label: "#orbit · 서버", space: "home" }], spaces: { home: { label: "개인" } } }));
     expect(a.m.mirror.mirror.hosts[B].agent?.settings?.space).toBeUndefined();
-    expect(a.m.mirror.mirror.hosts[B].agent?.name).toBe("도리");
+    expect(a.m.mirror.mirror.hosts[B].agent?.name).toBe("두부");
     b.m.store.setState("settings", "agent", "others", false);
     await wait(() => expect(a.m.mirror.mirror.hosts[B].agent?.settings?.others).toBe(false));
-    expect(a.m.store.state.settings.agent?.name).not.toBe("도리");
+    expect(a.m.store.state.settings.agent?.name).not.toBe("두부");
   });
 
   it("A asks for a tab of B's settings and gets B's own, in A's language", async () => {

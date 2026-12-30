@@ -1,13 +1,4 @@
 #!/usr/bin/env node
-// SVG → PNG at exact pixel sizes, in headless Chrome (the same renderer as the browser).
-//
-//   node render.mjs <file.svg> <out-dir> [--sizes 16,32,64,128,256,512,1024] [--pad 0.06]
-//                   [--bg '#ffffff'] [--mono '#111111'] [--wide] [--name mark] [--construction]
-//
-// Square sizes contain the art centred with --pad (fraction of the side) on every side.
-// --wide: sizes are widths and the height follows the art's aspect (wordmarks, lockups).
-// --mono: every inked pixel in one colour (the silhouette). --bg: opaque background.
-// Writes <out-dir>/<name>-<size>.png and prints each path.
 import fs from 'node:fs';
 import path from 'node:path';
 import { launch, libPage, dataUrlToBuffer } from './lib/chrome.mjs';

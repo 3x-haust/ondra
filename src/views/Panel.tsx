@@ -24,6 +24,7 @@ import { shellName, type ShellPlace } from "../ui/shells";
 import { PanelButton } from "./PaneControls";
 import { NewTab, type Tool } from "./NewTab";
 import { artifacts, kindOf, loadArtifacts } from "../state/artifacts";
+import { Drawing } from "../ui/Drawing";
 import { openImage } from "../ui/Lightbox";
 import { ago, now, priorityLabel, short } from "../ui/bits";
 import { discarded, ended, legTimes, planCount, workedMs } from "../state/progress";
@@ -543,7 +544,7 @@ function ArtifactsPane(props: { t: Task }) {
               </div>
               <div class="aview">
                 <Switch fallback={<Empty>{tr("미리 볼 수 없음")}</Empty>}>
-                  <Match when={kindOf(a.name) !== "text" && tooBig(a.path, props.t.host)}><Empty>{tr("파일이 너무 커서 그 기기에서 가져오지 않았어요")}</Empty></Match>
+                  <Match when={kindOf(a.name) !== "text" && kindOf(a.name) !== "drawing" && tooBig(a.path, props.t.host)}><Empty>{tr("파일이 너무 커서 그 기기에서 가져오지 않았어요")}</Empty></Match>
                   <Match when={kindOf(a.name) === "page" && pageTooBig(a.path, props.t.host)}><Empty>{tr("파일이 너무 커서 그 기기에서 가져오지 않았어요")}</Empty></Match>
                   <Match when={kindOf(a.name) === "page"}>
                     <Show when={/\.pdf$/i.test(a.path)} fallback={
@@ -556,6 +557,7 @@ function ArtifactsPane(props: { t: Task }) {
                       </Show>
                     </Show>
                   </Match>
+                  <Match when={kindOf(a.name) === "drawing"}><Drawing path={a.path} host={props.t.host} /></Match>
                   <Match when={kindOf(a.name) === "image"}>
                     <div class="aimg"><img src={srcOf(a.path, props.t.host)} alt="" onClick={() => openImage(a.path, list().filter((x) => kindOf(x.name) === "image").map((x) => x.path), props.t.host)} /></div>
                   </Match>
