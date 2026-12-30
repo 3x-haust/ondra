@@ -53,7 +53,6 @@ export default {
   "{v} 준비됨": "{v} ready",
   "{v} 있음": "{v} available",
   "최신 버전": "Up to date",
-  "릴리스 노트": "Release notes",
   "업데이트 확인": "Check for updates",
   "{v} 설치": "Install {v}",
   "지금 다시 시작": "Restart now",

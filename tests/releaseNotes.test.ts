@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NEWS, clipUrl, newsOpen, setNewsOpen } from "../src/engine/news";
-import { afterLaunch, newer, newsSince, notesFor, setNotesFor, showNotes } from "../src/engine/releaseNotes";
+import { afterLaunch, newer, newsSince, notesFor, setNotesFor } from "../src/engine/releaseNotes";
 import { problems, releaseProblem } from "../scripts/whatsnew.mjs";
 
 const saved = new Map<string, string>();
@@ -51,13 +51,6 @@ describe("after an update", () => {
   it("shows nothing on a first launch", async () => {
     await afterLaunch(NEWS[0].version);
     expect([newsOpen().length > 0, notesFor()]).toEqual([false, null]);
-  });
-  it("opens the videos from settings when that version has them", () => {
-    showNotes(NEWS[0].version);
-    expect([newsOpen().length > 0, notesFor()]).toEqual([true, null]);
-    setNewsOpen([]);
-    showNotes("0.0.1");
-    expect([newsOpen().length > 0, notesFor()]).toEqual([false, "0.0.1"]);
   });
 });
 
