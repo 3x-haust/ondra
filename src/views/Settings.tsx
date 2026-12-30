@@ -7,7 +7,7 @@ import { accountName } from "../ui/AccountPicker";
 import { binding, chordLabel, defaultChord, isShortcutId, matchesShortcut, modifierHold, noModifiers, overrides, primaryChord, shortcuts, viewKey, type Overrides, type Shortcut, type ShortcutId } from "../lib/shortcuts";
 import { assign, changed, chordOf, conflictOf, modifierOnly, moveTo, refusal, reset } from "../lib/keybindings";
 import { appCommands } from "../state/commands";
-import { createEffect, createMemo, createResource, createSignal, For, Index, Match, on, onCleanup, onMount, Show, Switch } from "solid-js";
+import { createEffect, createMemo, createResource, createRoot, createSignal, For, Index, Match, on, onCleanup, onMount, Show, Switch } from "solid-js";
 import { deviceSpaces, setState, spaceById, state, updateAccount } from "../state/store";
 import { emails } from "../state/limits";
 import type { Account } from "../state/types";
@@ -25,7 +25,7 @@ import { engine, tilde } from "../engine/rpc";
 import { browserComponent, componentNote, componentOf } from "../engine/components";
 import { androidSdkStatus, onAndroidSdk, openNotices, toolStatus } from "../lib/native";
 import { FarRemote, RemoteSettings } from "./RemoteSettings";
-import { Accounts, FarAccounts, FolderWalk } from "./AccountsPage";
+import { Accounts, FarAccounts } from "./AccountsPage";
 import { AgentFace } from "../ui/AgentFace";
 import { agentNameAt } from "../state/agentName";
 import { AgentPage } from "./FarAgentSettings";
@@ -43,6 +43,7 @@ import { keyText as keyTextOf, SHORTCUT_EXTRAS } from "./ShortcutSheet";
 import { FarSkills, SkillsTab } from "./SkillsTab";
 import { FarTools, ToolsTab } from "./Tools";
 import { RoutinesSettings } from "./Routines";
+import { hostOfSpace } from "../state/shelf";
 import { FarRoutines } from "./FarRoutines";
 import { FarSecretsPage, SecretsSettings } from "./SecretsSettings";
 import { FarServices, ServicesSettings } from "./ServicesSettings";
@@ -167,6 +168,7 @@ const modelAccounts = () =>
 
 const [settingsOf, setSettingsOf] = createSignal<string>();
 export { setSettingsOf };
+createRoot(() => createEffect(on(() => hostOfSpace(state.space), (host) => setSettingsOf(host))));
 export const farPicked = (devices: string[]) => {
   const h = settingsOf();
   return h && devices.includes(h) ? h : undefined;
@@ -1142,7 +1144,6 @@ export function SettingsPage(props: { onBack: () => void }) {
           </Switch>
         </div>
       </div>
-      <FolderWalk />
     </div>
   );
 }

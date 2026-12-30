@@ -5,6 +5,7 @@ import { Terminal, type ITheme } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
 import { createEffect, createRoot, on } from "solid-js";
 import { onEvent, ptyClose, ptyOpen, ptyResize, ptyWrite, spaceEnv } from "../lib/native";
+import { splitProjectId, splitSpaceId } from "../state/mirror";
 import { farError, farTerm, type TermIO } from "../engine/far";
 import { spaceById, state } from "../state/store";
 import type { SpaceId } from "../state/types";
@@ -16,6 +17,7 @@ export interface ShellPlace {
   space: SpaceId;
   host?: string;
   task?: string;
+  project?: string;
 }
 interface Live {
   space: SpaceId;
@@ -61,7 +63,7 @@ function start(tab: number, p: ShellPlace): Live {
   });
   const addon = new FitAddon();
   term.loadAddon(addon);
-  const io: TermIO | undefined = p.host && p.task ? farTerm(p.host, p.task, id) : undefined;
+  const io: TermIO | undefined = p.host ? farTerm(p.host, p.task ?? { space: splitSpaceId(p.space)?.id, project: splitProjectId(p.project)?.id }, id) : undefined;
   let opened = false;
   let closed = false;
   let offs: (() => void)[] = [];

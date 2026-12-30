@@ -17,6 +17,7 @@ import { expand, tilde } from "../engine/rpc";
 import { browserHold, browserTabAlive, browserTabHide, browserTabShow, chromeDim, chromeSnapshot, gitCommit, gitPr, gitPush, openExternal, pageSrc, pdfSrc, revealLabel } from "../lib/native";
 import { farError, HostCtx, localCopy, onMac, pageSrcOf, pageTooBig, readText, revealOn, srcOf, tooBig } from "../engine/far";
 import { ShellPane } from "../ui/ShellPane";
+import { hasApp } from "../state/shelf";
 import { shellName, type ShellPlace } from "../ui/shells";
 import { PanelButton } from "./PaneControls";
 import { NewTab, type Tool } from "./NewTab";
@@ -594,7 +595,7 @@ function placeHere(t?: Task): ShellPlace {
   const v = view();
   const p = v.name === "main" && v.project ? projectById(v.project, state.space) : undefined;
   const far = splitSpaceId(state.space)?.host;
-  return { dir: expand(p?.folder || spaceById(state.space).folder || "~"), space: state.space, host: p?.host ?? far };
+  return { dir: expand(p?.folder || spaceById(state.space).folder || "~"), space: state.space, host: p?.host ?? far, project: p?.id };
 }
 
 const jobOnly = (k: PanelTab) => !!TOOLS.find((x) => x.kind === k)?.job;
@@ -615,7 +616,7 @@ export function Panel(props: { t?: Task; onClose: () => void }) {
   onMount(() => setPanelLeave(panelGone));
   onCleanup(() => setPanelLeave(null));
   const place = createMemo(() => placeHere(props.t), undefined, { equals: (a, b) => JSON.stringify(a) === JSON.stringify(b) });
-  const usable = (x: { kind: PanelTab }) => !!props.t || (x.kind === "terminal" ? !place().host : !jobOnly(x.kind));
+  const usable = (x: { kind: PanelTab }) => !!props.t || (x.kind === "terminal" ? !place().host || hasApp(place().host!) : !jobOnly(x.kind));
   const nameOf = (kind: PanelTab) => (kind === "terminal" ? shellName(place().dir) : tr(toolOf(kind).label));
   createEffect(
     on([() => !!props.t, activeTab], ([job, cur]) => {
@@ -737,7 +738,7 @@ export function Panel(props: { t?: Task; onClose: () => void }) {
   return (
     <>
     <div class="panel-resize" onPointerDown={drag} onDblClick={() => setPanelWide(!panelWide())} />
-    <HostCtx.Provider value={() => props.t?.host}>
+    <HostCtx.Provider value={() => place().host}>
     <aside class="panel" ref={el} classList={{ "flow-only": !props.t && tab() === "flow" }}>
       <div class="panel-bar" data-tauri-drag-region>
         <div class="ptabs" ref={bar} role="tablist" data-tauri-drag-region>

@@ -5,6 +5,9 @@ import { reconcile } from "solid-js/store";
 import { setState, state } from "../state/store";
 import { windowLabel } from "../state/limits";
 import { setView } from "../state/ui";
+import { reuseOf, type Ctx, type Reuse } from "../state/ctx";
+import { AgentMeter } from "./Usage";
+import { hasApp, sayHost, shelf } from "../state/shelf";
 import { ModelPicker, type RemoteModels } from "./ModelPicker";
 import { FarAccountPicker, type FarAccount } from "./AccountPicker";
 import { t } from "../i18n";
@@ -24,9 +27,23 @@ export function hostSpace(host: string, mine: string): string | undefined {
 export function chosenComputer(mine: string = state.space): Place | undefined {
   const host = state.spaces.find((s) => s.id === mine)?.host;
   if (!host) return undefined;
+  const space = hostSpace(host, mine);
+  if (hasApp(host) && space) {
+    const p = shelf(host, "picks")?.[mine] as { account?: string; model?: string } | undefined;
+    return { host, space, account: p?.account, model: p?.model };
+  }
   const c = state.settings.computers?.[mine];
   const same = c?.host === host;
   return { host, space: hostSpace(host, mine), account: same ? c.account : undefined, model: same ? c.model : undefined, thinking: same ? c.thinking : undefined };
+}
+
+function pickAccountOn(mine: string, p: Place, id: string | undefined) {
+  if (hasApp(p.host) && p.space) return void sayHost(p.host, "pickAccount", mine, id || "auto");
+  setComputer(mine, id ? { host: p.host, account: id } : { host: p.host });
+}
+function pickModelOn(mine: string, p: Place, model: string, thinking: string) {
+  if (hasApp(p.host) && p.space) return void sayHost(p.host, "pickModel", mine, model, thinking);
+  setComputer(mine, { ...p, model, thinking });
 }
 
 export function setComputer(mine: string, p: Omit<Place, "space"> | undefined) {
@@ -85,9 +102,9 @@ export function HostModel(props: { place: Place; space?: string; up?: boolean; r
           up={props.up}
           accountId={a().id}
           remote={hostModels(props.place, mine())}
-          model={props.place.model ?? ""}
+          model={props.place.model ?? (hasApp(props.place.host) ? (a().model ?? "") : "")}
           thinking={props.place.thinking || a().effort || props.rest || ""}
-          onChange={(m, th) => setComputer(mine(), { ...props.place, model: m, thinking: th })}
+          onChange={(m, th) => pickModelOn(mine(), props.place, m, th)}
         />
       )}
     </Show>
@@ -96,7 +113,8 @@ export function HostModel(props: { place: Place; space?: string; up?: boolean; r
 
 const NEAR = 80;
 
-export function HostStatus(props: { place: Place; account?: string; space?: string; running?: boolean; onAccount?: (id: string) => void }) {
+export function HostStatus(props: { place: Place; account?: string; space?: string; running?: boolean; agent?: string; shells?: number; onAccount?: (id: string) => void }) {
+  const meter = () => (props.agent ? (shelf(props.place.host, "ctx")?.[props.agent] as { ctx?: Ctx; reuse?: Reuse } | undefined) : undefined);
   const mine = () => props.space ?? state.space;
   const info = () => infoOf(props.place.host);
   const sp = () => props.place.space ?? hostSpace(props.place.host, mine());
@@ -123,7 +141,7 @@ export function HostStatus(props: { place: Place; account?: string; space?: stri
             only={autoOf(props.place.account)}
             own={!!props.onAccount}
             running={props.running}
-            onPick={(id) => (props.onAccount ? id && props.onAccount(id) : setComputer(mine(), id ? { host: props.place.host, account: id } : { host: props.place.host }))}
+            onPick={(id) => (props.onAccount ? id && props.onAccount(id) : pickAccountOn(mine(), props.place, id))}
             onManage={() => setView({ name: "settings", tab: "remote" })}
           />
         )}
@@ -135,6 +153,7 @@ export function HostStatus(props: { place: Place; account?: string; space?: stri
           </span>
         )}
       </For>
+      <AgentMeter agent={props.agent} accountId={acc()?.id ?? ""} host={props.place.host} now={meter()?.ctx} reuse={reuseOf(meter()?.reuse)} shells={props.shells} />
       <Show when={acc()?.credits && (!used().length || used().some((l) => l.used >= 100))}>
         <span class="st-lim st-credits">{t("크레딧 {n}|left", { n: acc()!.credits! })}</span>
       </Show>

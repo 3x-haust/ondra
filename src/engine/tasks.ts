@@ -969,6 +969,7 @@ const mergeFailed = (why: string, home: string) =>
   'Once the way is clear, send {"type":"merge"} with your done to try again.';
 
 export async function askMerge(id: string, why?: string) {
+  { const r = far(id, "askMerge", [id]); if (r) return void (await r); }
   const t = taskById(id);
   const w = t?.worktree;
   if (!t || t.parentId || !w || w.kept || t.status !== "done") return;
@@ -2505,6 +2506,7 @@ function prToJob(t: Task, text: string): string {
 }
 
 export function passPrNote(id: string, url: string, notes: PrNews["notes"]): string | undefined {
+  { const r = far(id, "passPrNote", [id, url, notes]); if (r) return id; }
   const t = taskById(id);
   if (!t || !notes.length) return;
   const to = prToJob(t, wakeText(url, { notes, failed: [], conflict: false }));
@@ -3573,7 +3575,7 @@ export function lineDown(id: string): string[] {
   return out;
 }
 export function archiveTask(id: string, on = true, o: { quiet?: boolean } = {}) {
-  { const r = far(id, "archiveTask", [id, on]); if (r) return r as never; }
+  { const r = far(id, "archiveTask", [id, on]); if (r) return (on && !o.quiet && toast(tr("보관했어요"), "info", { label: tr("되돌리기"), run: () => archiveTask(id, false) }), r as never); }
   const ids = lineDown(id);
   batch(() => {
     for (const x of ids)

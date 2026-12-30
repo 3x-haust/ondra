@@ -7,6 +7,7 @@ import { shortcutHint, type ShortcutId } from "../lib/shortcuts";
 import { listFiles } from "../engine/far";
 import { ago } from "../ui/bits";
 import { Icon } from "../ui/Icon";
+import { hasApp } from "../state/shelf";
 import type { ShellPlace } from "../ui/shells";
 import { t } from "../i18n";
 import { MoreButton } from "../ui/kit";
@@ -29,7 +30,7 @@ export function NewTab(props: { t?: Task; place: ShellPlace; tools: Tool[] }) {
   const [text, setText] = createSignal("");
   const [at, setAt] = createSignal(0);
   const [asked, setAsked] = createSignal(false);
-  const searchable = () => !!props.t || !props.place.host;
+  const searchable = () => !!props.t || !props.place.host || hasApp(props.place.host);
   const [files] = createResource(
     () => (asked() && searchable() ? `${props.place.host ?? ""}\n${props.place.dir}` : false),
     () => listFiles(props.place.host, props.place.dir).catch(() => [] as string[]),
@@ -55,7 +56,7 @@ export function NewTab(props: { t?: Task; place: ShellPlace; tools: Tool[] }) {
     onCleanup(() => cancelAnimationFrame(f));
   }));
   createEffect(on(() => props.t?.id, (id) => id && void loadArtifacts(id)));
-  const usable = () => props.tools.filter((x) => (x.kind === "terminal" ? !!props.t || !props.place.host : !x.job || props.t));
+  const usable = () => props.tools.filter((x) => (x.kind === "terminal" ? !!props.t || !props.place.host || hasApp(props.place.host) : !x.job || props.t));
   const first = () => (props.t ? FIRST : FIRST_IN_MAIN).flatMap((k) => usable().find((x) => x.kind === k) ?? []);
   const rest = () => usable().filter((x) => x.kind !== "preview" && !first().includes(x));
   const made = () => [...(props.t ? (artifacts[props.t.id] ?? []) : [])].sort((a, b) => b.modified - a.modified).slice(0, 5);

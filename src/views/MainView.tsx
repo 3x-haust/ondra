@@ -12,14 +12,14 @@ import { inSpace, kept, peek, put } from "../state/viewState";
 import { AnsweredCard, answerOf, DecisionCard } from "../ui/DecisionCard";
 import { chooseAccount, createTask, decide, finishTask, modelPool, NO_ACCOUNT, pickSpaceModel, togglePin } from "../engine/tasks";
 import { batch, createEffect, createMemo, createResource, createSignal, createRoot, onCleanup, For, type JSX, Match, on, Show, Switch } from "solid-js";
-import { accountById, accountsIn, addProject, allDecisions, allTasks, decisionFor, projectById, projectsShown, tasksShown, repoHome, spaceById, kidsOf, state, taskById } from "../state/store";
+import { accountById, accountsIn, allDecisions, allTasks, decisionFor, projectById, projectsShown, tasksShown, spaceById, kidsOf, state, taskById } from "../state/store";
 import { ProjectBadge } from "../ui/ProjectBadge";
 import { switchSpace } from "../state/workspace";
 import { discarded } from "../state/progress";
-import { fsFiles, pickFolder } from "../lib/native";
+import { fsFiles } from "../lib/native";
 import { rememberPickedFiles } from "../engine/pickedFiles";
 import { HostCtx, listFiles, sendFiles, srcOf } from "../engine/far";
-import { splitProjectId } from "../state/mirror";
+import { splitProjectId, splitSpaceId, toThere } from "../state/mirror";
 import { jobShot, resultOfTask } from "../engine/results";
 import { expand, tilde } from "../engine/rpc";
 import type { CaptainMessage, Decision, Permission, Status, Task } from "../state/types";
@@ -32,7 +32,7 @@ import { BtwCard, btwCommand, plusFor, skillCommands } from "../ui/Aside";
 import type { Command } from "../ui/Composer";
 import { petWords } from "./PetSettings";
 import { sendSide, sideHere } from "../engine/aside";
-import { allSessions, continueSession } from "../engine/importer";
+import { allSessions, continueSession, sessionsIn } from "../engine/importer";
 import { engine } from "../engine/rpc";
 import { agoIn, compact, endedAt, midTrim, now, short, soon, statusLabel, titleOf } from "../ui/bits";
 import { BlockView } from "../ui/Blocks";
@@ -56,6 +56,8 @@ const hostPick = (p: Place) => {
   return p.model && a?.models.includes(p.model) ? { model: p.model, thinking: p.thinking } : p.thinking ? { thinking: p.thinking } : {};
 };
 import { noModifiers, primaryKey, shortcutHint } from "../lib/shortcuts";
+import { pickProjectFolder } from "../state/projects";
+import { askApp, hasApp, hostOfProject, hostOfSpace, onHost, openShelves, shelf } from "../state/shelf";
 import { refreshSuggestions, suggestionsFor, suggestLoading } from "../engine/suggest";
 import { Glyph, GlyphMark, SidebarToggle, stateMeta, type GlyphKind } from "./Sidebar";
 import { openAddAccount } from "./Settings";
@@ -353,7 +355,7 @@ export function Reply(props: { m: CaptainMessage; retry?: () => void; active?: s
                     {(a) => (
                       <div class="reply-note">
                         <Icon name="memory" size={14} />
-                        <span>{t("메모리에 저장|note")} · {state.memory.find((x) => x.id === a().memoryId)?.text ?? ""}</span>
+                        <span>{t("메모리에 저장|note")} · {noted(a().memoryId)}</span>
                       </div>
                     )}
                   </Match>
@@ -441,24 +443,16 @@ function Picks(props: { project?: string; wait?: boolean }) {
   const key = () => chatKey(state.space, props.project);
   createEffect(on(key, () => void refreshSuggestions(state.space, props.project)));
   const picks = () => suggestionsFor(key());
-  const imported = () => new Set(state.tasks.map((t) => t.origin?.path).filter(Boolean));
-  const root = () => {
-    const f = props.project ? projectById(props.project)?.folder : spaceById(state.space).folder;
-    return f ? expand(f).replace(/\/+$/, "") : "";
+  const far = () => hostOfSpace(state.space);
+  const [away] = createResource(
+    () => (far() && hasApp(far()!) ? [far()!, state.space, props.project] as const : undefined),
+    ([host, space, project]) => askApp<{ source: string; path: string; title: string; updatedAt: number; sourceName: string }[]>(host, "sessions", [space, project], 60_000).catch(() => []),
+  );
+  const sessions = () => (far() ? (away() ?? []) : sessionsIn(state.space, props.project));
+  const carryOn = (s: { path: string; sourceName: string }) => {
+    const here = allSessions().find((x) => x.path === s.path);
+    return far() ? onHost<string>(far()!, "continueSession", state.space, s.path) : continueSession(here!, state.space, s.sourceName);
   };
-  const elsewhere = () =>
-    [...state.spaces.filter((s) => s.id !== state.space).map((s) => s.folder), ...(state.projects ?? []).filter((p) => p.space !== state.space).map((p) => p.folder)]
-      .filter((f) => f && f !== "~")
-      .map((f) => expand(f).replace(/\/+$/, ""));
-  const inHere = (cwd: string) => {
-    const r = root();
-    const c0 = expand(cwd || "").replace(/\/+$/, "");
-    if (elsewhere().some((f) => c0 === f || c0.startsWith(`${f}/`))) return false;
-    if (!r || r === expand("~").replace(/\/+$/, "")) return !props.project;
-    const c = repoHome(expand(cwd || "")).replace(/\/+$/, "");
-    return c === r || c.startsWith(`${r}/`);
-  };
-  const sessions = () => allSessions().filter((s) => !imported().has(s.path) && inHere(s.cwd)).slice(0, 3);
   return (
         <div class="hero-picks">
           <Show when={props.wait && suggestLoading() === key() && !picks().length}>
@@ -479,7 +473,7 @@ function Picks(props: { project?: string; wait?: boolean }) {
                 title={t("{app}에서 이어서 하기", { app: s.sourceName })}
                 onClick={async () => {
                   try {
-                    openTask(await continueSession(s, state.space, s.sourceName));
+                    openTask(await carryOn(s));
                   } catch (e) {
                     toast(e instanceof Error ? e.message : String(e), "bad");
                   }
@@ -567,8 +561,8 @@ function ProjectPick(props: { value?: string; onChange: (id?: string) => void; b
   };
   const add = async () => {
     setOpen(false);
-    const dir = await pickFolder(t("프로젝트 폴더"));
-    if (dir) pick(addProject(state.space, dir));
+    const id = await pickProjectFolder(state.space);
+    if (id) pick(id);
   };
   const keys = (e: KeyboardEvent) => {
     if (e.isComposing) return;
@@ -631,7 +625,7 @@ function NewTask(props: { project?: string; onProject: (id?: string) => void; pe
   const back = () => inPane<HTMLTextAreaElement>("#new-task-input", props.pane)?.focus();
   const p = () => (props.project ? projectById(props.project) : undefined);
   const account = () => chooseAccount(state.space, p()?.name ?? "");
-  const computer = () => (p() ? (p()!.host ? { host: p()!.host! } : undefined) : chosenComputer());
+  const computer = () => (!p() || p()!.host ? chosenComputer() : undefined);
   const permission = () => props.permission ?? chatPermission(state.space, props.project);
   const send = (text: string, files?: string[]) => {
     const words = text.replace(/^\/skill:\S+\s*(\(also use [^)]*\)\s*)?/, "");
@@ -648,8 +642,8 @@ function NewTask(props: { project?: string; onProject: (id?: string) => void; pe
       accountId: account(),
       host: computer()?.host,
       hostSpace: computer()?.space,
-      hostAccount: computer() ? hostAccount(computer()!, state.space)?.id : undefined,
-      ...(computer() ? hostPick(computer()!) : {}),
+      hostAccount: computer() && !hasApp(computer()!.host) ? hostAccount(computer()!, state.space)?.id : undefined,
+      ...(computer() && !hasApp(computer()!.host) ? hostPick(computer()!) : {}),
     });
     if (props.pinned) togglePin(id);
     void rememberPickedFiles("task", id, files);
@@ -679,7 +673,7 @@ function NewTask(props: { project?: string; onProject: (id?: string) => void; pe
           autofocus
           shelf={<ProjectPick value={props.project} onChange={props.onProject} back={back} />}
           placeholder={t("메시지 보내기|input")}
-          files={() => (computer() ? (p() ? listFiles(computer()!.host, p()!.folder).catch(() => []) : Promise.resolve([])) : fsFiles(expand(p()?.folder || spaceById(state.space).folder || "~")))}
+          files={() => (computer() ? listFiles(computer()!.host, p()?.folder || spaceById(state.space).folder || "~").catch(() => []) : fsFiles(expand(p()?.folder || spaceById(state.space).folder || "~")))}
           upload={computer() ? (f) => sendFiles(computer()!.host, f) : undefined}
           onSend={send}
           commands={[
@@ -687,7 +681,7 @@ function NewTask(props: { project?: string; onProject: (id?: string) => void; pe
             ...feedbackCommands(),
             ...everyCommands(props.onPermission).filter((c) => c.name !== "pet"),
             { name: "pet", desc: t("펫 만들기 · 뒤에 캐릭터 이름 (픽셀도 돼요)"), icon: "pet", run: (a: string) => send(`/skill:pet-maker ${a.trim() || petWords()}`) },
-            ...skillCommands(() => ({ space: state.space, project: p()?.id }), computer() ? { host: computer()!.host, project: splitProjectId(p()?.id)?.id } : undefined).map((c) => ({
+            ...skillCommands(() => ({ space: state.space, project: p()?.id }), computer() ? { host: computer()!.host, project: splitProjectId(p()?.id)?.id, space: computer()!.space } : undefined).map((c) => ({
               ...c,
               run: (a: string, also: string[] = []) =>
                 send(`/${c.name} ${also.length ? `(also use the ${also.join(", ")} skill${also.length > 1 ? "s" : ""}) ` : ""}${a}`.trim()),
@@ -748,7 +742,7 @@ export function MainView() {
   const account = () => chooseAccount(state.space, project()?.name ?? "");
   const started = (m: CaptainMessage) =>
     (m.routes ?? []).flatMap((r) => (r.kind === "new" ? [taskById(r.taskId)].filter((t): t is Task => !!t) : []));
-  const computer = () => (project() ? (project()!.host ? { host: project()!.host! } : undefined) : chosenComputer());
+  const computer = () => (!project() || project()!.host ? chosenComputer() : undefined);
   const answering = () => asks().find((d) => d.taskId === `main:${key()}` && !d.ui && !d.form?.length);
   const sendMain = (text: string, picked?: string[]) => {
     const d = answering();
@@ -777,9 +771,13 @@ export function MainView() {
       const t = taskById(d.taskId);
       return !!t && t.space === state.space && (project() ? t.project === project()!.id : true);
     });
-  const [hasNotes] = createResource(
+  const [notesAt] = createResource(
     () => (project() ? [project()!.id, notesVersion()] as const : undefined),
-    async ([id]) => !!(await readNotes(id)),
+    async ([id]) => {
+      const host = hostOfProject(id);
+      if (host) return askApp<string>(host, "notes", [id]).catch(() => "");
+      return (await readNotes(id)) ? notesPath(id) : "";
+    },
   );
   const toBottom = () => queueMicrotask(() => box && (box.scrollTop = box.scrollHeight));
   let shown = key();
@@ -800,7 +798,7 @@ export function MainView() {
       draftKey={`main:${key()}`}
       big={big}
       autofocus
-      files={() => (computer() ? (project() ? listFiles(computer()!.host, project()!.folder).catch(() => []) : Promise.resolve([])) : fsFiles(expand(spaceById(state.space).folder || "~")))}
+      files={() => (computer() ? listFiles(computer()!.host, project()?.folder || spaceById(state.space).folder || "~").catch(() => []) : fsFiles(expand(spaceById(state.space).folder || "~")))}
       upload={computer() ? (f) => sendFiles(computer()!.host, f) : undefined}
       commands={[
         btwCommand(() => `main:${key()}`),
@@ -809,20 +807,20 @@ export function MainView() {
         { name: "clear", desc: t("이 대화 비우기 · 작업과 결과는 그대로"), icon: "refresh", run: () => void resetMain(state.space, project()?.id).then(() => toast(t("대화를 비웠어요"))) },
         ...(computer()
           ?
-            skillCommands(() => ({ space: state.space }), { host: computer()!.host, project: splitProjectId(project()?.id)?.id }).map((c) => ({ ...c, run: (a: string) => sendMain(`/${c.name} ${a}`.trim()) }))
+            skillCommands(() => ({ space: state.space }), { host: computer()!.host, project: splitProjectId(project()?.id)?.id, space: computer()!.space }).map((c) => ({ ...c, run: (a: string) => sendMain(`/${c.name} ${a}`.trim()) }))
           : skillCommands(() => ({ space: state.space, project: project()?.id }))),
       ]}
       placeholder={answering() ? t("다른 답 입력") : t("메시지 보내기|input")}
       onSend={sendMain}
       onTyping={() => void warmMain(state.space, project()?.id)}
       top={<BtwCard scope={`main:${key()}`} />}
-      status={<StatusLine accountId={account()} space={state.space} agent={`captain:${key()}`} />}
+      status={computer() ? <HostStatus place={computer()!} agent={`captain:${toThere(computer()!.host, state.space)}${project() ? `~${toThere(computer()!.host, project()!.id)}` : ""}`} /> : <StatusLine accountId={account()} space={state.space} agent={`captain:${key()}`} />}
       plus={plusFor({ main: true })}
       running={msgs().some((m) => m.pending)}
       onStop={() => void stopMain(key())}
       stopKind="stop"
       left={<PermissionPicker value={chatPermission(state.space, project()?.id)} onChange={(p) => setChatPermission(state.space, project()?.id, p)} />}
-      right={<AccountModel accountId={account()} up={!big} rest="low" />}
+      right={<Show when={computer()} fallback={<AccountModel accountId={account()} up={!big} rest="low" />}>{(c) => <HostModel place={c()} up={!big} rest="low" />}</Show>}
     />
   );
 
@@ -879,8 +877,8 @@ export function MainView() {
           />
         </Show>
         <span class="spacer" data-tauri-drag-region />
-        <Show when={project() && hasNotes()}>
-          <button class="icon-btn" title={t("프로젝트 노트")} onClick={() => previewFile(notesPath(project()!.id))}>
+        <Show when={project() && notesAt()}>
+          <button class="icon-btn" title={t("프로젝트 노트")} onClick={() => previewFile(notesAt()!)}>
             <Icon name="file" size={16} />
           </button>
         </Show>
@@ -1170,9 +1168,22 @@ function RequestBoard(props: { msgs: CaptainMessage[]; started: (m: CaptainMessa
   );
 }
 
+function keepNote(text: string) {
+  const host = hostOfSpace(state.space);
+  if (!host) return void addMemory(text, "space", { space: state.space });
+  void onHost(host, "addMemory", text, "space", { space: state.space }).then(() => toast(t("그 기기의 메모리에 저장 · {text}", { text: text.trim().slice(0, 200) })), () => {});
+}
+const noted = (id: string) => {
+  const host = hostOfSpace(state.space);
+  if (!host) return state.memory.find((x) => x.id === id)?.text ?? "";
+  openShelves(host, "memory");
+  return (shelf(host, "memory")?.[id] as { text?: string } | undefined)?.text ?? "";
+};
+
 function petCommand(arg: string) {
   const words = arg.trim() || petWords();
-  const skill = skillCommands(() => ({ space: state.space })).find((c) => c.name === "skill:pet-maker");
+  const far = splitSpaceId(state.space);
+  const skill = skillCommands(() => ({ space: state.space }), far ? { host: far.host, space: far.id } : undefined).find((c) => c.name === "skill:pet-maker");
   if (skill) skill.run(words);
   else toast(t("펫 만들기 스킬을 찾지 못했어요"));
 }
@@ -1185,7 +1196,7 @@ function everyCommands(pick: (p: Permission) => void): Command[] {
     { name: "auto", desc: t("권한: {name}", { name: t("자동 판단") }), icon: "bolt", run: () => pick("auto") },
     { name: "full", desc: t("권한: {name}", { name: t("전체 권한") }), icon: "shield", run: () => pick("full") },
     { name: "pet", desc: t("펫 만들기 · 뒤에 캐릭터 이름 (픽셀도 돼요)"), icon: "pet", run: (a) => petCommand(a) },
-    { name: "remember", desc: t("메모리에 저장"), icon: "memory", run: (a) => a.trim() && addMemory(a, "space", { space: state.space }) },
+    { name: "remember", desc: t("메모리에 저장"), icon: "memory", run: (a) => a.trim() && keepNote(a) },
     { name: "memory", desc: t("메모리 열기"), icon: "memory", run: () => setView({ name: "memory" }) },
     { name: "settings", desc: t("설정 열기"), keys: shortcutHint("settings"), icon: "gear", run: () => setView({ name: "settings" }) },
   ];

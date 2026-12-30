@@ -343,7 +343,7 @@ export function TaskView(props: { id: string }) {
         const [crumbFit, headRef] = useCrumbFit(() => [task().title, task().status, task().project, task().worktree?.state, renaming()]);
         const solo = () => paneCount() < 2;
         const toMerge = async () => {
-          if (!decision() && !task().host) await askMerge(task().id);
+          if (!decision()) await askMerge(task().id);
           requestAnimationFrame(() => inPane<HTMLButtonElement>(".dock .decision-chip")?.focus());
         };
         const chips = () => (
@@ -475,7 +475,7 @@ export function TaskView(props: { id: string }) {
                   draftKey={`task:${task().id}`}
                   top={<><BtwCard scope={`task:${task().id}`} />{strips()}</>}
                   plus={plusFor({})}
-                  status={task().host ? <HostStatus place={{ host: task().host! }} account={task().accountId} space={task().space} running={task().status === "running"} onAccount={(id) => setTaskAccount(task().id, id)} /> : <StatusLine
+                  status={task().host ? <HostStatus place={{ host: task().host! }} account={task().accountId} space={task().space} running={task().status === "running"} agent={`t:${task().id}`} shells={bg().length ? 0 : task().shells.filter((s) => !s.endedAt).length} onAccount={(id) => setTaskAccount(task().id, id)} /> : <StatusLine
                   accountId={task().accountId}
                   space={task().space}
                   running={task().status === "running"}

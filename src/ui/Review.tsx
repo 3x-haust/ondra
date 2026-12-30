@@ -1,3 +1,4 @@
+import { hostOfSpace } from "../state/shelf";
 import { createEffect, createMemo, createResource, createSignal, For, type JSX, Match, on, Show, Switch } from "solid-js";
 import type { Task } from "../state/types";
 import { openChanges, panelFile, previewFile, previewPath, previewPlace, setPanelFile, setPanelTab } from "../state/ui";
@@ -5,7 +6,7 @@ import { Markdown } from "./Markdown";
 import { expand } from "../engine/rpc";
 import { pdfSrc, type GitChanges } from "../lib/native";
 import { changesIn, farError, grepFiles, HostCtx, listFiles, localCopy, pageSrcOf, pageTooBig, readText, srcOf, tooBig, type Cut, type Where } from "../engine/far";
-import { taskById } from "../state/store";
+import { state, taskById } from "../state/store";
 import { splitProjectId } from "../state/mirror";
 import { Fold } from "./Fold";
 import { openImage } from "./Lightbox";
@@ -228,7 +229,7 @@ function WrittenFiles(props: { t: Task }) {
 function previewHost(): Where {
   if (!previewPath()) return undefined;
   const at = previewPlace() ?? "";
-  return at.startsWith("main~") ? splitProjectId(at.slice(5))?.host : taskById(at)?.host;
+  return (at.startsWith("main~") ? splitProjectId(at.slice(5))?.host : taskById(at)?.host) ?? (taskById(at) ? undefined : hostOfSpace(state.space));
 }
 
 export function PreviewPane() {
