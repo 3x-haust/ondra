@@ -1,3 +1,4 @@
+import { FolderWalk } from "./ui/FolderWalk";
 import { setTheme } from "./lib/theme";
 import { freshAgent } from "./lib/freshAgent";
 import { splitMode } from "../extensions/lib/modes";
@@ -305,6 +306,7 @@ export default function App() {
       <Show when={loaded() && state.onboarded}><BrowserPip /></Show>
       <ContextMenuHost />
       <ConfirmHost />
+      <FolderWalk />
       <VoiceReview />
       <div class="quit-hint" classList={{ shown: quitHint() }} role="status" aria-live="assertive">
         {tr("{keys} 눌러 종료", { keys: keyText("quit") })}

@@ -5,14 +5,16 @@ import { messagesIn } from "../state/shared";
 import { UpdateButton } from "../ui/UpdateButton";
 import { switchSpace } from "../state/workspace";
 import { MacBar } from "../ui/MacBar";
-import { createEffect, createMemo, createRoot, createSignal, For, Match, onCleanup, Show, Switch, type JSX } from "solid-js";
+import { createEffect, createMemo, createSignal, For, Match, onCleanup, Show, Switch, type JSX } from "solid-js";
 import { inSpace, peek, put } from "../state/viewState";
 import { taskDiff, discarded, endTime } from "../state/progress";
 import { stale } from "../state/fold";
-import { AGENT_CHAT, addProject, agentDecisions, decisionsIn, deviceSpaces, spaceById, moveProject, projectsShown, removeProject, renameProject, kidsOf, state, taskById, tasksShown, listed, agentListed, carriedOn, lineHead, allTasks, updateTask } from "../state/store";
+import { AGENT_CHAT, agentDecisions, decisionsIn, deviceSpaces, projectsShown, kidsOf, state, taskById, tasksShown, listed, agentListed, carriedOn, lineHead } from "../state/store";
+import { followUps, lineOf } from "../state/line";
+import { canFile, dropProject, fileJob, nameProject, orderProject, pickProjectFolder } from "../state/projects";
 import { agentName } from "../state/agentName";
 import { mirror, splitProjectId, splitSpaceId } from "../state/mirror";
-import { pickFolder, revealPath, revealLabel } from "../lib/native";
+import { revealPath, revealLabel } from "../lib/native";
 import { revealOn } from "../engine/far";
 import { expand } from "../engine/rpc";
 import { confirmAsk, ctxFor, onRename, openMenuAt, openTaskMenu, type MenuEntry } from "../ui/taskMenu";
@@ -59,40 +61,7 @@ const openRoot = () => {
   return t && lineHead(t).id;
 };
 
-const followers = createRoot(() =>
-  createMemo(() => {
-    const m = new Map<string, Task[]>();
-    for (const x of allTasks()) {
-      const up = listed(x) || agentListed(x) ? carriedOn(x) : undefined;
-      if (!up) continue;
-      const l = m.get(up.id);
-      if (l) l.push(x);
-      else m.set(up.id, [x]);
-    }
-    return m;
-  }),
-);
-function followUps(t: Task): Task[] {
-  const by = followers();
-  if (!by.has(t.id)) return [];
-  const out: Task[] = [];
-  const seen = new Set([t.id]);
-  let ring = [t.id];
-  while (ring.length) {
-    const next: string[] = [];
-    for (const id of ring)
-      for (const x of by.get(id) ?? []) {
-        if (seen.has(x.id)) continue;
-        seen.add(x.id);
-        out.push(x);
-        next.push(x.id);
-      }
-    ring = next;
-  }
-  return out.sort((a, b) => a.createdAt - b.createdAt);
-}
 const going = (t: Task) => t.status === "running" || t.status === "waiting" || t.status === "queued" || t.status === "paused";
-const lineOf = (t: Task) => [t, ...followUps(t)];
 
 const DONE_FOR = 10 * 60_000;
 const ended = (t: Task) => (t.status === "done" && t.worktree?.state !== "open") || discarded(t);
@@ -262,28 +231,23 @@ function projectMenu(id: string): MenuEntry[] {
   if (!p) return [];
   const n = tasksShown(p.space).filter((t) => t.project === p.id && !t.parentId && !t.answer).length;
   const far = splitProjectId(p.id);
-  if (far)
-    return [
-      { id: "open", label: tr("열기"), icon: "arrow", run: () => goMain(p.id) },
-      { id: "new", label: tr("새 대화"), icon: "compose", run: () => void import("./MainView").then((m) => m.startNewTask(p.id)) },
-      "sep",
-      {
-        id: "hide",
-        label: tr("목록에서 숨기기"),
-        icon: "eyeOff",
-        run: () => {
-          hideHostProject(far.host, far.id);
-          toast(tr("{name} 프로젝트를 숨겼어요", { name: p.name }), "info", { label: tr("다시 보이기"), run: () => showHostProject(far.host, far.id) });
-        },
-      },
-      { id: "finder", label: tr("그 기기에서 위치 보기"), icon: "folder", run: () => reveal(p) },
-    ];
   return [
     { id: "open", label: tr("열기"), icon: "arrow", run: () => goMain(p.id) },
     { id: "new", label: tr("새 대화"), icon: "compose", run: () => void import("./MainView").then((m) => m.startNewTask(p.id)) },
     "sep",
     { id: "rename", label: tr("이름 바꾸기"), icon: "pencil", run: () => setRenamingProject(p.id) },
-    { id: "finder", label: revealLabel(), icon: "folder", run: () => reveal(p) },
+    { id: "finder", label: far ? tr("그 기기에서 위치 보기") : revealLabel(), icon: "folder", run: () => reveal(p) },
+    ...(far
+      ? [{
+          id: "hide",
+          label: tr("목록에서 숨기기"),
+          icon: "eyeOff",
+          run: () => {
+            hideHostProject(far.host, far.id);
+            toast(tr("{name} 프로젝트를 숨겼어요", { name: p.name }), "info", { label: tr("다시 보이기"), run: () => showHostProject(far.host, far.id) });
+          },
+        }]
+      : []),
     "sep",
     {
       id: "remove",
@@ -299,7 +263,7 @@ function projectMenu(id: string): MenuEntry[] {
           run: () => {
             const v = view();
             if (v.name === "main" && v.project === p.id) goMain();
-            removeProject(p.id);
+            dropProject(p.id);
           },
         }),
     },
@@ -335,7 +299,7 @@ function projUp() {
   if (!d) return;
   justDragged = true;
   setTimeout(() => (justDragged = false), 0);
-  moveProject(state.space, d.id, d.to);
+  orderProject(state.space, d.id, d.to);
 }
 function dropAt(id: string): "above" | "below" | undefined {
   const d = dragProj();
@@ -618,13 +582,13 @@ export function Sidebar() {
         return { kind: "pin", to: rows.filter((r) => { const q = r.getBoundingClientRect(); return q.top + q.height / 2 < y; }).length };
       }
       const over = [...box.querySelectorAll<HTMLElement>("[data-block]")].find((r) => { const q = r.getBoundingClientRect(); return y >= q.top && y <= q.bottom; })?.dataset.block;
-      if (over && !filed(t) && !t.host && !projectsShown(state.space).find((p) => p.id === over)?.host) return { kind: "project", id: over };
+      if (over && !filed(t) && canFile(t, over)) return { kind: "project", id: over };
       return isPinned(t) ? { kind: "unpin" } : null;
     },
     drop: (id, to) => {
       const t = roots().find((r) => r.id === id);
       if (!t) return;
-      if (to.kind === "project") return void lineOf(t).forEach((x) => updateTask(x.id, (y) => (y.project = to.id)));
+      if (to.kind === "project") return fileJob(t, to.id);
       if (to.kind === "unpin") return setPin(t, false);
       setPinOrder(state.space, placedAt(pins().map((x) => x.id), id, to.to));
       setPin(t, true);
@@ -649,12 +613,9 @@ export function Sidebar() {
   const agentAsks = () => agentDecisions(state.space).length;
   const curProject = () => (view().name === "main" ? (view() as { project?: string }).project : undefined);
   const tabs = () => deviceSpaces();
-  const theirs = () => !!spaceById(state.space)?.host;
   const addFolder = async () => {
-    const dir = await pickFolder(tr("프로젝트 폴더 선택"));
-    if (!dir) return;
-    const id = addProject(state.space, dir);
-    goMain(id);
+    const id = await pickProjectFolder(state.space);
+    if (id) goMain(id);
   };
   return (
     <aside class="sidebar" onKeyDown={rowKeys}>
@@ -754,7 +715,7 @@ export function Sidebar() {
               <Icon name="sort" size={14} />
             </button>
           </Show>
-          <Show when={projectsShown(state.space).length && !theirs()}>
+          <Show when={projectsShown(state.space).length}>
             <button class="icon-btn xs" title={tr("프로젝트 추가")} aria-label={tr("프로젝트 추가")} onClick={() => void addFolder()}>
               <Icon name="plus" size={14} />
             </button>
@@ -765,12 +726,10 @@ export function Sidebar() {
           <For
             each={projects()}
             fallback={
-              <Show when={!theirs()}>
               <button class="sb-row sb-proj sb-add" onClick={() => void addFolder()}>
                 <Icon name="plus" size={16} class="sb-main-ic" />
                 <span class="sb-title">{tr("프로젝트 추가")}</span>
               </button>
-              </Show>
             }
           >
             {(p) => {
@@ -788,7 +747,7 @@ export function Sidebar() {
                     classList={{ on: curProject() === p.id && !newTaskOpen(), has: all() > 0, open: open(), menu: ctxFor() === `project:${p.id}`, away: !!p.host && mirror.hosts[p.host]?.status !== "ok", dragging: dragProj()?.id === p.id, "drop-above": dropAt(p.id) === "above", "drop-below": dropAt(p.id) === "below" }}
                     data-project={p.id}
                     {...peekProject(
-                      () => ({ project: p, jobs: every().length, waiting: every().filter((t) => needsYou(faceOf(t))).length, reveal: () => reveal(p), rename: p.host ? undefined : () => setRenamingProject(p.id) }),
+                      () => ({ project: p, jobs: every().length, waiting: every().filter((t) => needsYou(faceOf(t))).length, reveal: () => reveal(p), rename: () => setRenamingProject(p.id) }),
                       () => renamingProject() === p.id || !!dragProj(),
                     )}
                     onPointerDown={(e) => !recentFirst() && projDown(e, p.id)}
@@ -817,10 +776,10 @@ export function Sidebar() {
                         onClick={(e) => e.stopPropagation()}
                         onKeyDown={(e) => {
                           e.stopPropagation();
-                          if (e.key === "Enter" && !e.isComposing) (renameProject(p.id, e.currentTarget.value), setRenamingProject(null));
+                          if (e.key === "Enter" && !e.isComposing) (nameProject(p.id, e.currentTarget.value), setRenamingProject(null));
                           else if (e.key === "Escape") setRenamingProject(null);
                         }}
-                        onBlur={(e) => renamingProject() === p.id && (renameProject(p.id, e.currentTarget.value), setRenamingProject(null))}
+                        onBlur={(e) => renamingProject() === p.id && (nameProject(p.id, e.currentTarget.value), setRenamingProject(null))}
                       />
                     </Show>
                     <span class="sb-trail acts">

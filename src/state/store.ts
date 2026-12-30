@@ -1,4 +1,4 @@
-import { linkedProjects, mirroredDecisions, mirroredTasks } from "./mirror";
+import { linkedProjects, mirror, mirroredDecisions, mirroredTasks } from "./mirror";
 import { flushLog } from "../lib/log";
 import { createEffect, createMemo, createRoot, createSignal } from "solid-js";
 import { createStore, produce, reconcile, unwrap, type SetStoreFunction } from "solid-js/store";
@@ -225,7 +225,7 @@ export const projectById = (id?: string, space?: SpaceId) =>
 const remoteProjects = createRoot(() => createMemo(() => linkedProjects(state.settings.hostProjects, (h) => state.settings.hosts?.find((x) => x.id === h)?.name ?? "Mac")));
 export const projectsShown = (space: SpaceId) => {
   const host = state.spaces.find((s) => s.id === space)?.host;
-  return inOrder(host ? remoteProjects().filter((p) => p.space === space && p.host === host) : projectsIn(space), state.settings.projectOrder);
+  return inOrder(host ? remoteProjects().filter((p) => p.space === space && p.host === host) : projectsIn(space), (host && (mirror.hosts[host]?.shelf?.order?.order as string[] | undefined)) || state.settings.projectOrder);
 };
 export function inOrder<T extends { id: string }>(list: T[], order: string[] | undefined): T[] {
   if (!order?.length) return list;

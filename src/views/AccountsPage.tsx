@@ -22,6 +22,8 @@ import { ignoredKey, noModifiers } from "../lib/shortcuts";
 import { Icon } from "../ui/Icon";
 import { Logo, logoFor } from "../ui/Logos";
 import { Sheet } from "../ui/Sheet";
+import { walkFolder } from "../state/folderWalk";
+import { askApp, hasApp } from "../state/shelf";
 import { now } from "../ui/bits";
 import { inLang, t } from "../i18n";
 import { farLogin, LoginSheet, type LoginDriver } from "./Login";
@@ -340,7 +342,7 @@ export function FarAccounts(props: { host: string }) {
         void far.load();
       }
     },
-    pickFolder: (title, at) => walkFolder(title, at, (path) => ask({ op: "dirs", path })),
+    pickFolder: (title, at) => walkFolder(title, at, hasApp(props.host) ? { list: (path) => askApp(props.host, "dirs", [path]), make: (path, name) => askApp(props.host, "makeDir", [path, name]) } : { list: (path) => ask({ op: "dirs", path }) }),
     cliHome: (space, path) => op({ op: "cliHome", space, path }),
     ghLogin: (space) => void far.write({ op: "ghLogin", space }).then((ok) => ok && toast(t("{name}의 터미널에서 GitHub에 로그인해 주세요", { name: hostName(props.host) }))),
     deleteSpace: (id) => void far.write({ op: "deleteSpace", id }).then((ok) => ok && toast(t("워크스페이스를 삭제했어요"))),
@@ -719,17 +721,6 @@ function SpaceMove(props: { s: SpaceView; src: AccountsSource; onDone?: () => vo
   );
 }
 
-const [walking, setWalking] = createSignal<{ title: string; at: string; dirs: string[]; list: (path: string) => Promise<{ path: string; dirs: string[] }>; done: (p: string | null) => void }>();
-
-function walkFolder(title: string, at: string, list: (path: string) => Promise<{ path: string; dirs: string[] }>): Promise<string | null> {
-  return new Promise((done) => {
-    void list(at)
-      .catch(() => list("~"))
-      .then((r) => setWalking({ title, at: r.path, dirs: r.dirs, list, done }))
-      .catch(() => done(null));
-  });
-}
-
 export async function dirsAt(path: string): Promise<{ path: string; dirs: string[] }> {
   const home = engine.info.home.replace(/\/+$/, "");
   const parts: string[] = [];
@@ -741,51 +732,4 @@ export async function dirsAt(path: string): Promise<{ path: string; dirs: string
   const abs = `/${parts.join("/")}`;
   if (abs !== home && !abs.startsWith(`${home}/`)) throw new Error("bad request");
   return { path: tilde(abs), dirs: await fsDirs(abs) };
-}
-
-export function FolderWalk() {
-  const close = (p: string | null) => {
-    walking()?.done(p);
-    setWalking(undefined);
-  };
-  const go = (path: string) => {
-    const w = walking();
-    if (w) void w.list(path).then((r) => setWalking({ ...w, at: r.path, dirs: r.dirs }), (e) => toast(e instanceof Error ? e.message : String(e), "bad"));
-  };
-  return (
-    <Show when={walking()}>
-      {(w) => (
-        <Sheet
-          title={w().title}
-          class="sp-sheet"
-          onClose={() => close(null)}
-          foot={
-            <>
-              <code class="muted">{w().at}</code>
-              <span class="spacer" />
-              <button class="btn sm" onClick={() => close(null)}>{t("취소")}</button>
-              <button class="btn primary sm" onClick={() => close(w().at)}>{t("이 폴더 선택")}</button>
-            </>
-          }
-        >
-          <div class="set-group">
-            <Show when={w().at !== "~"}>
-              <button class="set-row" style={{ width: "100%" }} onClick={() => go(`${w().at}/..`)}>
-                <Icon name="back" size={14} />
-                <span>{t("위로")}</span>
-              </button>
-            </Show>
-            <For each={w().dirs} fallback={<div class="empty-line">{t("폴더 없음")}</div>}>
-              {(d) => (
-                <button class="set-row" style={{ width: "100%" }} onClick={() => go(`${w().at}/${d}`)}>
-                  <Icon name="folder" size={14} />
-                  <span>{d}</span>
-                </button>
-              )}
-            </For>
-          </div>
-        </Sheet>
-      )}
-    </Show>
-  );
 }
