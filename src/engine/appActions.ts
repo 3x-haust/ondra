@@ -6,7 +6,7 @@ import { mirror } from "../state/mirror";
 import { goMain, openTask, openView, setView, type SettingsTab } from "../state/ui";
 import { switchSpace } from "../state/workspace";
 import { callerOf, visibleJobs, type Caller } from "./jobs";
-import { NEWS, setNewsOpen } from "./news";
+import { cardsOf, NEWS, setNewsOpen } from "./news";
 import { expand } from "./rpc";
 
 type Args = Record<string, unknown>;
@@ -41,8 +41,9 @@ export const ACTIONS: Record<string, Action> = {
     where: "업데이트한 뒤 뜨는 「새 소식」 창",
     about: "Show the user the short videos of what is new in Ondra again",
     run: () => {
-      setNewsOpen(true);
-      return { shown: true, version: NEWS.version, cards: NEWS.cards.map((c) => c[lang()].title) };
+      const [newest] = NEWS;
+      setNewsOpen(cardsOf([newest]));
+      return { shown: true, version: newest.version, cards: newest.cards.map((c) => c[lang()].title) };
     },
   },
   "remote.status": {

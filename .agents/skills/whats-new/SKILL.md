@@ -2,33 +2,35 @@
 name: whats-new
 description: >
   Make the "새 소식" window that opens after an Ondra update: one short video,
-  a title and one or two lines per new feature. Use before a feature release
-  (x.y.0), or when asked for release videos, 새 소식 or 업데이트 영상.
+  a title and one or two lines per change, and one card for the fixes. Use
+  before every release, fix releases too, or when asked for release videos,
+  새 소식 or 업데이트 영상.
 ---
 
 # What's new
 
-After an update Ondra opens one window with short videos of the new features.
-Older releases never show. The videos ship inside the app, so they play offline.
+After an update, fix releases too, Ondra opens one window with a card per change.
+Only what came after the version the person had shows, fixes last. The videos ship inside the app, so they play offline.
 
 | File | What it holds |
 |---|---|
-| `src/whatsnew/news.json` | The version and its cards: `id`, then `title` and `points` in `ko` and `en` |
+| `src/whatsnew/news.json` | `releases`, newest first: the version and its cards. A card has an `id` (its video) or `"fixes": true` (no video, the Ondra mark instead), then `title` and `points` in `ko` and `en` |
 | `src/whatsnew/media/<id>.<ko or en>.mp4` | One video per card and language |
 | `scripts/whatsnew/scenes.mjs` | What happens in each video, and the English for the sample data |
 | `scripts/whatsnew.mjs` | Films the real app with sample data and checks the result |
 
 ## When it shows
 
-- `x.y.0`: needs its own news. `scripts/release.mjs` stops when `news.json` is about another version. `--no-news` skips that, only when the user says so.
-- `x.y.1` and later: leave `news.json` alone. Someone who skipped `x.y.0` still gets its videos; everyone else gets that one version's text notes.
+- Every release needs its own entry at the top. `scripts/release.mjs` stops without one. `--no-news` skips that, only when the user says so, and people then get that version's text notes.
+- `x.y.0`: at least one card with a video. Delete every older entry with its videos and scenes, so the app stays small.
+- `x.y.1` and later: add an entry above the others and keep them. Someone who skipped `x.y.0` still gets its videos.
 
 ## Steps
 
-1. Pick 1 to 4 features a person will notice from the commits since the last tag. No fixes, no internal work.
-2. Replace `news.json`: the new version, and new cards. Delete the old videos and scenes.
+1. From the commits since the last tag, keep a change only when a person would do something new after reading it, or stop working around something. No internal work.
+2. Each of those is a card with a video, 4 at most. Fixes people met go on one card, `"fixes": true`, the last, titled `수정된 문제` and `Fixes`, 3 points at most. One real change is one card: never fill it up.
 3. Write the copy. The title says what the person can do now. The points say where to press and one more thing worth knowing. Follow `docs/DESIGN.md` section 10, and try every claim in the app first.
-4. Write one scene per card, then film:
+4. Write one scene per card with a video, then film. Without an id it films the newest release:
 
    ```sh
    node scripts/whatsnew.mjs record --sheet "$TMPDIR/news"
