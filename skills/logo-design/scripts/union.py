@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Final outlines: strokes expanded, overlaps merged, one clean <path> per colour.
+HELP = """Final outlines: strokes expanded, overlaps merged, one clean <path> per colour.
 
     python3 union.py <in.svg> <out.svg> [--precision 2]
 
@@ -109,14 +109,14 @@ def to_path(d, matrix, evenodd):
 
 
 def main():
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap = argparse.ArgumentParser(description=HELP, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("src")
     ap.add_argument("out")
     ap.add_argument("--precision", type=int, default=2)
     a = ap.parse_args()
     ET.register_namespace("", NS[1:-1])
     root = ET.parse(a.src).getroot()
-    layers = {}          # colour → [pathops.Path]
+    layers = {}
     order = []
 
     def walk(el, inherited, matrix):
@@ -140,7 +140,7 @@ def main():
                 cap = {"round": pathops.LineCap.ROUND_CAP, "square": pathops.LineCap.SQUARE_CAP}.get(st.get("stroke-linecap"), pathops.LineCap.BUTT_CAP)
                 join = {"round": pathops.LineJoin.ROUND_JOIN, "bevel": pathops.LineJoin.BEVEL_JOIN}.get(st.get("stroke-linejoin"), pathops.LineJoin.MITER_JOIN)
                 p = pathops.Path()
-                parse_path(d, p.getPen())                  # stroke in the shape's own units, then transform
+                parse_path(d, p.getPen())
                 p.stroke(w, cap, join, float(st.get("stroke-miterlimit", 4)))
                 q = pathops.Path()
                 p.draw(TransformPen(q.getPen(), m))

@@ -374,7 +374,7 @@ describe("교차 검토 in the task prompt and the review skill", () => {
   it("gives both lenses evidence-first rules and a memory check, in Ondra's own words", () => {
     const skill = bundledSkills["../../skills/code-review/SKILL.md"].replace(/\s+/g, " ");
     for (const rule of [
-      "**설계 검토 (design)**", "**코드 검토 (code)**", "https://github.com/sleeplesshan/dual-brain",
+      "**설계 검토 (design)**", "**코드 검토 (code)**",
       "the requirement or contract it breaks", "the trigger", "the evidence", "the consequence",
       "There is no quota. \"P1·P2 없음\"", "generic hardening", "stays settled unless you have new evidence",
       '"type":"memory-check"', "`confirmed`", "`contradicted`", "`unchecked`", "a contradiction without a quote is dropped",

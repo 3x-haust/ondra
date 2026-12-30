@@ -30,3 +30,6 @@ Both under the MIT License:
     LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
     OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
     SOFTWARE.
+
+`web.py` and `check-research.py` follow ideas from insane-search and insane-research
+(MIT, fivetaku); no code copied.

@@ -1,6 +1,4 @@
 #!/bin/sh
-# Print an HTML report to PDF with Ondra's built-in Chrome (or a headless Chrome).
-#   pdf.sh <report.html> [out.pdf]   → prints the PDF path
 set -e
 [ -f "$1" ] || { echo "usage: pdf.sh <report.html> [out.pdf]" >&2; exit 2; }
 in="$(cd "$(dirname "$1")" && pwd)/$(basename "$1")"

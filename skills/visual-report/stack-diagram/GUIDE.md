@@ -4,8 +4,7 @@ A standalone architecture, stack or infra diagram file with official logos: self
 HTML, a PNG, a React/TSX component or a live artifact. Paths below (`scripts/`, `assets/`,
 `references/`) are relative to this folder, `visual-report/stack-diagram/`. Needs Python 3.9+
 and network access to fetch logos; PNG output also needs Playwright with Chromium (in Ondra,
-its built-in Chrome when Playwright isn't installed). MIT (see LICENSE); bundled fonts
-are SIL OFL 1.1.
+its built-in Chrome when Playwright isn't installed).
 
 Produces engineering-drawing-style architecture diagrams: real logos on white tiles, labeled group boxes (like cloud-vendor VPC diagrams), orthogonal arrows with monospace labels, on a cool graph-paper background. One self-contained HTML file is the source of truth; PNG / TSX / artifact are derived from it.
 
@@ -15,7 +14,7 @@ Produces engineering-drawing-style architecture diagrams: real logos on white ti
 - Network access to the icon sources (svgl.app, raw.githubusercontent.com, cdn.jsdelivr.net, aws.amazon.com and d1.awsstatic.com for AWS icons, services.google.com for Google Cloud icons, learn.microsoft.com and arch-center.azureedge.net for Azure icons, plus the brand's own site or repo for `name=URL`) when fetching icons
 - Playwright + Chromium for `render_png.py`: `pip install playwright && python3 -m playwright install --with-deps chromium`
 
-> **In Ondra** (notes added to Ondra's bundled copy; the skill is caru-ini/stack-diagram, MIT, licensed in the app's third-party notices):
+> **In Ondra**:
 > - Nothing to install for PNGs: without Playwright, `render_png.py` draws in an unseen tab of Ondra's built-in Chrome (`$ONDRA_BROWSER_CDP`; elsewhere the headless Chrome in `$ONDRA_BROWSER_EXECUTABLE_PATH`) with the same viewport, waits and both themes.
 > - Work in a folder under `$APP_ARTIFACTS_DIR` (icons, draft, `out.html`, PNGs). Show the result with a `shot` block per PNG (absolute path) and a `link` block (`kind: "file"`) to the HTML.
 > - Only brand names go to the icon sources; never pass an internal service name to `fetch_icons.py` (use `assets/generic/` icons for those).
@@ -82,7 +81,17 @@ Read `references/geometry.md` for the coordinate system, spacing constants, and 
 
 ## Step 4 — Build
 
-Copy `assets/template.html`, replace the sample GROUPS / EDGES / NODES / header sections with yours (the template's markup doubles as format documentation), then inline the assets. Set `lang` on `<html>` to the language of the diagram's labels (`en` by default; use `ja` for Japanese so browsers pick Japanese glyph variants). Two options the template already carries: a **dark variant** (set `data-theme="dark"` on `<html>`; tiles stay white so logos survive, group-label icons follow the Step 2 rule, and arrowheads and legend swatches follow the tokens automatically), and a "deploy to platform X" edge where X is a group, not a node — point the arrow at the most representative node *inside* the group and label the edge (`deploy`), which reads correctly.
+Copy `assets/template.html`, replace the sample GROUPS / EDGES / NODES / header sections with yours (what each part takes is below), then inline the assets. Set `lang` on `<html>` to the language of the diagram's labels (`en` by default; use `ja` for Japanese so browsers pick Japanese glyph variants). Two options the template already carries: a **dark variant** (set `data-theme="dark"` on `<html>`; tiles stay white so logos survive, group-label icons follow the Step 2 rule, and arrowheads and legend swatches follow the tokens automatically), and a "deploy to platform X" edge where X is a group, not a node — point the arrow at the most representative node *inside* the group and label the edge (`deploy`), which reads correctly.
+
+What the template's parts take:
+
+- **Slots in `{{…}}`**: `{{TITLE}}` (twice), `{{KICKER}}` (e.g. `team / 2026-08`), `{{LEDE}}` (1-2 short sentences, or delete the `<p>`), `{{FOOT-LEFT}}` (author or a one-liner), `{{FOOT-RIGHT}}` (the icon sources used). Leave none in the finished file.
+- **Canvas size**: set width and height on `.canvas`, on `svg.edges` and in its `viewBox`; keep the three in sync.
+- **Colors**: `--color-g1*` is the warm vendor group (retune the hue per vendor), `--color-accent-soft` / `--color-accent-tint` the tooling group. `.e` edges are the primary flow, `.n` internal, `.n dash` dev/deploy.
+- **Groups**: `group ga` (vendor), `group gb` (tooling), `ga-nested` inside another. AWS: `group aws`, or add `region | az | vpc | private | public`. Google Cloud: `group gcp`, or add `region | vpc | subnet | zone`. Azure: `group azure`, or add `rg | region | vnet | subnet | zone`.
+- **Group-label icon with a dark variant** (`<name>_dark` was saved): `<img class="lt" src="%%ICON_<name>%%" alt=""><img class="dk" src="%%ICON_<name>_dark%%" alt="">`. No dark variant but black parts in the mark: `<img class="plate" …>`.
+- **Nodes**: `left` = centerX − 66. Tile classes: none | `wide` | `dark` | `bare` | `bare res`.
+- **Arrowheads**: `url(#ar)`, and `url(#open)` in AWS areas; both take the line's color.
 
 ```bash
 python3 scripts/build.py my-diagram.html <icons-dir> out.html --fonts <skill>/assets/fonts
@@ -118,7 +127,7 @@ Fix and re-render until clean. This loop is cheap; shipping a diagram with overl
 
 If several formats are requested, build the HTML once and derive the rest from it.
 
-In the footer, credit the icon sources actually used — the `source` field of each entry in the icons dir's `manifest.json` (e.g. `icons: svgl / devicon / Lucide`; source `aws` reads `AWS Architecture Icons`, source `gcp` reads `Google Cloud product icons`, source `azure` reads `Azure Public Service Icons`). Brand logos remain the trademarks of their owners. Keep the template's "made with stack-diagram" link after the credits unless the user asks to remove it; a default PNG captures only the canvas, so the link stays out of it.
+In the footer, credit the icon sources actually used — the `source` field of each entry in the icons dir's `manifest.json` (e.g. `icons: svgl / devicon / Lucide`; source `aws` reads `AWS Architecture Icons`, source `gcp` reads `Google Cloud product icons`, source `azure` reads `Azure Public Service Icons`). Brand logos remain the trademarks of their owners.
 
 ## Step 7 — Share to the gallery (optional)
 

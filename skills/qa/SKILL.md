@@ -126,7 +126,8 @@ What makes QA slow is waiting on the app and taking turns, not the clicks.
   real nav (`board=js:document.querySelector('[data-nav=board]').click()`);
   debug hooks (`window.__app`) are usually missing from a build. Then look at
   the `FAIL` lines. Noise you have explained (a missing
-  favicon, a dev-only asset): `QA_IGNORE='favicon|/@fs/'`, said once in the report.
+  favicon, a dev-only asset): `QA_IGNORE='favicon|/@fs/'`, said once in the report. `QA_SLOW_MS` (3000)
+  sets what counts as a slow load.
 - **Every page you touch**: read page errors, console and failed requests
   (`ondra-browser errors`, `console`, `network requests --status 400-599`),
   not only the pixels. The sweep does this for loads; do it after actions too.

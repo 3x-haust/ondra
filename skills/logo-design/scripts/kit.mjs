@@ -1,15 +1,4 @@
 #!/usr/bin/env node
-// Brand kit from the approved mark: vector variants, lockups, PNGs, favicon set (ICO, SVG,
-// apple-touch, PWA icons, manifest, <head> snippet), OG image, avatar, palette tokens with
-// measured contrast, and a one-page usage guide (HTML, PDF, PNG).
-//
-//   node kit.mjs <final-dir> <out-dir>
-//
-// <final-dir>/mark.svg        required; the approved mark (a #construction layer is removed)
-//            /wordmark.svg    lettering as outlines (recommended)
-//            /mark-dark.svg   drawn version for dark backgrounds (else the mark in white)
-//            /mark-small.svg  simplified mark for 16–32px (else the mark)
-//            /brand.json      see references/kit.md (name, colors, fonts, lockup, favicon, og…)
 import fs from 'node:fs';
 import path from 'node:path';
 import { launch, libPage, dataUrlToBuffer } from './lib/chrome.mjs';
@@ -41,7 +30,6 @@ const wordSrc = read('wordmark.svg');
 const darkSrc = read('mark-dark.svg');
 const smallSrc = read('mark-small.svg');
 
-/** ICO with PNG payloads (Vista+ and every browser read these). */
 function ico(pngs) {
   const head = Buffer.alloc(6 + 16 * pngs.length); head.writeUInt16LE(0, 0); head.writeUInt16LE(1, 2); head.writeUInt16LE(pngs.length, 4);
   let off = head.length;
@@ -59,7 +47,7 @@ const fontFace = (role) => {
   const fmt = file.endsWith('.woff2') ? 'woff2' : file.endsWith('.woff') ? 'woff' : file.endsWith('.otf') ? 'opentype' : 'truetype';
   return `@font-face{font-family:"${f.family}";src:url(data:font/${fmt};base64,${fs.readFileSync(file).toString('base64')}) format("${fmt}");font-weight:100 900;font-display:block}`;
 };
-const fam = (role, fallback) => (B.fonts?.[role]?.family ? `'${B.fonts[role].family}', ${fallback}` : fallback); // single quotes: also used inside style="…"
+const fam = (role, fallback) => (B.fonts?.[role]?.family ? `'${B.fonts[role].family}', ${fallback}` : fallback);
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 const dataSvg = (svg) => `data:image/svg+xml;base64,${Buffer.from(svg).toString('base64')}`;
 
@@ -70,7 +58,6 @@ try {
   const ev = (expr) => page.eval(expr);
   const png = async (svg, w, h, opts = {}) => dataUrlToBuffer(await ev(`LOGO.raster(${J(svg)}, ${w}, ${h}, ${J(opts)}).then(LOGO.png)`));
 
-  // ── vectors ──
   const mark = (await ev(`LOGO.crop(${J(markSrc)})`));
   const markClean = await ev(`LOGO.clean(${J(markSrc)})`);
   write('svg/mark.svg', markClean);
@@ -91,7 +78,6 @@ try {
     wordDark = wordWhite;
   }
 
-  // ── lockups (units: wordmark ink height = 100) ──
   const lockups = {};
   if (word) {
     const U = 100, mh = lock.markScale * U, mw = mh * mark.w / mark.h, ww = U * word.w / word.h, gap = lock.gap * U;
@@ -106,7 +92,6 @@ try {
     for (const [k, v] of Object.entries(lockups)) write(`svg/lockup-${k}.svg`, v);
   }
 
-  // ── PNGs ──
   for (const s of [64, 128, 256, 512, 1024]) write(`png/mark-${s}.png`, await png(mark.svg, s, s));
   write('png/mark-white-512.png', await png(markDark, 512, 512));
   write('png/mark-black-512.png', await png(markBlack, 512, 512));
@@ -118,9 +103,7 @@ try {
     }
   }
 
-  // ── favicon set ──
   const small = smallSrc ? (await ev(`LOGO.crop(${J(smallSrc)})`)).svg : mark.svg;
-  // fav.art "dark": large icons keep the drawn dark version's colours on the tile; 16–48px stay one colour
   const big = fav.art === 'dark' ? markDark : mark.svg;
   const keep = fav.art === 'dark';
   const iconSvg = async (art, S, { inset = fav.inset, radius = fav.radius, opaque = false, colours = false } = {}) => {
@@ -133,7 +116,7 @@ try {
     return ev(`LOGO.compose(${J([{ rect: { x: 0, y: 0, width: S, height: S, rx: S * radius, fill: fav.bg } }, { svg: fg, x: (S - w) / 2, y: (S - h) / 2, w, h }])}, ${S}, ${S})`);
   };
   const favSmall = await iconSvg(small, 64);
-  let favSvg = favSmall; // tabs show it at 16–32px: the small, one-colour drawing
+  let favSvg = favSmall;
   if (fav.style === 'bare') favSvg = favSvg.replace(/^(<svg[^>]*>)/, `$1<style>@media (prefers-color-scheme: dark){svg svg *{fill:${fav.darkFg ?? '#ffffff'}}}</style>`);
   write('favicon/favicon.svg', favSvg);
   const icoPngs = [];
@@ -146,13 +129,11 @@ try {
   write('favicon/site.webmanifest', JSON.stringify({ name, short_name: name, icons: [{ src: 'icon-192.png', sizes: '192x192', type: 'image/png' }, { src: 'icon-512.png', sizes: '512x512', type: 'image/png' }, { src: 'icon-maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' }], theme_color: fav.bg, background_color: paper, display: 'standalone' }, null, 2));
   write('favicon/head.html', `<link rel="icon" href="/favicon.ico" sizes="32x32">\n<link rel="icon" href="/favicon.svg" type="image/svg+xml">\n<link rel="apple-touch-icon" href="/apple-touch-icon.png">\n<link rel="manifest" href="/site.webmanifest">\n<meta name="theme-color" content="${fav.bg}">\n<meta property="og:image" content="/og.png">\n`);
 
-  // ── palette ──
   const contrast = await ev(`(${J(colors)}).map(c => ({ ...c, rgb: LOGO.rgb(c.hex), vsWhite: +LOGO.contrast(LOGO.rgb(c.hex), [255,255,255]).toFixed(2), vsBlack: +LOGO.contrast(LOGO.rgb(c.hex), [0,0,0]).toFixed(2), vs: Object.fromEntries((${J(colors)}).map(d => [d.name, +LOGO.contrast(LOGO.rgb(c.hex), LOGO.rgb(d.hex)).toFixed(2)])) }))`);
   write('palette/palette.json', JSON.stringify(contrast, null, 2));
   const slug = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
   write('palette/tokens.css', `:root {\n${colors.map((c) => `  --${slug(name)}-${slug(c.name)}: ${c.hex};${c.role ? ` /* ${c.role} */` : ''}`).join('\n')}\n}\n`);
 
-  // ── social ──
   const og = { bg: B.og?.bg ?? ink, fg: B.og?.fg ?? paper, title: B.og?.title ?? B.tagline ?? '', subtitle: B.og?.subtitle ?? '' };
   const ogLock = word ? (og.bg === ink || isDark(og.bg) ? lockups['horizontal-white'] : lockups.horizontal) : (isDark(og.bg) ? markDark : mark.svg);
   const ogHtml = `<!doctype html><meta charset="utf-8"><style>${fontFace('display')}${fontFace('text')}
@@ -166,13 +147,11 @@ p{font:400 26px/1.4 ${fam('text', 'system-ui, sans-serif')};opacity:.72;margin:1
   write('social/og.png', await ogPage.shot());
   write('social/avatar-400.png', await png(await iconSvg(big, 400, { radius: 0, inset: 0.24, opaque: true, colours: keep }), 400, 400));
 
-  // ── measured checks of what ships ──
   const shipped = [{ name: 'mark', file: path.join(out, 'svg', 'mark.svg') }];
   if (darkSrc) shipped.push({ name: 'mark-dark', file: path.join(out, 'svg', 'mark-dark.svg') });
   const measured = await measureAll(shipped, {});
   const checks = measured.flatMap((r) => r.checks.map((c) => ({ ...c, check: measured.length > 1 ? `${r.name} · ${c.check}` : c.check })));
 
-  // ── guide ──
   const guide = guideHtml({ mark, markDark, word, wordWhite, lockups, contrast, checks, icoPngs });
   const gf = write('guide.html', guide);
   const gp = await browser.page(1240, 900);

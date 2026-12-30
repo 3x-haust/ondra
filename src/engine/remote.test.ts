@@ -213,7 +213,7 @@ describe("this device's Discord agent, for a device that shows it", () => {
   });
   it("sends its settings for that device's settings page, never what it keeps for itself", async () => {
     seeChannels([{ id: "c1", name: "orbit", kind: "text" }]);
-    setState("settings", "agent", { on: true, name: "도리", ownerId: "42", voice: "짧게", others: false, channels: ["c1", "c9"], places: [{ channel: "c1", label: "#orbit · 서버", space: "work" }], scoutAt: 5, suggested: ["x"], pins: [] });
+    setState("settings", "agent", { on: true, name: "두부", ownerId: "42", voice: "짧게", others: false, channels: ["c1", "c9"], places: [{ channel: "c1", label: "#orbit · 서버", space: "work" }], scoutAt: 5, suggested: ["x"], pins: [] });
     watchWith({ agent: true });
     await vi.waitFor(() => expect(ofKind("agent")).toHaveLength(1));
     expect((ofKind("agent")[0].agent as { settings: unknown }).settings).toEqual({
