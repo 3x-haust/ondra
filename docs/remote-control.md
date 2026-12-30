@@ -20,12 +20,6 @@ Each connected device's mark shows its link: a filled green dot when connected, 
 
 A project of another device has the same menu as one here: rename, sort, settings and remove all act on that device. **목록에서 숨기기** only takes it off the list here: it and its jobs stay off when that device sends its projects again. Settings › 연결 lists the hidden ones under the Mac, each with **다시 보이기**. The hidden set is kept per Mac (`settings.hosts[].hidden`).
 
-## Sharing a workspace
-
-The share button at the top right of a workspace's main chat lists the computers allowed in here, each with a check: whether it has this workspace. **다른 컴퓨터 연결 링크 복사** there makes the same link as Settings › 연결. There is no server and no account: the other computer works live in the workspace on this one, so this one has to be on, and what is asked there runs on this computer's AI accounts.
-
-A computer that just connected has every workspace. Unchecking one keeps it to the others (`shareSpace` in `src/engine/remote.ts`, stored in `settings.deviceSpaces`), and checking all of them again gives it everything, new workspaces included. The same list is in the device's ⋯ menu in Settings › 연결.
-
 ## Disconnecting and removing
 
 Each device has the same two actions, in Settings › 연결 and in the Mac bar's menu. Both act on the connection both ways:
@@ -47,7 +41,7 @@ The Mac doing the work checks every call (`src/engine/remoteRules.ts`):
 ## Its screens and ports
 
 - **Ports.** A `localhost` link in a job or workspace of another computer opens that computer's server: the address is carried over the connection to a port here, the same number when it is free and another one when not (`throughHost` in `src/engine/farPorts.ts`). ⌘/⌥-click on a file link shows the file on that computer.
-- **The job's browser.** The browser tab of a job on another computer, its small picture and its canvas card show the live page of that computer. Clicks, scrolling, keys, pasting and **직접 하기** act there, and a login card opens that view (`src/engine/farBrowser.ts`, `src/ui/StreamView.tsx`).
+- **The job's browser.** The browser tab of a job on another computer, its small picture and its canvas card show the live page of that computer. Clicks, scrolling, keys, copying, cutting, pasting and **직접 하기** act there, and a login card opens that view (`src/engine/farBrowser.ts`, `src/ui/StreamView.tsx`).
 - **Phones and simulators.** 디바이스 in another computer's workspace lists that computer's own: live screen, touch, keys, on and off, delete, and the workspace each belongs to. Screenshots and recordings are saved on that computer's Desktop (`src/engine/deviceOps.ts`).
 - **Logging in.** When a login on the other computer waits for the browser to come back to `localhost:PORT`, `forwardForLogin(host, url)` holds that very port here until the login is over.
 
@@ -99,7 +93,6 @@ A new feature that changes state needs both sides: the function sends itself to 
 ## Not there yet
 
 - The QR code for a Telegram call account shows on the other computer's own screen.
-- ⌘C doesn't copy text out of the other computer's browser page.
 - A page opened through a carried port reaches only that port, not other `localhost` ports of the other computer.
 
 ## Building

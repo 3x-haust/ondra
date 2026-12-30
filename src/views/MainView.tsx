@@ -63,7 +63,6 @@ import { Glyph, GlyphMark, SidebarToggle, stateMeta, type GlyphKind } from "./Si
 import { openAddAccount } from "./Settings";
 import { t, t as tr } from "../i18n";
 import { PaneControls, PanelButton } from "./PaneControls";
-import { ShareSpace } from "../ui/ShareSpace";
 import { PageBar } from "./PageBar";
 import { taskContextMenu } from "../ui/taskMenu";
 
@@ -883,7 +882,6 @@ export function MainView() {
             <Icon name="file" size={16} />
           </button>
         </Show>
-        <ShareSpace />
         <PanelButton />
         <PaneControls />
       </PageBar>

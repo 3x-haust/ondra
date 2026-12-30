@@ -1,9 +1,4 @@
 export default {
-  "{space} 공유": "Share {space}",
-  "다른 컴퓨터 연결 링크 복사": "Copy a link to connect another computer",
-  "링크를 복사했어요. 다른 컴퓨터의 Ondra에서 설정 › 연결 › 기기 추가에 붙여 넣어 주세요": "Link copied. In Ondra on the other computer, paste it in Settings › Connections › Add a device",
-  "{name}에서도 이 워크스페이스를 써요": "{name} can use this workspace too",
-  "{name}에서 이 워크스페이스를 숨겼어요": "This workspace is hidden from {name}",
   "{name}이(가) 답하지 않아요": "{name} isn't answering",
   "그 기기의 Ondra를 업데이트해야 볼 수 있어요": "Update Ondra on that device to see this",
   "파일이 없어요 · {name}": "File not found · {name}",

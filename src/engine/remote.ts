@@ -851,13 +851,6 @@ export function setDeviceSpaces(id: string, spaces: string[] | undefined) {
   soon();
 }
 
-export const sharesSpace = (device: string, space: string) => spaceAllowed(spacesOf(device), space);
-export function shareSpace(device: string, space: string, on: boolean) {
-  const own = ownSpaces().map((s) => s.id as string);
-  const next = own.filter((id) => (id === space ? on : sharesSpace(device, id)));
-  setDeviceSpaces(device, next.length === own.length ? undefined : next);
-}
-
 const connected = () => !!state.settings.hosts?.length || remote().devices.length > 0;
 
 export function keepAwake() {

@@ -420,7 +420,7 @@ describe("a workspace of B is worked on from A as if sitting at B", () => {
   });
 });
 
-describe("a workspace shared with a device kept to some workspaces", () => {
+describe("a device kept to some workspaces", () => {
   const work = `h:${B}:work`;
   const res = (id: string, space: string) => ({ id, space, title: id, at: 1, answers: [] }) as never;
   beforeAll(async () => {
@@ -437,7 +437,7 @@ describe("a workspace shared with a device kept to some workspaces", () => {
       expect(Object.keys(a.m.shelf.shelf(B, "results") ?? {})).toHaveLength(2);
       expect(a.m.shared.chatIn(work).some((m) => m.text === "회사 얘기")).toBe(true);
     });
-    b.m.remote.shareSpace(A, "work", false);
+    b.m.remote.setDeviceSpaces(A, ["home"]);
     await wait(() => expect(a.m.mirror.mirror.hosts[B]?.info?.part).toBe(true));
   });
   afterAll(() => b.m.remote.setDeviceSpaces(A, undefined));
@@ -494,9 +494,8 @@ describe("a workspace shared with a device kept to some workspaces", () => {
     expect(b.m.store.state.captain.some((m) => m.text === "몰래")).toBe(false);
   });
 
-  it("shared again, everything of it is back, and new workspaces come along", async () => {
-    b.m.remote.shareSpace(A, "work", true);
-    expect(b.m.store.state.settings.deviceSpaces?.[A]).toBeUndefined();
+  it("let into every workspace again, everything is back", async () => {
+    b.m.remote.setDeviceSpaces(A, undefined);
     await wait(() => {
       expect(a.m.mirror.mirror.hosts[B]?.info?.part).toBe(false);
       expect(a.m.mirror.mirror.hosts[B]?.settings).toBeDefined();

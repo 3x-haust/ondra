@@ -5,6 +5,7 @@ import { primaryKey } from "../lib/shortcuts";
 import { keyMessages, textMessages, type StreamKey } from "./streamKeys";
 
 export const FIT_MS = 1500;
+const COPY_MS = 5000;
 export interface Spot { x: number; y: number }
 
 export interface StreamJob { id: string; space?: string; host?: string }
@@ -32,6 +33,8 @@ export function useBrowserStream(job: () => StreamJob | undefined, opts: { fps?:
     if (w) setSize({ w, h: h ?? size().h });
   };
   let tries = 0;
+  let asks = 0;
+  const copies = new Map<number, (text: string) => void>();
 
   const stop = () => {
     gen++;
@@ -60,6 +63,8 @@ export function useBrowserStream(job: () => StreamJob | undefined, opts: { fps?:
             return;
           }
           show(src, msg.metadata?.deviceWidth, msg.metadata?.deviceHeight);
+        } else if (msg.type === "copied") {
+          copies.get(msg.id)?.(String(msg.text ?? ""));
         } else if (msg.type === "url" && msg.url) setUrl(msg.url);
       } catch {
       }
@@ -100,7 +105,20 @@ export function useBrowserStream(job: () => StreamJob | undefined, opts: { fps?:
     area = next;
     sendArea();
   };
-  return { frame, size, url, mouse, wheel, key, type, fit };
+  const copy = (): Promise<string> =>
+    new Promise((done) => {
+      const id = ++asks;
+      const end = (text: string) => (clearTimeout(late), copies.delete(id), done(text));
+      const late = setTimeout(end, COPY_MS, "");
+      copies.set(id, end);
+      if (!say({ type: "copy", id }) && ws?.readyState !== WebSocket.OPEN) end("");
+    });
+  const cut = async () => {
+    const text = await copy();
+    if (text) key({ key: "Backspace", code: "Backspace", shiftKey: false, altKey: false, metaKey: false, ctrlKey: false });
+    return text;
+  };
+  return { frame, size, url, mouse, wheel, key, type, fit, copy, cut };
 }
 
 export const paintStill = (src: string, show: () => void) => {

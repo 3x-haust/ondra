@@ -177,7 +177,7 @@ final class StreamServer {
             case 0x0, 0x1, 0x2:
                 message.append(contentsOf: payload)
                 if b0 & 0x80 != 0 {
-                    input(String(decoding: message, as: UTF8.self))
+                    input(String(decoding: message, as: UTF8.self), from: client)
                     message = Data()
                 }
             case 0x8:
@@ -218,7 +218,11 @@ final class StreamServer {
         }
     }
 
-    private func input(_ text: String) {
+    private static let picked = #"""
+(()=>{const f=(d)=>{const e=d.activeElement;if(e&&e.contentDocument)return f(e.contentDocument);if(e&&(e.tagName==="TEXTAREA"||e.tagName==="INPUT")){if(e.type==="password")return "";try{if(typeof e.selectionStart==="number")return e.value.slice(e.selectionStart,e.selectionEnd)}catch{}}return String(d.getSelection()||"")};return f(document)})()
+"""#
+
+    private func input(_ text: String, from client: WSClient) {
         guard let d = daemon, let tab = d.active, !tab.gone, let m = parseJSON(text) as? JSON else { return }
         d.lastUse = nowMs()
         switch m.str("type") {
@@ -233,9 +237,16 @@ final class StreamServer {
             var p: JSON = ["type": m.str("eventType") ?? "keyDown", "modifiers": m.int("modifiers") ?? 0]
             for k in ["key", "code", "text"] { if let v = m.str(k) { p[k] = v } }
             if let kc = m.int("keyCode") ?? m.int("windowsVirtualKeyCode") { p["windowsVirtualKeyCode"] = kc }
+            if let c = m.arr("commands") { p["commands"] = c }
             d.cdp.send("Input.dispatchKeyEvent", p, session: tab.sessionId)
         case "input_touch":
             d.cdp.send("Input.dispatchTouchEvent", ["type": m.str("eventType") ?? "touchStart", "touchPoints": m.arr("touchPoints") ?? []], session: tab.sessionId)
+        case "copy":
+            let id = m.int("id") ?? 0
+            DispatchQueue.global().async {
+                let text = (try? d.evalValue(tab, StreamServer.picked, timeout: 3)) as? String ?? ""
+                client.send(jsonString(["type": "copied", "id": id, "text": text]))
+            }
         case "viewport":
             if let w = m.int("width"), let h = m.int("height") { DispatchQueue.global().async { d.fit(w, h) } }
         default:

@@ -48,6 +48,8 @@ pub struct StreamServer {
     stopped: AtomicBool,
 }
 
+const PICKED: &str = r#"(()=>{const f=(d)=>{const e=d.activeElement;if(e&&e.contentDocument)return f(e.contentDocument);if(e&&(e.tagName==="TEXTAREA"||e.tagName==="INPUT")){if(e.type==="password")return "";try{if(typeof e.selectionStart==="number")return e.value.slice(e.selectionStart,e.selectionEnd)}catch{}}return String(d.getSelection()||"")};return f(document)})()"#;
+
 impl StreamServer {
     pub fn start(daemon: &Arc<Daemon>, port: u16) -> Res<Arc<StreamServer>> {
         let listener = TcpListener::bind(("127.0.0.1", port)).map_err(|_| format!("stream: cannot listen on port {port}"))?;
@@ -131,8 +133,8 @@ impl StreamServer {
         self.update_casting(false);
         while client.alive.load(Ordering::SeqCst) {
             match reader.read() {
-                Ok(Message::Text(t)) => self.input(t.as_str()),
-                Ok(Message::Binary(b)) => self.input(&String::from_utf8_lossy(&b)),
+                Ok(Message::Text(t)) => self.input(t.as_str(), &client),
+                Ok(Message::Binary(b)) => self.input(&String::from_utf8_lossy(&b), &client),
                 Ok(Message::Close(_)) | Err(_) => break,
                 Ok(_) => {}
             }
@@ -172,7 +174,7 @@ impl StreamServer {
         });
     }
 
-    fn input(&self, text: &str) {
+    fn input(&self, text: &str, client: &Arc<WsClient>) {
         let Some(d) = self.daemon.upgrade() else { return };
         let Some(tab) = d.active().filter(|t| !t.gone()) else { return };
         let Ok(m) = serde_json::from_str::<Json>(text) else { return };
@@ -210,6 +212,13 @@ impl StreamServer {
             }
             Some("input_touch") => {
                 d.cdp.send("Input.dispatchTouchEvent", obj!({ "type": m.str("eventType").unwrap_or("touchStart"), "touchPoints": m.get("touchPoints").cloned().unwrap_or(json!([])) }), sid);
+            }
+            Some("copy") => {
+                let (id, client, tab) = (m.int("id").unwrap_or(0), client.clone(), tab.clone());
+                std::thread::spawn(move || {
+                    let text = d.eval_value_t(&tab, PICKED, 3.0).ok().and_then(|v| v.as_str().map(String::from)).unwrap_or_default();
+                    client.send(&json_string(&json!({ "type": "copied", "id": id, "text": text })));
+                });
             }
             Some("viewport") => {
                 if let (Some(w), Some(h)) = (m.int("width"), m.int("height")) {

@@ -1,5 +1,6 @@
 import { onCleanup } from "solid-js";
 import type { Spot, useBrowserStream } from "./browserStream";
+import { primaryKey } from "../lib/shortcuts";
 import { t } from "../i18n";
 
 export function StreamView(props: { stream: ReturnType<typeof useBrowserStream>; src: string; held?: boolean }) {
@@ -59,8 +60,16 @@ export function StreamView(props: { stream: ReturnType<typeof useBrowserStream>;
     img = el;
     el.addEventListener("wheel", wheel, { passive: false });
   };
+  const grab = (text: Promise<string>) => {
+    const plain = text.then((v) => (v ? new Blob([v], { type: "text/plain" }) : Promise.reject(new Error("nothing selected"))));
+    void navigator.clipboard.write([new ClipboardItem({ "text/plain": plain })]).catch(() => {});
+  };
   const key = (e: KeyboardEvent) => {
-    if (e.isComposing || e.keyCode === 229 || !props.stream.key(e)) return;
+    if (e.isComposing || e.keyCode === 229) return;
+    const letter = primaryKey(e) && !e.altKey && !e.shiftKey ? e.code : "";
+    if (letter === "KeyC") grab(props.stream.copy());
+    else if (letter === "KeyX") grab(props.stream.cut());
+    else if (!props.stream.key(e)) return;
     e.preventDefault();
     e.stopPropagation();
   };
