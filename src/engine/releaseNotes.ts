@@ -15,7 +15,8 @@ const [releases, setReleases] = createSignal<ReleaseEntry[]>(cached());
 const [loading, setLoading] = createSignal(false);
 const [failed, setFailed] = createSignal(false);
 const [notesFor, setNotesFor] = createSignal<string | null>(null);
-export { failed as releasesFailed, loading as releasesLoading, notesFor, releases, setNotesFor };
+const [notesOn, setNotesOn] = createSignal<string>();
+export { failed as releasesFailed, loading as releasesLoading, notesFor, notesOn, releases, setNotesFor };
 
 export function newer(a: string, b: string): boolean {
   const pa = a.split(".").map((n) => parseInt(n, 10) || 0);
@@ -51,7 +52,8 @@ export async function loadReleases(): Promise<ReleaseEntry[]> {
 
 export const newsDue = (last: string, current: string, news = NEWS.version): boolean => newer(news, last) && !newer(news, current);
 
-export function showNotes(version: string) {
+export function showNotes(version: string, on?: string) {
+  setNotesOn(on);
   if (version === NEWS.version) setNewsOpen(true);
   else setNotesFor(version);
 }

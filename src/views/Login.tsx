@@ -147,13 +147,13 @@ export function LoginSheet(props: { accountId: string; title?: string; onClose: 
         if (opened !== e.verificationUri) {
           opened = e.verificationUri;
           void navigator.clipboard.writeText(e.userCode).catch(() => {});
-          void openExternal(e.verificationUri);
+          void openLogin(e.verificationUri);
         }
         setStep({ ...s, device: { code: e.userCode, uri: e.verificationUri } });
       } else if (e.type === "progress" || e.type === "info") setStep({ ...s, note: e.message });
     } else if (ev.type === "login_prompt") {
       const p: Prompt = { id: ev.id, ...ev.prompt };
-      if (p.type === "select" && p.options?.some((o) => o.id === "browser")) return reply(p.id, "browser");
+      if (!props.driver && p.type === "select" && p.options?.some((o) => o.id === "browser")) return reply(p.id, "browser");
       setAnswer("");
       setStep({ ...s, prompt: p });
     }
@@ -316,15 +316,7 @@ export function LoginSheet(props: { accountId: string; title?: string; onClose: 
                     </Match>
                     <Match when={s().device}>
                       {(d) => (
-                        <div class="login-device">
-                          <p>{t("브라우저에 코드 입력")}</p>
-                          <code class="login-code">{d().code}</code>
-                          <div class="login-acts">
-                            <button class="btn sm" onClick={() => (void navigator.clipboard.writeText(d().code), toast(t("복사했어요")))}><Icon name="copy" size={14} />{t("코드 복사")}</button>
-                            <button class="btn sm" onClick={() => void openExternal(d().uri)}><Icon name="link" size={14} />{t("페이지 다시 열기")}</button>
-                          </div>
-                          <div class="login-wait"><span class="spin sm" />{t("기다리는 중")}</div>
-                        </div>
+                        <DeviceCode code={d().code} open={() => void openLogin(d().uri)} />
                       )}
                     </Match>
                     <Match when={s().url}>
@@ -332,7 +324,7 @@ export function LoginSheet(props: { accountId: string; title?: string; onClose: 
                         <div class="login-device">
                           <p>{t("브라우저에서 로그인하세요")}</p>
                           <div class="login-acts">
-                            <button class="btn sm" onClick={() => void openExternal(u())}><Icon name="link" size={14} />{t("다시 열기")}</button>
+                            <button class="btn sm" onClick={() => void openLogin(u())}><Icon name="link" size={14} />{t("다시 열기")}</button>
                             <button class="btn sm" onClick={() => (void navigator.clipboard.writeText(u()), toast(t("복사했어요")))}><Icon name="copy" size={14} />{t("링크 복사")}</button>
                           </div>
                           <div class="login-wait"><span class="spin sm" />{t("기다리는 중")}</div>
@@ -361,6 +353,49 @@ export function LoginSheet(props: { accountId: string; title?: string; onClose: 
               </div>
             </Match>
           </Switch>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function DeviceCode(props: { code: string; open: () => void }) {
+  return (
+    <div class="login-device">
+      <p>{t("브라우저에 코드 입력")}</p>
+      <code class="login-code">{props.code}</code>
+      <div class="login-acts">
+        <button class="btn sm" onClick={() => (void navigator.clipboard.writeText(props.code), toast(t("복사했어요")))}><Icon name="copy" size={14} />{t("코드 복사")}</button>
+        <button class="btn sm" onClick={props.open}><Icon name="link" size={14} />{t("페이지 다시 열기")}</button>
+      </div>
+      <div class="login-wait"><span class="spin sm" />{t("기다리는 중")}</div>
+    </div>
+  );
+}
+
+export function CodeSheet(props: { title: string; code?: string; open: () => void; onClose: () => void }) {
+  const esc = (e: KeyboardEvent) => {
+    if (e.key !== "Escape" || ignoredKey(e) || !noModifiers(e)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    props.onClose();
+  };
+  window.addEventListener("keydown", esc, true);
+  onCleanup(() => window.removeEventListener("keydown", esc, true));
+  return (
+    <div class="backdrop" onClick={props.onClose}>
+      <div class="sheet login-sheet" role="dialog" aria-modal="true" aria-label={props.title} onClick={(e) => e.stopPropagation()}>
+        <div class="sheet-head">
+          <span class="sheet-title">{props.title}</span>
+          <span class="spacer" />
+          <button class="icon-btn" title={t("닫기")} aria-label={t("닫기")} onClick={props.onClose}><Icon name="x" size={16} /></button>
+        </div>
+        <div class="login-body">
+          <div class="login-flow">
+            <Show when={props.code} fallback={<div class="login-wait"><span class="spin sm" />{t("준비 중")}</div>}>
+              {(code) => <DeviceCode code={code()} open={props.open} />}
+            </Show>
+          </div>
         </div>
       </div>
     </div>

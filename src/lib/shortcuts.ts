@@ -80,7 +80,17 @@ export const shortcuts = {
 } satisfies Record<string, Shortcut>;
 export type ShortcutId = keyof typeof shortcuts;
 
-export const onWindows = () => typeof navigator !== "undefined" && /Windows/.test(navigator.userAgent);
+let asWindows: boolean | undefined;
+export const onWindows = () => asWindows ?? (typeof navigator !== "undefined" && /Windows/.test(navigator.userAgent));
+export function keysOn<T>(windows: boolean | undefined, f: () => T): T {
+  const was = asWindows;
+  asWindows = windows;
+  try {
+    return f();
+  } finally {
+    asWindows = was;
+  }
+}
 const WINDOWS: Partial<Record<ShortcutId, Shortcut>> = {
   closeTab: { code: "F4", ctrl: true },
   mac1: { code: "Digit1", alt: true }, mac2: { code: "Digit2", alt: true }, mac3: { code: "Digit3", alt: true },

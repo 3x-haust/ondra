@@ -59,4 +59,12 @@ describe("this device's 루틴 for a connected device's Settings", () => {
     routineChange({ remove: id }, "ko");
     expect(state.routines!.map((r) => r.id)).toEqual([agent]);
   });
+
+  it("gives the job a run starts to a device that opens it, and the last one of each", () => {
+    const id = addRoutine({ space: "home", title: "a", prompt: "x", when: { kind: "daily", time: "09:00" }, mode: "fresh" });
+    expect(routinesPage("ko").lasts).toEqual({});
+    const said = routineChange({ run: id, open: true }, "ko") as { job: string };
+    expect(state.tasks.some((x) => x.id === said.job)).toBe(true);
+    expect(routinesPage("ko").lasts).toEqual({ [id]: said.job });
+  });
 });

@@ -1,7 +1,7 @@
 import { flushLog, logError, logInfo } from "../lib/log";
 import { flushTelemetry, track } from "../lib/telemetry";
 import { createSignal } from "solid-js";
-import { checkForUpdate, installUpdate, onUpdateProgress, prepareUpdate } from "../lib/native";
+import { checkForUpdate, installUpdate, onUpdateProgress, prepareUpdate, restartApp } from "../lib/native";
 import { dropToast, toast } from "../state/ui";
 import { flushState, state, setQuitting } from "../state/store";
 import { t } from "../i18n";
@@ -22,19 +22,20 @@ const [checkedAt, setCheckedAt] = createSignal(0);
 const [progress, setProgress] = createSignal<number | null>(null);
 const [ready, setReady] = createSignal<string | null>(null);
 const [queued, setQueued] = createSignal(false);
-export { available, checkedAt, progress as updateProgress, queued as restartQueued, ready as updateReady, status as updateStatus };
+const [trouble, setTrouble] = createSignal<{ at: number; why: string } | null>(null);
+export { trouble as updateTrouble, available, checkedAt, progress as updateProgress, queued as restartQueued, ready as updateReady, status as updateStatus };
 
 export const jobsWorking = () => state.tasks.some((t) => !t.parentId && t.status === "running");
 
 let idle: ReturnType<typeof setInterval> | undefined;
-export function restartWhenIdle() {
-  if (!jobsWorking()) return void installNow();
+export function restartWhenIdle(go: () => unknown = installNow) {
+  if (!jobsWorking()) return void go();
   if (queued()) return;
   setQueued(true);
   let quiet = 0;
   idle = setInterval(() => {
     quiet = jobsWorking() ? 0 : quiet + 1;
-    if (quiet >= 2) void installNow();
+    if (quiet >= 2) void go();
   }, IDLE_LOOK);
 }
 const unqueue = () => {
@@ -94,6 +95,7 @@ export async function checkUpdate(manual = false) {
 export async function installNow() {
   if (status() === "installing") return;
   unqueue();
+  setTrouble(null);
   setStatus("installing");
   if (notice) dropToast(notice);
   try {
@@ -118,7 +120,29 @@ export async function installNow() {
     setProgress(null);
     const why = e instanceof Error ? e.message : String(e);
     const offline = /fetch|network|timed? ?out|connect|dns|release json|status code|50\d/i.test(why);
-    toast(offline ? t("업데이트 서버가 잠시 응답하지 않아요. 조금 뒤 다시 눌러 주세요") : t("업데이트하지 못했어요 · {why}", { why }), "bad");
+    setTrouble({ at: Date.now(), why: offline ? "" : why });
+    toast(updateFailed({ why: offline ? "" : why }), "bad");
+  }
+}
+
+export const updateFailed = (f: { why: string }) => (f.why ? t("업데이트하지 못했어요 · {why}", { why: f.why }) : t("업데이트 서버가 잠시 응답하지 않아요. 조금 뒤 다시 눌러 주세요"));
+
+export async function restartNow() {
+  if (status() === "installing") return;
+  unqueue();
+  setStatus("installing");
+  try {
+    await flushState().catch(() => {});
+    setQuitting(true);
+    logInfo("update", "restarting");
+    flushLog();
+    await flushTelemetry();
+    await restartApp();
+  } catch (e) {
+    setQuitting(false);
+    setStatus("idle");
+    logError("update", `restart failed: ${e instanceof Error ? e.message : String(e)}`);
+    throw e;
   }
 }
 

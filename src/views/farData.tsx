@@ -1,7 +1,8 @@
 import { onCleanup, Show, type JSX } from "solid-js";
 import { createStore, reconcile } from "solid-js/store";
 import { askHost, hostName } from "../engine/hosts";
-import { toast, type SettingsTab } from "../state/ui";
+import { mirror } from "../state/mirror";
+import { openTask, toast, type SettingsTab } from "../state/ui";
 import { lang, t } from "../i18n";
 import { FarSettingsPage } from "./FarSettingsPage";
 import { PageHead } from "./Settings";
@@ -13,6 +14,13 @@ export function farFail(host: string, e: unknown) {
   const name = hostName(host);
   const msg = e instanceof Error ? e.message : String(e);
   toast(older(e) ? t("{name}의 Ondra를 업데이트하면 바꿀 수 있어요", { name }) : `${t("{name}의 설정을 바꾸지 못했어요", { name })}${msg && msg !== "bad request" ? ` · ${msg}` : ""}`, "bad");
+}
+
+export async function openFarJob(host: string, id: string, wait = 6_000): Promise<boolean> {
+  const here = () => !!mirror.hosts[host]?.tasks.some((x) => x.id === id);
+  for (const end = Date.now() + wait; !here() && Date.now() < end; ) await new Promise((f) => setTimeout(f, 150));
+  if (here()) openTask(id);
+  return here();
 }
 
 export function farData<T extends object>(host: string, page: string) {

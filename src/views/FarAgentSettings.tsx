@@ -10,8 +10,8 @@ import { toast } from "../state/ui";
 import { lang, t } from "../i18n";
 import { AgentSettings as LocalAgentSettings, AgentSettingsPage } from "./AgentSettings";
 import type { AgentSource, Room } from "./agentSource";
-import { farPicked, GroupTitle, PageHead, sharingDevices } from "./Settings";
-import { CallModelPicker } from "../ui/CallModelPicker";
+import { farPicked, PageHead, sharingDevices } from "./Settings";
+import { FarCalls } from "../ui/AgentCalls";
 import { AgentMessengers, farMessengers } from "./AgentMessengers";
 import { GroupNote } from "../ui/kit";
 
@@ -139,12 +139,7 @@ function FarAgentSettings(props: { host: string }) {
       <AgentSettingsPage src={src} place={name()} face={farFace(pets)} look={<FarPets host={props.host} far={pets} />} messengers={<>
         <AgentMessengers src={messengers} agent={src} />
         <Show when={st.page?.callModels}>{(page) => (
-          <section class="agent-calls" data-set={t("음성·영상 통화")}>
-            <GroupTitle title={t("음성·영상 통화")} />
-            <div class="set-group call-group">
-              <CallModelPicker remote agent={src.a().name} page={page()} busy={changing()} set={(id) => void selectModel(id)} />
-            </div>
-          </section>
+          <FarCalls host={props.host} name={src.a().name} page={page()} busy={changing()} setModel={(id) => void selectModel(id)} />
         )}</Show>
       </>} />
     </Show>

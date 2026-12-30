@@ -30,6 +30,7 @@ export interface SecretSource {
   set: (o: { name: string; value: string; project?: string; writeDotenv?: boolean; addIgnore?: boolean }) => Promise<void>;
   del: (name: string, project?: string) => Promise<void>;
   delGroup: (g: SecretGroup) => Promise<void>;
+  there?: <T>(project: string, fn: string, arg: unknown) => Promise<T>;
 }
 
 function localSecrets(): SecretSource {
@@ -76,6 +77,7 @@ export function FarSecretsPage(props: { host: string }) {
     set: (o) => ask({ op: "set", ...o }),
     del: (name, project) => ask({ op: "del", name, project }),
     delGroup: (g) => ask({ op: "delGroup", places: g.places }),
+    there: (project, fn, arg) => far.ask({ op: "far", project, fn, arg }),
   };
   return (
     <FarLoaded host={props.host} tab="secrets" ready={!!far.data()} older={far.older()}>
@@ -101,7 +103,7 @@ function SecretsPage(props: { src: SecretSource }) {
   const askFar = async <T extends FarSecrets>(fn: string, arg: unknown): Promise<T> => {
     const at = farOf()!;
     const id = scope();
-    const r = await viaHost<T>(at.host, fn, [arg]);
+    const r = src.there ? await src.there<T>(id, fn, arg) : await viaHost<T>(at.host, fn, [arg]);
     setFar((m) => ({ ...m, [id]: r.items ?? [] }));
     return r;
   };

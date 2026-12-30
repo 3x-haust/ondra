@@ -26,7 +26,9 @@ import { walkFolder } from "../state/folderWalk";
 import { askApp, hasApp } from "../state/shelf";
 import { now } from "../ui/bits";
 import { inLang, t } from "../i18n";
-import { farLogin, LoginSheet, type LoginDriver } from "./Login";
+import { CodeSheet, farLogin, LoginSheet, type LoginDriver } from "./Login";
+import { followRun } from "../engine/farRuns";
+import { openFrom } from "../engine/farOpen";
 import { ConnectionSheet, type ConnOps, type ConnSave } from "./Connection";
 import { farData, FarLoaded } from "./farData";
 import { FoldRow, GroupTitle, PageHead } from "./Settings";
@@ -233,7 +235,7 @@ export interface AccountsSource {
   saveSpace: (o: SpaceSave) => Promise<SpaceSaid>;
   pickFolder: (title: string, at: string) => Promise<string | null>;
   cliHome: (space: SpaceId, path: string) => void;
-  ghLogin: (space: SpaceId) => void;
+  ghLogin: (space: SpaceId) => void | Promise<void>;
   deleteSpace: (id: SpaceId) => void;
   moveSpace: (id: SpaceId, host: string) => Promise<void>;
 }
@@ -247,6 +249,12 @@ async function refreshProviders() {
 }
 
 const spaceRef = (id: SpaceId) => state.spaces.find((x) => x.id === id);
+
+type Moved = Awaited<ReturnType<typeof moveSpace>>;
+function moved(r: Moved, name: string) {
+  toast(t("{space} 워크스페이스를 {name}(으)로 옮겼어요", { space: t(r.label), name }));
+  if (r.missing.length) toast(t("{name}에 없는 프로젝트 폴더가 있어요 · {list}", { name, list: r.missing.join(", ") }), "info", undefined, { stay: true });
+}
 
 const localAccounts = (): AccountsSource => ({
   view: () => accountsView(),
@@ -274,9 +282,7 @@ const localAccounts = (): AccountsSource => ({
   },
   deleteSpace: (id) => (deleteSpace(id), toast(t("워크스페이스를 삭제했어요"))),
   moveSpace: async (id, host) => {
-    const r = await moveSpace(id, host);
-    toast(t("{space} 워크스페이스를 {name}(으)로 옮겼어요", { space: t(r.label), name: hostName(host) }));
-    if (r.missing.length) toast(t("{name}에 없는 프로젝트 폴더가 있어요 · {list}", { name: hostName(host), list: r.missing.join(", ") }), "info", undefined, { stay: true });
+    moved(await moveSpace(id, host), hostName(host));
   },
 });
 
@@ -303,6 +309,9 @@ export function FarAccounts(props: { host: string }) {
   onCleanup(() => clearInterval(timer));
   const ask = <R,>(o: Record<string, unknown>) => far.ask<R>(o);
   const [editingAcc, setEditingAcc] = createSignal<Account>();
+  const [gh, setGh] = createSignal<{ code?: string; uri?: string }>();
+  const openGh = () => gh()?.uri && void openFrom(props.host, gh()!.uri!);
+  const hostNameThere = (id: string) => far.data()?.hosts.find((h) => h.id === id)?.name ?? hostName(id);
   const op = (o: Record<string, unknown>) => void far.write(o);
   const failing = async <R,>(o: Record<string, unknown>): Promise<R> => {
     const r = await ask<{ ok?: R; fail?: unknown }>(o);
@@ -344,17 +353,41 @@ export function FarAccounts(props: { host: string }) {
     },
     pickFolder: (title, at) => walkFolder(title, at, hasApp(props.host) ? { list: (path) => askApp(props.host, "dirs", [path]), make: (path, name) => askApp(props.host, "makeDir", [path, name]) } : { list: (path) => ask({ op: "dirs", path }) }),
     cliHome: (space, path) => op({ op: "cliHome", space, path }),
-    ghLogin: (space) => void far.write({ op: "ghLogin", space }).then((ok) => ok && toast(t("{name}의 터미널에서 GitHub에 로그인해 주세요", { name: hostName(props.host) }))),
+    ghLogin: async (space) => {
+      try {
+        const r = await ask<{ run?: string } | null>({ op: "ghLogin", space, relay: true });
+        if (!r?.run) return void toast(t("{name}의 터미널에서 GitHub에 로그인해 주세요", { name: hostName(props.host) }));
+        setGh({});
+        await followRun(props.host, r.run, (said) => {
+          if (!said.code || !gh() || gh()!.code === said.code) return;
+          setGh({ code: String(said.code), uri: String(said.uri) });
+          void navigator.clipboard.writeText(String(said.code)).catch(() => {});
+          openGh();
+        }, { left: () => !gh() });
+        toast(t("{name}에 로그인했어요", { name: "GitHub" }));
+      } catch (e) {
+        if (!(e instanceof Error && e.message === "cancelled")) toast(`${t("로그인하지 못했어요")} · ${e instanceof Error ? e.message : String(e)}`, "bad");
+      } finally {
+        setGh(undefined);
+      }
+    },
     deleteSpace: (id) => void far.write({ op: "deleteSpace", id }).then((ok) => ok && toast(t("워크스페이스를 삭제했어요"))),
     moveSpace: async (id, to) => {
-      await ask({ op: "moveSpace", id, host: to });
+      const r = await ask<{ run?: string } | null>({ op: "moveSpace", id, host: to, relay: true });
       void far.load();
+      if (!r?.run) return;
+      try {
+        moved(await followRun<Moved>(props.host, r.run, (said) => typeof said.total === "number" && far.show((v) => ({ ...v, moving: { space: id, done: said.done as number, total: said.total as number } }))), hostNameThere(to));
+      } finally {
+        void far.load();
+      }
     },
   };
   const openConn = async (id: string) => void setEditingAcc(await ask<Account>({ op: "account", id }));
   return (
     <FarLoaded host={props.host} tab="accounts" ready={!!far.data()} older={far.older()}>
       <AccountsPage src={src} beforeEdit={openConn} />
+      <Show when={gh()}>{(g) => <CodeSheet title="GitHub" code={g().code} open={openGh} onClose={() => setGh(undefined)} />}</Show>
     </FarLoaded>
   );
 }
@@ -650,7 +683,7 @@ function SpaceSheet(props: { id: SpaceId | "new"; src: AccountsSource; onClose: 
                 <code>{tools()!.gh_user}</code>
               </Show>
               <span class="spacer" />
-              <button class="btn sm" onClick={() => src.ghLogin(cur!.id)}>{tools()?.gh_user ? t("다시 로그인") : t("로그인")}</button>
+              <button class="btn sm" onClick={() => void Promise.resolve(src.ghLogin(cur!.id)).then(loadTools)}>{tools()?.gh_user ? t("다시 로그인") : t("로그인")}</button>
             </div>
           </div>
           <div class="sp-field">

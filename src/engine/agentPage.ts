@@ -10,7 +10,7 @@ import { knownHub } from "./agentHub";
 import { agentHome, deviceAccounts, placeChoices } from "./agentPlaces";
 import { hostName } from "./hosts";
 import type { AgentHub, PlaceChoice } from "../views/agentSource";
-import { callModelPage, type CallModelPage } from "./callModel";
+import { callModelPage, loadCallChoices, type CallModelPage } from "./callModel";
 import { canRun, messengersPage, onMac, type MessengersPage } from "./messengers";
 
 export interface FarAgentPage {
@@ -29,6 +29,7 @@ export interface FarAgentPage {
 export async function agentPage(l: Lang): Promise<FarAgentPage> {
   const messengers = await messengersPage(discordStatus);
   const token = canRun(messengers);
+  if (onMac()) await loadCallChoices().catch(() => {});
   return inLang(l, () => {
     const cur = state.settings.agent ?? freshAgent();
     const { hub: _h, claimAt: _c, ...a } = cur as AgentSettings & { hub?: unknown; claimAt?: unknown };

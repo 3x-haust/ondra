@@ -80,6 +80,7 @@ async function load() {
     routines: await import("./routines"),
     memory: await import("./memory"),
     book: await import("../state/memoryBook"),
+    runs: await import("./farRuns"),
   };
 }
 
@@ -446,5 +447,17 @@ describe("a device that doesn't share its chats (an older Ondra, or one that kee
     await wait(() => expect(a.m.shared.chatIn(theirs).find((m) => m.id === replyId)?.error).toBe("맥북프로의 메인에 보낼 수 없어요 · 그 기기의 Ondra를 업데이트해 주세요"));
     expect(b.m.store.state.tasks.length).toBe(jobs);
     b.m.remote.setDeviceSpaces(A, undefined);
+  });
+});
+
+describe("settings of B, changed from A", () => {
+  it("follows long work on B from A", async () => {
+    const far = (d: Device) => d.m.runs;
+    let finish!: (v: unknown) => void;
+    const { run } = far(b).beginRun((say) => (say({ url: "https://sign.in" }), new Promise((f) => (finish = f))));
+    const heard = new Set<unknown>();
+    const end = far(a).followRun(B, run, (s) => (heard.add(s.url), finish({ ok: true })), { every: 5 });
+    await expect(end).resolves.toEqual({ ok: true });
+    expect([...heard]).toEqual(["https://sign.in"]);
   });
 });

@@ -23,4 +23,5 @@ export default {
   "{name}이(가) 연결돼 있어야 넘겨받을 수 있어요": "{name} has to be connected to hand it over",
   "{name}의 Ondra를 업데이트하면 쓸 수 있어요": "Update Ondra on {name} to use this",
   "{name}이(가) 일부 워크스페이스만 보여 주고 있어요": "{name} only shares some of its workspaces",
+  "{name}의 화면에 뜬 QR로 로그인해 주세요": "Sign in with the QR code on {name}'s screen",
 };

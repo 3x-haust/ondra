@@ -11,7 +11,7 @@ import { EmptyState, GroupTitle, PageHead } from "./Settings";
 import { skillLine } from "../engine/agentTools";
 import { menuHidden } from "../engine/skillMenu";
 import { SkillProposals, type ProposalSource } from "./SkillProposals";
-import { farData, farFail, FarLoaded } from "./farData";
+import { farData, farFail, FarLoaded, openFarJob } from "./farData";
 import type { SkillProposal } from "../state/types";
 
 export { skillLine };
@@ -282,7 +282,7 @@ export function FarSkills(props: { host: string }) {
     drop: (e) => ask({ op: "drop", key: e.key }),
     create: (name, description, body) => ask({ op: "create", name, description, body }),
     where: (e) => far.data()?.where[e.key] ?? e.path,
-    proposals: { list: () => far.data()?.proposals ?? [], apply: (id) => ask({ op: "apply", id }), dismiss: (id) => void ask({ op: "dismiss", id }).catch((e) => farFail(props.host, e)) },
+    proposals: { list: () => far.data()?.proposals ?? [], apply: (id) => ask({ op: "apply", id }), dismiss: (id) => void ask({ op: "dismiss", id }).catch((e) => farFail(props.host, e)), openJob: (id) => void openFarJob(props.host, id, 0).then((ok) => ok || toast(t("작업을 찾을 수 없어요"), "bad")) },
   };
   return (
     <FarLoaded host={props.host} tab="skills" ready={!!far.data()} older={far.older()}>

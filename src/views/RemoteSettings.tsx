@@ -4,7 +4,9 @@ import { mirror } from "../state/mirror";
 import { addHost, disconnectHost, hiddenProjects, hostName, reconnect, showHostProject } from "../engine/hosts";
 import { answerPair, connectLink, dropDevice, getReady, keepAwake, remote, removeDevice, setDeviceSpaces, stopJobsFrom } from "../engine/remote";
 import { jobsFrom } from "../engine/remoteRules";
-import { hostState } from "../ui/ComputerPicker";
+import { hostState, thisComputer } from "../ui/ComputerPicker";
+import { LookPop, lookItems, type Mac } from "../ui/MacBar";
+import { lookOf, sentLook, type Look } from "../state/look";
 import { toast } from "../state/ui";
 import { ago } from "../ui/bits";
 import { Icon } from "../ui/Icon";
@@ -30,8 +32,10 @@ export interface DeviceView {
   connect?: "disconnect" | "reconnect" | "drop";
   may: { id: string; label: string; on: boolean }[];
   jobs: number;
+  look?: Look;
 }
 export interface RemoteView {
+  me?: Look & { name: string };
   devices: DeviceView[];
   leaving: string[];
   awake: { shown: boolean; on: boolean; desc: string };
@@ -43,6 +47,7 @@ export function remoteView(version: string): RemoteView {
   const all = [...ids, ...remote().devices.map((d) => d.id).filter((id) => !ids.includes(id))];
   const ua = navigator.userAgent;
   return {
+    me: { ...lookOf(state.settings.thisMac), name: state.settings.thisMac?.name || thisComputer() },
     devices: all.map((id): DeviceView => {
       const host = state.settings.hosts?.find((x) => x.id === id);
       const dev = remote().devices.find((d) => d.id === id);
@@ -64,6 +69,7 @@ export function remoteView(version: string): RemoteView {
         connect: host ? (host.off ? "reconnect" : "disconnect") : live ? "drop" : undefined,
         may: dev && ownSpaces().length > 1 ? ownSpaces().map((x) => ({ id: x.id, label: t(x.label), on: may.includes(x.id) })) : [],
         jobs: jobsFrom(state.tasks, id).length,
+        ...(host ? { look: lookOf(host) } : {}),
       };
     }),
     leaving: (state.settings.leaving ?? []).map((l) => l.name),
@@ -90,6 +96,7 @@ export interface RemoteSource {
   add: (link: string) => Promise<boolean>;
   awake: (on: boolean) => void;
   answer?: (conn: number, ok: boolean) => void;
+  look?: (id: string, patch: Look) => void;
 }
 
 const localRemote = (): RemoteSource => ({
@@ -106,8 +113,48 @@ const localRemote = (): RemoteSource => ({
   awake: (v) => (setState("settings", "remoteAwake", v), keepAwake()),
 });
 
+const lookMac = (id: string, name: string, look: Look | undefined): Mac => ({ ...look, id, name, local: false });
+const looks = (src: RemoteSource, id: string, mac: () => Mac | undefined, at: () => DOMRect): MenuItem[] =>
+  src.look ? lookItems(`there:${id}`, at, { mac: () => { const m = mac(); return m && { ...m, id: `there:${id}` }; }, set: (patch) => src.look!(id, patch) }) : [];
+
+function OwnRow(props: { src: RemoteSource }) {
+  const me = () => props.src.view()!.me!;
+  let end!: HTMLDivElement;
+  const [naming, setNaming] = createSignal(false);
+  const rename = (v: string) => {
+    if (!naming()) return;
+    setNaming(false);
+    const next = v.trim();
+    if (next && next !== me().name) props.src.look!("", { name: next });
+  };
+  return (
+    <div class="set-row cn-host">
+      <div class="set-label">
+        <span class="cn-dot is-ok" aria-hidden="true" />
+        <Icon name="monitor" size={16} class="muted" />
+        <Show when={naming()} fallback={<button class="cn-name" title={t("이름 바꾸기")} onClick={() => setNaming(true)}><b>{me().name}</b></button>}>
+          <input
+            class="input cn-name-input"
+            aria-label={t("이름")}
+            value={me().name}
+            maxlength={40}
+            ref={(el) => setTimeout(() => (el.focus(), el.select()), 0)}
+            onBlur={(e) => rename(e.currentTarget.value)}
+            onKeyDown={(e) => (e.key === "Enter" && !e.isComposing ? rename(e.currentTarget.value) : e.key === "Escape" && (e.stopPropagation(), setNaming(false)))}
+          />
+        </Show>
+      </div>
+      <div class="set-value" ref={end}>
+        <MoreButton id="device:own" items={() => [{ id: "rename", label: t("이름 바꾸기"), icon: "pencil", run: () => setNaming(true) }, ...looks(props.src, "", () => lookMac("", me().name, me()), () => end.getBoundingClientRect())]} />
+      </div>
+    </div>
+  );
+}
+
 function DeviceRow(props: { d: DeviceView; src: RemoteSource }) {
   const d = () => props.d;
+  let end!: HTMLDivElement;
+  const own = () => (d().look ? looks(props.src, d().id, () => lookMac(d().id, d().name, props.src.view()?.devices.find((x) => x.id === d().id)?.look), () => end.getBoundingClientRect()) : []);
   const [naming, setNaming] = createSignal(false);
   const rename = (v: string) => {
     setNaming(false);
@@ -150,14 +197,14 @@ function DeviceRow(props: { d: DeviceView; src: RemoteSource }) {
             {(v) => <span class="cn-ver" title={t("두 기기의 Ondra 버전이 달라요: 이 기기 {a}, 다른 기기 {b}", { a: v().mine, b: v().theirs })}>{t("버전 다름")}</span>}
           </Show>
         </div>
-        <div class="set-value">
+        <div class="set-value" ref={end}>
           <Show when={d().reconnect}>
             <button class="btn sm" onClick={() => props.src.reconnect(d().id)}>
               <Icon name="refresh" size={13} />
               {t("다시 연결")}
             </button>
           </Show>
-          <MoreButton id={`device:${d().id}`} items={() => deviceMenu(d(), props.src, () => setNaming(true))} />
+          <MoreButton id={`device:${d().id}`} items={() => deviceMenu(d(), props.src, () => setNaming(true), own())} />
         </div>
       </div>
       <For each={d().hidden}>
@@ -251,7 +298,7 @@ function AddDevice(props: { src: RemoteSource }) {
 
 const allSpaces = (id: string) => !state.settings.deviceSpaces?.[id];
 
-function deviceMenu(d: DeviceView, src: RemoteSource, rename: () => void): MenuEntry[] {
+function deviceMenu(d: DeviceView, src: RemoteSource, rename: () => void, look: MenuItem[] = []): MenuEntry[] {
   const toggle = (space: string) => {
     const may = d.may.filter((x) => x.on).map((x) => x.id);
     const next = may.includes(space) ? may.filter((x) => x !== space) : [...may, space];
@@ -276,6 +323,7 @@ function deviceMenu(d: DeviceView, src: RemoteSource, rename: () => void): MenuE
   const connect: MenuItem[] = d.connect === "reconnect" ? [{ id: "reconnect", label: t("다시 연결"), icon: "refresh", run: () => src.connect(d.id, "reconnect") }] : d.connect ? [{ id: "disconnect", label: t("연결 끊기"), icon: "unplug", run: () => src.connect(d.id, d.connect!) }] : [];
   const groups: MenuItem[][] = [
     [...(d.uses ? [{ id: "rename", label: t("이름 바꾸기"), icon: "pencil", run: rename }] : []), ...connect],
+    look,
     d.may.map((s) => ({ id: `space:${s.id}`, label: s.label, icon: "folder", checked: s.on, run: () => toggle(s.id) })),
     d.jobs ? [{ id: "jobs", label: t("그 기기에서 시킨 작업 {n}개 정리", { n: d.jobs }), icon: "archive", run: stop }] : [],
     [{ id: "remove", label: t("제거"), icon: "trash", danger: true, run: remove }],
@@ -289,9 +337,17 @@ export function RemoteSettings() {
 
 export function FarRemote(props: { host: string }) {
   const far = farData<RemoteView>(props.host, "remote");
-  const timer = setInterval(() => !document.hidden && void far.load(), 5000);
+  const timer = setInterval(() => !document.hidden && !waiting.size && void far.load(), 5000);
   onCleanup(() => clearInterval(timer));
   const op = (o: Record<string, unknown>) => void far.write(o);
+  const waiting = new Map<string, Look>();
+  let later: ReturnType<typeof setTimeout> | undefined;
+  const sendLooks = () => {
+    clearTimeout(later);
+    for (const [id, patch] of waiting) op({ op: "look", id, patch: sentLook(patch) });
+    waiting.clear();
+  };
+  onCleanup(sendLooks);
   const src: RemoteSource = {
     view: far.data,
     device: hostName(props.host),
@@ -318,10 +374,17 @@ export function FarRemote(props: { host: string }) {
     },
     awake: (on) => op({ op: "awake", on }),
     answer: (conn, ok) => op({ op: "answer", conn, ok }),
+    look: (id, patch) => {
+      far.show((v) => (id ? { ...v, devices: v.devices.map((d) => (d.id === id ? { ...d, look: { ...d.look, ...patch } } : d)) } : { ...v, me: { ...v.me!, ...patch, name: patch.name ?? v.me!.name } }));
+      waiting.set(id, { ...waiting.get(id), ...patch });
+      clearTimeout(later);
+      later = setTimeout(sendLooks, 300);
+    },
   };
   return (
     <FarLoaded host={props.host} tab="remote" ready={!!far.data()} older={far.older()}>
       <RemotePage src={src} />
+      <LookPop there />
     </FarLoaded>
   );
 }
@@ -346,6 +409,7 @@ function RemotePage(props: { src: RemoteSource }) {
         )}
       </For>
       <div class="set-group">
+        <Show when={src.look && v()?.me}><OwnRow src={src} /></Show>
         <For each={v()?.devices ?? []}>{(d) => <DeviceRow d={d} src={src} />}</For>
         <For each={v()?.leaving ?? []}>{(name) => <LeavingRow name={name} />}</For>
         <AddDevice src={src} />
