@@ -339,6 +339,7 @@ export class ComputerHostHelper implements HostHelper {
   private seq = 0;
   private closed = false;
   private readonly secrets = new Map<string, string>();
+  onHand?: (hand: Record<string, unknown>) => void;
 
   constructor(private readonly command: string, private readonly args: string[] = []) {}
 
@@ -376,6 +377,11 @@ export class ComputerHostHelper implements HostHelper {
         if (isRecord(message) && message.event === "live-change" && typeof message.id === "string") {
           if (this.watched?.id === message.id) this.watched.controller.abort();
           if (pending?.id === message.id) pending.watch?.abort();
+          continue;
+        }
+        if (isRecord(message) && message.event === "hand") {
+          const { event: _, ...hand } = message;
+          this.onHand?.(hand);
           continue;
         }
         if (!pending) continue;
@@ -452,6 +458,8 @@ export type HostConfirm = (summary: string, signal?: AbortSignal, title?: string
 export const FINAL_TITLE = "보내거나 결제할까요?";
 const clip = (s: string, n = 300) => { const t = s.replace(/\s+/g, " ").trim(); return t.length > n ? `${t.slice(0, n)}…` : t; };
 
+export type HostMark = { kind: string; ref?: number; x?: number; y?: number; width?: number; height?: number; text?: string };
+
 export class ComputerHostSession {
   private target?: { kind: "app"; pid: number } | { kind: "approval"; pid: number; home: number };
   private readonly obs = new HostObservation();
@@ -459,10 +467,11 @@ export class ComputerHostSession {
   private stopped = false;
   private busy = false;
   private liveOnly = false;
+  private shownLive = false;
   private preferred = false;
 
   get strict() { return this.liveOnly; }
-  get liveReady() { return this.liveOnly || this.preferred; }
+  get liveReady() { return this.liveOnly || this.preferred || this.shownLive; }
   private pressedAway?: string;
   private apps: string[] = [];
   private box?: { id?: string; text: string };
@@ -474,17 +483,19 @@ export class ComputerHostSession {
     return isRecord(e) ? (e as unknown as HostEnv) : undefined;
   }
 
-  async start(app: string, signal?: AbortSignal, liveOnly = false, preferLive = false): Promise<HostResult> {
+  async start(app: string, signal?: AbortSignal, liveOnly = false, preferLive = false, pet: { hands?: boolean; show?: boolean; job?: { title: string; color: number }; beside?: number[] } = {}): Promise<HostResult> {
     if (this.started) throw new Error("Host session already started; use another session for another app");
     this.started = true;
-    const launched = await this.helper.request(liveOnly ? "launch-live" : "launch", { app, ...(preferLive ? { preferLive: true } : {}) }, signal);
+    const launched = await this.helper.request(liveOnly ? "launch-live" : "launch", { app, ...(preferLive ? { preferLive: true } : {}), ...(pet.hands ? { hands: true } : {}), ...(pet.show ? { show: true } : {}), ...(pet.job ? { job: pet.job } : {}), ...(pet.beside?.length ? { beside: pet.beside } : {}) }, signal);
     if (liveOnly && launched.liveOnly !== true) throw new Error("Cannot verify an isolated live session");
-    if (launched.backgroundPreserved === false && launched.userInput !== true) throw new Error("The active window or pointer changed during launch. No input was sent. Once the desktop is steady, try starting the app at most once more.");
+    if (launched.shown !== true && launched.backgroundPreserved === false && launched.userInput !== true) throw new Error("The active window or pointer changed during launch. No input was sent. Once the desktop is steady, try starting the app at most once more.");
     const pid = launched.pid;
     if (typeof pid !== "number") throw new Error("Host launch returned no pid");
     this.target = { kind: "app", pid };
     this.liveOnly = liveOnly;
-    this.preferred = !liveOnly && preferLive && launched.liveReady === true;
+    const ready = !liveOnly && preferLive && launched.liveReady === true;
+    this.shownLive = ready && launched.shown === true;
+    this.preferred = ready && launched.shown !== true;
     this.apps = [app, ...(typeof launched.path === "string" ? [launched.path] : [])];
     const observed = await this.observe(true, signal).catch(e => ({ observationError: (e as Error).message }));
     const menus = Array.isArray(launched.menus) ? launched.menus.filter((m): m is string => typeof m === "string").slice(0, 14) : [];
@@ -532,6 +543,21 @@ export class ComputerHostSession {
   }
 
   screen(): string | undefined { return this.obs.screen(); }
+
+  async say(text: string): Promise<void> {
+    if (this.started && !this.stopped && !this.busy) await this.guard(() => this.helper.request("say", { text })).catch(() => undefined);
+  }
+
+  async mark(marks: HostMark[], seconds: number, signal?: AbortSignal): Promise<HostResult> {
+    return this.guard(() => this.helper.request("mark", {
+      pid: this.requirePid(), seconds,
+      marks: marks.map((m) => ({
+        kind: m.kind, ...(m.text ? { text: m.text } : {}),
+        ...(m.ref !== undefined ? { ref: this.obs.resolve(m.ref) }
+          : { x: pixel(m.x, "x"), y: pixel(m.y, "y"), ...(m.width && m.height ? { width: pixel(m.width, "width"), height: pixel(m.height, "height") } : {}) }),
+      })),
+    }, signal));
+  }
 
   async observe(full: boolean, signal?: AbortSignal, query?: string): Promise<HostSnapshot> {
     return this.guard(async () => {

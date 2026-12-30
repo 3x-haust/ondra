@@ -30,6 +30,7 @@ import { AgentFace } from "../ui/AgentFace";
 import { agentNameAt } from "../state/agentName";
 import { AgentPage } from "./FarAgentSettings";
 import { FarGroups } from "./FarSettingsPage";
+import { FarLab, LabSettings } from "./LabSettings";
 import { farData, FarLoaded } from "./farData";
 import type { FarGeneral } from "../engine/generalPage";
 import { ReviewSettings } from "./ReviewSettings";
@@ -945,6 +946,7 @@ const SETTINGS_TABS: { id: SettingsTab; label: string; icon: string; desc: strin
   { id: "skills", label: "스킬", icon: "skill", desc: "작업이 필요할 때 꺼내 쓰는 방법이에요", home: "agent-tools" },
   { id: "hooks", label: "훅", icon: "bolt", desc: "작업 중 정한 때에 내 명령을 실행해요", home: "agent-tools" },
   { id: "secrets", label: "시크릿", icon: "lock", desc: "작업은 쓰지만 에이전트는 값을 볼 수 없어요" },
+  { id: "lab", label: "실험실", icon: "test", desc: "아직 다듬고 있는 기능을 먼저 써 봐요", first: true },
 ];
 
 const FINDABLE: [SettingsTab, string][] = [
@@ -958,8 +960,10 @@ const FINDABLE: [SettingsTab, string][] = [
   ["general", "macOS 권한"], ["general", "손쉬운 사용"], ["general", "화면 기록"],
   ["agent", "디스코드"], ["agent", "텔레그램"], ["agent", "슬랙"], ["agent", "아이메시지"], ["agent", "음성·영상 통화"], ["agent", "통화 모델"], ["agent", "통화 권한"], ["agent", "메신저에서 통화"], ["agent", "실시간 카메라"], ["agent", "필요할 때 이미지 공유"], ["agent", "음성으로 컴퓨터 조작"], ["agent", "봇 토큰"], ["agent", "말투와 성격"],
   ["remote", "기기 추가"], ["remote", "잠자기 방지"],
+  ["lab", "펫에게 말로 일 시키기"], ["lab", "마이크로 듣기"],
 ];
 
+const tabShown = (id: SettingsTab) => id !== "lab" || onMac() || !!farNow();
 const MAC_ONLY = ["macOS 권한", "손쉬운 사용", "화면 기록"];
 
 const [jump, setJump] = createSignal<string | null>(null);
@@ -982,8 +986,8 @@ export function SettingsNav(props: { onBack: () => void }) {
     const query = q().trim().toLowerCase();
     if (!query) return [];
     const has = (...s: string[]) => s.some((x) => x.toLowerCase().includes(query));
-    const out: Hit[] = SETTINGS_TABS.filter((x) => has(tabName(x), t(x.label), t(x.desc))).map((x) => ({ tab: x.id, label: tabName(x) }));
-    for (const [tab, k] of FINDABLE) if ((tab !== "general" || !MAC_ONLY.includes(k) || onMac() || farNow()) && has(t(k))) out.push({ tab, label: t(k), row: t(k) });
+    const out: Hit[] = SETTINGS_TABS.filter((x) => tabShown(x.id) && has(tabName(x), t(x.label), t(x.desc))).map((x) => ({ tab: x.id, label: tabName(x) }));
+    for (const [tab, k] of FINDABLE) if (tabShown(tab) && (tab !== "general" || !MAC_ONLY.includes(k) || onMac() || farNow()) && has(t(k))) out.push({ tab, label: t(k), row: t(k) });
     for (const r of keyRows()) if (has(r.label)) out.push({ tab: "shortcuts", label: r.label, row: r.label });
     return out.slice(0, 30);
   });
@@ -1040,7 +1044,7 @@ export function SettingsNav(props: { onBack: () => void }) {
           when={q().trim()}
           fallback={
             <div class="settings-side-list">
-              <For each={SETTINGS_TABS.filter((x) => !x.home)}>
+              <For each={SETTINGS_TABS.filter((x) => !x.home && tabShown(x.id))}>
                 {(tab) => (
                   <button class="sb-row sb-main set-nav" classList={{ on: homeOf(settingsTab()) === tab.id, first: tab.first }} onClick={() => openTab(tab.id)}>
                     <Show when={tab.id === "agent"} fallback={<Icon name={tab.icon} size={16} />}><AgentFace size={18} /></Show>
@@ -1133,6 +1137,9 @@ export function SettingsPage(props: { onBack: () => void }) {
               <Show when={farNow()} keyed fallback={<RoutinesSettings />}>{(h) => <FarRoutines host={h} />}</Show>
             </Match>
             <Match when={settingsTab() === "agent"}><AgentPage /></Match>
+            <Match when={settingsTab() === "lab"}>
+              <Show when={farNow()} keyed fallback={<LabSettings />}>{(h) => <FarLab host={h} />}</Show>
+            </Match>
             <Match when={settingsTab() === "skills"}>
               <Show when={farNow()} keyed fallback={<SkillsTab />}>{(h) => <FarSkills host={h} />}</Show>
             </Match>

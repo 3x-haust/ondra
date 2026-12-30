@@ -106,6 +106,36 @@ full, for evaluations.
 Any model works: text-only models use the AX tree; vision models can also request
 window crops with `look`.
 
+### On the user's screen
+
+Off at first. With **Settings → Labs → Give your pet work by voice** on, `start` and `run` on a Mac open the app on the user's screen; otherwise it stays in the background. Each job has its own cursor in its own color (eight, lowest free first) with the job's `title`, and a bubble with the latest `say`. The app's window comes forward once at the start; after that the job works there without taking the pointer or the front app. `src-tauri/src/pet.rs` hands out the colors and keeps two jobs out of one app: the second gets `APP_BUSY`. An app the job itself opened moves aside when it would cover another job's window. `show: false`, `liveOnly`, evaluations and Windows stay in the background.
+
+`mark` draws over the app to explain something: `point`, `circle`, `box`, `underline`, `highlight`, `arrow` or `note`, each with an optional card of text. Drawings made by ref follow the element and the window. They leave when the time is up (20 s by default, 60 at most), when the window closes or changes size, or, for drawings by pixel, at the next action. They take no clicks and are not in the images `look` returns.
+
+### The desktop pet's hands
+
+One job at a time is the pet's: it carries the cursor instead of a name tag. The window comes forward once the keyboard
+has been idle for 1.5 s; after 4 s of typing it stays behind instead. The app stays open
+after `stop`. The helper reports each cursor spot as a `hand` event (coordinates and the
+kind of step, never text) and the pet follows it. One job holds the pet at a time, until
+it stops or is quiet for two minutes; other jobs
+use their own cursors. `live` works in the shown app too, as long as
+its window is whole on one of the user's screens: the same checks run right before each
+press, and it waits while the user is active in that app. While the user is moving the pointer or
+typing in the shown app, a step waits up to 5 s before it gives up with `USER_ACTIVE`.
+
+### Talking to the pet
+
+Turn on **Settings → Labs → Give your pet work by voice**, with **Listen through the microphone** left on (off at first, Mac only). The microphone stays on while the setting is on. Say the first pet's name ("온디야") and it answers, or put the request in the same breath ("온디야, 계산기 열어 줘"). After that it needs no name until 20 quiet seconds pass. A bubble with a dot is up for as long as it takes what you say as talk.
+
+Before the name, speech is recognized on the Mac, compared with the name and thrown away. Nothing is stored or sent. Pressing the pet does the same as its name, and pressing it again ends the talk. **Turn the microphone off** in the pet's right-click menu closes the microphone until you press the pet or reopen the app. If the microphone fails, it tries again by itself.
+
+The pet uses the same speech recognition, call model and speech synthesis as [calls](calls.md), with the Mac's own microphone and speakers. macOS voice processing (echo cancellation) turns other apps' sound down while it is on, so it is used only on speakers and only while the pet is in a talk. While it waits for its name, and always on headphones, the microphone is read as it is and only sound well above the room's noise counts as speech. Sound stays on the Mac. The recognized words, recent talk and the name of the front app go to the selected call model, and so does anything said nearby that the recognizer turns into words.
+
+Computer work runs beside the conversation. The pet keeps listening and answering while it works, a correction goes into the job that is running, and "stop" ends it. Asking it to be quiet only ends the speech. It says each step in a few words as it does it, skipping lines it has already moved past, and then speaks the result. Coding, long research and documents go to the main chat, and its answer is read aloud.
+
+Pressing the pet replaces the approval that a call needs for each spoken command. Sending, paying, passwords and system dialogs still wait for a press on the card above the pet. A spoken yes does not count there. Deleting has no such card unless the app itself asks. The pet is told to name what it will delete and wait for an answer.
+
 ### Permissions
 
 The **host app** (Ondra) needs, in System Settings → Privacy & Security:

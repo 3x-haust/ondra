@@ -1,15 +1,17 @@
 import { createSignal, For, type JSX, onCleanup, onMount, Show } from "solid-js";
 import { availableMonitors } from "@tauri-apps/api/window";
 import { emit } from "@tauri-apps/api/event";
-import { fileSrc, inTauri, onEvent, petClicked, petFrame, petGet, petList, petTell, petWindows, type PetConfig, type PetWord } from "../lib/native";
-import { actFor, type Body, type Box, hear, meet, type Other, pictureFor, release, shown, step, wallMiddle, type Win, type Word, type World, worldOf } from "./brain";
-import { BUILTIN, parseSpec, type PictureBody, type PetSpec, pictureBody } from "./spec";
+import { fileSrc, inTauri, onEvent, petCall, petClicked, petFrame, petGet, petList, petTell, petWindows, type PetCallEvent, type PetConfig, type PetHand, type PetWord } from "../lib/native";
+import { actFor, type Body, type Box, carried, carry, type Carry, hear, letGo, meet, type Other, pictureFor, release, shown, step, wallMiddle, type Win, type Word, type World, worldOf } from "./brain";
+import { BUILTIN, drawnAs, parseSpec, type PictureBody, type PetSpec, pictureBody } from "./spec";
+import { talkCard } from "./talk";
 import { t } from "../i18n";
 
 const BUBBLE_W = 240;
 const ASK_W = 280;
 const MENU_W = 168;
 const MENU_IDLE_MS = 5_000;
+const DOUBLE_MS = 280;
 
 async function loadSpec(id: string, v = 0): Promise<PetSpec> {
   if (!id || id === "default") return BUILTIN;
@@ -51,6 +53,7 @@ export function Pet() {
   const others = new Map<number, Other & { at: number }>();
   const met = new Map<number, number>();
   let told = 0;
+  let hand: Carry | undefined;
 
   const size = () => Math.max(40, Math.min(200, config().sizes?.[config().ids[index] ?? ""] || config().size || 88));
   const pic = () => pictureFor(spec().actions, body().act);
@@ -62,10 +65,45 @@ export function Pet() {
     const id = body().wall;
     return id === undefined ? undefined : world.walls.find((w) => w.id === id);
   };
-  const word = () => (body().wall === undefined ? shown(words(), now()) : undefined);
+  const word = () => {
+    const w = shown(words(), now());
+    return w && (w.ask || !hand) && body().wall === undefined ? w : undefined;
+  };
+  const [call, setCall] = createSignal<Extract<PetCallEvent, { kind: "call" }>>();
+  const talk = () => (talker && !hand && body().wall === undefined ? talkCard(call(), hint()) : undefined);
+  const name = () => config().names?.[config().ids[index] ?? ""] || spec().name;
+  const [hint, setHint] = createSignal("");
+  let trouble = 0;
+  let failed: string | undefined;
+  const hearCall = (ev: PetCallEvent) => {
+    if (ev.kind === "confirm") {
+      const id = `voice:${ev.id}`;
+      setWords((l) => hear(l, ev.closed ? { kind: "clear", taskId: id }
+        : { kind: "waiting", taskId: id, title: ev.title ?? "", at: Date.now(), ask: { decisionId: id, question: ev.message ?? "", options: [{ id: "no", label: t("취소") }, { id: "yes", label: t("이번만 허용"), primary: true }] } }));
+    }
+    if (ev.kind !== "call") return;
+    const before = call();
+    if (ev.phase === "failed") {
+      clearTimeout(trouble);
+      if (failed === (ev.error ?? "")) return void setCall(undefined);
+      failed = ev.error ?? "";
+      trouble = window.setTimeout(() => setCall(undefined), 8_000);
+    } else if (failed !== undefined && (ev.phase === "offline" || !ev.ready)) return void setCall(undefined);
+    if (ev.ready && !before?.ready) {
+      failed = undefined;
+      clearTimeout(trouble);
+      setHint(name());
+      trouble = window.setTimeout(() => setHint(""), 6_000);
+    }
+    if (ev.phase === "offline" || ev.phase === "failed") setWords((l) => l.filter((w) => !w.taskId.startsWith("voice:")));
+    setCall(ev);
+    if (ev.awake === false) return;
+    setHint("");
+    setBody((b) => ({ ...b, stirred: Date.now(), ...(b.act === "sleep" ? { act: "idle" as const, until: 0 } : {}) }));
+  };
   const overlap = () => Math.round(petH() * 0.22);
   const [menuOpen, setMenuOpen] = createSignal(false);
-  const card = () => (menuOpen() ? "menu" : word() ? "word" : undefined);
+  const card = () => (menuOpen() ? "menu" : word() ? "word" : talk() ? "talk" : undefined);
   const bubbleW = () => (menuOpen() ? MENU_W : word()?.ask ? ASK_W : BUBBLE_W);
   const frame = () => {
     const b = body();
@@ -97,14 +135,31 @@ export function Pet() {
     setConfig(c);
     const sp = await loadSpec(c.ids[index] ?? c.ids[0] ?? "default", c.v);
     void pictureBody(sp.actions.idle ?? "").then((p) => p && setRefH(p.box.b - p.box.t + 1));
-    for (const src of [sp.actions.climb, sp.actions.cling]) if (src) void pictureBody(src).then((p) => p && setBodies((m) => ({ ...m, [src]: p })));
+    for (const src of [sp.actions.climb, sp.actions.cling, pictureFor(sp.actions, "greet"), pictureFor(sp.actions, "work")]) if (src) void pictureBody(src).then((p) => p && setBodies((m) => ({ ...m, [src]: p })));
     setSpec(sp);
   };
 
+  const takeHand = (h: PetHand) => {
+    if (h.done) {
+      if (hand) setBody((b) => letGo(b, true, Date.now()));
+      hand = undefined;
+      return relook();
+    }
+    if (grab) return;
+    if (menuOpen()) closeMenu();
+    let b = body();
+    const w = wallOf();
+    if (w) {
+      const m = wallMiddle(w, b.y, petW());
+      b = { ...b, wall: undefined, x: m.x, y: m.y + petH() / 2 };
+      setBody(b);
+    }
+    hand = carry(hand, b, h, Date.now());
+  };
   const hearWord = (w: PetWord) => {
     if (w.kind === "busy") return void (busy = w.n);
     if (talker) setWords((l) => hear(l, w));
-    if (w.kind === "clear") return;
+    if (w.kind === "clear" || hand) return;
     setBody((b) => (b.act === "drag" || b.act === "fall" ? { ...b, stirred: Date.now() } : { ...b, act: actFor(w.kind), until: Date.now() + 2_400, stirred: Date.now() }));
   };
 
@@ -112,6 +167,7 @@ export function Pet() {
   const down = (e: PointerEvent) => {
     if (e.button !== 0) return;
     if (menuOpen()) closeMenu();
+    hand = undefined;
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
     let b = body();
     const w = wallOf();
@@ -144,17 +200,25 @@ export function Pet() {
       return;
     }
     const w = word();
+    if (w?.taskId.startsWith("voice:")) return;
     if (w) {
       void petClicked({ taskId: w.taskId });
       if (w.kind !== "waiting") setWords((l) => hear(l, { kind: "clear", taskId: w.taskId }));
       return;
     }
+    clearTimeout(press);
+    if (talker && (talk()?.on || config().talk)) press = window.setTimeout(() => void petTell({ talk: true }), talk()?.on ? 0 : DOUBLE_MS);
     setBody((b) => ({ ...b, act: b.act === "sleep" ? "idle" : "poke", until: Date.now() + 1_600, stirred: Date.now(), on: b.act === "drag" ? undefined : b.on }));
   };
-  const dbl = () => void petClicked({});
+  let press = 0;
+  const dbl = () => {
+    clearTimeout(press);
+    if (!talk()?.on) void petClicked({});
+  };
   const answer = (w: Word, optionId: string) => {
     if (!w.ask) return;
-    void petTell({ answer: { decisionId: w.ask.decisionId, optionId } });
+    if (w.taskId.startsWith("voice:")) void petCall({ action: "reply", id: w.taskId.slice(6), approved: optionId === "yes" }).catch(() => {});
+    else void petTell({ answer: { decisionId: w.ask.decisionId, optionId } });
     setWords((l) => hear(l, { kind: "clear", taskId: w.taskId }));
     setBody((b) => ({ ...b, act: "happy", until: Date.now() + 1_400, stirred: Date.now() }));
   };
@@ -174,6 +238,7 @@ export function Pet() {
   };
   const asleep = () => body().act === "sleep";
   const menuItems = () => [
+    ...(talker && config().talk ? [{ id: "mic", label: call()?.ready ? t("마이크 끄기") : t("마이크 켜기"), run: () => void petTell({ mic: !call()?.ready }) }] : []),
     { id: "settings", label: t("펫 설정…"), run: () => void petClicked({ settings: true }) },
     {
       id: "sleep",
@@ -187,7 +252,7 @@ export function Pet() {
   ];
 
   onMount(async () => {
-    const un = [await onEvent<PetConfig>("pet:config", (c) => void apply(c)), await onEvent<PetWord>("pet:say", hearWord)];
+    const un = [await onEvent<PetConfig>("pet:config", (c) => void apply(c)), await onEvent<PetWord>("pet:say", hearWord), await onEvent<PetHand>("pet:hand", (h) => talker && takeHand(h)), await onEvent<PetCallEvent>("pet-call", (ev) => talker && hearCall(ev))];
     if (import.meta.env.DEV) un.push(await onEvent<Partial<Body>>("pet:poke", (p) => setBody((b) => ({ ...b, ...p }))));
     un.push(await onEvent<Other & { at?: number }>("pet:where", (o) => o.i !== index && others.set(o.i, { ...o, at: Date.now() })));
     works = await screens();
@@ -211,7 +276,16 @@ export function Pet() {
       const hold = words().some((w) => w.kind === "waiting") ? "alert" : undefined;
       for (const [i, o] of others) if (n - o.at > 2_000) others.delete(i);
       const near = [...others.values()];
-      if (!menuOpen()) setBody((b) => {
+      if (hand && n > hand.until) {
+        hand = undefined;
+        setBody((b) => letGo(b, false, n));
+        relook();
+      }
+      const c = hand;
+      if (c) {
+        const on = works.find((s) => inBox(s, c.x, c.y)) ?? work;
+        setBody((b) => carried(b, c, on, n, { w: petW(), h: petH(), top: (bodies()[pic() ?? ""]?.box.t ?? 0) * scale(), paw: spec().paw }));
+      } else if (!menuOpen()) setBody((b) => {
         const moved = step(b, world, work, dt, n, Math.random, { busy: busy > 0, hold, size: { w: petW(), h: petH() }, others: near });
         return hold || !near.length ? moved : meet(moved, near, n, met, petW());
       });
@@ -242,7 +316,7 @@ export function Pet() {
     return wantRight !== (spec().faces === "right");
   };
   const imgStyle = (): JSX.CSSProperties => {
-    const base = { width: `${petW()}px`, height: `${petH()}px` };
+    const base = { width: `${petW()}px`, height: `${petH()}px`, "image-rendering": drawnAs(nat().h, petH()) };
     const mirror = flip() ? "scaleX(-1)" : "";
     return { ...base, transform: mirror || undefined };
   };
@@ -308,6 +382,23 @@ export function Pet() {
                 </For>
               </div>
             </Show>
+          </div>
+        )}
+      </Show>
+      <Show when={card() === "talk" && talk()}>
+        {(c) => (
+          <div
+            ref={bubbleEl}
+            class="pet-bubble pet-talk"
+            classList={{ "pet-failed": !!c().bad, live: c().on }}
+            role="status"
+            style={{ "margin-bottom": `${-overlap()}px` }}
+            onPointerDown={down}
+            onPointerMove={move}
+            onPointerUp={up}
+          >
+            <b>{c().title}</b>
+            <span class="pet-bubble-text">{c().text}</span>
           </div>
         )}
       </Show>

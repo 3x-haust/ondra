@@ -259,7 +259,7 @@ export const ACTIONS: Record<string, Action> = {
   open: {
     where: "어디든",
     about: "Show the user a place in the app: main, a project's chat, a job, the canvas, devices, memory, results, the agent, or a settings tab",
-    takes: { to: 'main | project:<id> | job:<id> | canvas | devices | memory | results | agent | settings[:<tab>] (general, accounts, remote, services, agent, secrets, routines, skills, tools, hooks, pet, shortcuts, import, agent-tools)' },
+    takes: { to: 'main | project:<id> | job:<id> | canvas | devices | memory | results | agent | settings[:<tab>] (general, accounts, remote, services, agent, secrets, routines, skills, tools, hooks, pet, shortcuts, import, agent-tools, lab)' },
     run: (a, who) => {
       const to = str(a, "to");
       const [kind, arg] = [to.split(":")[0], to.slice(to.indexOf(":") + 1)];

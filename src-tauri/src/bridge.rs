@@ -90,6 +90,9 @@ pub fn start(app: AppHandle) {
                     ("401 Unauthorized", "{\"error\":\"unauthorized\"}".to_string())
                 } else {
                     match serde_json::from_slice::<serde_json::Value>(&body) {
+                        Ok(call) if call.get("op").and_then(|v| v.as_str()) == Some("pet-hands") => {
+                            ("200 OK", crate::pet::hands(&app, call.get("args").unwrap_or(&serde_json::Value::Null)).to_string())
+                        }
                         Ok(call) => {
                             let (tx, rx) = mpsc::channel();
                             waiters().lock().unwrap().insert(id, tx);

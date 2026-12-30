@@ -5,7 +5,7 @@
   <key>CFBundleIconName</key>
   <string>Ondra</string>
   <key>NSMicrophoneUsageDescription</key>
-  <string>입력창에 말로 입력할 때 마이크를 써요. Ondra uses the microphone when you dictate into the message box.</string>
+  <string>입력창에 말로 입력할 때와 실험실에서 펫에게 말로 일을 시킬 때 마이크를 써요. Ondra uses the microphone when you dictate into the message box and, if you turn it on in Labs, when you talk to your pet.</string>
   <key>NSAudioCaptureUsageDescription</key>
   <string>선택한 통화 앱의 소리를 온드라가 듣고 응답할 때와 작업 중인 앱을 음소거할 때 사용해요. Ondra processes audio from the calling app you select and mutes background jobs.</string>
   <key>NSSpeechRecognitionUsageDescription</key>

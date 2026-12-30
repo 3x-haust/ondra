@@ -27,6 +27,15 @@ describe("component manifest", () => {
     expect(manifest.components.map((c: { url: string }) => c.url)).toEqual([releaseUrl("v1.0.0", built[0]), releaseUrl("v0.9.0", built[1])]);
   });
 
+  it("marks components fetched only on request, also when one is reused from the last release", () => {
+    const voice = { name: "voice-tts", version: "1-aaaaaaaaaaaa", sha256: "3".repeat(64), size: 30, lazy: true };
+    const fresh = plan([...built, voice], null, "v1.0.0").manifest.components;
+    expect(fresh.map((c: { lazy?: boolean }) => c.lazy)).toEqual([undefined, undefined, true]);
+    const previous = { components: [{ ...voice, lazy: undefined, url: releaseUrl("v0.9.0", voice) }, { ...built[0], lazy: true, url: releaseUrl("v0.9.0", built[0]) }] };
+    const reused = plan([built[0], voice], previous, "v1.0.0").manifest.components;
+    expect(reused).toEqual([{ ...built[0], url: releaseUrl("v0.9.0", built[0]) }, { ...voice, url: releaseUrl("v0.9.0", voice) }]);
+  });
+
   it("refuses a name or version that isn't a plain folder name", () => {
     for (const bad of ["../x", "a/b", ".hidden", ""]) {
       expect(() => plan([{ ...built[0], version: bad }], null, "v1")).toThrow();

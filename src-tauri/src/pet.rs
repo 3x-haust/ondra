@@ -6,6 +6,150 @@ use tauri::{AppHandle, Emitter, Manager};
 use tauri::{LogicalPosition, LogicalSize};
 
 static CONFIG: Mutex<Option<Value>> = Mutex::new(None);
+static HANDS: Mutex<Option<(String, std::time::Instant)>> = Mutex::new(None);
+static JOBS: Mutex<Vec<Job>> = Mutex::new(Vec::new());
+const HANDS_IDLE: std::time::Duration = std::time::Duration::from_secs(120);
+
+fn hands_on(config: Option<&Value>) -> bool {
+    let is = |k: &str| config.and_then(|c| c.get(k)).and_then(Value::as_bool).unwrap_or(false);
+    is("on") && is("hands")
+}
+
+fn may_hold(held: Option<&(String, std::time::Instant)>, owner: &str, now: std::time::Instant) -> bool {
+    held.is_none_or(|(who, at)| who == owner || now.duration_since(*at) > HANDS_IDLE)
+}
+
+#[derive(Clone, Debug, PartialEq)]
+struct Job {
+    owner: String,
+    pid: i64,
+    app: String,
+    title: String,
+    color: usize,
+    window: Option<i64>,
+}
+
+fn join(jobs: &mut Vec<Job>, mut job: Job) -> Value {
+    jobs.retain(|j| j.owner != job.owner);
+    let apps: Vec<i64> = jobs.iter().filter_map(|j| j.window).collect();
+    if let Some(other) = jobs.iter().find(|j| !job.app.is_empty() && j.app == job.app) {
+        return serde_json::json!({ "busy": other.title });
+    }
+    job.color = (0..).find(|c| jobs.iter().all(|j| j.color != *c)).unwrap_or(0);
+    let color = job.color;
+    jobs.push(job);
+    serde_json::json!({ "show": true, "color": color, "beside": apps })
+}
+
+fn alive(pid: i64) -> bool {
+    #[cfg(target_os = "macos")]
+    return pid > 0 && unsafe { libc::kill(pid as i32, 0) } == 0;
+    #[cfg(not(target_os = "macos"))]
+    return pid > 0;
+}
+
+fn jobs(args: &Value) -> Value {
+    let text = |k: &str| args.get(k).and_then(Value::as_str).unwrap_or("").chars().take(200).collect::<String>();
+    let owner = text("owner");
+    if owner.is_empty() {
+        return Value::Null;
+    }
+    let mut jobs = JOBS.lock().unwrap();
+    jobs.retain(|j| alive(j.pid));
+    match text("do").as_str() {
+        "join" => join(&mut jobs, Job { owner, pid: args.get("pid").and_then(Value::as_i64).unwrap_or(0), app: text("app"), title: text("title"), color: 0, window: None }),
+        "opened" => {
+            let window = args.get("window").and_then(Value::as_i64);
+            if let Some(other) = jobs.iter().find(|j| j.owner != owner && window.is_some() && j.window == window) {
+                return serde_json::json!({ "busy": other.title });
+            }
+            if let Some(j) = jobs.iter_mut().find(|j| j.owner == owner) {
+                j.window = window;
+            }
+            Value::Null
+        }
+        "leave" => {
+            jobs.retain(|j| j.owner != owner);
+            Value::Null
+        }
+        _ => Value::Null,
+    }
+}
+
+pub fn hands(app: &AppHandle, args: &Value) -> Value {
+    let text = |k: &str| args.get(k).and_then(Value::as_str).unwrap_or("");
+    if text("do") == "join" && !hands_on(CONFIG.lock().unwrap().as_ref()) {
+        return serde_json::json!({ "show": false });
+    }
+    if matches!(text("do"), "join" | "opened" | "leave") {
+        return jobs(args);
+    }
+    let owner = text("owner");
+    if owner.is_empty() || !hands_on(CONFIG.lock().unwrap().as_ref()) {
+        return serde_json::json!({ "ok": false });
+    }
+    let now = std::time::Instant::now();
+    let mut held = HANDS.lock().unwrap();
+    let mine = held.as_ref().is_some_and(|(who, _)| who == owner);
+    let word = match text("do") {
+        "take" if may_hold(held.as_ref(), owner, now) => {
+            *held = Some((owner.to_string(), now));
+            return serde_json::json!({ "ok": app.get_webview_window("pet-0").is_some() });
+        }
+        "move" if mine => {
+            *held = Some((owner.to_string(), now));
+            args.get("hand").cloned().unwrap_or(Value::Null)
+        }
+        "release" if mine => {
+            *held = None;
+            serde_json::json!({ "done": true })
+        }
+        _ => return serde_json::json!({ "ok": false }),
+    };
+    drop(held);
+    let _ = app.emit_to("pet-0", "pet:hand", word);
+    serde_json::json!({ "ok": true })
+}
+
+#[cfg(test)]
+mod hands_tests {
+    use super::*;
+
+    fn job(owner: &str, app: &str) -> Job {
+        Job { owner: owner.into(), pid: 1, app: app.into(), title: format!("{owner} job"), color: 0, window: Some(owner.len() as i64) }
+    }
+
+    #[test]
+    fn every_job_gets_its_own_color_and_app() {
+        let mut jobs = Vec::new();
+        assert_eq!(join(&mut jobs, job("a", "Mail"))["color"], 0);
+        let b = join(&mut jobs, job("bb", "Numbers"));
+        assert_eq!((b["color"].clone(), b["beside"].clone()), (serde_json::json!(1), serde_json::json!([1])));
+        assert_eq!(join(&mut jobs, job("c", "Mail")), serde_json::json!({ "busy": "a job" }));
+        assert_eq!(jobs.len(), 2);
+        jobs.retain(|j| j.owner != "a");
+        assert_eq!(join(&mut jobs, job("c", "Mail"))["color"], 0);
+        assert_eq!(join(&mut jobs, job("bb", "Numbers"))["color"], 1);
+    }
+
+    #[test]
+    fn the_pet_works_only_when_out_and_allowed() {
+        assert!(hands_on(Some(&serde_json::json!({ "on": true, "hands": true }))));
+        assert!(!hands_on(Some(&serde_json::json!({ "on": false, "hands": true }))));
+        assert!(!hands_on(Some(&serde_json::json!({ "on": true }))));
+        assert!(!hands_on(None));
+    }
+
+    #[test]
+    fn one_job_holds_the_pet_until_it_goes_quiet() {
+        let t = std::time::Instant::now();
+        let held = Some(("a".to_string(), t));
+        assert!(may_hold(None, "b", t));
+        assert!(may_hold(held.as_ref(), "a", t));
+        assert!(!may_hold(held.as_ref(), "b", t));
+        assert!(may_hold(held.as_ref(), "b", t + HANDS_IDLE * 2));
+    }
+}
 
 pub fn pets_dir(app: &AppHandle) -> std::path::PathBuf {
     let dir = crate::engine::data_dir(app).join("pets");

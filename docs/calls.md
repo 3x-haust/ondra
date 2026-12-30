@@ -59,15 +59,23 @@ After confirming a one-to-one connection in the local dialog, Ondra receives onl
 - On-demand images share up to three recent frames from the owner’s camera or a selected window per observation. Turn off both image options to prevent camera images.
 - Voice commands for computer use require approval on this Mac. Review the transcript and target before accepting. While the confirmation is open, Ondra can start an idle computer tool process and check the selected model. The tool receives the command only after approval. Cancelling or changing the call settings closes the prepared process. The model can receive app text. Window images require the image permission. See [Computer use](computer-use.md) for the execution paths and limits.
 
-## Optional Mac component
+## The voice component
 
-A bundled `lab-voice` runtime or a versioned `voice` component supplies the Apple silicon helpers. Use macOS 14.2 or later. Selected-window video for desktop calls needs macOS 15.2 or later. Prepare a trusted Python 3.13 runtime containing speech models and the Discord transport, then run the commands from the repo root with Xcode command line tools installed.
+Calls and [talking to the pet](computer-use.md#talking-to-the-pet) need speech helpers for Apple silicon with macOS 14.2 or later. The app does not carry them. The first time you turn one of them on, it downloads three parts, about 6 GB in all, checks every file against a pinned SHA-256 and keeps them in the `components` folder of its data directory. It checks for free storage first and continues where it stopped.
+
+| Part | Where it comes from |
+|---|---|
+| `voice` | This repo's release: Python 3.13, the Discord transport and the helpers |
+| `voice-tts` | [Qwen3-TTS 1.7B CustomVoice, 8-bit](https://huggingface.co/mlx-community/Qwen3-TTS-12Hz-1.7B-CustomVoice-8bit), Apache-2.0 |
+| `voice-asr` | [Qwen3-ASR 1.7B, 8-bit](https://huggingface.co/mlx-community/Qwen3-ASR-1.7B-8bit), Apache-2.0 |
+
+`scripts/voice-models.json` pins the model revision and files. `scripts/bundle-voice.mjs` packs `voice` during a release from a trusted folder with `python` and `transport`, set with `ONDRA_VOICE_ASSETS`. Its libraries keep their own licenses, some of them GPL and LGPL: see [Voice component dependencies](voice-dependencies.md).
+
+Selected-window video for desktop calls needs macOS 15.2 or later. To build the runtime by hand, run these from the repo root with Xcode command line tools installed.
 
 ```sh
 bash scripts/prepare-telegram.sh "$TRUSTED_VOICE_RUNTIME" "$FRESH_TELEGRAM_DIR"
-bash scripts/prepare-voice.sh "$TRUSTED_VOICE_RUNTIME" \
-  "$HOME/Library/Application Support/dev.3xhaust.ondra/components/voice/1.0.0" \
-  "$SIGNING_IDENTITY" "$FRESH_TELEGRAM_DIR"
+bash scripts/prepare-voice.sh "$TRUSTED_VOICE_RUNTIME" "$NEW_RUNTIME_DIR" "$SIGNING_IDENTITY" "$FRESH_TELEGRAM_DIR"
 ```
 
 The optional first command prepares the pinned Telegram packages. Leave out that step and the fourth argument for a build without Telegram calls. The voice build also accepts a trusted `telegram` folder in the source runtime. See [Telegram dependencies](telegram-dependencies.md). The destination must be new. The script compiles the helpers and runs packaged tests. Restart the matching build of Ondra after installing the component.

@@ -1,6 +1,7 @@
-import { mkdirSync, mkdtempSync, writeFileSync, realpathSync, chmodSync, readdirSync } from "node:fs";
+import { readFileSync, mkdirSync, mkdtempSync, writeFileSync, realpathSync, chmodSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { createServer } from "node:http";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import * as local from "../../extensions/lib/computer-live-local";
@@ -24,6 +25,8 @@ function fakeHelperBin(matchedTree: boolean | null = true): string {
   const path = join(dir, "fake.mjs");
   const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR4nGNgAAIAAAUAAXpeqz8AAAAASUVORK5CYII=";
   writeFileSync(path, `#!${process.execPath}
+import { createRequire } from "node:module";
+const require_ = createRequire(import.meta.url);
 const ENV = { frontmostApp: "aside", frontmostPid: 7, frontmostKeyWindow: "W", mouse: { x: 1, y: 2 } };
 const tree = v => ({ id: "w", role: "AXWindow", children: [
   { id: "w/AXTextField#entry", role: "AXTextField", value: v, settable: true },
@@ -37,7 +40,10 @@ process.stdin.on("data", c => { buf += c; let nl;
     if (r.visual && (r.op === "prepare" || r.op === "act")) visual++;
     if (r.op === "end-feed") visual = 0;
     if (r.op === "launch" && r.app === "Nope") { process.stdout.write(JSON.stringify({ version: 1, id: r.id, ok: false, error: { code: "LAUNCH_FAILED", message: "app not found" } }) + "\\n"); continue; }
-    if (r.op === "launch") res = { pid: 4242, liveReady: r.app === "Fixture" && r.preferLive === true, ...(r.app === "Installed" ? { path: "/Applications/Installed.app" } : {}), ...(r.app === "Remote" ? { mode: "background:sandboxed" } : r.app === "Guarded" ? { mode: "background:native+guard" } : {}), env: ENV, backgroundPreserved: true };
+    if (r.op === "launch" && r.hands) { process.stdout.write(JSON.stringify({ event: "hand", x: 10, y: 20, ms: 0, press: false }) + "\\n"); }
+    if (r.op === "launch" && r.show) res = { pid: 4242, mode: "shown", shown: true, liveReady: r.app === "Fixture" && r.preferLive === true, env: ENV, backgroundPreserved: false };
+    else if (r.op === "launch") res = { pid: 4242, liveReady: r.app === "Fixture" && r.preferLive === true, ...(r.app === "Installed" ? { path: "/Applications/Installed.app" } : {}), ...(r.app === "Remote" ? { mode: "background:sandboxed" } : r.app === "Guarded" ? { mode: "background:native+guard" } : {}), env: ENV, backgroundPreserved: true };
+    else if (r.op === "say" || r.op === "mark") { require_("node:fs").appendFileSync(process.argv[1] + ".log", JSON.stringify(r) + "\\n"); res = { env: ENV }; }
     else if (r.op === "launch-live") res = { pid: 4242, liveOnly: true, backgroundPreserved: true, env: ENV };
     else if (r.op === "live-frame") res = { ticket: "ok", revision: 2, received: 3, tree: tree("a"), data: r.pixels ? r.compact ? "compact" : ${JSON.stringify(png)} : undefined };
     else if (r.op === "observe") res = { tree: tree("a"), env: ENV };
@@ -387,7 +393,7 @@ describe("computer tool — host background mode", () => {
   it("registers a deferred sequential tool without spawning the helper", () => {
     const { tool } = load();
     expect(tool).toMatchObject({ name: "computer", exposure: "deferred", executionMode: "sequential" });
-    expect(tool.parameters.properties.action.enum).toEqual(["start", "live", "observe", "look", "act", "targets", "target", "resume", "stop", "save", "run"]);
+    expect(tool.parameters.properties.action.enum).toEqual(["start", "live", "observe", "look", "act", "targets", "target", "resume", "stop", "save", "run", "mark"]);
     expect(tool.description).not.toMatch(/guest|isolated/i);
   });
 
@@ -481,5 +487,106 @@ describe("computer tool — host background mode", () => {
     await call({ action: "start", app: "TextEdit" });
     await hooks.get("session_shutdown")!();
     await expect(call({ action: "observe" })).rejects.toThrow("in progress");
+  });
+});
+
+describe("computer tool: the desktop pet's hands", () => {
+  const calls: any[] = [];
+  let ok = true;
+  let seat: any = { show: true, color: 2, beside: [] };
+  let opened: any = null;
+  const server = createServer((req, res) => {
+    let body = "";
+    req.on("data", (c) => { body += c; });
+    req.on("end", () => { calls.push({ token: req.headers["x-token"], ...JSON.parse(body) }); const what = calls.at(-1).args.do; res.end(JSON.stringify(what === "join" ? seat : what === "opened" ? opened : { ok })); });
+  });
+  beforeEach(async () => {
+    calls.length = 0;
+    ok = true;
+    seat = { show: true, color: 2, beside: [] };
+    opened = null;
+    await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+    vi.stubEnv("ONDRA_BRIDGE", `http://127.0.0.1:${(server.address() as { port: number }).port}/call`);
+    vi.stubEnv("ONDRA_BRIDGE_TOKEN", "t");
+    vi.stubEnv("ONDRA_COMPUTER_HOST", "1");
+    vi.stubEnv("ONDRA_COMPUTER_HOST_BIN", fakeHelperBin());
+    vi.stubEnv("APP_WORKER_ID", "job");
+    vi.stubEnv("APP_ARTIFACTS_DIR", realpathSync(mkdtempSync(join(tmpdir(), "cu-art-"))));
+    vi.stubEnv("ONDRA_COMPUTER_EVALUATION_MODE", undefined);
+  });
+  afterEach(async () => {
+    vi.unstubAllEnvs();
+    server.closeAllConnections();
+    await new Promise((done) => server.close(done));
+  });
+  const did = () => calls.map((c) => c.args.do);
+
+  it("opens the app on screen, passes each spot on and lets go at the end", async () => {
+    const { call } = load();
+    expect(text(await call({ action: "start", app: "Fixture" }))).toContain("on the user's screen");
+    await call({ action: "stop" });
+    await vi.waitFor(() => expect(did()).toEqual(["join", "take", "move", "opened", "release", "leave"]));
+    expect(calls[2]).toMatchObject({ token: "t", op: "pet-hands", args: { hand: { x: 10, y: 20, press: false } } });
+  });
+  it("reacts live in the app it shows, and says so when it can't", async () => {
+    const { call } = load();
+    const out = text(await call({ action: "start", app: "Fixture", live: { buttons: ["Go"] } }));
+    expect(out).toContain('"actions":["Go"]');
+    await call({ action: "stop" });
+    await vi.waitFor(() => expect(calls.map((c) => c.args.do)).toEqual(["join", "take", "move", "opened", "release", "leave"]));
+    expect(text(await call({ action: "start", app: "Fixture" }))).toContain("Live control works there too");
+    await call({ action: "stop" });
+    const other = text(await call({ action: "start", app: "Other", live: { buttons: ["Go"] } }));
+    expect(other).toContain("No input sent");
+    await call({ action: "stop" });
+    await vi.waitFor(() => expect(did().filter((d) => d === "leave")).toHaveLength(3));
+  });
+  it("works with its own cursor when the pet is busy or off", async () => {
+    const { call } = load();
+    ok = false;
+    expect(text(await call({ action: "start", app: "Fixture", title: "메일 정리" }))).toContain("your own cursor works there");
+    expect(calls[0].args).toMatchObject({ do: "join", app: "fixture", title: "메일 정리" });
+    await call({ action: "stop" });
+    await vi.waitFor(() => expect(did()).toEqual(["join", "take", "opened", "leave"]));
+  });
+  it("keeps two jobs out of the same app", async () => {
+    const { call } = load();
+    seat = { busy: "예산표" };
+    await expect(call({ action: "start", app: "/Applications/Mail.app" })).rejects.toThrow(/Invalid app|APP_BUSY.*예산표/);
+    await expect(call({ action: "start", app: "Fixture" })).rejects.toThrow(/APP_BUSY.*예산표/);
+    seat = { show: true, color: 0 };
+    opened = { busy: "예산표" };
+    await expect(call({ action: "start", app: "com.fixture.app" })).rejects.toThrow(/APP_BUSY.*예산표/);
+    opened = null;
+    expect(text(await call({ action: "start", app: "Fixture" }))).toContain("on the user's screen");
+    await call({ action: "stop" });
+  });
+  it("draws over the app, says what it is doing, and checks what it is given", async () => {
+    const bin = fakeHelperBin();
+    vi.stubEnv("ONDRA_COMPUTER_HOST_BIN", bin);
+    const { call } = load();
+    await call({ action: "start", app: "Fixture", say: "앱 여는 중" });
+    const out = text(await call({ action: "mark", say: "여기예요", seconds: 20, marks: [{ kind: "circle", ref: 2, text: "이걸 눌러요" }, { kind: "arrow", x: 4, y: 5, width: 30, height: 20 }] }));
+    expect(out).toContain("20 s");
+    const sent = readFileSync(`${bin}.log`, "utf8").trim().split("\n").map((l) => JSON.parse(l));
+    expect(sent.map((r) => r.text ?? r.op)).toEqual(["앱 여는 중", "여기예요", "mark"]);
+    expect(sent[2]).toMatchObject({ pid: 4242, seconds: 20, marks: [{ kind: "circle", ref: expect.any(String), text: "이걸 눌러요" }, { kind: "arrow", x: 4, y: 5, width: 30, height: 20 }] });
+    await expect(call({ action: "mark", marks: [{ kind: "circle" }] })).rejects.toThrow("ref");
+    await expect(call({ action: "mark", marks: [{ kind: "star", ref: 1 }] })).rejects.toThrow("kind");
+    await expect(call({ action: "mark", seconds: 90, marks: [] })).rejects.toThrow("seconds");
+    expect(text(await call({ action: "mark", marks: [] }))).toContain("gone");
+    await call({ action: "stop" });
+  });
+  it("keeps to the background when asked, when the app can't answer, and for private live control", async () => {
+    const { call } = load();
+    expect(text(await call({ action: "start", app: "Fixture", show: false }))).toContain("in the background");
+    await call({ action: "stop" });
+    seat = {};
+    expect(text(await call({ action: "start", app: "Fixture" }))).toContain("in the background");
+    await call({ action: "stop" });
+    calls.length = 0;
+    await call({ action: "start", app: "Fixture", liveOnly: true });
+    await call({ action: "stop" });
+    expect(calls).toEqual([]);
   });
 });

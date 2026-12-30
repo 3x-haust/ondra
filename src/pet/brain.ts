@@ -328,3 +328,47 @@ export function joinIn(b: Body, others: Other[], r: Rand, W = 70): { act: Act; m
   if (walker && roll < 0.35) return { act: "walk", ms: between(r, 3_000, 7_000), dir: walker.dir };
   return;
 }
+
+export interface Carry {
+  x: number;
+  y: number;
+  from: { x: number; y: number };
+  at: number;
+  ms: number;
+  pose: Act;
+  pressed: number;
+  until: number;
+}
+export const CARRY_MS = 6_000;
+const PRESS_MS = 220;
+const TYPING = ["type", "set-value"];
+const CURSOR_TAIL = { x: 9, y: 17 };
+const PAW_X = 0.36;
+
+export function carry(c: Carry | undefined, b: Body, h: { x?: number; y?: number; ms?: number; press?: boolean; kind?: string }, now: number): Carry | undefined {
+  const pose: Act | undefined = h.kind === undefined ? undefined : TYPING.includes(h.kind) ? "work" : "greet";
+  const moves = typeof h.x === "number" && typeof h.y === "number";
+  if (!c && !moves) return undefined;
+  const base: Carry = c ?? { x: 0, y: 0, from: b, at: now, ms: 0, pose: "greet", pressed: 0, until: 0 };
+  const next: Carry = { ...base, pose: pose ?? base.pose, until: now + CARRY_MS };
+  if (h.press) next.pressed = now + (h.ms ?? 0);
+  if (!moves || (c && c.x === h.x && c.y === h.y)) return next;
+  const far = Math.hypot(h.x! - b.x, h.y! - b.y);
+  return { ...next, x: h.x!, y: h.y!, from: { x: b.x, y: b.y }, at: now, ms: c ? Math.max(120, h.ms ?? 0) : Math.min(420, 160 + far * 0.25) };
+}
+
+export function carried(b: Body, c: Carry, work: Box, now: number, size: { w: number; h: number; top?: number; paw?: { x: number; y: number } }): Body {
+  const hand = c.pose === "work" ? undefined : size.paw;
+  const paw = size.w * (hand?.x ?? PAW_X);
+  const tail = { x: c.x + CURSOR_TAIL.x, y: c.y + CURSOR_TAIL.y };
+  const dir: 1 | -1 = tail.x + paw + size.w / 2 > work.x + work.w ? 1 : -1;
+  const x = Math.min(work.x + work.w - size.w / 2, Math.max(work.x + size.w / 2, tail.x - dir * paw));
+  const y = Math.min(work.y + work.h, tail.y + size.h - (hand ? size.h * hand.y : (size.top ?? 0)));
+  const p = c.ms > 0 ? Math.min(1, Math.max(0, (now - c.at) / c.ms)) : 1;
+  const ease = 1 - (1 - p) ** 3;
+  const hop = Math.sin(Math.PI * p) * Math.min(60, Math.hypot(x - c.from.x, y - c.from.y) * 0.18);
+  const tap = c.pressed && now >= c.pressed && now < c.pressed + PRESS_MS ? Math.sin((Math.PI * (now - c.pressed)) / PRESS_MS) * 7 : 0;
+  return { ...b, x: c.from.x + (x - c.from.x) * ease, y: c.from.y + (y - c.from.y) * ease - hop + tap, vx: 0, vy: 0, dir, act: p < 1 ? "greet" : c.pose, wall: undefined, on: undefined, stirred: now };
+}
+
+export const letGo = (b: Body, done: boolean, now: number): Body => ({ ...b, act: "fall", vx: 0, vy: done ? -260 : 0, on: undefined, wall: undefined, stirred: now });
