@@ -52,4 +52,29 @@ describe("the browser stream in a pane", () => {
     expect(s.frame()).toBe("data:image/jpeg;base64,wide");
     vi.useRealTimers();
   });
+
+  it("asks the page for the selected text, and cuts only when there is some", async () => {
+    vi.stubGlobal("WebSocket", FakeSocket);
+    vi.spyOn(native, "browserStreamPort").mockResolvedValue(4000);
+    const { useBrowserStream } = await import("./browserStream");
+    FakeSocket.last = undefined as never;
+    let s!: ReturnType<typeof useBrowserStream>;
+    createRoot(() => (s = useBrowserStream(() => ({ id: "t2" }))));
+    await vi.waitFor(() => expect(FakeSocket.last).toBeTruthy());
+    await expect(s.copy()).resolves.toBe("");
+    FakeSocket.last.open();
+    const sent = () => FakeSocket.last.sent.map((x) => JSON.parse(x));
+    const answer = (text: string) => FakeSocket.last.onmessage?.({ data: JSON.stringify({ type: "copied", id: sent().filter((m) => m.type === "copy").slice(-1)[0].id, text }) });
+    const copied = s.copy();
+    answer("고른 글");
+    await expect(copied).resolves.toBe("고른 글");
+    const none = s.cut();
+    answer("");
+    await expect(none).resolves.toBe("");
+    expect(sent().some((m) => m.type === "input_keyboard")).toBe(false);
+    const cut = s.cut();
+    answer("지울 글");
+    await expect(cut).resolves.toBe("지울 글");
+    expect(sent().filter((m) => m.type === "input_keyboard").map((m) => m.key)).toEqual(["Backspace", "Backspace"]);
+  });
 });

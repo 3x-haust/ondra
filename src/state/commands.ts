@@ -3,7 +3,6 @@ import { binding, type ShortcutCommand, type ShortcutId } from "../lib/shortcuts
 import { nextWaiting, stepFork } from "../views/Sidebar";
 import { deviceSpaces, state, taskById } from "./store";
 import { switchSpace } from "./workspace";
-import { splitSpaceId } from "./mirror";
 import { macs, otherMacs, pickMac } from "../ui/MacBar";
 import { canClosePane, closeFocused, hasAttention, nextAttention, splitNew } from "../views/PaneControls";
 import { stepZoom } from "./zoom";
@@ -67,7 +66,7 @@ export function appCommands(): ShortcutCommand[] {
     { id: "boardList", label: t("보드"), section: t("이동"), icon: "board", run: showBoard },
     command("memory", "메모리", "이동", "memory", () => openView({ name: "memory" }), undefined, true),
     command("results", "결과물", "이동", "inbox", () => openView({ name: "results" }), undefined, true),
-    { id: "agentTab", label: agentName(), section: t("이동"), icon: "pet", run: () => openView({ name: "agent" }), enabled: () => !splitSpaceId(state.space) },
+    { id: "agentTab", label: agentName(), section: t("이동"), icon: "pet", run: () => openView({ name: "agent" }) },
     command("devices", "디바이스", "이동", "phone", () => openView({ name: "devices" }), undefined, true),
     { id: "prs", label: t("PR과 이슈"), section: t("이동"), icon: "pr", run: () => openView({ name: "prs" }) },
     command("settings", "설정", "이동", "gear", () => setView({ name: "settings" }), undefined, true),

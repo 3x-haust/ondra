@@ -18,7 +18,12 @@ export interface HostMirror {
   settings?: Record<string, unknown>;
   agent?: FarAgent;
   hub?: { on: boolean; at: number };
+  shelf?: Partial<Record<ShelfName, Record<string, unknown>>>;
 }
+
+export const SHELVES = ["results", "routines", "btws", "side", "suggest", "picks", "order", "ctx", "memory", "journal", "now", "tidy"] as const;
+export type ShelfName = (typeof SHELVES)[number];
+export const ALWAYS: readonly ShelfName[] = ["results", "routines", "btws", "side", "suggest", "picks", "order", "ctx"];
 
 export interface FarAgent {
   name: string;
@@ -66,6 +71,8 @@ export interface HostInfo {
   }[];
   pick: Record<string, string>;
   agentTalk?: boolean;
+  app?: boolean;
+  part?: boolean;
 }
 
 export interface FarAsk {

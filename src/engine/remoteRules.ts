@@ -23,7 +23,7 @@ export function mayReach(r: Reach, t: Task | undefined, byId: ById): boolean {
   if (!t || t.host) return false;
   const root = rootOf(t, byId);
   if (root.host || !spaceAllowed(r.spaces, root.space) || !spaceAllowed(r.spaces, t.space)) return false;
-  return (!!r.hub && !!root.agent) || (!!root.project && r.watch.has(root.project)) || (!!r.device && root.from?.device === r.device) || (!!r.sessions && !root.answer && !root.archived && (!root.agent || !!r.agent));
+  return (!!r.hub && !!root.agent) || (!!root.project && r.watch.has(root.project)) || (!!r.device && root.from?.device === r.device) || (!!r.sessions && !root.answer && (!root.agent || !!r.agent));
 }
 
 export const JOB_CALLS = [
@@ -51,6 +51,8 @@ export const JOB_CALLS = [
   "setPriority",
   "setWeight",
   "setTaskAccount",
+  "askMerge",
+  "passPrNote",
 ] as const;
 export type JobCall = (typeof JOB_CALLS)[number];
 const jobCalls = new Set<string>(JOB_CALLS);
@@ -63,6 +65,8 @@ export function checkCall(r: Reach, fn: string, args: unknown[], byId: ById): un
     const o = (args[2] ?? {}) as { now?: unknown; shown?: unknown; by?: unknown };
     return [id, String(args[1] ?? ""), { now: o.now === true, ...(typeof o.shown === "string" ? { shown: o.shown } : {}), ...(o.by === "main" ? { by: "main" } : {}) }];
   }
+  if (fn === "askMerge") return [id];
+  if (fn === "passPrNote" && (typeof args[1] !== "string" || !Array.isArray(args[2]))) throw new Error("bad request");
   return args;
 }
 

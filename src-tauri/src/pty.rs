@@ -123,6 +123,7 @@ pub fn pty_open(
     cols: u16,
     rows: u16,
 ) -> Result<(), String> {
+    let signs_in = command.is_some() && args.first().is_some_and(|a| a == "mcp");
     let mut cmd = match command {
         Some(c) => {
             let mut b = CommandBuilder::new(c);
@@ -144,6 +145,11 @@ pub fn pty_open(
     let cwd = if cwd.is_empty() { home().display().to_string() } else { cwd };
     cmd.cwd(&cwd);
     cmd.env("PATH", crate::engine::scoped_path(&env, &with_sidecars(user_path())));
+    if signs_in {
+        for (k, v) in crate::mcp::secret_env(&env) {
+            cmd.env(k, v);
+        }
+    }
     for (k, v) in env {
         if !crate::engine::is_path_key(&k) {
             cmd.env(k, v);

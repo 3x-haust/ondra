@@ -30,20 +30,19 @@ describe("what a Mac allowed in may reach", () => {
   it("not a project it doesn't keep, another device's job, a job of a third Mac, or nothing", () => {
     for (const id of ["inSecret", "theirs", "far", "missing"]) expect(mayReach(reach, byId(id), byId), id).toBe(false);
   });
-  it("asked for the work done there: every listed job of its workspaces, not quick answers, archived or the agent's", () => {
+  it("asked for the work done there: every listed job of its workspaces, archived ones too, not quick answers or the agent's", () => {
     const all = [...tasks, job("loose"), job("answer", { answer: true }), job("old", { archived: true }), job("agent", { agent: {} }), job("looseKid", { parentId: "loose" })];
     const by = (id: string) => all.find((x) => x.id === id);
     const r: Reach = { ...reach, sessions: true };
-    for (const id of ["loose", "looseKid", "inSecret", "theirs"]) expect(mayReach(r, by(id), by), id).toBe(true);
-    for (const id of ["answer", "old", "agent", "far"]) expect(mayReach(r, by(id), by), id).toBe(false);
+    for (const id of ["loose", "looseKid", "inSecret", "theirs", "old"]) expect(mayReach(r, by(id), by), id).toBe(true);
+    for (const id of ["answer", "agent", "far"]) expect(mayReach(r, by(id), by), id).toBe(false);
     expect(mayReach({ ...r, spaces: new Set(["work"]) }, by("loose"), by)).toBe(false);
   });
-  it("the agent's work too when it shows that device's agent, not its archived jobs", () => {
+  it("the agent's work too when it shows that device's agent, archived jobs included", () => {
     const all = [job("agent", { agent: {} }), job("agentKid", { parentId: "agent" }), job("agentOld", { agent: {}, archived: true })];
     const by = (id: string) => all.find((x) => x.id === id);
     const r: Reach = { ...reach, sessions: true, agent: true };
-    for (const id of ["agent", "agentKid"]) expect(mayReach(r, by(id), by), id).toBe(true);
-    expect(mayReach(r, by("agentOld"), by)).toBe(false);
+    for (const id of ["agent", "agentKid", "agentOld"]) expect(mayReach(r, by(id), by), id).toBe(true);
     expect(mayReach({ ...r, sessions: false }, by("agent"), by)).toBe(false);
   });
   it("only in the workspaces it may use", () => {

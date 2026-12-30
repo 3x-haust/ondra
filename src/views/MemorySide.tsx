@@ -1,9 +1,10 @@
 import { createMemo, createResource, createSignal, For, Match, Show, Switch } from "solid-js";
 import { faded, isLive, KINDS, kindLabel, kindOf, removeMemory, restoreMemory, retireMemory, setMemory, sourcesOf, updateMemory, userOwned } from "../engine/memory";
 import { tidyParts } from "../engine/tidy";
-import { memoryHistory, memoryVersion, restoreMemoryAt } from "../engine/memgit";
-import { fsRead, openInEditor, revealPath, revealLabel } from "../lib/native";
-import { setState, state, taskById } from "../state/store";
+import { bookHistory, bookJournal, bookSpaces, bookTidy, bookVersion, memoryHost, restoreBook } from "../state/memoryBook";
+import { editorOn, readText, revealOn } from "../engine/far";
+import { revealLabel } from "../lib/native";
+import { state, taskById } from "../state/store";
 import { inSpace, kept, scrollKept } from "../state/viewState";
 import type { JournalEntry, Memory, MemoryKind } from "../state/types";
 import { openTask, previewFile, toast } from "../state/ui";
@@ -316,7 +317,7 @@ function Summary(props: { model: Model; id: string; onSel: (id: string) => void 
 }
 
 function TidyLine() {
-  const tidy = () => state.memoryTidy;
+  const tidy = () => bookTidy();
   const parts = () => {
     const x = tidy();
     if (!x) return [];
@@ -390,8 +391,8 @@ function JournalFolder(props: { model: Model; id: string; onSel: (id: string) =>
 function Entry(props: { model: Model; e: JournalEntry; onSel: (id: string) => void }) {
   const e = () => props.e;
   const learned = () => (e().learned ?? []).map((id) => props.model.memById.get(id)).filter((m): m is Memory => !!m);
-  const task = () => state.tasks.find((t) => t.id === e().taskId);
-  const space = () => state.spaces.find((s) => s.id === e().space)?.label;
+  const task = () => taskById(e().taskId);
+  const space = () => bookSpaces().find((s) => s.id === e().space)?.label;
   return (
     <div class="md-in">
       <Crumbs
@@ -443,7 +444,7 @@ function Entry(props: { model: Model; e: JournalEntry; onSel: (id: string) => vo
 
 function Now(props: { model: Model; n: { folder: string; home: string; now: { text: string; at: number; taskId: string; title: string } }; onSel: (id: string) => void }) {
   const n = () => props.n;
-  const task = () => state.tasks.find((t) => t.id === n().now.taskId);
+  const task = () => taskById(n().now.taskId);
   const lines = () => n().now.text.split("\n").filter((l) => l.trim());
   return (
     <div class="md-in">
@@ -482,12 +483,10 @@ function Importance(props: { m: Memory }) {
   );
 }
 
-const patch = (id: string, p: Partial<Memory>) => setState("memory", (x) => x.id === id, { ...p, updatedAt: Date.now() });
-
 function Globs(props: { m: Memory }) {
   const [v, setV] = createSignal("");
   const list = () => props.m.paths ?? [];
-  const set = (paths: string[]) => patch(props.m.id, { paths: paths.length ? paths : undefined });
+  const set = (paths: string[]) => setMemory(props.m.id, { paths });
   const add = () => {
     const parts = v().split(/[\s,]+/).map((x) => x.trim()).filter(Boolean);
     if (parts.length) set([...new Set([...list(), ...parts])]);
@@ -524,8 +523,8 @@ function Owner(props: { m: Memory }) {
   const user = () => userOwned(props.m);
   return (
     <div class="seg-mini">
-      <button classList={{ on: user() }} onClick={() => patch(props.m.id, { by: "user" })}><Icon name="lock" size={12} />{t("사용자")}</button>
-      <button classList={{ on: !user() }} onClick={() => patch(props.m.id, { by: "agent" })}>{t("에이전트")}</button>
+      <button classList={{ on: user() }} onClick={() => setMemory(props.m.id, { by: "user" })}><Icon name="lock" size={12} />{t("사용자")}</button>
+      <button classList={{ on: !user() }} onClick={() => setMemory(props.m.id, { by: "agent" })}>{t("에이전트")}</button>
     </div>
   );
 }
@@ -650,7 +649,7 @@ function Piece(props: { model: Model; m: Memory; onSel: (id: string) => void }) 
         <div class="ms-list">
           <For each={sources()}>
             {(id) => {
-              const e = () => (state.journal ?? []).find((j) => j.taskId === id);
+              const e = () => bookJournal().find((j) => j.taskId === id);
               const task = () => taskById(id);
               const at = () => e()?.at ?? task()?.finishedAt;
               return (
@@ -709,7 +708,7 @@ function Piece(props: { model: Model; m: Memory; onSel: (id: string) => void }) 
 }
 
 function FileSide(props: { path: string; model: Model; onSel: (id: string) => void }) {
-  const [text] = createResource(() => props.path, (p) => fsRead(p).then((r) => r.text ?? "").catch(() => ""));
+  const [text] = createResource(() => props.path, (p) => readText(memoryHost(), p).then((r) => r.text ?? "").catch(() => ""));
   const home = () => [...props.model.homes.values()].find((h) => h.files.includes(props.path))?.id;
   return (
     <div class="md-in">
@@ -718,8 +717,8 @@ function FileSide(props: { path: string; model: Model; onSel: (id: string) => vo
         <b title={props.path}>{tilde(props.path)}</b>
         <span class="spacer" />
         <button class="icon-btn sm" title={t("패널에서 보기")} aria-label={t("패널에서 보기")} onClick={() => previewFile(props.path)}><Icon name="panel" size={14} /></button>
-        <button class="icon-btn sm" title={t("편집기에서 열기")} aria-label={t("편집기에서 열기")} onClick={() => openInEditor(props.path)}><Icon name="external" size={14} /></button>
-        <button class="icon-btn sm" title={revealLabel()} aria-label={revealLabel()} onClick={() => revealPath(props.path)}><Icon name="folder" size={14} /></button>
+        <button class="icon-btn sm" title={t("편집기에서 열기")} aria-label={t("편집기에서 열기")} onClick={() => void editorOn(memoryHost(), props.path)}><Icon name="external" size={14} /></button>
+        <button class="icon-btn sm" title={memoryHost() ? t("그 기기에서 보기") : revealLabel()} aria-label={memoryHost() ? t("그 기기에서 보기") : revealLabel()} onClick={() => void revealOn(memoryHost(), props.path)}><Icon name="folder" size={14} /></button>
       </div>
       <div class="md-doc"><Markdown text={(text() ?? "").slice(0, 20000)} /></div>
     </div>
@@ -739,7 +738,7 @@ function msgParts(msg: string): { text: string; tone: string }[] {
 }
 
 function Versions() {
-  const [hist] = createResource(memoryVersion, () => memoryHistory(80).catch(() => [] as Version[]));
+  const [hist] = createResource(bookVersion, () => bookHistory().catch(() => [] as Version[]));
   const list = () => hist() ?? [];
   const [ask, setAsk] = createSignal<string>();
   const [busy, setBusy] = createSignal<string>();
@@ -747,7 +746,7 @@ function Versions() {
   const back = async (sha: string) => {
     setBusy(sha);
     try {
-      const n = await restoreMemoryAt(sha);
+      const n = await restoreBook(sha).catch(() => 0);
       if (n) toast(t("메모리 {n}개로 되돌렸어요", { n }));
     } finally {
       setBusy();

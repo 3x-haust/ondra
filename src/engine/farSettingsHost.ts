@@ -1,13 +1,15 @@
 import { askPermission } from "../lib/permissions";
-import { accountProviders, inTauri, farPiece, farPut, fsRead, hooksLoad, petImport, petList, providerCheck, providerModels, skillList, spaceGhLogin, spaceTools, toolStatus, type ProviderTarget } from "../lib/native";
+import { accountProviders, inTauri, farPiece, farPut, fsRead, hooksLoad, petExport, petImport, petList, providerCheck, providerModels, skillList, spaceGhLogin, spaceTools, toolStatus, type ProviderTarget } from "../lib/native";
 import type { Connection } from "../state/types";
-import { isShortcutId, parseChord, UNBOUND } from "../lib/shortcuts";
+import { isShortcutId, onWindows, parseChord, UNBOUND } from "../lib/shortcuts";
 import { labPatch, petConfig, pickPet, removePet, wearPet } from "./pet";
 import { menuHidden } from "./skillMenu";
-import { ownSpaces, projectsShown, setState, state, updateAccount } from "../state/store";
-import { addCustomServer, addServer, PRESETS, readServers, removeServer, serverConfig, serverStates, setEnabled, signIn } from "./services";
+import { ownSpaces, projectsShown, setState, state, uid, updateAccount } from "../state/store";
+import { addCustomServer, addServer, PRESETS, readServers, removeServer, serverConfig, serverStates, setEnabled, signIn, signInRelay } from "./services";
+import { beginRun } from "./farRuns";
 import { secretsDelete, secretsDeleteGroup, secretsNow, secretsSet, secretsSync } from "./secretOps";
 import { inLang, t, type Lang } from "../i18n";
+import { splitProjectId } from "../state/mirror";
 import { EVENTS, saveHooks, type Hook } from "./hooksData";
 
 const bad = () => new Error("bad request");
@@ -15,6 +17,7 @@ function need(ok: unknown): asserts ok {
   if (!ok) throw bad();
 }
 const sent = new Map<string, string>();
+const given = new Map<string, string>();
 const spaces = () => ownSpaces().map((s) => ({ id: s.id, label: t(s.label) }));
 
 export interface FarHooks { list: Hook[]; spaces: { id: string; label: string }[] }
@@ -42,6 +45,9 @@ function checkHooks(v: unknown, was: Hook[]): Hook[] {
     return { id: h.id as string, event: h.event as Hook["event"], matcher: (h.matcher as string).trim(), command: h.command as string, enabled: (h.enabled as boolean) && !!(h.command as string).trim(), ...(space ? { space: space as string } : {}) };
   });
 }
+
+type Found = { path: string; title: string; cwd: string; updatedAt: number; messages: number; sourceName: string };
+const sessionRow = (s: Found, tilde: (p: string) => string, imported: Set<string | undefined>) => ({ path: s.path, title: s.title, cwd: tilde(s.cwd), updatedAt: s.updatedAt, messages: s.messages, sourceName: s.sourceName, done: imported.has(s.path) });
 
 const PAGES: Record<string, { read: (l: Lang) => Promise<unknown>; write?: (v: unknown) => Promise<unknown> }> = {
   hooks: {
@@ -84,7 +90,7 @@ const PAGES: Record<string, { read: (l: Lang) => Promise<unknown>; write?: (v: u
           return setEnabled(space, name, o.on as boolean);
         case "signIn":
           known();
-          return signIn(space, name);
+          return o.relay === true ? beginRun((say, onStop) => signInRelay(space, name, say, onStop)) : signIn(space, name);
       }
       throw bad();
     },
@@ -207,6 +213,21 @@ const PAGES: Record<string, { read: (l: Lang) => Promise<unknown>; write?: (v: u
           sent.delete(String(o.name));
           return wearPet(await petImport(path));
         }
+        case "export": {
+          const id = await known();
+          need(id !== "default");
+          const path = await petExport(id);
+          const first = await farPiece(path, 0, 1);
+          const key = uid("pet");
+          given.set(key, path);
+          return { key, name: path.split(/[\\/]/).pop() ?? `${id}.ondrapet`, size: first.size };
+        }
+        case "exportPiece": {
+          const path = given.get(String(o.key));
+          need(path && typeof o.at === "number" && o.at >= 0);
+          const piece = await farPiece(path, o.at as number, 512 * 1024);
+          return { data: piece.data, size: piece.size };
+        }
       }
       throw bad();
     },
@@ -249,13 +270,20 @@ const PAGES: Record<string, { read: (l: Lang) => Promise<unknown>; write?: (v: u
       return inLang(l, () => ({
         scanning: imp.scanning(),
         sources: imp.sources().map((s) => ({ id: s.id, name: s.name, found: s.found, loggedIn: s.loggedIn, n: { rules: s.rules.length, skills: s.skills.length, memories: s.memories.length, sessions: s.sessions.length } })),
-        sessions: imp.allSessions().slice(0, 300).map((s) => ({ path: s.path, title: s.title, cwd: tilde(s.cwd), updatedAt: s.updatedAt, messages: s.messages, sourceName: s.sourceName, done: imported.has(s.path) })),
+        sessions: imp.allSessions().slice(0, 300).map((s) => sessionRow(s, tilde, imported)),
       }));
     },
     write: async (v) => {
       const o = (v ?? {}) as Record<string, unknown>;
       const imp = await import("./importer");
       if (o.op === "scan") return void (await imp.scan());
+      if (o.op === "search") {
+        need(typeof o.q === "string" && o.q.length <= 200);
+        const { tilde } = await import("./rpc");
+        const q = o.q.trim().toLowerCase();
+        const imported = new Set(state.tasks.map((x) => x.origin?.path));
+        return imp.allSessions().map((s) => sessionRow(s, tilde, imported)).filter((s) => `${s.title} ${s.cwd} ${s.sourceName}`.toLowerCase().includes(q)).slice(0, 80);
+      }
       const space = ownSpaces().find((s) => s.id === state.space)?.id ?? ownSpaces()[0]?.id;
       need(space);
       if (o.op === "run") return imp.importFrom(imp.sources().filter((s) => s.found), { rules: o.rules === true, skills: o.skills === true, memories: o.memories === true }, space);
@@ -268,7 +296,7 @@ const PAGES: Record<string, { read: (l: Lang) => Promise<unknown>; write?: (v: u
   shortcuts: {
     read: async (l) => {
       const { keyRows } = await import("../views/Settings");
-      return inLang(l, () => ({ rows: keyRows(), o: { ...(state.settings.keybindings ?? {}) } }));
+      return inLang(l, () => ({ rows: keyRows(), o: { ...(state.settings.keybindings ?? {}) }, windows: onWindows() }));
     },
     write: async (v) => {
       need(v && typeof v === "object" && !Array.isArray(v));
@@ -297,6 +325,14 @@ const PAGES: Record<string, { read: (l: Lang) => Promise<unknown>; write?: (v: u
           const name = typeof o.name === "string" ? o.name.trim().slice(0, 40) : "";
           need(name && state.settings.hosts?.some((h) => h.id === id));
           return void setState("settings", "hosts", (l) => (l ?? []).map((x) => (x.id === id ? { ...x, name } : x)));
+        }
+        case "look": {
+          const { checkedLook } = await import("../state/look");
+          const patch = checkedLook(o.patch);
+          need(patch);
+          if (!id) return void setState("settings", "thisMac", (x) => ({ ...(x ?? {}), ...patch }));
+          need(state.settings.hosts?.some((h) => h.id === id));
+          return void setState("settings", "hosts", (l) => (l ?? []).map((h) => (h.id === id ? { ...h, ...patch, name: patch.name ?? h.name } : h)));
         }
         case "reconnect":
           known();
@@ -348,7 +384,7 @@ const PAGES: Record<string, { read: (l: Lang) => Promise<unknown>; write?: (v: u
         const providers = inTauri ? await accountProviders(a.id).catch(() => a.providers) : a.providers;
         if (providers.join() !== a.providers.join()) updateAccount(a.id, (x) => (x.providers = providers));
         await loadEmail(a.id).catch(() => {});
-        if (providers.length && !a.connection) void refreshLimits(a.id);
+        if (providers.length && (!a.connection || a.connection.pool)) void refreshLimits(a.id);
       }
       return inLang(l, () => accountsView());
     },
@@ -365,10 +401,18 @@ const PAGES: Record<string, { read: (l: Lang) => Promise<unknown>; write?: (v: u
   secrets: {
     read: async (l) => {
       const now = await secretsNow();
-      return inLang(l, () => ({ ...now, spaces: spaces(), projects: Object.fromEntries(ownSpaces().map((s) => [s.id, projectsShown(s.id).filter((p) => !p.host).map((p) => ({ id: p.id, name: p.name }))])) }));
+      return inLang(l, () => ({ ...now, spaces: spaces(), projects: Object.fromEntries(ownSpaces().map((s) => [s.id, projectsShown(s.id).map((p) => ({ id: p.id, name: p.name, ...(p.host ? { host: p.host, hostName: p.hostName } : {}) }))])) }));
     },
     write: async (v) => {
       const o = (v ?? {}) as Record<string, unknown>;
+      if (o.op === "far") {
+        const p = typeof o.project === "string" ? ownSpaces().flatMap((s) => projectsShown(s.id)).find((x) => x.id === o.project && x.host) : undefined;
+        const at = splitProjectId(p?.id);
+        need(at && ["secretSync", "secretSet", "secretDelete"].includes(o.fn as string));
+        const a = (o.arg ?? {}) as Record<string, unknown>;
+        const { askHost } = await import("./hosts");
+        return askHost(at.host, o.fn as string, [o.fn === "secretSync" ? at.id : { ...a, project: at.id }], 60_000);
+      }
       const project = o.project === undefined || o.project === null || o.project === "" ? undefined : o.project;
       need(project === undefined || (typeof project === "string" && (state.projects ?? []).some((p) => p.id === project && !p.host && ownSpaces().some((s) => s.id === p.space))));
       if (o.op === "sync") {
@@ -484,7 +528,7 @@ async function accountsOp(v: unknown): Promise<unknown> {
     case "saveSpace": {
       const sv = (o.save ?? {}) as Record<string, unknown>;
       need((sv.id === undefined || ownSpace(sv.id)) && str(sv.label, 80) && str(sv.rules, 20_000) && typeof sv.command === "string" && /^[a-z0-9_-]{0,40}$/.test(sv.command));
-      need(str(sv.folder, 1000) && (sv.folder === "~" || (sv.folder as string).startsWith("~/") || (sv.folder as string).startsWith("/")));
+      need(str(sv.folder, 1000) && (sv.folder === "~" || (sv.folder as string).startsWith("~/") || (sv.folder as string).startsWith("/") || /^(?:~\\|[A-Za-z]:[\\/])/.test(sv.folder as string)));
       const git = sv.git as { name?: unknown; email?: unknown } | undefined;
       need(git === undefined || (str(git.name, 200) && str(git.email, 200)));
       return page.saveSpace({ id: sv.id as string | undefined, label: sv.label as string, folder: sv.folder as string, rules: sv.rules as string, command: sv.command as string, git: git as { name: string; email: string } | undefined });
@@ -497,9 +541,13 @@ async function accountsOp(v: unknown): Promise<unknown> {
       const at = await page.dirsAt(o.path as string);
       return setState("spaces", (x) => x.id === o.space, { cliHome: at.path });
     }
-    case "ghLogin":
+    case "ghLogin": {
       need(ownSpace(o.space));
-      return spaceGhLogin(state.spaces.find((s) => s.id === o.space)!);
+      const s = state.spaces.find((x) => x.id === o.space)!;
+      if (o.relay !== true) return spaceGhLogin(s);
+      const { ghLoginRelay } = await import("./ghLogin");
+      return beginRun((say, onStop) => ghLoginRelay(s, say, onStop));
+    }
     case "deleteSpace":
       need(ownSpace(o.id) && o.id !== "home");
       return page.deleteSpace(o.id as string);
@@ -508,8 +556,15 @@ async function accountsOp(v: unknown): Promise<unknown> {
       const { busyIn, moveSpace, moving } = await import("./spaceMove");
       if (moving()) throw new Error(t("다른 워크스페이스를 옮기는 중이에요"));
       if (busyIn(state, o.id as string).length) throw new Error(t("진행 중인 작업 {n}개가 끝나야 옮길 수 있어요", { n: busyIn(state, o.id as string).length }));
-      void moveSpace(o.id as string, o.host as string).catch(() => {});
-      return;
+      if (o.relay !== true) return void moveSpace(o.id as string, o.host as string).catch(() => {});
+      return beginRun(async (say) => {
+        const tick = setInterval(() => moving() && say({ done: moving()!.done, total: moving()!.total }), 400);
+        try {
+          return await moveSpace(o.id as string, o.host as string);
+        } finally {
+          clearInterval(tick);
+        }
+      });
     }
   }
   throw bad();

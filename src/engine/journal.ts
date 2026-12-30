@@ -61,8 +61,9 @@ export function parseNowKey(k: string): { space?: string; folder: string } {
 export function projectNow(folder: string, space: string): ProjectNow | undefined {
   if (!folder) return undefined;
   const n = state.memoryNow?.[nowKey(space, folder)] ?? (parseNowKey(folder).space === space ? state.memoryNow?.[folder] : undefined);
-  return n && Date.now() - n.at < FRESH_MS ? n : undefined;
+  return freshNow(n);
 }
+export const freshNow = (n: ProjectNow | undefined) => (n && Date.now() - n.at < FRESH_MS ? n : undefined);
 
 export function searchJournal(entries: JournalEntry[], query: string, max = 3): JournalEntry[] {
   const q = new Set(tokens(query));

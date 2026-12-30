@@ -183,6 +183,7 @@ export const worktreeRemove = (repo: string, path: string, branch: string, keepB
   inTauri ? invoke<void>("worktree_remove", { repo, path, branch, keepBranch, env }) : Promise.resolve();
 export const fsRepos = (root: string) => call<string[]>("fs_repos", { root }, ["/Users/me/Work/projects/acme", "/Users/me/Work/projects/acme-web"]);
 export const fsDirs = (path: string) => call<string[]>("fs_dirs", { path }, ["Work", "Personal", "Documents"]);
+export const fsMakeDir = (path: string) => (inTauri ? invoke<void>("fs_make_dir", { path }) : Promise.resolve());
 export const fsFiles = (cwd: string, scoped = false) => call<string[]>("fs_files", { cwd, scoped }, ["src/router.ts", "src/auth/session.ts", "src/auth/oauth.ts", "README.md", "package.json"]);
 export interface FileText {
   text: string | null;
@@ -513,6 +514,7 @@ export interface Device {
   booted: boolean;
   serial?: string | null;
   lastUsed?: number | null;
+  host?: string;
 }
 export const devicesList = () =>
   call<Device[]>("devices_list", undefined, [
@@ -600,6 +602,7 @@ export const setComponentGate = (gate: (name: string) => Promise<unknown>) => vo
 export const checkForUpdate = () => call<{ version: string; notes?: string } | null>("update_check", {}, null);
 export const prepareUpdate = () => call<boolean>("update_prepare", {}, false);
 export const installUpdate = () => call<void>("update_install");
+export const restartApp = () => call<void>("app_restart");
 export const onUpdateProgress = (f: (p: { version: string; percent: number }) => void): Promise<UnlistenFn> =>
   inTauri ? listen<{ version: string; percent: number }>("update:progress", (e) => f(e.payload)) : Promise.resolve(() => {});
 export const copyImage = (bytes: number[]) => call<void>("copy_image", { bytes });

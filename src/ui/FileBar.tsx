@@ -1,5 +1,5 @@
 import { createResource, createSignal, For, type JSX, Show } from "solid-js";
-import { editorOn, revealOn, type Where } from "../engine/far";
+import { editorOn, localCopy, revealOn, tooBig, type Where } from "../engine/far";
 import { t } from "../i18n";
 import { appsFor, openInEditor, openWith, revealLabel, saveCopy, type OpenApp } from "../lib/native";
 import { toast } from "../state/ui";
@@ -56,12 +56,22 @@ export function OpenWith(props: { path: string; host?: Where }) {
     } catch {}
     run(app);
   };
+  const bring = async () => {
+    if (!props.host) return props.path;
+    for (const end = Date.now() + 60_000; Date.now() < end; ) {
+      const at = localCopy(props.path, props.host);
+      if (at) return at;
+      if (tooBig(props.path, props.host)) break;
+      await new Promise((r) => setTimeout(r, 200));
+    }
+    throw new Error("no copy");
+  };
   const items = (): MenuEntry[] => [
     ...list().map((a) => ({ id: a.path, label: a.name, icon: "external", image: <AppIcon app={a} size={20} />, run: () => pick(a) })),
     ...(list().length ? ["sep" as const] : []),
     { id: "reveal", label: props.host ? t("그 기기에서 보기") : revealLabel(), icon: "folder", run: () => void revealOn(props.host, props.path) },
     { id: "copy", label: t("경로 복사"), icon: "copy", run: () => void copyPath(props.path) },
-    ...(props.host ? [] : [{ id: "save", label: t("다른 이름으로 저장…"), icon: "download", run: () => void saveCopy(props.path).catch(() => toast(t("저장하지 못했어요"), "bad")) }]),
+    { id: "save", label: t("다른 이름으로 저장…"), icon: "download", run: () => void bring().then(saveCopy).catch(() => toast(t("저장하지 못했어요"), "bad")) },
   ];
   return (
     <span class="ow" ref={box}>

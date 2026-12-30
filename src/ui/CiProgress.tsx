@@ -1,7 +1,8 @@
 import { createContext, createEffect, createMemo, createSignal, Index, onCleanup, onMount, Show, untrack, useContext } from "solid-js";
 import type { Task } from "../state/types";
 import { ciTarget, jobLines, parseRun, runIds, runsOfChecks, settledRuns, typicalMs, type CiRun, type CiTarget, type JobLine } from "../engine/ciRun";
-import { ghPrChecks, ghRunList, ghRunView, type Env } from "../lib/native";
+import { ghPrChecks, ghRunList, ghRunView } from "../lib/native";
+import { askApp } from "../state/shelf";
 import { gitEnv } from "../engine/tasks";
 import { expand } from "../engine/rpc";
 import { now, short } from "./bits";
@@ -13,13 +14,36 @@ const EVERY = 25_000;
 const FIELDS = "jobs,status,conclusion,workflowName,createdAt";
 const TRIES = 3;
 
+interface Ask {
+  checks: (pr: string, repo?: string) => Promise<string>;
+  run: (id: string, repo: string | undefined, fields: string) => Promise<string>;
+  runs: (workflow: string, repo?: string) => Promise<string>;
+}
+async function askFor(t: Task, cwd: string): Promise<Ask> {
+  const host = t.host;
+  if (host) {
+    return {
+      checks: (pr, repo) => askApp(host, "ciChecks", [t.id, pr, repo]),
+      run: (id, repo, fields) => askApp(host, "ciRun", [t.id, id, repo, fields]),
+      runs: (workflow, repo) => askApp(host, "ciRuns", [t.id, workflow, repo]),
+    };
+  }
+  const env = await gitEnv(t);
+  return {
+    checks: (pr, repo) => ghPrChecks(cwd, pr, repo, env),
+    run: (id, repo, fields) => ghRunView(cwd, id, repo, fields, env),
+    runs: (workflow, repo) => ghRunList(cwd, workflow, repo, env),
+  };
+}
+
 const usual = new Map<string, Promise<Map<string, number>>>();
-function typicalOf(cwd: string, repo: string | undefined, workflow: string, env: Env): Promise<Map<string, number>> {
-  const key = `${repo ?? cwd}\n${workflow}`;
+function typicalOf(place: string, repo: string | undefined, workflow: string, ask: Ask): Promise<Map<string, number>> {
+  const key = `${repo ?? place}\n${workflow}`;
   let p = usual.get(key);
   if (!p) {
-    p = ghRunList(cwd, workflow, repo, env)
-      .then((raw) => Promise.all(runIds(raw).map((id) => ghRunView(cwd, id, repo, "jobs", env).then(parseRun, () => undefined))))
+    p = ask
+      .runs(workflow, repo)
+      .then((raw) => Promise.all(runIds(raw).map((id) => ask.run(id, repo, "jobs").then(parseRun, () => undefined))))
       .then((runs) => typicalMs(runs.filter((r): r is CiRun => !!r)))
       .catch(() => {
         usual.delete(key);
@@ -32,13 +56,13 @@ function typicalOf(cwd: string, repo: string | undefined, workflow: string, env:
 
 type Seen = { repo?: string; run: CiRun };
 
-async function look(target: CiTarget, cwd: string, env: Env, kept: Map<string, Seen>): Promise<Seen[]> {
-  const ids = target.run ? [{ run: target.run, repo: target.repo }] : runsOfChecks(await ghPrChecks(cwd, target.pr ?? "", target.repo, env));
+async function look(target: CiTarget, ask: Ask, kept: Map<string, Seen>): Promise<Seen[]> {
+  const ids = target.run ? [{ run: target.run, repo: target.repo }] : runsOfChecks(await ask.checks(target.pr ?? "", target.repo));
   return Promise.all(
     ids.map(async ({ run, repo }) => {
       const had = kept.get(run);
       if (had && had.run.status === "completed") return had;
-      const r = parseRun(await ghRunView(cwd, run, repo, FIELDS, env));
+      const r = parseRun(await ask.run(run, repo, FIELDS));
       if (!r) throw new Error(`no run ${run}`);
       const seen = { repo, run: r };
       kept.set(run, seen);
@@ -84,21 +108,21 @@ export function CiProgress(props: { cmd: string }) {
   createEffect(() => {
     const t = job();
     const tg = target();
-    if (!t || t.host || !tg || !onScreen() || !awake() || over) return;
+    if (!t || !tg || !onScreen() || !awake() || over) return;
     const cwd = expand(t.worktree?.path ?? t.cwd ?? "");
     let stop = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const tick = async () => {
       last = Date.now();
       try {
-        const env = await gitEnv(t);
-        const seen = await look(tg, cwd, env, kept);
+        const ask = await askFor(t, cwd);
+        const seen = await look(tg, ask, kept);
         fails = 0;
         setRuns(seen);
         for (const s of seen) {
           const w = s.run.workflow;
           if (!w || typical().has(w)) continue;
-          void typicalOf(cwd, s.repo, w, env).then((m) => !stop && m.size && setTypical((prev) => new Map(prev).set(w, m)));
+          void typicalOf(`${t.host ?? ""}:${cwd}`, s.repo, w, ask).then((m) => !stop && m.size && setTypical((prev) => new Map(prev).set(w, m)));
         }
         if (settledRuns(seen.map((s) => s.run))) over = true;
       } catch {

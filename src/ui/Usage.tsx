@@ -3,6 +3,7 @@ import { createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import { AccountPicker } from "./AccountPicker";
 import { creditsOf, loadEmail, pooled, refreshLimits, resetIn, usageOf, windowLabel } from "../state/limits";
 import { ctx, pctText, reusePct } from "../state/ctx";
+import type { Ctx } from "../state/ctx";
 import type { Permission, Usage } from "../state/types";
 import { ctxShare, tokens, now } from "./bits";
 import { state, taskById } from "../state/store";
@@ -68,7 +69,6 @@ export function StatusLine(props: { accountId: string; space?: string; onAccount
     return tk?.status === "queued" && !tk.startedAt;
   };
   const c = () => (props.agent && !notStarted() ? ctx[props.agent] : undefined);
-  const [ctxOpen, setCtxOpen] = createSignal(false);
   const any = () => !!state.accounts.some((a) => a.id === props.accountId) || !!c() || !!props.shells;
   let line: HTMLDivElement | undefined;
   const fit = () => {
@@ -118,34 +118,41 @@ export function StatusLine(props: { accountId: string; space?: string; onAccount
       <Show when={showCredits() && creditsOf(props.accountId)}>
         {(c) => <span class="st-lim st-credits" title={t("요금제 한도 이후 사용")}>{t("크레딧 {n}|left", { n: Number.isFinite(Number(c())) ? Number(c()) : c() })}</span>}
       </Show>
-      <Show when={props.agent ? c() : undefined}>
+      <AgentMeter agent={props.agent} accountId={props.accountId} now={c()} reuse={props.agent ? reusePct(props.agent) : undefined} shells={props.shells} />
+    </div>
+    </Show>
+  );
+}
+
+export function AgentMeter(props: { agent?: string; accountId: string; now?: Ctx; reuse?: number; shells?: number; host?: string }) {
+  const [open, setOpen] = createSignal(false);
+  return (
+    <>
+      <Show when={props.now}>
         {(x) => (
           <button
             class="st-ctx"
             classList={{ hot: !!x().window && x().tokens / x().window >= 0.7 }}
             title={t("컨텍스트 {a} / {b}", { a: tokens(x().tokens), b: tokens(x().window) })}
             aria-label={t("컨텍스트 {a} / {b}", { a: tokens(x().tokens), b: tokens(x().window) })}
-            onClick={() => setCtxOpen(true)}
+            onClick={() => setOpen(true)}
           >
             <Gauge share={x().window ? x().tokens / x().window : 0} />
             <Show when={x().window && x().tokens / x().window >= 0.7}>{ctxShare(x().tokens, x().window)}</Show>
           </button>
         )}
       </Show>
-      <Show when={props.agent}>
-        <Show when={ctxOpen()}>
-          <ContextSheet agent={props.agent!} accountId={props.accountId} onClose={() => setCtxOpen(false)} />
-        </Show>
+      <Show when={props.agent && open()}>
+        <ContextSheet agent={props.agent!} accountId={props.accountId} host={props.host} known={props.now} onClose={() => setOpen(false)} />
       </Show>
-      <Show when={props.agent && reusePct(props.agent) !== undefined}>
-        <span class="st-cache" classList={{ low: reusePct(props.agent!)! < 90 }} title={t("캐시 적중률")}>
-          {t("캐시 {p}%", { p: pctText(reusePct(props.agent!)!) })}
+      <Show when={props.reuse !== undefined}>
+        <span class="st-cache" classList={{ low: props.reuse! < 90 }} title={t("캐시 적중률")}>
+          {t("캐시 {p}%", { p: pctText(props.reuse!) })}
         </span>
       </Show>
       <Show when={props.shells}>
         <button class="st-sh" onClick={() => (openPanel("terminal"), setAgentShells(true))}>{t("터미널 {n}", { n: props.shells! })}</button>
       </Show>
-    </div>
-    </Show>
+    </>
   );
 }

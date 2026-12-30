@@ -5,7 +5,7 @@ import { expand } from "../engine/rpc";
 import { createTask } from "../engine/tasks";
 import { ghIssue, ghIssues, spaceEnv } from "../lib/native";
 import { mirroredTasks } from "./mirror";
-import { projectById, projectsIn, spaceById, state } from "./store";
+import { projectById, projectsShown, spaceById, state } from "./store";
 import type { SpaceId, Task } from "./types";
 
 export type IssueState = "open" | "closed" | "all";
@@ -54,9 +54,9 @@ export const issueAt = (url: string): One => ones[url] ?? none;
 
 export const issuePlaces = (space: SpaceId): IssuePlace[] => {
   const seen = new Set<string>();
-  const all: IssuePlace[] = projectsIn(space).map((p) => ({ dir: expand(p.folder), space: p.space, project: p.id, host: p.host }));
+  const all: IssuePlace[] = projectsShown(space).map((p) => ({ dir: expand(p.folder), space: p.space, project: p.id, host: p.host }));
   const home = spaceById(space).folder;
-  return (all.length || !home ? all : [{ dir: expand(home), space }]).filter((p) => {
+  return (all.length || !home ? all : [{ dir: expand(home), space, host: spaceById(space).host }]).filter((p) => {
     const k = `${p.host ?? ""}:${p.dir}`;
     return !seen.has(k) && seen.add(k);
   });

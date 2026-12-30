@@ -9,14 +9,17 @@ import type { Priority, Task } from "../state/types";
 import { animating, BrowserView, matchCorners } from "./Browser";
 import { chromeReady } from "./ChromeTools";
 import { paintStill, useBrowserStream } from "../ui/browserStream";
-import { openLink } from "../ui/links";
+import { openLink, openOutside } from "../ui/links";
+import { StreamView } from "../ui/StreamView";
+import { farBrowserHold } from "../engine/farBrowser";
 import { panelGone } from "../ui/shellMotion";
 import { view, toast, paletteOpen, sheetsOpen, isMainPlace, panelWide, setPanelWide, activeTab, closePanelTab, newPanelTab, panelShared, setBrowserPage, setBrowserTarget, panelTab, previewPlace, ptabs, setActiveTab, setPanelLeave, setPanelShared, setPanelTab, setPtabs, setTabFits, type PanelTab } from "../state/ui";
 import { gitEnv, prOf, setPriority, setTaskAccount, setWeight } from "../engine/tasks";
 import { expand, tilde } from "../engine/rpc";
-import { browserHold, browserTabAlive, browserTabHide, browserTabShow, chromeDim, chromeSnapshot, gitCommit, gitPr, gitPush, openExternal, pageSrc, pdfSrc, revealLabel } from "../lib/native";
+import { browserHold, browserTabAlive, browserTabHide, browserTabShow, chromeDim, chromeSnapshot, gitCommit, gitPr, gitPush, pageSrc, pdfSrc, revealLabel } from "../lib/native";
 import { farError, HostCtx, localCopy, onMac, pageSrcOf, pageTooBig, readText, revealOn, srcOf, tooBig } from "../engine/far";
 import { ShellPane } from "../ui/ShellPane";
+import { hasApp } from "../state/shelf";
 import { shellName, type ShellPlace } from "../ui/shells";
 import { PanelButton } from "./PaneControls";
 import { NewTab, type Tool } from "./NewTab";
@@ -280,11 +283,12 @@ function BrowserPane(props: { t: Task }) {
     }
     return false;
   };
-  let heldFor: [string, string | undefined] | null = null;
+  let heldFor: [string, string | undefined, string | undefined] | null = null;
+  const holdOn = (id: string, space: string | undefined, host: string | undefined, on: boolean) => (host ? farBrowserHold(host, id, on) : browserHold(id, space, on));
   const hold = (want: boolean) => {
     if (!want) return release();
-    const at: [string, string | undefined] = [props.t.id, props.t.space];
-    void browserHold(at[0], at[1], true)
+    const at: [string, string | undefined, string | undefined] = [props.t.id, props.t.space, props.t.host];
+    void holdOn(...at, true)
       .then((v) => {
         heldFor = v ? at : null;
         setHeld(v);
@@ -293,16 +297,23 @@ function BrowserPane(props: { t: Task }) {
   };
   const release = () => {
     if (!heldFor) return;
-    const [id, space] = heldFor;
+    const at = heldFor;
     heldFor = null;
     setHeld(false);
-    void browserHold(id, space, false).catch(() => {});
+    void holdOn(...at, false).catch(() => {});
   };
   createEffect(on(() => props.t.id, release, { defer: true }));
   createEffect(() => (props.t.status === "done" || props.t.status === "failed") && untrack(release));
   onCleanup(release);
+  createEffect(() => {
+    if (!props.t.host || mirror.hosts[props.t.host]?.status === "ok") return;
+    heldFor = null;
+    setHeld(false);
+  });
   const [still, setStill] = createSignal("");
-  const { frame, url, click: clickAt, fit } = useBrowserStream(() => (native() === false && !chromeReady() ? props.t : undefined));
+  const mine = () => chromeReady() && !props.t.host;
+  const stream = useBrowserStream(() => (native() === false && !mine() ? props.t : undefined));
+  const { frame, url, fit } = stream;
   let view!: HTMLDivElement;
   let settle: ReturnType<typeof setTimeout> | undefined;
   let placed = "";
@@ -401,10 +412,6 @@ function BrowserPane(props: { t: Task }) {
   });
   const browsing = () => props.t.entries.flatMap((e) => (e.kind === "tool" && e.tool.kind === "browser" ? [{ ...e.tool, at: e.at }] : []));
   const page = () => lastPage(browsing().map((b) => b.target));
-  const click = (e: MouseEvent) => {
-    const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
-    clickAt((e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height);
-  };
 
   const shown = () => url() || page() || "";
   createEffect(() => setBrowserPage(shown()));
@@ -432,7 +439,7 @@ function BrowserPane(props: { t: Task }) {
         <button class="icon-btn sm" title={tr("주소 복사")} disabled={!shown()} onClick={() => void navigator.clipboard.writeText(shown())}>
           <Icon name="copy" size={14} />
         </button>
-        <button class="icon-btn sm" title={tr("기본 브라우저에서 열기")} disabled={!shown()} onClick={() => void openExternal(shown())}>
+        <button class="icon-btn sm" title={tr("기본 브라우저에서 열기")} disabled={!shown()} onClick={() => openOutside(shown(), props.t.host)}>
           <Icon name="external" size={14} />
         </button>
         <Show when={!chromeReady()}>
@@ -446,14 +453,14 @@ function BrowserPane(props: { t: Task }) {
         <Show
           when={!native() && frame()}
           fallback={
-            <Show when={!chromeReady()} fallback={<div class="bempty">{tr("연결 중")}</div>}>
+            <Show when={!mine()} fallback={<div class="bempty">{tr("연결 중")}</div>}>
               <Show when={props.t.shot} fallback={<div class="bempty">{!props.t.browser ? tr("브라우저 없음") : props.t.status === "running" ? tr("연결 중") : tr("브라우저 닫힘")}</div>}>
                 {(p) => <img src={srcOf(p(), props.t.host)} alt={tr("마지막 스크린샷")} onLoad={(e) => (e.currentTarget.style.visibility = "")} onError={(e) => (e.currentTarget.style.visibility = "hidden")} />}
               </Show>
             </Show>
           }
         >
-          {(f) => <img class="click" src={f()} alt="" onClick={click} draggable={false} />}
+          {(f) => <StreamView stream={stream} src={f()} held={held()} />}
         </Show>
       </div>
     </div>
@@ -596,7 +603,7 @@ function placeHere(t?: Task): ShellPlace {
   const v = view();
   const p = v.name === "main" && v.project ? projectById(v.project, state.space) : undefined;
   const far = splitSpaceId(state.space)?.host;
-  return { dir: expand(p?.folder || spaceById(state.space).folder || "~"), space: state.space, host: p?.host ?? far };
+  return { dir: expand(p?.folder || spaceById(state.space).folder || "~"), space: state.space, host: p?.host ?? far, project: p?.id };
 }
 
 const jobOnly = (k: PanelTab) => !!TOOLS.find((x) => x.kind === k)?.job;
@@ -617,7 +624,7 @@ export function Panel(props: { t?: Task; onClose: () => void }) {
   onMount(() => setPanelLeave(panelGone));
   onCleanup(() => setPanelLeave(null));
   const place = createMemo(() => placeHere(props.t), undefined, { equals: (a, b) => JSON.stringify(a) === JSON.stringify(b) });
-  const usable = (x: { kind: PanelTab }) => !!props.t || (x.kind === "terminal" ? !place().host : !jobOnly(x.kind));
+  const usable = (x: { kind: PanelTab }) => !!props.t || (x.kind === "terminal" ? !place().host || hasApp(place().host!) : !jobOnly(x.kind));
   const nameOf = (kind: PanelTab) => (kind === "terminal" ? shellName(place().dir) : tr(toolOf(kind).label));
   createEffect(
     on([() => !!props.t, activeTab], ([job, cur]) => {
@@ -712,7 +719,7 @@ export function Panel(props: { t?: Task; onClose: () => void }) {
     window.addEventListener("pointerup", up);
   };
   const needsJob = () => !props.t && !usable({ kind: tab() });
-  const probe = createMemo(() => (props.t?.browser && tab() === "browser" && chromeReady() ? `${props.t.id}\n${props.t.space ?? ""}` : ""));
+  const probe = createMemo(() => (props.t?.browser && !props.t.host && tab() === "browser" && chromeReady() ? `${props.t.id}\n${props.t.space ?? ""}` : ""));
   const [alive, setAlive] = createSignal<boolean | null>(null);
   createEffect(
     on(probe, (key) => {
@@ -726,7 +733,7 @@ export function Panel(props: { t?: Task; onClose: () => void }) {
       onCleanup(() => ((on = false), clearInterval(timer)));
     }),
   );
-  const gone = () => chromeReady() && alive() === false;
+  const gone = () => !props.t?.host && chromeReady() && alive() === false;
   const shared = () => tab() === "browser" && (!props.t?.browser || panelShared() || gone());
   const opened = new Set<string>();
   createEffect(() => {
@@ -739,7 +746,7 @@ export function Panel(props: { t?: Task; onClose: () => void }) {
   return (
     <>
     <div class="panel-resize" onPointerDown={drag} onDblClick={() => setPanelWide(!panelWide())} />
-    <HostCtx.Provider value={() => props.t?.host}>
+    <HostCtx.Provider value={() => place().host}>
     <aside class="panel" ref={el} classList={{ "flow-only": !props.t && tab() === "flow" }}>
       <div class="panel-bar" data-tauri-drag-region>
         <div class="ptabs" ref={bar} role="tablist" data-tauri-drag-region>

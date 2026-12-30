@@ -9,6 +9,7 @@ import type { Block, Memory } from "../state/types";
 import { ctxShare, tokens } from "../ui/bits";
 import { ctx as ctxNow } from "../state/ctx";
 import { inTauri } from "../lib/native";
+import { askApp } from "../state/shelf";
 import { inChat } from "../engine/captain";
 import { state, taskById } from "../state/store";
 import { fsRead, skillList } from "../lib/native";
@@ -86,7 +87,7 @@ function plainPreview(text: string): string {
 }
 
 
-async function settingsSkills(): Promise<{ name: string; description: string; path: string; own: boolean }[]> {
+export async function settingsSkills(): Promise<{ name: string; description: string; path: string; own: boolean }[]> {
   const files = await skillList().catch(() => []);
   const bundled = await Promise.all(
     files.map(async (f) => ({ name: f.name, path: f.path, own: false, description: parseSkill((await fsRead(f.path).catch(() => ({ text: "" }))).text ?? "").description ?? "" })),
@@ -458,9 +459,10 @@ function ownTalk(agent: string): CtxMessage[] {
     .filter((x) => x.preview);
 }
 
-export function ContextSheet(props: { agent: string; accountId: string; known?: { tokens: number; window: number }; onClose: () => void }) {
+export function ContextSheet(props: { agent: string; accountId: string; host?: string; known?: { tokens: number; window: number }; onClose: () => void }) {
   const [n, setN] = createSignal(0);
   const [data] = createResource(() => ({ n: n() }), async () => {
+    if (props.host) return askApp<Loaded>(props.host, "context", [props.agent, props.accountId], 90_000);
     const [d, skills] = await Promise.all([
       props.agent.startsWith("t:") ? loadJob(props.agent.slice(2)) : loadChat(props.agent.replace(/^captain:/, ""), props.accountId),
       settingsSkills(),
@@ -468,7 +470,7 @@ export function ContextSheet(props: { agent: string; accountId: string; known?: 
     return inTauri ? { ...d, skills } : { ...d, skills, ctx: { ...d.ctx, messages: ownTalk(props.agent) } };
   });
   const known = () => {
-    const x = ctxNow[props.agent];
+    const x = props.host ? undefined : ctxNow[props.agent];
     return x ? { tokens: x.tokens, window: x.window } : props.known;
   };
   const key = (e: KeyboardEvent) => {

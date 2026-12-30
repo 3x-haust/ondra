@@ -3,6 +3,7 @@ import { refreshModels } from "../engine/modelList";
 import { accountProviders, agentKill, agentSend, agentSpawn, openExternal } from "../lib/native";
 import { engine, listen, request } from "../engine/rpc";
 import { accountEnv } from "../engine/tasks";
+import { forwardForLogin } from "../engine/farPorts";
 import { updateAccount } from "../state/store";
 import { toast } from "../state/ui";
 import { Fold } from "../ui/Fold";
@@ -39,6 +40,7 @@ const say = (m: string) =>
     .replace(/^Enter (.+) API key:?$/i, (_, name) => t("{name} API 키", { name }));
 
 export interface LoginDriver {
+  host?: string;
   start(on: (ev: any) => void): Promise<void>;
   providers(): Promise<Provider[]>;
   login(p: Provider): Promise<void>;
@@ -112,6 +114,14 @@ export function LoginSheet(props: { accountId: string; title?: string; onClose: 
   const [q, setQ] = createSignal("");
   const [answer, setAnswer] = createSignal("");
   let opened = "";
+  let closeLogin: (() => void) | undefined;
+  let shut = false;
+  const openLogin = async (url: string) => {
+    closeLogin?.();
+    closeLogin = driver.host ? await forwardForLogin(driver.host, url) : undefined;
+    if (shut) return closeLogin?.();
+    void openExternal(url);
+  };
 
   const load = async () => {
     try {
@@ -131,19 +141,19 @@ export function LoginSheet(props: { accountId: string; title?: string; onClose: 
     if (ev.type === "login_event") {
       const e = ev.event;
       if (e.type === "auth_url") {
-        if (opened !== e.url) (opened = e.url), void openExternal(e.url);
+        if (opened !== e.url) (opened = e.url), void openLogin(e.url);
         setStep({ ...s, url: e.url });
       } else if (e.type === "device_code") {
         if (opened !== e.verificationUri) {
           opened = e.verificationUri;
           void navigator.clipboard.writeText(e.userCode).catch(() => {});
-          void openExternal(e.verificationUri);
+          void openLogin(e.verificationUri);
         }
         setStep({ ...s, device: { code: e.userCode, uri: e.verificationUri } });
       } else if (e.type === "progress" || e.type === "info") setStep({ ...s, note: e.message });
     } else if (ev.type === "login_prompt") {
       const p: Prompt = { id: ev.id, ...ev.prompt };
-      if (p.type === "select" && p.options?.some((o) => o.id === "browser")) return reply(p.id, "browser");
+      if (!props.driver && p.type === "select" && p.options?.some((o) => o.id === "browser")) return reply(p.id, "browser");
       setAnswer("");
       setStep({ ...s, prompt: p });
     }
@@ -156,7 +166,11 @@ export function LoginSheet(props: { accountId: string; title?: string; onClose: 
       setError(e instanceof Error ? e.message : String(e));
     }
   });
-  onCleanup(() => driver.close());
+  onCleanup(() => {
+    shut = true;
+    closeLogin?.();
+    driver.close();
+  });
 
   const reply = (id: string, value: string) => {
     driver.reply(id, value);
@@ -302,15 +316,7 @@ export function LoginSheet(props: { accountId: string; title?: string; onClose: 
                     </Match>
                     <Match when={s().device}>
                       {(d) => (
-                        <div class="login-device">
-                          <p>{t("브라우저에 코드 입력")}</p>
-                          <code class="login-code">{d().code}</code>
-                          <div class="login-acts">
-                            <button class="btn sm" onClick={() => (void navigator.clipboard.writeText(d().code), toast(t("복사했어요")))}><Icon name="copy" size={14} />{t("코드 복사")}</button>
-                            <button class="btn sm" onClick={() => void openExternal(d().uri)}><Icon name="link" size={14} />{t("페이지 다시 열기")}</button>
-                          </div>
-                          <div class="login-wait"><span class="spin sm" />{t("기다리는 중")}</div>
-                        </div>
+                        <DeviceCode code={d().code} open={() => void openLogin(d().uri)} />
                       )}
                     </Match>
                     <Match when={s().url}>
@@ -318,7 +324,7 @@ export function LoginSheet(props: { accountId: string; title?: string; onClose: 
                         <div class="login-device">
                           <p>{t("브라우저에서 로그인하세요")}</p>
                           <div class="login-acts">
-                            <button class="btn sm" onClick={() => void openExternal(u())}><Icon name="link" size={14} />{t("다시 열기")}</button>
+                            <button class="btn sm" onClick={() => void openLogin(u())}><Icon name="link" size={14} />{t("다시 열기")}</button>
                             <button class="btn sm" onClick={() => (void navigator.clipboard.writeText(u()), toast(t("복사했어요")))}><Icon name="copy" size={14} />{t("링크 복사")}</button>
                           </div>
                           <div class="login-wait"><span class="spin sm" />{t("기다리는 중")}</div>
@@ -353,7 +359,50 @@ export function LoginSheet(props: { accountId: string; title?: string; onClose: 
   );
 }
 
-export function farLogin(ask: <R>(o: Record<string, unknown>) => Promise<R>, account: string): LoginDriver {
+function DeviceCode(props: { code: string; open: () => void }) {
+  return (
+    <div class="login-device">
+      <p>{t("브라우저에 코드 입력")}</p>
+      <code class="login-code">{props.code}</code>
+      <div class="login-acts">
+        <button class="btn sm" onClick={() => (void navigator.clipboard.writeText(props.code), toast(t("복사했어요")))}><Icon name="copy" size={14} />{t("코드 복사")}</button>
+        <button class="btn sm" onClick={props.open}><Icon name="link" size={14} />{t("페이지 다시 열기")}</button>
+      </div>
+      <div class="login-wait"><span class="spin sm" />{t("기다리는 중")}</div>
+    </div>
+  );
+}
+
+export function CodeSheet(props: { title: string; code?: string; open: () => void; onClose: () => void }) {
+  const esc = (e: KeyboardEvent) => {
+    if (e.key !== "Escape" || ignoredKey(e) || !noModifiers(e)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    props.onClose();
+  };
+  window.addEventListener("keydown", esc, true);
+  onCleanup(() => window.removeEventListener("keydown", esc, true));
+  return (
+    <div class="backdrop" onClick={props.onClose}>
+      <div class="sheet login-sheet" role="dialog" aria-modal="true" aria-label={props.title} onClick={(e) => e.stopPropagation()}>
+        <div class="sheet-head">
+          <span class="sheet-title">{props.title}</span>
+          <span class="spacer" />
+          <button class="icon-btn" title={t("닫기")} aria-label={t("닫기")} onClick={props.onClose}><Icon name="x" size={16} /></button>
+        </div>
+        <div class="login-body">
+          <div class="login-flow">
+            <Show when={props.code} fallback={<div class="login-wait"><span class="spin sm" />{t("준비 중")}</div>}>
+              {(code) => <DeviceCode code={code()} open={props.open} />}
+            </Show>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export function farLogin(ask: <R>(o: Record<string, unknown>) => Promise<R>, account: string, host?: string): LoginDriver {
   let sid = "";
   let timer: ReturnType<typeof setInterval> | undefined;
   let waiting: { ok: () => void; fail: (e: Error) => void } | undefined;
@@ -373,6 +422,7 @@ export function farLogin(ask: <R>(o: Record<string, unknown>) => Promise<R>, acc
     }
   };
   return {
+    host,
     start: async (on) => {
       sid = (await ask<{ sid: string }>({ op: "open", account })).sid;
       timer = setInterval(() => void poll(on), 800);

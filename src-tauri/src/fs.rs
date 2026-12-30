@@ -213,6 +213,11 @@ pub async fn fs_dirs(path: String) -> Vec<String> {
     tauri::async_runtime::spawn_blocking(move || dirs(Path::new(&path))).await.unwrap_or_default()
 }
 
+#[tauri::command]
+pub async fn fs_make_dir(path: String) -> Result<(), String> {
+    std::fs::create_dir(&path).map_err(|e| e.to_string())
+}
+
 #[cfg(test)]
 mod repo_tests {
     use super::*;

@@ -2,8 +2,9 @@ import { createSignal } from "solid-js";
 import { createStore, reconcile } from "solid-js/store";
 import { expand } from "../engine/rpc";
 import { parsePrView, type PrView } from "../engine/prView";
-import { parsePulls, type PullRow, type PullState } from "../engine/pulls";
-import { ghPrList, ghPrView, spaceEnv } from "../lib/native";
+import { parsePulls, type MergeWay, type PrReview, type PullRow, type PullState } from "../engine/pulls";
+import { ghPrList, ghPrMerge, ghPrReply, ghPrReview, ghPrView, ghRunLog, ghRunView, spaceEnv } from "../lib/native";
+import { askApp, hostOfSpace } from "./shelf";
 import { projectsIn, spaceById } from "./store";
 import type { SpaceId } from "./types";
 
@@ -11,6 +12,7 @@ interface List { rows?: PullRow[]; at: number; busy: boolean; err: string }
 interface One { v?: PrView; at: number; busy: boolean; err: string }
 const [lists, setLists] = createStore<Record<string, List>>({});
 const [ones, setOnes] = createStore<Record<string, One>>({});
+const WAIT = 90_000;
 const none = { at: 0, busy: false, err: "" };
 const textOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -47,7 +49,8 @@ export async function loadPulls(space: SpaceId, which: PullState = "open") {
   if (pullsIn(space, which).busy) return;
   setLists(at, { ...pullsIn(space, which), busy: true });
   try {
-    const raw = await ghPrList(projectsIn(space).filter((p) => !p.host).map((p) => expand(p.folder)), await pullEnv(space), which);
+    const host = hostOfSpace(space);
+    const raw = host ? await askApp<string>(host, "prList", [space, which], WAIT) : await ghPrList(projectsIn(space).filter((p) => !p.host).map((p) => expand(p.folder)), await pullEnv(space), which);
     const got = raw ? parsePulls(raw) : undefined;
     if (got?.me) setViewers(space, got.me);
     setLists(at, reconcile({ rows: got?.rows ?? [], at: Date.now(), busy: false, err: "" }, { key: "url" }));
@@ -57,8 +60,30 @@ export async function loadPulls(space: SpaceId, which: PullState = "open") {
 }
 
 export async function fetchPull(space: SpaceId, url: string): Promise<PrView | undefined> {
-  const raw = await ghPrView(url, await pullEnv(space));
+  const host = hostOfSpace(space);
+  const raw = host ? await askApp<string>(host, "prView", [space, url], WAIT) : await ghPrView(url, await pullEnv(space));
   return raw ? parsePrView(raw) : undefined;
+}
+
+export async function sendReview(space: SpaceId, url: string, review: PrReview) {
+  const host = hostOfSpace(space);
+  return host ? askApp<string>(host, "prReview", [space, url, review], WAIT) : ghPrReview(url, review, await pullEnv(space));
+}
+export async function sendReply(space: SpaceId, url: string, comment: number, body: string) {
+  const host = hostOfSpace(space);
+  return host ? askApp<string>(host, "prReply", [space, url, comment, body], WAIT) : ghPrReply(url, comment, body, await pullEnv(space));
+}
+export async function mergePull(space: SpaceId, url: string, how: MergeWay, sha: string) {
+  const host = hostOfSpace(space);
+  return host ? askApp<string>(host, "prMerge", [space, url, how, sha], WAIT) : ghPrMerge(url, how, sha, await pullEnv(space));
+}
+export async function readRun(space: SpaceId, run: string, repo: string, fields: string) {
+  const host = hostOfSpace(space);
+  return host ? askApp<string>(host, "runView", [space, run, repo, fields], WAIT) : ghRunView("", run, repo, fields, await pullEnv(space));
+}
+export async function readRunLog(space: SpaceId, job: string, repo: string) {
+  const host = hostOfSpace(space);
+  return host ? askApp<string>(host, "runLog", [space, job, repo], WAIT) : ghRunLog(job, repo, await pullEnv(space));
 }
 
 export const showPull = (url: string, v: PrView) => setOnes(url, { v, at: Date.now(), busy: false, err: "" });

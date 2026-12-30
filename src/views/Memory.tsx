@@ -3,11 +3,8 @@ import { PageBar } from "./PageBar";
 import { usePaneFocused } from "../state/panes";
 import { createEffect, createMemo, createResource, createSignal, For, Match, on, onCleanup, onMount, Show, Switch } from "solid-js";
 import { addMemory, faded, inSpace, journalFileName, KINDS, kindLabel, kindOf, memoryFileNames, userOwned } from "../engine/memory";
-import { parseNowKey, projectNow } from "../engine/journal";
-import { tidying, tidyMemory } from "../engine/tidy";
-import { absorbing, absorbNotes, findNotes, notesPending } from "../engine/absorb";
-import { expand } from "../engine/rpc";
-import { fsRead, memoryFolder, revealPath, revealLabel } from "../lib/native";
+import { freshNow, parseNowKey } from "../engine/journal";
+import { revealLabel } from "../lib/native";
 import { ignoredKey, noModifiers, shortcutOverlay, viewKey } from "../lib/shortcuts";
 import { state } from "../state/store";
 import { inSpace as spaceKey, kept, scrollKept } from "../state/viewState";
@@ -19,7 +16,8 @@ import { Icon } from "../ui/Icon";
 import { t } from "../i18n";
 import { agoIn, Badges, outcomeOf, stampOf, tilde } from "./memoryBits";
 import { Detail } from "./MemorySide";
-import { RemoteMemory, RemoteMemoryRows } from "./RemoteMemory";
+import { absorbBook, bookAbsorbing, bookFiles, bookJournal, bookMemory, bookNotes, bookNow, bookPath, bookProjects, bookSpaces, bookTidy, bookTidying, lookForNotes, memoryHost, memorySpace, openBook, openBookFolder, tidyBook } from "../state/memoryBook";
+import { sayHost } from "../state/shelf";
 import {
   buildGraph,
   buildModel,
@@ -51,19 +49,6 @@ const store = {
     } catch {}
   },
 };
-
-async function filesOf(folder: string): Promise<string[]> {
-  const root = expand(folder);
-  const out: string[] = [];
-  const seen = new Set<string>();
-  for (const f of ["AGENTS.md", "CLAUDE.md"]) {
-    const r = await fsRead(`${root}/${f}`).catch(() => null);
-    if (!r || (r as { error?: string }).error || r.text === null || seen.has(r.text)) continue;
-    seen.add(r.text);
-    out.push(`${root}/${f}`);
-  }
-  return out;
-}
 
 const WIDTH_KEY = "ondra.memory.widths";
 const WIDTH0 = { tree: 300, detail: 320 };
@@ -100,18 +85,12 @@ const setOpen = (key: string, v: boolean) => {
 
 export function MemoryView() {
   const focused = usePaneFocused();
-  const mySpaces = () => state.spaces.filter((s) => s.id === state.space);
-  const myProjects = () => (state.projects ?? []).filter((p) => p.space === state.space);
-  const myMemory = createMemo(() => state.memory.filter((m) => inSpace(m, state.space)));
-  const myJournal = createMemo(() => (state.journal ?? []).filter((e) => !e.space || e.space === state.space));
-  const myNotes = createMemo(() => notesPending().filter((n) => n.space === state.space));
+  const myMemory = createMemo(() => bookMemory().filter((m) => inSpace(m, memorySpace())));
+  const myJournal = createMemo(() => bookJournal().filter((e) => !e.space || e.space === memorySpace()));
+  const myNotes = createMemo(() => bookNotes().filter((n) => n.space === memorySpace()));
   const [files] = createResource(
-    () => [state.space, mySpaces().map((s) => s.folder).join("|"), myProjects().map((p) => p.folder).join("|")],
-    async () => {
-      const bySpace = await Promise.all(mySpaces().map(async (s) => ({ space: s.id, files: await filesOf(s.folder) })));
-      const byProject = await Promise.all(myProjects().map(async (p) => ({ project: p.folder, files: await filesOf(p.folder) })));
-      return { bySpace, byProject };
-    },
+    () => [state.space, bookSpaces().map((s) => s.folder).join("|"), bookProjects().map((p) => p.folder).join("|")],
+    () => bookFiles(),
   );
   const [sel, setSel] = kept(() => spaceKey(state.space, "memory.sel"), "");
   createEffect(() => {
@@ -121,8 +100,8 @@ export function MemoryView() {
       setMemoryFocus(null);
     }
   });
+  createEffect(on(() => state.space, () => (openBook(), lookForNotes())));
   onMount(() => {
-    void findNotes();
     const key = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || !sel() || !focused() || !viewKey(e) || !noModifiers(e)) return;
       e.preventDefault();
@@ -140,16 +119,16 @@ export function MemoryView() {
   });
   const nows = createMemo(() => {
     const out: Record<string, ProjectNow> = {};
-    for (const k of Object.keys(state.memoryNow ?? {})) {
+    for (const k of Object.keys(bookNow() ?? {})) {
       const { space, folder } = parseNowKey(k);
-      if (space !== state.space) continue;
-      const n = projectNow(folder, space);
+      if (space !== memorySpace()) continue;
+      const n = freshNow(bookNow()[k]);
       if (n) out[folder] = n;
     }
     return out;
   });
-  const names = createMemo(() => memoryFileNames(state.memory));
-  const input = () => ({ spaces: mySpaces(), projects: myProjects(), memory: myMemory(), files: files(), journal: myJournal(), now: nows(), expand, names: names(), journalName: journalFileName });
+  const names = createMemo(() => memoryFileNames(bookMemory()));
+  const input = () => ({ spaces: bookSpaces(), projects: bookProjects(), memory: myMemory(), files: files(), journal: myJournal(), now: nows(), expand: bookPath, names: names(), journalName: journalFileName });
   const model = createMemo(() => buildModel(input()));
   createEffect(() => {
     const s = sel(), M = model();
@@ -159,12 +138,12 @@ export function MemoryView() {
   const graphSel = () => {
     const s = sel();
     if (s.startsWith("n:")) return model().nows.get(s.slice(2))?.home ?? "";
-    return s === VERSIONS || s === "j" || s.startsWith("j|") || s.startsWith("rp:") ? "" : s;
+    return s === VERSIONS || s === "j" || s.startsWith("j|") ? "" : s;
   };
   const graph = createMemo(() => buildGraph(model(), graphSel(), match(), q()));
 
   const tidyTitle = () => {
-    const x = state.memoryTidy;
+    const x = bookTidy();
     return x ? `${t("마지막 정리 {when}", { when: agoIn(x.at) })}${x.cursor ? `\n${t("{when}까지 학습", { when: stampOf(x.cursor) })}` : ""}` : t("정리");
   };
   const openFolder = async () => {
@@ -173,9 +152,7 @@ export function MemoryView() {
     let h = M.homes.get(id) ?? (id.startsWith("m:") ? [...M.homes.values()].find((x) => x.live.some((m) => m.id === id.slice(2)) || x.past.some((m) => m.id === id.slice(2))) : undefined);
     while (h && h.kind === "project" && h.parent) h = M.homes.get(h.parent);
     if (!h && id.startsWith("j:")) h = M.homes.get(`s:${M.entryById.get(id.slice(2))?.space}`);
-    const sp = h?.kind === "space" && h.path && h.path !== "~" ? expand(h.path) : undefined;
-    const dir = sp ? `${sp.replace(/\/$/, "")}/.ondra/memory` : await memoryFolder();
-    if (dir) revealPath(dir);
+    await openBookFolder(h?.kind === "space" && h.path && h.path !== "~" ? h.path : undefined);
   };
 
   return (
@@ -184,19 +161,19 @@ export function MemoryView() {
         <h1 class="head-title">{t("메모리")}</h1>
         <span class="spacer" data-tauri-drag-region />
         <Show when={myNotes().length}>
-          <button class="btn sm" disabled={absorbing()} onClick={() => void absorbNotes(myNotes())} title={myNotes().map((x) => tilde(x.path)).join("\n")}>
+          <button class="btn sm" disabled={bookAbsorbing()} onClick={absorbBook} title={myNotes().map((x) => tilde(x.path)).join("\n")}>
             <Icon name="download" size={14} />
-            {absorbing() ? t("가져오는 중…") : t("폴더 노트 {n}개", { n: myNotes().length })}
+            {bookAbsorbing() ? t("가져오는 중…") : t("폴더 노트 {n}개", { n: myNotes().length })}
           </button>
         </Show>
-        <button class="btn sm ghost" disabled={tidying()} onClick={() => void tidyMemory(true, state.space)} title={tidyTitle()} aria-label={tidying() ? t("정리하는 중…") : t("정리")}>
+        <button class="btn sm ghost" disabled={bookTidying()} onClick={tidyBook} title={tidyTitle()} aria-label={bookTidying() ? t("정리하는 중…") : t("정리")}>
           <Icon name="refresh" size={14} />
-          <span class="mem-act">{tidying() ? t("정리하는 중…") : t("정리")}</span>
+          <span class="mem-act">{bookTidying() ? t("정리하는 중…") : t("정리")}</span>
         </button>
         <button class="btn sm ghost" classList={{ on: sel() === VERSIONS }} onClick={() => setSel(sel() === VERSIONS ? "" : VERSIONS)} aria-pressed={sel() === VERSIONS} aria-label={t("버전")}>
           <Icon name="history" size={14} /><span class="mem-act">{t("버전")}</span>
         </button>
-        <button class="btn sm ghost" onClick={() => void openFolder()} title={revealLabel()} aria-label={t("폴더 열기")}><Icon name="folder" size={14} /><span class="mem-act">{t("폴더 열기")}</span></button>
+        <button class="btn sm ghost" onClick={() => void openFolder()} title={memoryHost() ? t("그 기기에서 보기") : revealLabel()} aria-label={t("폴더 열기")}><Icon name="folder" size={14} /><span class="mem-act">{t("폴더 열기")}</span></button>
         <div class="mem-search">
           <Icon name="search" size={14} />
           <input placeholder={t("검색")} aria-label={t("검색")} value={q()} onInput={(e) => setQ(e.currentTarget.value)} onKeyDown={(e) => {
@@ -210,9 +187,7 @@ export function MemoryView() {
       <div class="mem-body" style={{ "--mt-w": `${widths().tree}px`, "--md-w": `${widths().detail}px` }}>
         <MemTree model={tree()} full={model()} sel={sel()} onSel={setSel} searching={!!match()} />
         <Graph graph={graph()} sel={graphSel()} hover={hover()} onSel={setSel} onHover={setHover} />
-        <Show when={sel().startsWith("rp:")} fallback={<Detail model={model()} sel={sel()} onSel={setSel} />}>
-          <RemoteMemory id={sel()} />
-        </Show>
+        <Detail model={model()} sel={sel()} onSel={setSel} />
         <div class="mem-resize left" onPointerDown={(e) => drag(e, "tree")} onDblClick={() => resetWidth("tree")} />
         <div class="mem-resize right" onPointerDown={(e) => drag(e, "detail")} onDblClick={() => resetWidth("detail")} />
       </div>
@@ -682,7 +657,7 @@ function MemTree(props: { model: Model; full: Model; sel: string; onSel: (id: st
   let list!: HTMLDivElement;
   const [cursor, setCursor] = createSignal<string>();
   const [more, setMore] = kept<Record<string, number>>(() => spaceKey(state.space, "memory.more"), {});
-  const isOpen = (n: TreeNode) => props.searching || (openMap()[n.key] ?? (n.key === `s:${state.space}` || !!n.open0));
+  const isOpen = (n: TreeNode) => props.searching || (openMap()[n.key] ?? (n.key === `s:${memorySpace()}` || !!n.open0));
   const shown = (n: TreeNode) => more()[n.key] ?? LIMIT;
   const toggle = (n: TreeNode, v = !isOpen(n)) => {
     if (n.children?.length) setOpen(n.key, v);
@@ -841,23 +816,23 @@ function MemTree(props: { model: Model; full: Model; sel: string; onSel: (id: st
     const where = [homeName(h), kind ? t(kindLabel(kind)) : about].filter(Boolean).join(" · ");
     return { h, kind, about, where };
   });
+  const add = (...a: Parameters<typeof addMemory>) => void (sayHost(memoryHost(), "addMemory", ...a) || addMemory(...a));
   const addHere = () => {
     const t = target();
     const v = text().trim();
     if (!v) return;
     const opts = { quiet: true, kind: t.kind, about: t.about ? [t.about] : undefined };
     if (t.h.kind === "project") {
-      const p = (state.projects ?? []).find((x) => expand(x.folder) === t.h.path);
-      addMemory(v, "project", { ...opts, project: p?.folder ?? t.h.path, space: t.h.space });
-    } else if (t.h.kind === "space") addMemory(v, "space", { ...opts, space: t.h.space });
-    else addMemory(v, "global", opts);
+      const p = bookProjects().find((x) => bookPath(x.folder) === t.h.path);
+      add(v, "project", { ...opts, project: p?.folder ?? t.h.path, space: t.h.space });
+    } else if (t.h.kind === "space") add(v, "space", { ...opts, space: t.h.space });
+    else add(v, "global", opts);
     setText("");
   };
   return (
     <aside class="mt">
       <div class="mt-list" classList={{ searching: props.searching }} ref={(el) => ((list = el), scrollKept(() => spaceKey(state.space, "memory/tree"))(el))} tabindex="0" role="tree" aria-label={t("메모리 폴더")} onKeyDown={onKey}>
         <For each={props.model.roots} fallback={<div class="mt-none">{t("없음")}</div>}>{(n) => <Row n={n} depth={0} />}</For>
-        <RemoteMemoryRows sel={props.sel} onSel={props.onSel} />
       </div>
       <form class="mt-add" onSubmit={(e) => (e.preventDefault(), addHere())}>
         <input placeholder={t("{where}에 메모리 추가", { where: target().where })} value={text()} onInput={(e) => setText(e.currentTarget.value)} />

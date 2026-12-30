@@ -1,8 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { reconcile } from "solid-js/store";
 import * as native from "../lib/native";
-import { freshState, setState } from "../state/store";
+import { freshState, setState, state } from "../state/store";
 import { settingsRead, settingsWrite } from "./farSettingsHost";
+
+const saved = vi.hoisted(() => [] as { folder: string }[]);
+vi.mock("../ui/AccountPicker", () => ({ accountName: (a: { id: string }) => a.id, service: (p: string) => p }));
+vi.mock("../views/AccountsPage", () => ({ saveSpace: async (v: { folder: string }) => void saved.push(v) }));
 
 describe("this device's settings pages, read and written from a connected device", () => {
   let hooks = "[]";
@@ -44,5 +48,53 @@ describe("this device's settings pages, read and written from a connected device
     expect(set).toHaveBeenCalledWith(expect.objectContaining({ name: "KEY", value: "v", project: "p-app", folder: "/repo/app", writeDotenv: true }));
     await expect(settingsWrite("secrets", { op: "set", name: "bad name", value: "v" })).rejects.toThrow();
     await expect(settingsWrite("secrets", { op: "set", name: "KEY", value: "v", project: "elsewhere" })).rejects.toThrow();
+  });
+
+  it("answers a restart or an install before the app goes away", async () => {
+    vi.useFakeTimers();
+    const restart = vi.spyOn(native, "restartApp").mockResolvedValue();
+    try {
+      await settingsWrite("general", { op: "update", do: "restart" });
+      expect(restart).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(restart).toHaveBeenCalledOnce();
+      await expect(settingsWrite("general", { op: "update", do: "explode" })).rejects.toThrow("bad request");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("changes this device's own look and a device's look here", async () => {
+    setState("settings", "hosts", [{ id: "h1", name: "집", icon: "house" }]);
+    await settingsWrite("remote", { op: "look", id: "", patch: { name: "작업실", emoji: "🐙" } });
+    expect(state.settings.thisMac).toMatchObject({ name: "작업실", emoji: "🐙" });
+    await settingsWrite("remote", { op: "look", id: "h1", patch: { icon: null, theme: 40 } });
+    expect(state.settings.hosts![0]).toMatchObject({ id: "h1", name: "집", theme: 40 });
+    expect(state.settings.hosts![0].icon).toBeUndefined();
+    await expect(settingsWrite("remote", { op: "look", id: "h1", patch: { off: true } })).rejects.toThrow();
+    await expect(settingsWrite("remote", { op: "look", id: "nowhere", patch: { theme: 1 } })).rejects.toThrow();
+  });
+
+  it("takes a workspace folder as Windows writes it", async () => {
+    const save = (folder: string) => settingsWrite("accounts", { op: "saveSpace", save: { id: "home", label: "개인", folder, rules: "", command: "" } });
+    for (const folder of ["C:\\Users\\me\\Work", "D:/code", "~\\Work", "~/Work", "/srv"]) {
+      await save(folder);
+      expect(saved[saved.length - 1]?.folder).toBe(folder);
+    }
+    await expect(save("Work")).rejects.toThrow();
+  });
+
+  it("passes a third device's project secrets on to that device", async () => {
+    const third = "c".repeat(64);
+    const id = `r:${third}:app`;
+    const hosts = await import("./hosts");
+    const ask = vi.spyOn(hosts, "askHost").mockResolvedValue({ items: ["KEY"] });
+    const store = await import("../state/store");
+    vi.spyOn(store, "projectsShown").mockReturnValue([{ id, name: "app", folder: "/x", space: "home", host: third, hostName: "서버" }] as never);
+    await expect(settingsWrite("secrets", { op: "far", project: id, fn: "secretSet", arg: { name: "KEY", value: "v" } })).resolves.toEqual({ items: ["KEY"] });
+    expect(ask).toHaveBeenCalledWith(third, "secretSet", [{ name: "KEY", value: "v", project: "app" }], 60_000);
+    await expect(settingsWrite("secrets", { op: "far", project: id, fn: "removeDevice", arg: {} })).rejects.toThrow("bad request");
+    await expect(settingsWrite("secrets", { op: "far", project: "p-app", fn: "secretSync", arg: null })).rejects.toThrow("bad request");
+    vi.restoreAllMocks();
   });
 });

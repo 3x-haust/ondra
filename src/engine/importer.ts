@@ -1,5 +1,6 @@
 import { createSignal } from "solid-js";
-import { setState, state } from "../state/store";
+import { projectById, repoHome, setState, spaceById, state } from "../state/store";
+import { expand } from "./rpc";
 import type { SpaceId } from "../state/types";
 import { readTranscript, scanAgents, type ImportSession, type ImportSource } from "../lib/native";
 import { addMemory } from "./memory";
@@ -97,3 +98,19 @@ export const allSessions = () =>
   sources()
     .flatMap((s) => s.sessions.map((x) => ({ ...x, sourceName: s.name })))
     .sort((a, b) => b.updatedAt - a.updatedAt);
+
+export function sessionsIn(space: SpaceId, project?: string, limit = 3) {
+  const taken = new Set(state.tasks.map((t) => t.origin?.path).filter(Boolean));
+  const bare = (f: string) => expand(f).replace(/\/+$/, "");
+  const folder = project ? projectById(project)?.folder : spaceById(space).folder;
+  const root = folder ? bare(folder) : "";
+  const elsewhere = [...state.spaces.filter((s) => s.id !== space).map((s) => s.folder), ...(state.projects ?? []).filter((p) => p.space !== space).map((p) => p.folder)].filter((f) => f && f !== "~").map(bare);
+  const inHere = (cwd: string) => {
+    const at = bare(cwd || "");
+    if (elsewhere.some((f) => at === f || at.startsWith(`${f}/`))) return false;
+    if (!root || root === bare("~")) return !project;
+    const home = repoHome(expand(cwd || "")).replace(/\/+$/, "");
+    return home === root || home.startsWith(`${root}/`);
+  };
+  return allSessions().filter((s) => !taken.has(s.path) && inHere(s.cwd)).slice(0, limit);
+}

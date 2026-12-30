@@ -1,3 +1,4 @@
+import { hostHolding, sayHost } from "../state/shelf";
 import { similarity } from "./vectors";
 import { createEffect, createRoot, untrack } from "solid-js";
 import { unwrap } from "solid-js/store";
@@ -290,7 +291,10 @@ export function addMemory(text: string, scope: Memory["scope"], opts: AddOpts = 
   return ids[0] ?? null;
 }
 
+const farMemory = (id: string) => (state.memory.some((m) => m.id === id) ? undefined : hostHolding("memory", id));
+
 export function removeMemory(id: string) {
+  if (sayHost(farMemory(id), "removeMemory", id)) return;
   setState("memory", (list) =>
     list
       .filter((m) => m.id !== id)
@@ -299,20 +303,24 @@ export function removeMemory(id: string) {
 }
 
 export function updateMemory(id: string, text: string) {
+  if (sayHost(farMemory(id), "updateMemory", id, text)) return;
   const t = text.trim();
   if (!t) return;
   setState("memory", (m) => m.id === id, (m) => ({ text: t, updatedAt: Date.now(), kind: m.kind ?? guessKind(t) }));
 }
 
-export function setMemory(id: string, patch: Partial<Pick<Memory, "kind" | "pinned" | "importance">>) {
-  setState("memory", (m) => m.id === id, { ...patch, updatedAt: Date.now() });
+export function setMemory(id: string, patch: Partial<Pick<Memory, "kind" | "pinned" | "importance" | "by" | "paths">>) {
+  if (sayHost(farMemory(id), "setMemory", id, patch)) return;
+  setState("memory", (m) => m.id === id, { ...patch, ...(patch.paths && !patch.paths.length ? { paths: undefined } : {}), updatedAt: Date.now() });
 }
 
 export function retireMemory(id: string, by?: string, why?: string) {
+  if (sayHost(farMemory(id), "retireMemory", id)) return;
   setState("memory", (m) => m.id === id, { invalidAt: Date.now(), supersededBy: by, why, pinned: false });
 }
 
 export function restoreMemory(id: string) {
+  if (sayHost(farMemory(id), "restoreMemory", id)) return;
   setState("memory", (m) => m.id === id, { invalidAt: undefined, supersededBy: undefined, why: undefined, updatedAt: Date.now() });
 }
 

@@ -1,4 +1,5 @@
-import { mcpCli, mcpSave, mcpSecretDelete, mcpSecretFrom, mcpSecretSet, mcpServers } from "../lib/native";
+import { mcpCli, mcpSave, mcpSecretDelete, mcpSecretFrom, mcpSecretSet, mcpServers, spaceEnv } from "../lib/native";
+import { state } from "../state/store";
 
 export type Server = {
   type?: "http" | "sse";
@@ -117,6 +118,30 @@ export async function serverStates(space: string): Promise<ServerState[]> {
 
 export async function signIn(space: string, name: string): Promise<{ ok: boolean; said: string }> {
   const r = await mcpCli(space, ["login", name, "--timeout", "300"]);
+  return { ok: r.code === 0, said: r.out.trim().split("\n").pop() ?? "" };
+}
+
+export function signInUrl(out: string): string | undefined {
+  return /in your browser:\s*(https?:\/\/\S+)\s/.exec(out)?.[1];
+}
+
+export async function signInRelay(space: string, name: string, say: (o: Record<string, unknown>) => void, onStop: (fn: () => void) => void): Promise<{ ok: boolean; said: string }> {
+  const { engine } = await import("./rpc");
+  const { ptyRun } = await import("./ptyRun");
+  const s = state.spaces.find((x) => x.id === space);
+  if (!engine.info.enginePath || !s) return signIn(space, name);
+  const env = await spaceEnv(s);
+  const r = await ptyRun({
+    cwd: engine.info.home,
+    command: engine.info.enginePath,
+    args: ["mcp", "login", name, "--timeout", "300"],
+    env,
+    hear: (out) => {
+      const url = signInUrl(out);
+      if (url) say({ url });
+    },
+    onStop,
+  });
   return { ok: r.code === 0, said: r.out.trim().split("\n").pop() ?? "" };
 }
 

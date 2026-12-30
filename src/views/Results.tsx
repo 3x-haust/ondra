@@ -1,4 +1,7 @@
 import { createEffect, createMemo, createSignal, For, onCleanup, Show } from "solid-js";
+import { messagesIn } from "../state/shared";
+import { HostCtx } from "../engine/far";
+import { hostOfSpace } from "../state/shelf";
 import { pinResult, removeResults, restoreResults, resultCopy, resultPreview, resultsIn, resultText } from "../engine/results";
 import { ignoredKey, primaryKey } from "../lib/shortcuts";
 import { projectById, state, taskById } from "../state/store";
@@ -67,9 +70,10 @@ export function ResultsView() {
   });
   const targets = () => (picked().length > 1 ? picked() : sel() ? [sel()!.id] : []);
   const many = () => picked().length > 1;
+  const chat = () => messagesIn(state.space);
   const chatMsg = (r: ResultEntry) => {
-    const by = (id?: string) => (id ? state.captain.find((m) => m.id === id) : undefined);
-    return by(r.msg) ?? by(r.id) ?? [...state.captain].reverse().find((m) => m.space === r.space && (m.routes ?? []).some((x) => (x.kind === "new" || x.kind === "append") && x.taskId === r.taskId));
+    const by = (id?: string) => (id ? chat().find((m) => m.id === id) : undefined);
+    return by(r.msg) ?? by(r.id) ?? [...chat()].reverse().find((m) => m.space === r.space && (m.routes ?? []).some((x) => (x.kind === "new" || x.kind === "append") && x.taskId === r.taskId));
   };
   const inChat = (r: ResultEntry) => !!chatMsg(r);
   const showInChat = (r: ResultEntry) => {
@@ -178,6 +182,7 @@ export function ResultsView() {
   );
 
   return (
+    <HostCtx.Provider value={() => hostOfSpace(state.space)}>
     <div class="view res-view">
       <PageBar place="res-view">
         <h1 class="head-title">{t("결과물")}</h1>
@@ -358,5 +363,6 @@ export function ResultsView() {
         }}
       </Show>
     </div>
+    </HostCtx.Provider>
   );
 }

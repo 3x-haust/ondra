@@ -1,3 +1,4 @@
+import { farRoutines, hasApp } from "../state/shelf";
 import { createMemo, createResource, createSignal, For, onCleanup, Show, type JSX } from "solid-js";
 import { createStore } from "solid-js/store";
 import { AGENT_CHAT, chatKey, isAgentChat, retryMain, stopMain, throwThought } from "../engine/captain";
@@ -12,7 +13,7 @@ import { agentName } from "../state/agentName";
 import { hostSpaceId, linkWord, mirror, splitSpaceId } from "../state/mirror";
 import { messagesIn } from "../state/shared";
 import { farForgetNote, hostName } from "../engine/hosts";
-import { HostCtx, sendFiles } from "../engine/far";
+import { HostCtx, listFiles, sendFiles } from "../engine/far";
 import { rememberPickedFiles } from "../engine/pickedFiles";
 import { expand } from "../engine/rpc";
 import { fsFiles } from "../lib/native";
@@ -24,7 +25,7 @@ import type { Act } from "../pet/brain";
 import { dayTime, describeWhen } from "../engine/routineTime";
 import { setView } from "../state/ui";
 import { setSettingsOf } from "./Settings";
-import type { AgentNote, CaptainMessage, Messenger } from "../state/types";
+import type { AgentNote, CaptainMessage, Messenger, Routine } from "../state/types";
 import { UserMsg } from "../ui/MsgActions";
 import { Icon } from "../ui/Icon";
 import { keepBottom } from "../ui/stick";
@@ -82,7 +83,8 @@ export function AgentView() {
   };
   const openSettings = () => (setSettingsOf(host()), setView({ name: "settings", tab: "agent" }));
   const settable = () => !host() || !!far()?.settings;
-  const routines = () => (host() ? (far()?.routines ?? []).filter((r) => hostSpaceId(host()!, r.space) === state.space) : (state.routines ?? []).filter((r) => r.agent && r.space === state.space && !r.draft));
+  const routines = (): Routine[] =>
+    host() ? (hasApp(host()!) ? farRoutines().filter((r) => r.agent && !r.draft && r.space === state.space) : ((far()?.routines ?? []) as Routine[]).filter((r) => hostSpaceId(host()!, r.space) === state.space)) : (state.routines ?? []).filter((r) => r.agent && r.space === state.space && !r.draft);
   const working = () => jobs().filter((x) => x.status === "running" || x.status === "waiting").length;
   const live = () => jobs().filter((x) => x.status === "running" || x.status === "waiting");
   const said = () => msgs().some((m) => m.pending);
@@ -180,7 +182,7 @@ export function AgentView() {
             <Composer
               id="agent-input"
               draftKey={`main:${key()}`}
-              files={() => (host() ? Promise.resolve([]) : fsFiles(expand(spaceById(state.space).folder || "~")))}
+              files={() => (host() ? listFiles(host()!, spaceById(state.space).folder || "~").catch(() => []) : fsFiles(expand(spaceById(state.space).folder || "~")))}
               upload={host() ? (f) => sendFiles(host()!, f) : undefined}
               placeholder={answering() ? t("다른 답 입력") : t("{name}에게 말하기", { name: agentName() })}
               onSend={(text, picked) => void send(text, picked)}
@@ -278,7 +280,7 @@ export function AgentView() {
                 <div class="set-group agent-routines">
                   <For each={routines()}>
                     {(r) => (
-                      <Show when={host()} fallback={<RoutineRow r={r} />}>
+                      <Show when={host() && !hasApp(host()!)} fallback={<RoutineRow r={r} />}>
                         <div class="rt-row" classList={{ off: !r.enabled }}>
                           <span class="rt-main">
                             <b>{r.title}</b>

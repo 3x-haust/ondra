@@ -7,6 +7,8 @@ import { Logo, logoFor } from "../ui/Logos";
 import { GroupTitle, PageHead } from "./Settings";
 import { farData, FarLoaded } from "./farData";
 import { hostName } from "../engine/hosts";
+import { followRun } from "../engine/farRuns";
+import { openFrom } from "../engine/farOpen";
 import { createSpacePick, SpacePick } from "./SpacePick";
 import { t } from "../i18n";
 
@@ -61,7 +63,18 @@ export function FarServices(props: { host: string }) {
     addCustom: (space, name, at) => ask({ op: "custom", space, name, at }),
     remove: (space, name) => ask({ op: "remove", space, name }),
     setEnabled: (space, name, on) => ask({ op: "enable", space, name, on }),
-    signIn: (space, name) => ask({ op: "signIn", space, name }),
+    signIn: async (space, name) => {
+      const r = await ask<{ run?: string; ok: boolean; said: string }>({ op: "signIn", space, name, relay: true });
+      if (!r.run) return r;
+      let opened = "";
+      return followRun<{ ok: boolean; said: string }>(props.host, r.run, (said) => {
+        const url = String(said.url ?? "");
+        if (!url || url === opened) return;
+        opened = url;
+        toast(t("브라우저에서 로그인해 주세요"));
+        void openFrom(props.host, url);
+      });
+    },
   };
   return (
     <FarLoaded host={props.host} tab="services" ready={!!far.data()} older={far.older()}>
@@ -95,7 +108,7 @@ function ServicesPage(props: { src: ServiceSource }) {
   const login = async (name: string) => {
     setBusy(name);
     try {
-      toast(src.device ? t("{name}의 브라우저에서 로그인해 주세요", { name: src.device }) : t("브라우저에서 로그인해 주세요"));
+      if (!src.device) toast(t("브라우저에서 로그인해 주세요"));
       const r = await src.signIn(space(), name);
       if (r.ok) toast(t("{name}에 연결했어요", { name }));
       else toast(r.said || t("로그인하지 못했어요"), "bad");

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { dispatchShortcut, matchesShortcut, NATIVE, shortcutHint, shortcutLabel, shortcuts, type Shortcut, type ShortcutCommand, type ShortcutContext } from "./shortcuts";
+import { dispatchShortcut, keysOn, onWindows, matchesShortcut, NATIVE, shortcutHint, shortcutLabel, shortcuts, type Shortcut, type ShortcutCommand, type ShortcutContext } from "./shortcuts";
 
 function key(s: Shortcut, extra: Partial<KeyboardEvent> = {}): KeyboardEvent {
   const e = {
@@ -105,5 +105,16 @@ describe("app keyboard shortcuts", () => {
     expect(shortcutHint("flow")).toBe("⇧⌘F");
     expect(shortcutHint("commands")).toBe("⇧⌘P");
     expect(shortcutHint("previousTab")).toBe("⌃⇧⇥");
+  });
+});
+
+describe("keys of another device", () => {
+  it("reads them as that device does, only while asked", () => {
+    const here = onWindows();
+    expect(keysOn(true, () => shortcutLabel(shortcuts.sidebar))).toContain("Ctrl");
+    expect(keysOn(false, () => shortcutLabel(shortcuts.sidebar))).not.toContain("Ctrl");
+    expect(() => keysOn(!here, () => { throw new Error("x"); })).toThrow("x");
+    expect(onWindows()).toBe(here);
+    expect(keysOn(undefined, onWindows)).toBe(here);
   });
 });

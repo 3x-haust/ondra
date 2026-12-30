@@ -1,5 +1,5 @@
 import { createResource, createSignal, For, Show } from "solid-js";
-import { farPiece, fileSrc, petExport, petImport, petList, pickFiles, revealPath, revealLabel } from "../lib/native";
+import { farPiece, fileSrc, petExport, petImport, petList, pickFiles, revealPath, saveDownload, revealLabel } from "../lib/native";
 import { PET_SIZE, petConfig, pickPet, removePet, wearPet, type PetConfig } from "../engine/pet";
 import { askHost, hostName } from "../engine/hosts";
 import { FarGroups } from "./FarSettingsPage";
@@ -103,6 +103,7 @@ export function FarPets(props: { host: string; far: FarPetData }) {
     pick: (id) => void write({ op: "pick", id }, (c) => ({ ...c, on: true, ids: c.ids.includes(id) ? (c.ids.length > 1 ? c.ids.filter((x) => x !== id) : c.ids) : [...c.ids, id] })),
     remove: async (id) => void (await write({ op: "delete", id })),
     take: (files) => sendPets(props.host, files, () => void far.load()),
+    share: (p) => bringPet(props.host, far, p.id),
     make: () => makeOn(props.host),
   };
   return (
@@ -110,6 +111,25 @@ export function FarPets(props: { host: string; far: FarPetData }) {
       <PetPage src={src} />
     </Show>
   );
+}
+
+const MAX_PET = 64 * 1024 * 1024;
+async function bringPet(host: string, far: FarPetData, id: string) {
+  try {
+    const f = await far.ask<{ key: string; name: string; size: number }>({ op: "export", id });
+    if (f.size > MAX_PET) throw new Error(t("파일이 너무 커요 · {name}", { name: f.name }));
+    const bytes: number[] = [];
+    while (bytes.length < f.size) {
+      const piece = await far.ask<{ data: string }>({ op: "exportPiece", key: f.key, at: bytes.length });
+      if (!piece.data) throw new Error(t("전송 중 파일이 바뀌었거나 복사가 끊겼어요"));
+      const raw = atob(piece.data);
+      for (let i = 0; i < raw.length; i++) bytes.push(raw.charCodeAt(i));
+    }
+    const path = await saveDownload(bytes, f.name);
+    toast(t("다운로드 폴더에 저장했어요: {file}", { file: path.split("/").pop() ?? path }), "info", { label: revealLabel(), run: () => void revealPath(path) });
+  } catch (e) {
+    farFail(host, e);
+  }
 }
 
 async function sendPets(host: string, files: string[], done: () => void): Promise<number> {
