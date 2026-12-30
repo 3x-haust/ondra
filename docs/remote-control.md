@@ -16,9 +16,9 @@ The foot of the sidebar shows this device and each connected one. Drag a device 
 
 Each connected device's mark shows its link: a filled green dot when connected, an amber ring that pulses while it connects or waits to be allowed, a red ring when it isn't connected, and a grey ring after **연결 끊기** here (`linkTone` in `src/state/mirror.ts`). Hovering the mark says the same in words.
 
-## Hiding a project
+## Hiding or removing a project
 
-A project of another device can't be deleted from here (it is that device's), but its menu in the sidebar has **목록에서 숨기기**. It and its jobs leave the list here and stay off it when that device sends its projects again. Settings › 연결 lists the hidden ones under the Mac, each with **다시 보이기**. The hidden set is kept per Mac (`settings.hosts[].hidden`).
+A project of another device has the same menu as one here: rename, sort, settings and remove all act on that device. **목록에서 숨기기** only takes it off the list here: it and its jobs stay off when that device sends its projects again. Settings › 연결 lists the hidden ones under the Mac, each with **다시 보이기**. The hidden set is kept per Mac (`settings.hosts[].hidden`).
 
 ## Disconnecting and removing
 
@@ -72,16 +72,29 @@ A device asks for this with `same: true` in its `watch`; the host then sends `{t
 
 Everything a job's panels read comes from the Mac it runs on: the changes and their diff, the files and find in files, its results, screenshots and pictures in its replies, PRs, issues and git (commit, push, PR), the binary-analysis trace, the skills in the `/` menu and `/remember`. The client asks with `far.*` calls (`src/engine/far.ts`); the host answers in `src/engine/farHost.ts`.
 
-- **What the other Mac may reach.** Only paths inside the folders of the projects it added and of the jobs it sees (folder, worktree, results folder) and its own attachments folder, after following links. A file one of those jobs named itself (a screenshot in a reply) can be read on its own, but not listed around. A folder as wide as the home folder never counts, so a job started in `~` shows no files. Jobs and projects in a call must be ones the Mac sees. The rules are in `src/engine/farPaths.ts`.
+- **What the other Mac may reach.** Only paths inside the folders of the projects it added and of the jobs it sees (folder, worktree, results folder) and its own attachments folder, after following links. A file one of those jobs named itself (a screenshot in a reply) can be read on its own, but not listed around. A folder as wide as the home folder never counts, so a job started in `~` shows no files. Jobs and projects in a call must be ones the Mac sees. The rules are in `src/engine/farPaths.ts`. A Mac that may use every workspace is not held to those folders: it reaches any file its user could open there.
 - **Sizes.** A diff or a trace comes in one answer of at most 3 MB (the changes bar says 일부만 when cut); a file to read is at most 2 MB, as here. Pictures, videos and pages are fetched in 512 KB pieces into `<data dir>/remote/cache` (by path and version, dropped after a week unused), up to 48 MB each. An HTML page comes with every file it links to (pictures, styles, scripts, fonts, other pages, followed through styles and scripts too; at most 400 files and 200 MB), laid out as there under `<data dir>/remote/sites/<mac>/…` so its relative links work; it is copied again when the page changes there, and a file that device won't share is left out. Attachments go the other way the same way, into `<data dir>/attachments/remote` there, up to 100 MB each; the message then names the paths there.
-- **Terminal.** A job's terminal tab opens a shell there in the app (`far.ptyOpen`). Keys go as `{t:"pty-in"}` and size changes as `{t:"pty-size"}`, with no answer. The output comes back as `{t:"pty",id,data}` every 40 ms at most, then `{t:"pty",id,exit}`. A Mac may keep six open, and they close when it goes.
+- **Terminal.** A job's terminal tab opens a shell there in the app (`far.ptyOpen`), and so does the terminal of a workspace or project without a job. Keys go as `{t:"pty-in"}` and size changes as `{t:"pty-size"}`, with no answer. The output comes back as `{t:"pty",id,data}` every 40 ms at most, then `{t:"pty",id,exit}`. A Mac may keep six open, and they close when it goes.
 - **On that computer's screen.** 편집기 / Finder for those jobs open on the host (`far.editor`, `far.reveal`); a Windows host opens File Explorer and its editor.
-- **Memory.** The Memory page lists the other Macs' projects under 다른 기기; their pieces are read, added, edited and forgotten there (`far.mem*`).
+- **Memory.** In a workspace of another computer the Memory page is that computer's: read, add, edit, pin, retire, restore, tidy and its history (`src/state/memoryBook.ts`).
 - **Older Ondra.** A Mac whose Ondra doesn't know a `far.*` call answers `unknown: …`, and the panel says to update it. The new message kinds are ignored by older versions, and the helper carries them as any other line.
+
+## Everything else of that computer
+
+A computer that may use every workspace works there as if sitting at it. Two things carry this:
+
+- **Its lists** (`src/engine/farShelf.ts`, `src/state/shelf.ts`). The host sends results, routines, side questions and chats, suggestions, picked accounts and models, project order and context use as `{t:"shelf",name,…}`, first whole and then only what changed. Memory, the journal and the tidy state are sent only while a page asks for them.
+- **App calls** (`src/engine/farCalls.ts`, `src/engine/farcalls/`). An edit, delete or button on another computer's item is sent as `app.<name>` and the host runs the same function its own window uses. The client picks the computer from the id (`h:<host>:<space>`, `r:<host>:<project>`, a job's `host`).
+
+A computer limited to some workspaces gets neither, and a screen that needs them says so. An older host doesn't say `app` in its info, and the screen says to update it.
+
+A new feature that changes state needs both sides: the function sends itself to the host when the item isn't this computer's, and the call is listed under `src/engine/farcalls/`. `src/engine/twoDevices.test.ts` runs two devices against each other; add the action there.
 
 ## Not there yet
 
-- The model picker lists this Mac's models.
+- The QR code for a Telegram call account shows on the other computer's own screen.
+- ⌘C doesn't copy text out of the other computer's browser page.
+- A page opened through a carried port reaches only that port, not other `localhost` ports of the other computer.
 
 ## Building
 
