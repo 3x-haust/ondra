@@ -145,12 +145,14 @@ export const workspaceCalls: Record<string, AppCall> = {
   },
   removeMemory: (_p, id: string) => removeMemory(ownMemory(id)),
   updateMemory: (_p, id: string, words: string) => (need(text(words, 4000)), updateMemory(ownMemory(id), words)),
-  setMemory: (_p, id: string, patch: Partial<Pick<Memory, "kind" | "pinned" | "importance">>) => {
+  setMemory: (_p, id: string, patch: Partial<Pick<Memory, "kind" | "pinned" | "importance" | "by" | "paths">>) => {
     need(patch && typeof patch === "object");
     const ok: typeof patch = {};
     if (patch.kind !== undefined) (need(KINDS.some((k) => k.id === patch.kind)), (ok.kind = patch.kind));
     if (patch.pinned !== undefined) ok.pinned = patch.pinned === true;
     if (patch.importance !== undefined) (need(Number.isInteger(patch.importance) && patch.importance >= 1 && patch.importance <= 5), (ok.importance = patch.importance));
+    if (patch.by !== undefined) (need(patch.by === "user" || patch.by === "agent"), (ok.by = patch.by));
+    if (patch.paths !== undefined) (need(Array.isArray(patch.paths) && patch.paths.length <= 50 && patch.paths.every((x) => text(x, 500))), (ok.paths = patch.paths));
     setMemory(ownMemory(id), ok);
   },
   retireMemory: (_p, id: string) => retireMemory(ownMemory(id)),

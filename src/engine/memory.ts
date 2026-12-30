@@ -309,9 +309,9 @@ export function updateMemory(id: string, text: string) {
   setState("memory", (m) => m.id === id, (m) => ({ text: t, updatedAt: Date.now(), kind: m.kind ?? guessKind(t) }));
 }
 
-export function setMemory(id: string, patch: Partial<Pick<Memory, "kind" | "pinned" | "importance">>) {
+export function setMemory(id: string, patch: Partial<Pick<Memory, "kind" | "pinned" | "importance" | "by" | "paths">>) {
   if (sayHost(farMemory(id), "setMemory", id, patch)) return;
-  setState("memory", (m) => m.id === id, { ...patch, updatedAt: Date.now() });
+  setState("memory", (m) => m.id === id, { ...patch, ...(patch.paths && !patch.paths.length ? { paths: undefined } : {}), updatedAt: Date.now() });
 }
 
 export function retireMemory(id: string, by?: string, why?: string) {

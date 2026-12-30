@@ -4,7 +4,7 @@ import { tidyParts } from "../engine/tidy";
 import { bookHistory, bookJournal, bookSpaces, bookTidy, bookVersion, memoryHost, restoreBook } from "../state/memoryBook";
 import { editorOn, readText, revealOn } from "../engine/far";
 import { revealLabel } from "../lib/native";
-import { setState, state, taskById } from "../state/store";
+import { state, taskById } from "../state/store";
 import { inSpace, kept, scrollKept } from "../state/viewState";
 import type { JournalEntry, Memory, MemoryKind } from "../state/types";
 import { openTask, previewFile, toast } from "../state/ui";
@@ -483,12 +483,10 @@ function Importance(props: { m: Memory }) {
   );
 }
 
-const patch = (id: string, p: Partial<Memory>) => setState("memory", (x) => x.id === id, { ...p, updatedAt: Date.now() });
-
 function Globs(props: { m: Memory }) {
   const [v, setV] = createSignal("");
   const list = () => props.m.paths ?? [];
-  const set = (paths: string[]) => patch(props.m.id, { paths: paths.length ? paths : undefined });
+  const set = (paths: string[]) => setMemory(props.m.id, { paths });
   const add = () => {
     const parts = v().split(/[\s,]+/).map((x) => x.trim()).filter(Boolean);
     if (parts.length) set([...new Set([...list(), ...parts])]);
@@ -525,8 +523,8 @@ function Owner(props: { m: Memory }) {
   const user = () => userOwned(props.m);
   return (
     <div class="seg-mini">
-      <button classList={{ on: user() }} onClick={() => patch(props.m.id, { by: "user" })}><Icon name="lock" size={12} />{t("사용자")}</button>
-      <button classList={{ on: !user() }} onClick={() => patch(props.m.id, { by: "agent" })}>{t("에이전트")}</button>
+      <button classList={{ on: user() }} onClick={() => setMemory(props.m.id, { by: "user" })}><Icon name="lock" size={12} />{t("사용자")}</button>
+      <button classList={{ on: !user() }} onClick={() => setMemory(props.m.id, { by: "agent" })}>{t("에이전트")}</button>
     </div>
   );
 }

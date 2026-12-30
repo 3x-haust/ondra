@@ -385,6 +385,10 @@ describe("a workspace of B is worked on from A as if sitting at B", () => {
     await wait(() => expect(b.m.store.state.memory[0].text).toBe("테스트는 꼼꼼하게"));
     a.m.memory.setMemory(id, { importance: 5 });
     await wait(() => expect(b.m.store.state.memory[0].importance).toBe(5));
+    a.m.memory.setMemory(id, { by: "agent", paths: ["src/**"] });
+    await wait(() => expect(b.m.store.state.memory[0]).toMatchObject({ by: "agent", paths: ["src/**"] }));
+    a.m.memory.setMemory(id, { paths: [] });
+    await wait(() => expect(b.m.store.state.memory[0].paths).toBeUndefined());
     a.m.memory.removeMemory(id);
     await wait(() => expect(a.m.book.bookMemory()).toEqual([]));
     expect(a.m.store.state.memory).toEqual([]);
