@@ -106,3 +106,8 @@ pub async fn update_install(app: AppHandle) -> Result<(), String> {
     update.install(bytes).map_err(|e| e.to_string())?;
     app.restart();
 }
+
+#[tauri::command]
+pub async fn app_restart(app: AppHandle) {
+    app.restart();
+}

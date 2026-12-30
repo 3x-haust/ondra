@@ -10,13 +10,15 @@ import { reviewersFor } from "./crosscheck";
 import { effortFor, setModelEffort } from "./models";
 import { modelsNow, refreshModels } from "./modelList";
 import { engine } from "./rpc";
-import { available, checkUpdate, installNow, jobsWorking, restartQueued, restartWhenIdle, updateNote, updateReady, updateStatus } from "./update";
+import { available, checkUpdate, installNow, jobsWorking, restartNow, restartQueued, restartWhenIdle, updateNote, updateReady, updateStatus, updateTrouble } from "./update";
+import { ring } from "./sound";
 import { setZoom, zoom, ZOOMS } from "../state/zoom";
 import { version as appVersion } from "../../package.json";
 
 export interface FarModelRow {
   id: string;
   label: string;
+  note?: string;
   model: string;
   thinking: string;
   efforts: Record<string, string>;
@@ -28,7 +30,7 @@ export interface FarGeneral {
   checks: { dir: string; rule: string; project: string; command: string; off: boolean }[];
   review: { spaces: { id: string; label: string }[]; now: string; list: Record<string, Reviewer[]>; accounts: { id: string; space: string; label: string; brand: string; remote: RemoteModels }[] };
   parts: { title: string; value: string; warn?: boolean }[];
-  update: { version: string; note: string; available?: string; ready: boolean; queued: boolean; busy: boolean; checking: boolean; working: boolean };
+  update: { version: string; note: string; available?: string; ready: boolean; queued: boolean; busy: boolean; checking: boolean; working: boolean; restart?: boolean; trouble?: { at: number; why: string } };
 }
 
 const bad = () => new Error("bad request");
@@ -60,6 +62,7 @@ let version = "";
 
 export async function generalRead(l: Lang): Promise<FarGeneral> {
   const { accountName } = await import("../ui/AccountPicker");
+  const { whichAccount } = await import("../views/Settings");
   for (const a of signed()) if (!modelsNow(a.id)) await refreshModels(a.id).catch(() => {});
   const st = await toolStatus().catch(() => null);
   const android = await androidSdkStatus().catch(() => null);
@@ -87,7 +90,7 @@ export async function generalRead(l: Lang): Promise<FarGeneral> {
       zoom: zoom(),
       models: signed()
         .sort((x, y) => Number(y.space === state.space) - Number(x.space === state.space))
-        .map((a) => ({ id: a.id, label: accountName(a, true), model: a.model ?? "", thinking: effortFor(a.id) || "", efforts: Object.fromEntries((modelsNow(a.id) ?? []).map((m) => [m, effortFor(a.id, m) || ""])), remote: remoteOf(a.id, accountName(a, true)) })),
+        .map((a) => ({ id: a.id, label: accountName(a, true), note: whichAccount(a), model: a.model ?? "", thinking: effortFor(a.id) || "", efforts: Object.fromEntries((modelsNow(a.id) ?? []).map((m) => [m, effortFor(a.id, m) || ""])), remote: remoteOf(a.id, accountName(a, true)) })),
       checks: [],
       review: {
         spaces: ownSpaces().map((s) => ({ id: s.id, label: t(s.label) })),
@@ -96,7 +99,7 @@ export async function generalRead(l: Lang): Promise<FarGeneral> {
         accounts,
       },
       parts,
-      update: { version, note, ...(available() ? { available: available()! } : {}), ready: !!updateReady() && updateReady() === available(), queued: !!restartQueued(), busy: updateStatus() === "installing", checking: updateStatus() === "checking", working: jobsWorking() },
+      update: { version, note, ...(available() ? { available: available()! } : {}), ready: !!updateReady() && updateReady() === available(), queued: !!restartQueued(), busy: updateStatus() === "installing", checking: updateStatus() === "checking", working: jobsWorking(), restart: true, ...(updateTrouble() ? { trouble: updateTrouble()! } : {}) },
     };
   });
 }
@@ -110,6 +113,9 @@ function checkModel(id: string, model: unknown, effort: unknown): [string, strin
   need(effort === undefined || effort === "" || (joinMode(level, speed) === effort && levels.includes(level) && (!speed || speedsFor(id, m).includes(speed))));
   return [model, (effort as string | undefined) ?? ""];
 }
+
+const ANSWER_FIRST = 400;
+const soon = (go: () => unknown) => void setTimeout(() => void Promise.resolve(go()).catch(() => {}), ANSWER_FIRST);
 
 export async function generalWrite(v: unknown): Promise<unknown> {
   const o = (v ?? {}) as Record<string, unknown>;
@@ -135,10 +141,14 @@ export async function generalWrite(v: unknown): Promise<unknown> {
       return setReviewers(o.space as string, list);
     }
     case "update":
-      if (o.do === "check") return checkUpdate(true);
-      if (o.do === "install") return installNow();
-      need(o.do === "whenIdle");
-      return restartWhenIdle();
+      if (o.do === "check") return void checkUpdate();
+      if (o.do === "install") return soon(installNow);
+      if (o.do === "whenIdle") return soon(() => restartWhenIdle());
+      if (o.do === "restart") return soon(restartNow);
+      need(o.do === "restartIdle");
+      return soon(() => restartWhenIdle(restartNow));
+    case "ring":
+      return ring("done", { test: true });
   }
   throw bad();
 }

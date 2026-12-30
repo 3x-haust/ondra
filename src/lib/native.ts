@@ -579,6 +579,7 @@ export const setComponentGate = (gate: (name: string) => Promise<unknown>) => vo
 export const checkForUpdate = () => call<{ version: string; notes?: string } | null>("update_check", {}, null);
 export const prepareUpdate = () => call<boolean>("update_prepare", {}, false);
 export const installUpdate = () => call<void>("update_install");
+export const restartApp = () => call<void>("app_restart");
 export const onUpdateProgress = (f: (p: { version: string; percent: number }) => void): Promise<UnlistenFn> =>
   inTauri ? listen<{ version: string; percent: number }>("update:progress", (e) => f(e.payload)) : Promise.resolve(() => {});
 export const copyImage = (bytes: number[]) => call<void>("copy_image", { bytes });

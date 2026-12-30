@@ -400,6 +400,7 @@ pub fn run() {
             applog::os_version,
             update::update_check,
             update::update_install,
+            update::app_restart,
             update::update_prepare,
             components::components_status,
             components::components_wait,

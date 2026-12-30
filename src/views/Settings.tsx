@@ -49,7 +49,7 @@ import { FarServices, ServicesSettings } from "./ServicesSettings";
 import { FarHooks, HooksTab } from "./Hooks";
 import { appName } from "../lib/brand";
 import { getVersion } from "@tauri-apps/api/app";
-import { available, checkedAt, checkUpdate, freshen, installNow, jobsWorking, restartQueued, restartWhenIdle, updateNote, updateReady, updateStatus } from "../engine/update";
+import { available, checkedAt, checkUpdate, freshen, installNow, jobsWorking, restartQueued, restartWhenIdle, updateNote, updateReady, updateStatus, updateFailed } from "../engine/update";
 import { showNotes } from "../engine/releaseNotes";
 import { version as appVersion } from "../../package.json";
 import { isBeta } from "../lib/beta";
@@ -174,7 +174,7 @@ export const farPicked = (devices: string[]) => {
 export const sharingDevices = () => Object.keys(mirror.hosts).filter((h) => mirror.hosts[h].status === "ok" && !!mirror.hosts[h].settings);
 const farNow = () => farPicked(sharingDevices());
 
-function whichAccount(a: Account): string {
+export function whichAccount(a: Account): string {
   const place = spaceById(a.space)?.label ?? "";
   const alike = modelAccounts().filter((x) => x.space === a.space && accountName(x, true) === accountName(a, true));
   return [t(place), emails[a.id] || (alike.length > 1 ? t("계정 {n}", { n: alike.indexOf(a) + 1 }) : "")].filter(Boolean).join(" · ");
@@ -229,6 +229,14 @@ function General(props: { host?: string }) {
     if (host) return void setFarSetting(host, k, v).catch(() => toast(t("{name}의 설정을 바꾸지 못했어요", { name: hostName(host) }), "bad"));
     void SETTINGS[k].set(v as never);
   };
+  const [loud, setLoud] = createSignal<number>();
+  const testSound = () => (extra ? void extra.ask({ op: "ring" }).catch(() => {}) : ring("done", { test: true }));
+  let troubled: number | undefined;
+  createEffect(on(() => ex() && (ex()!.update.trouble?.at ?? 0), (at) => {
+    if (at === undefined) return;
+    if (at && troubled !== undefined && at !== troubled) toast(updateFailed(ex()!.update.trouble!), "bad");
+    troubled = at;
+  }));
   const [saved, setSaved] = createSignal(false);
   let savedTimer: ReturnType<typeof setTimeout> | undefined;
   onCleanup(() => clearTimeout(savedTimer));
@@ -266,7 +274,7 @@ function General(props: { host?: string }) {
         <DefaultModels
           rows={
             far()
-              ? (ex()?.models ?? []).map((a) => ({ id: a.id, label: a.label, remote: a.remote, model: a.model, thinking: a.thinking, effortOf: (m) => a.efforts[m] ?? "", set: (m, e) => void extra!.write({ op: "model", id: a.id, model: m, effort: e }) }))
+              ? (ex()?.models ?? []).map((a) => ({ id: a.id, label: a.label, note: a.note, remote: a.remote, model: a.model, thinking: a.thinking, effortOf: (m) => a.efforts[m] ?? "", set: (m, e) => void extra!.write({ op: "model", id: a.id, model: m, effort: e }) }))
               : localModels()
           }
         />
@@ -311,7 +319,7 @@ function General(props: { host?: string }) {
           <Switch_ label={t("작업 브라우저 작게 띄우기")} on={cfg<boolean>("browserPip")} set={(v) => setCfg("browserPip", v)} />
         </Row>
         <Row title={t("알림 소리")}>
-          <Switch_ label={t("알림 소리")} on={cfg<boolean>("jobSound")} set={(v) => (setCfg("jobSound", v), v && !far() && ring("done", { test: true }))} />
+          <Switch_ label={t("알림 소리")} on={cfg<boolean>("jobSound")} set={(v) => (setCfg("jobSound", v), v && testSound())} />
         </Row>
         <Show when={cfg<boolean>("jobSound")}>
           <Row title={t("소리 크기")}>
@@ -323,10 +331,10 @@ function General(props: { host?: string }) {
                 step={5}
                 aria-label={t("소리 크기")}
                 value={cfg<number>("jobSoundVolume")}
-                onInput={(e) => !far() && setCfg("jobSoundVolume", Number(e.currentTarget.value))}
-                onChange={(e) => (far() ? setCfg("jobSoundVolume", Number(e.currentTarget.value)) : ring("done", { test: true }))}
+                onInput={(e) => (far() ? setLoud(Number(e.currentTarget.value)) : setCfg("jobSoundVolume", Number(e.currentTarget.value)))}
+                onChange={(e) => (far() && setCfg("jobSoundVolume", Number(e.currentTarget.value)), setLoud(undefined), testSound())}
               />
-              <span class="set-volume-n">{cfg<number>("jobSoundVolume")}%</span>
+              <span class="set-volume-n">{loud() ?? cfg<number>("jobSoundVolume")}%</span>
             </div>
           </Row>
         </Show>
@@ -447,8 +455,9 @@ function Components() {
   );
 }
 
-function FarUpdateRow(props: { u: FarGeneral["update"]; act: (d: "check" | "install" | "whenIdle") => void }) {
+function FarUpdateRow(props: { u: FarGeneral["update"]; act: (d: "check" | "install" | "whenIdle" | "restart" | "restartIdle") => void }) {
   const u = () => props.u;
+  const again = () => (u().available ? "install" : "restart");
   return (
     <div class="set-row two about-row" data-set={t("업데이트 확인")}>
       <img class="about-icon" src={appIcon} alt="" />
@@ -457,10 +466,13 @@ function FarUpdateRow(props: { u: FarGeneral["update"]; act: (d: "check" | "inst
         <Show when={u().note}><span class="set-sub">{u().note}</span></Show>
       </div>
       <div class="set-value">
-        <button class="btn ghost sm" onClick={() => showNotes(u().available ?? u().version)}>{t("릴리스 노트")}</button>
+        <button class="btn ghost sm" onClick={() => showNotes(u().available ?? u().version, u().version)}>{t("릴리스 노트")}</button>
         <Show when={!u().busy}>
-          <Show when={u().available} fallback={<button class="btn sm" disabled={u().checking} onClick={() => props.act("check")}>{t("업데이트 확인")}</button>}>
-            <Show when={!u().queued} fallback={<button class="btn sm" onClick={() => props.act("install")}>{t("지금 다시 시작")}</button>}>
+          <Show when={!u().available && u().restart && !u().queued}>
+            <button class="btn sm" onClick={() => props.act(u().working ? "restartIdle" : "restart")}>{u().working ? t("작업 끝나면 다시 시작") : t("다시 시작|update")}</button>
+          </Show>
+          <Show when={u().available || u().queued} fallback={<button class="btn sm" disabled={u().checking} onClick={() => props.act("check")}>{t("업데이트 확인")}</button>}>
+            <Show when={!u().queued} fallback={<button class="btn sm" onClick={() => props.act(again())}>{t("지금 다시 시작")}</button>}>
               <button class="btn primary sm" onClick={() => props.act(u().working ? "whenIdle" : "install")}>
                 {!u().ready ? t("{v} 설치", { v: u().available! }) : u().working ? t("작업 끝나면 다시 시작") : t("다시 시작|update")}
               </button>
