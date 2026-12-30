@@ -422,7 +422,7 @@ function info(device: string): HostInfo {
         const models = modelsNow(a.id) ?? [];
         const direct = !!connectionOf(a.id);
         const names = direct ? Object.fromEntries(models.flatMap((m) => { const n = connModelLabel(a.id, m); return n ? [[m, n]] : []; })) : undefined;
-        return { id: a.id, space: a.space, name: accountName(a, true), email: emails[a.id] || undefined, services: [...new Set(a.providers.map(service))], limits: usageOf(a.id), credits: creditsOf(a.id), models, model: a.model || undefined, effort: effortFor(a.id), ...modeLists(a.id, models), names };
+        return { id: a.id, space: a.space, name: accountName(a, true), email: emails[a.id] || undefined, services: [...new Set(a.providers.map(service))], limits: usageOf(a.id), credits: creditsOf(a.id), models, model: a.model || undefined, effort: effortFor(a.id), ...modeLists(a.id, [...new Set([...models, ...(a.model ? [a.model] : [])])]), names };
       }),
     pick: Object.fromEntries(spaces.map((s) => [s.id, jobs.chooseAccount(s.id, "")])),
     agentTalk: true,

@@ -137,7 +137,7 @@ export function AccountPicker(props: {
 
 export interface FarAccount { id: string; name: string; email?: string; services: string[]; usage: string }
 
-export function FarAccountPicker(props: { accounts: FarAccount[]; current?: FarAccount; auto: boolean; only?: string; onPick: (id: string | undefined) => void; onManage: () => void; title?: string }) {
+export function FarAccountPicker(props: { accounts: FarAccount[]; current?: FarAccount; auto: boolean; only?: string; own?: boolean; running?: boolean; onPick: (id: string | undefined) => void; onManage: () => void; title?: string }) {
   const { open, setOpen, room, toggle } = useRoomyPop();
   const choose = (id: string | undefined) => (setOpen(false), props.onPick(id));
   const Logos = (p: { a?: FarAccount }) => <For each={p.a?.services ?? []}>{(x) => <Logo name={x === "Claude" ? "claude" : x} size={12} />}</For>;
@@ -150,22 +150,24 @@ export function FarAccountPicker(props: { accounts: FarAccount[]; current?: FarA
       </button>
       <Show when={open()}>
         <div class="pop acc-pop" classList={{ up: room().up }} style={{ "max-height": `${room().max}px`, "overflow-y": "auto" }}>
-          <button type="button" class="pop-item" onClick={() => choose(undefined)}>
-            <span class="pop-item-main">{t("자동")}</span>
-            <Show when={props.auto && !props.only}><Icon name="check" size={14} /></Show>
-          </button>
-          <For each={autoServices(props.accounts.map((x) => x.services))}>
-            {(s) => (
-              <button type="button" class="pop-item" onClick={() => choose(`auto:${s}`)}>
-                <span class="pop-item-main">{t("{service}만 자동", { service: s })}</span>
-                <Show when={props.auto && props.only === s}><Icon name="check" size={14} /></Show>
-              </button>
-            )}
-          </For>
-          <div class="pop-sep" />
+          <Show when={!props.own}>
+            <button type="button" class="pop-item" onClick={() => choose(undefined)}>
+              <span class="pop-item-main">{t("자동")}</span>
+              <Show when={props.auto && !props.only}><Icon name="check" size={14} /></Show>
+            </button>
+            <For each={autoServices(props.accounts.map((x) => x.services))}>
+              {(s) => (
+                <button type="button" class="pop-item" onClick={() => choose(`auto:${s}`)}>
+                  <span class="pop-item-main">{t("{service}만 자동", { service: s })}</span>
+                  <Show when={props.auto && props.only === s}><Icon name="check" size={14} /></Show>
+                </button>
+              )}
+            </For>
+            <div class="pop-sep" />
+          </Show>
           <For each={props.accounts}>
             {(x) => (
-              <button type="button" class="pop-item" onClick={() => choose(x.id)}>
+              <button type="button" class="pop-item" disabled={props.running && x.id !== props.current?.id} onClick={() => choose(x.id)}>
                 <span class="pop-item-main">
                   <span class="acc-row">
                     <Logos a={x} />
