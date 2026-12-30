@@ -1,3 +1,4 @@
+import { splitSpaceId } from "../state/mirror";
 import { createEffect, createSignal, For, on, onCleanup, Show } from "solid-js";
 import { state, taskById } from "../state/store";
 import { skillsIn } from "../engine/memory";
@@ -7,8 +8,9 @@ import { agoIn, midTrim } from "./bits";
 import { throwThought } from "../engine/captain";
 import { NO_ACCOUNT, tell } from "../engine/tasks";
 import { goMain, openPanel, toast } from "../state/ui";
-import { addProject, projectsIn } from "../state/store";
-import { fileSrc, pickFolder } from "../lib/native";
+import { pickProjectFolder } from "../state/projects";
+import { projectsShown } from "../state/store";
+import { fileSrc } from "../lib/native";
 import { ignoredKey, noModifiers, shortcutHint, shortcutOverlay } from "../lib/shortcuts";
 import { menuSkills } from "../engine/skillMenu";
 import { tilde } from "../engine/rpc";
@@ -74,7 +76,7 @@ export function BtwCard(props: { scope: string }) {
   const where = (scope: string) => {
     if (scope.startsWith("task:")) return taskById(scope.slice(5))?.title ?? t("작업");
     const p = scope.slice(5).split("~")[1];
-    return p ? (projectsIn(state.space).find((x) => x.id === p)?.name ?? p) : t("메인");
+    return p ? (projectsShown(state.space).find((x) => x.id === p)?.name ?? p) : t("메인");
   };
   return (
     <Show when={btw()}>
@@ -158,7 +160,7 @@ export function skillAsk(text: string): { skills: string[]; rest: string } {
   return { skills: [...m[1].matchAll(/`([^`]+)`/g)].map((x) => x[1]), rest: text.slice(m[0].length) };
 }
 
-export const skillCommands = (target: () => { task?: string; space: SpaceId; project?: string }, on?: { host: string; task?: string; project?: string }) =>
+export const skillCommands = (target: () => { task?: string; space: SpaceId; project?: string }, on?: { host: string; task?: string; project?: string; space?: string }) =>
   menuSkills(on).map((sk) => ({
     name: `skill:${sk.name}`,
     get desc() {
@@ -189,18 +191,20 @@ export const drawCommand = (task: () => string) => ({
 export function plusFor(where: { main?: boolean }): PlusItem[] {
   const out: PlusItem[] = [];
   if (where.main) {
-    for (const p of projectsIn(state.space)) out.push({ section: t("프로젝트"), icon: "folder", label: p.name, desc: midTrim(tilde(p.folder), 24), run: () => goMain(p.id) });
+    for (const p of projectsShown(state.space)) out.push({ section: t("프로젝트"), icon: "folder", label: p.name, desc: midTrim(tilde(p.folder), 24), run: () => goMain(p.id) });
     out.push({
       section: t("프로젝트"),
       icon: "plus",
       label: t("프로젝트 추가"),
       run: async () => {
-        const dir = await pickFolder(t("프로젝트 폴더"));
-        if (dir) goMain(addProject(state.space, dir));
+        const id = await pickProjectFolder(state.space);
+        if (id) goMain(id);
       },
     });
   }
-  for (const sk of skillsIn(state.space).filter((x) => x.menu))
+  const far = splitSpaceId(state.space);
+  const skills = far ? menuSkills({ host: far.host, space: far.id }).filter((x) => x.from !== "bundled") : skillsIn(state.space).filter((x) => x.menu);
+  for (const sk of skills)
     out.push({ section: t("스킬"), icon: "skill", label: sk.name, desc: lineOf({ name: sk.name, description: sk.description, kind: "mine" }) || undefined, run: ({ insert }) => insert(`/${sk.name} `) });
   out.push({ section: t("옆에서"), icon: "bolt", label: t("짧은 질문"), desc: "/btw", run: ({ insert }) => insert("/btw ") });
   out.push({ section: t("옆에서"), icon: "message", label: t("사이드 채팅"), keys: shortcutHint("side"), run: () => openPanel("side") });

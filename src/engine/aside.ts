@@ -10,6 +10,8 @@ import { canUseTools } from "./connections";
 import { engine, expand, explain, isAlive, listen, markAlive, markDead, request, stderrOf } from "./rpc";
 import { accountEnv, NO_ACCOUNT, spaceAccount } from "./tasks";
 import { askHost } from "./hosts";
+import { sendFiles } from "./far";
+import { farBtws, farSide, hostOfScope, onHost, sayHost } from "../state/shelf";
 import { splitSpaceId } from "../state/mirror";
 import { t as tr } from "../i18n";
 
@@ -22,7 +24,7 @@ function spaceOfScope(scope: string): SpaceId {
 }
 
 const [shown, setShown] = createStore<Record<string, string | null>>({});
-export const btwList = (scope: string) => (state.btws ?? []).filter((b) => b.scope === scope);
+export const btwList = (scope: string) => (hostOfScope(scope) ? farBtws() : (state.btws ?? [])).filter((b) => b.scope === scope);
 export const btwIndex = (scope: string) => {
   const i = btwList(scope).findIndex((b) => b.id === shown[scope]);
   return i < 0 ? null : i;
@@ -171,6 +173,15 @@ export function btwPrompt(scope: string, q: string, logs: string): string {
 export async function askBtw(scope: string, question: string, files: string[] = []) {
   const q = question.trim() || (files.length ? "이거 봐줘" : "");
   if (!q) return;
+  const host = hostOfScope(scope);
+  if (host) {
+    try {
+      const there = files.length ? await sendFiles(host, files) : [];
+      const id = await onHost<string>(host, "askBtw", scope, q, there);
+      setShown(scope, id);
+    } catch {}
+    return;
+  }
   const att = files.length ? { files } : {};
   const space = (scope.startsWith("main:") ? scope.slice(5).split("~")[0] : taskById(scope.slice(5))?.space ?? state.space) as SpaceId;
   const cant = !engine.checked || !engine.ready ? tr("에이전트를 실행할 수 없어요") : !spaceAccount(space) ? tr(NO_ACCOUNT) : "";
@@ -249,6 +260,7 @@ const sideSeen = new Map<string, number>();
 const SIDE_FRESH_MS = 3 * 60_000;
 
 export function continueInSide(scope: string, question: string, answer: string) {
+  if (sayHost(hostOfScope(scope), "continueInSide", scope, question, answer)) return;
   const at = Date.now();
   const space = spaceOfScope(scope);
   setState("side", (list) => [
@@ -261,7 +273,7 @@ user: ${clip(question, 1000)}
 answer: ${clip(answer, 4000)}`);
 }
 
-export const sideOf = (scope: string) => (state.side ?? []).filter((m) => sideScope(m) === scope);
+export const sideOf = (scope: string) => (hostOfScope(scope) ? farSide() : (state.side ?? [])).filter((m) => sideScope(m) === scope);
 
 function besideOf(scope: string): string {
   if (scope.startsWith("task:")) {
@@ -320,6 +332,7 @@ async function ensureSide(scope: string) {
 const sideRun = new Map<string, Promise<void>>();
 const sideStopped = new Set<string>();
 export async function stopSide(scope: string) {
+  if (sayHost(hostOfScope(scope), "stopSide", scope)) return;
   if (!sideBusy.has(scope)) return;
   sideStopped.add(scope);
   sideSettled.get(scope)?.();
@@ -332,6 +345,7 @@ export async function stopSide(scope: string) {
 export async function sendSide(scope: string, text: string) {
   const t = text.trim();
   if (!t) return;
+  if (sayHost(hostOfScope(scope), "sendSide", scope, t)) return;
   if (sideBusy.has(scope)) await stopSide(scope);
   const run = runSide(scope, t);
   sideRun.set(scope, run);
@@ -382,6 +396,7 @@ async function runSide(scope: string, t: string) {
 export const sideRunning = (scope: string) => sideOf(scope).some((m) => m.pending);
 
 export function clearSide(scope: string) {
+  if (sayHost(hostOfScope(scope), "clearSide", scope)) return;
   setState("side", (list) => (list ?? []).filter((m) => sideScope(m) !== scope));
   sideCarry.delete(scope);
   sideSeen.delete(scope);

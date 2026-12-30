@@ -2,6 +2,7 @@ import { createSignal } from "solid-js";
 import { projectById, projectsIn, setState, spaceById, state } from "../state/store";
 import { lang, langName } from "../i18n";
 import type { SpaceId } from "../state/types";
+import { askApp, hasApp, hostOfSpace, shelf } from "../state/shelf";
 import { oneShot } from "./aside";
 import { readFences } from "./fences";
 
@@ -9,7 +10,9 @@ const FRESH_MS = 3 * 60 * 60_000;
 const [loading, setLoading] = createSignal<string | null>(null);
 export const suggestLoading = loading;
 
-export const suggestionsFor = (key: string) => state.suggest?.[key]?.items ?? [];
+type Ideas = { at: number; items: { text: string; why: string }[] };
+const ideasOf = (key: string) => (hostOfSpace(key.split("~")[0]) ? (shelf(hostOfSpace(key.split("~")[0]), "suggest")?.[key] as Ideas | undefined) : state.suggest?.[key]);
+export const suggestionsFor = (key: string) => ideasOf(key)?.items ?? [];
 
 function picture(space: SpaceId, project?: string): string {
   const jobs = state.tasks
@@ -38,8 +41,15 @@ function picture(space: SpaceId, project?: string): string {
 
 export async function refreshSuggestions(space: SpaceId, project?: string, force = false) {
   const key = project ? `${space}~${project}` : space;
-  const have = state.suggest?.[key];
+  const have = ideasOf(key);
   if (loading() === key || (!force && have && Date.now() - have.at < FRESH_MS)) return;
+  const host = hostOfSpace(space);
+  if (host) {
+    if (!hasApp(host)) return;
+    setLoading(key);
+    await askApp(host, "suggest", [space, project], 120_000).catch(() => {});
+    return void (loading() === key && setLoading(null));
+  }
   if (!state.tasks.some((t) => t.space === space) && !state.captain.some((m) => m.space === space)) return;
   setLoading(key);
   try {

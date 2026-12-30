@@ -10,12 +10,15 @@ import { accountFull, agentAccount, archiveTask, autoRouted, chooseAccount, crea
 import { relay } from "./jobs";
 import { splitProjectId } from "../state/mirror";
 import { viaHost } from "./hosts";
+import { farRoutines, hostHolding, sayHost } from "../state/shelf";
 
 export const NOTHING = "(루틴: 없음)";
 const EVENT_EVERY = 60_000;
 
 export const routinesIn = (space: SpaceId) => (state.routines ?? []).filter((r) => r.space === space && !r.draft);
-export const routineById = (id: string) => (state.routines ?? []).find((r) => r.id === id);
+const mine = (id: string) => (state.routines ?? []).find((r) => r.id === id);
+export const routineById = (id: string) => mine(id) ?? farRoutines().find((r) => r.id === id);
+const farOf = (id: string) => (mine(id) ? undefined : hostHolding("routines", id));
 
 function patchRoutine(id: string, patch: Partial<Routine>) {
   setState("routines", (list) => (list ?? []).map((r) => (r.id === id ? { ...r, ...patch } : r)));
@@ -53,7 +56,8 @@ export function addRoutine(d: RoutineDraft, now = Date.now()): string {
 }
 
 export function saveRoutine(id: string, patch: Partial<Omit<Routine, "id" | "createdAt" | "runs">>, now = Date.now()) {
-  const r = routineById(id);
+  if (sayHost(farOf(id), "saveRoutine", id, patch)) return;
+  const r = mine(id);
   if (!r) return;
   const when = patch.when ?? r.when;
   const retime = patch.when !== undefined || (patch.enabled === true && !r.enabled) || (patch.draft === false && r.draft);
@@ -69,6 +73,7 @@ export function saveRoutine(id: string, patch: Partial<Omit<Routine, "id" | "cre
 }
 
 export function removeRoutine(id: string) {
+  if (sayHost(farOf(id), "removeRoutine", id)) return;
   setState("routines", (list) => (list ?? []).filter((r) => r.id !== id));
 }
 
@@ -213,6 +218,7 @@ export function ringAlarm(id: string, now = Date.now()): string | undefined {
 }
 
 export function snoozeAlarm(id: string, now = Date.now()) {
+  if (sayHost(farOf(id), "snoozeAlarm", id)) return;
   if (routineById(id)?.alarm) patchRoutine(id, { snoozeAt: now + SNOOZE_MIN * 60_000, updatedAt: now });
 }
 

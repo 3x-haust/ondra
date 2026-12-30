@@ -22,6 +22,8 @@ function net(me: string) {
   const dev = () => devices.get(me)!;
   return {
     inTauri: true,
+    fsDirs: async (path: string) => (me === B && path === "/h" ? ["work"] : []),
+    fsMakeDir: async () => {},
     farStat: async (path: string) => me === B && path === "/b/pomo/clip.mp4" ? { size: 3, modified: 1, dir: false } : null,
     farPiece: async () => ({ data: "YWJj", size: 3, modified: 1 }),
     farCached: async () => null,
@@ -72,6 +74,12 @@ async function load() {
     agentJobs: await import("./agentJobs"),
     aside: await import("./aside"),
     hands: await import("./discordHands"),
+    shelf: await import("../state/shelf"),
+    projects: await import("../state/projects"),
+    results: await import("./results"),
+    routines: await import("./routines"),
+    memory: await import("./memory"),
+    book: await import("../state/memoryBook"),
   };
 }
 
@@ -110,7 +118,7 @@ beforeAll(async () => {
     expect(b.m.mirror.mirror.hosts[A]?.status).toBe("ok");
     expect(a.m.store.state.spaces.some((s) => s.id === theirs)).toBe(true);
   });
-});
+}, 60_000);
 afterAll(() => vi.resetModules());
 
 describe("the main chat is one chat on both devices", () => {
@@ -316,7 +324,106 @@ describe("the Discord agent on A, in a channel placed in B's workspace: B talks 
   });
 });
 
+describe("a workspace of B is worked on from A as if sitting at B", () => {
+  const there = `r:${B}:`;
+  beforeAll(async () => {
+    a.m.store.setState("space", theirs);
+    await wait(() => expect(a.m.shelf.hasApp(B)).toBe(true));
+  });
+  afterAll(() => a.m.store.setState("space", "home"));
+
+  it("projects are added, renamed, reordered and removed there", async () => {
+    const id = await a.m.shelf.onHost<string>(B, "addProject", theirs, "~/work");
+    await wait(() => expect(a.m.store.projectsShown(theirs).map((p) => p.id)).toContain(there + id));
+    a.m.projects.nameProject(there + id, "새 이름");
+    await wait(() => expect(a.m.store.projectById(there + id)?.name).toBe("새 이름"));
+    a.m.projects.orderProject(theirs, there + id, 0);
+    await wait(() => expect(b.m.store.projectsShown("home").map((p) => p.id)).toEqual([id, "pomo"]));
+    await wait(() => expect(a.m.store.projectsShown(theirs).map((p) => p.id)).toEqual([there + id, `${there}pomo`]));
+    a.m.projects.dropProject(there + id);
+    await wait(() => expect(b.m.store.projectById(id)).toBeUndefined());
+    await wait(() => expect(a.m.store.projectsShown(theirs).map((p) => p.id)).toEqual([`${there}pomo`]));
+    expect(a.m.store.projectsIn("home").map((p) => p.id)).toEqual(["mine"]);
+  });
+
+  it("its folders are listed for the folder picker", async () => {
+    expect(await a.m.shelf.askApp(B, "dirs", ["~"])).toEqual({ path: "~", dirs: ["work"] });
+  });
+
+  it("results show, get pinned, removed and brought back", async () => {
+    b.m.store.setState("results", [{ id: "res", taskId: "none", space: "home", project: "pomo", title: "결과", answers: [], at: 5 }]);
+    await wait(() => expect(a.m.results.resultsIn(theirs).map((r) => [r.id, r.project])).toEqual([["res", `${there}pomo`]]));
+    expect(a.m.results.resultsIn("home")).toEqual([]);
+    a.m.results.pinResult("res", true);
+    await wait(() => expect(b.m.store.state.results?.[0].pinned).toBe(true));
+    const gone = a.m.results.removeResults(["res"]);
+    await wait(() => expect(b.m.store.state.results).toEqual([]));
+    a.m.results.restoreResults(gone);
+    await wait(() => expect(b.m.store.state.results?.map((r) => [r.id, r.space, r.project])).toEqual([["res", "home", "pomo"]]));
+  });
+
+  it("a routine there is turned off, edited and deleted, the agent's too", async () => {
+    const id = b.m.routines.addRoutine({ space: "home", title: "아침", prompt: "확인해", when: { kind: "daily", time: "09:00" }, mode: "fresh", agent: { channel: "c" } } as never);
+    await wait(() => expect(a.m.routines.routineById(id)?.space).toBe(theirs));
+    a.m.routines.saveRoutine(id, { enabled: false });
+    await wait(() => expect(b.m.routines.routineById(id)?.enabled).toBe(false));
+    a.m.routines.saveRoutine(id, { title: "저녁" });
+    await wait(() => expect(b.m.routines.routineById(id)?.title).toBe("저녁"));
+    a.m.routines.removeRoutine(id);
+    await wait(() => expect(b.m.routines.routineById(id)).toBeUndefined());
+  });
+
+  it("memory there is read, added, changed and deleted, and A's own stays apart", async () => {
+    a.m.store.setState("memory", []);
+    b.m.store.setState("memory", []);
+    a.m.book.openBook();
+    await a.m.shelf.onHost(B, "addMemory", "테스트는 빠르게", "space", { space: "home", kind: "rule" });
+    await wait(() => expect(a.m.book.bookMemory().map((m) => [m.text, m.space])).toEqual([["테스트는 빠르게", "home"]]));
+    const id = a.m.book.bookMemory()[0].id;
+    a.m.memory.updateMemory(id, "테스트는 꼼꼼하게");
+    await wait(() => expect(b.m.store.state.memory[0].text).toBe("테스트는 꼼꼼하게"));
+    a.m.memory.setMemory(id, { importance: 5 });
+    await wait(() => expect(b.m.store.state.memory[0].importance).toBe(5));
+    a.m.memory.removeMemory(id);
+    await wait(() => expect(a.m.book.bookMemory()).toEqual([]));
+    expect(a.m.store.state.memory).toEqual([]);
+  });
+
+  it("a side chat beside its main is that device's", async () => {
+    a.m.aside.continueInSide(`main:${theirs}`, "이거 뭐야?", "타이머예요");
+    await wait(() => expect(a.m.aside.sideOf(`main:${theirs}`).map((m) => m.text)).toEqual(["이거 뭐야?", "타이머예요"]));
+    expect(b.m.aside.sideOf("main:home")).toHaveLength(2);
+    expect(a.m.store.state.side ?? []).toEqual([]);
+    a.m.aside.clearSide(`main:${theirs}`);
+    await wait(() => expect(a.m.aside.sideOf(`main:${theirs}`)).toEqual([]));
+  });
+
+  it("the account main uses is the one picked on either device", async () => {
+    b.m.store.setState("accounts", [{ ...b.m.store.accountBase(), id: "acc", space: "home", label: "", providers: ["anthropic"] }]);
+    await a.m.shelf.onHost(B, "pickAccount", theirs, "acc");
+    await wait(() => expect(a.m.shelf.shelf(B, "picks")?.[theirs]).toMatchObject({ account: "acc" }));
+    await expect(a.m.shelf.askApp(B, "pickAccount", [theirs, "nobody"])).rejects.toThrow("bad request");
+  });
+
+  it("a job there goes into a project there", async () => {
+    b.m.store.setState("tasks", (l) => [...l, { ...b.m.store.state.tasks[0], id: "loose", space: "home", title: "일", status: "done", entries: [], plan: [], shells: [], createdAt: 1, ask: "", cwd: "/b" } as never]);
+    await wait(() => expect(a.m.store.taskById("loose")?.host).toBe(B));
+    expect(a.m.projects.canFile(a.m.store.taskById("loose")!, `${there}pomo`)).toBe(true);
+    expect(a.m.projects.canFile(a.m.store.taskById("loose")!, "mine")).toBe(false);
+    a.m.projects.fileJob(a.m.store.taskById("loose")!, `${there}pomo`);
+    await wait(() => expect(b.m.store.taskById("loose")?.project).toBe("pomo"));
+  });
+});
+
 describe("a device kept to some workspaces", () => {
+  it("is told what it can't do and gets no lists", async () => {
+    b.m.remote.setDeviceSpaces(A, ["home"]);
+    await wait(() => expect(a.m.mirror.mirror.hosts[B]?.info?.app).toBe(false));
+    await expect(a.m.shelf.askApp(B, "removeResults", [["res"]])).rejects.toThrow();
+    await expect(a.m.hosts.askHost(B, "app.removeResults", [["res"]])).rejects.toThrow("bad request");
+    b.m.remote.setDeviceSpaces(A, undefined);
+  });
+
   it("gets none of the chats and can't speak to main", async () => {
     b.m.remote.setDeviceSpaces(A, ["home"]);
     await expect(a.m.hosts.viaHost(B, "say", [{ space: "home", text: "몰래", me: "x1", reply: "x2" }])).rejects.toThrow();

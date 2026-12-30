@@ -1,18 +1,21 @@
 import { createContext, createMemo, createSignal, For, Show, useContext } from "solid-js";
-import { projectById, projectsShown, state } from "../state/store";
+import { splitSpaceId } from "../state/mirror";
+import { hostOfSpace, onHost } from "../state/shelf";
+import { allTasks, projectById, projectsShown, state } from "../state/store";
 import type { Route, Routine, RoutineEvent, RoutineWhen, SpaceId } from "../state/types";
 import { openTask, setView, toast } from "../state/ui";
 import { Icon } from "../ui/Icon";
 import { t } from "../i18n";
-import { addRoutine, removeRoutine, routineById, routineLine, routinesIn, runRoutine, runsOf, saveRoutine, SNOOZE_MIN, snoozeAlarm } from "../engine/routines";
+import { addRoutine, removeRoutine, routineById, routineLine, routinesIn, runRoutine, saveRoutine, SNOOZE_MIN, snoozeAlarm } from "../engine/routines";
 import { dayTime, describeWhen, EVENT_LABEL, MIN_EVERY, validTime } from "../engine/routineTime";
-import { EmptyState, PageHead, Switch_ } from "./Settings";
+import { EmptyState, PageHead, setSettingsOf, Switch_ } from "./Settings";
 import { setAgentPart } from "./agentPart";
 import { createSpacePick, SpacePick } from "./SpacePick";
 
 export const [editing, setEditing] = createSignal<string | null>(null);
 const openRoutine = (id: string) => {
   setEditing(id);
+  setSettingsOf(hostOfSpace(routineById(id)?.space));
   if (routineById(id)?.agent) setAgentPart("routines"), setView({ name: "agent" });
   else setView({ name: "settings", tab: "routines" });
 };
@@ -48,11 +51,13 @@ const localRoutines: RoutineSource = {
   add: (d) => addRoutine(d),
   remove: (id) => removeRoutine(id),
   run: (id) => {
+    const host = hostOfSpace(routineById(id)?.space);
+    if (host) return void onHost<string | null>(host, "runRoutine", id).then((job) => job && openTask(job), () => {});
     const job = runRoutine(id, { manual: true });
     if (job) openTask(job);
   },
   last: (r) => {
-    const id = r.lastTask ? (runsOf(r.id).slice(-1)[0]?.id ?? r.lastTask) : undefined;
+    const id = r.lastTask ? (allTasks().filter((x) => x.routine === r.id).sort((a, b) => b.createdAt - a.createdAt)[0]?.id ?? r.lastTask) : undefined;
     return id ? () => openTask(id) : undefined;
   },
 };
@@ -225,7 +230,7 @@ export function RoutinesSettings() {
 export function RoutinesPage(props: { src: RoutineSource }) {
   const src = props.src;
   const [space, setSpace] = createSpacePick(() => routineById(editing() ?? "")?.space ?? state.space);
-  const [farSpace, setFarSpace] = createSignal<SpaceId>();
+  const [farSpace, setFarSpace] = createSignal<SpaceId | undefined>(splitSpaceId(routineById(editing() ?? "")?.space ?? state.space)?.id);
   const spaceNow = () => (src.spaces ? (src.spaces().find((x) => x.id === farSpace()) ?? src.spaces()[0])?.id ?? "" : space());
   const pick = (id: string) => {
     const r = src.list(spaceNow()).find((x) => x.id === editing());

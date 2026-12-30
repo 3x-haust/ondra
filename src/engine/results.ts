@@ -1,4 +1,5 @@
 import { setState, state } from "../state/store";
+import { farResults, hostHolding, hostOfSpace, sayHost } from "../state/shelf";
 import type { Block, CaptainMessage, ResultEntry, SpaceId, Task } from "../state/types";
 
 const MAX = 500;
@@ -108,25 +109,31 @@ export function backfillResults() {
   setState("results", list.slice(-MAX));
 }
 
-export const resultsIn = (space: SpaceId) => (state.results ?? []).filter((r) => r.space === space).slice().reverse();
+export const resultsIn = (space: SpaceId) => (hostOfSpace(space) ? farResults() : (state.results ?? [])).filter((r) => r.space === space).slice().sort((a, b) => b.at - a.at);
 
 export const resultText = (r: ResultEntry) =>
   [r.title, r.reply ?? "", ...r.answers.map((a) => [a.text, ...a.blocks.map((b) => JSON.stringify(b))].join(" "))].join(" ");
 
 export function removeResults(ids: string[]): ResultEntry[] {
   const drop = new Set(ids);
+  const away = farResults().filter((r) => drop.has(r.id));
+  for (const host of new Set(away.map((r) => hostOfSpace(r.space)))) sayHost(host, "removeResults", away.filter((r) => hostOfSpace(r.space) === host).map((r) => r.id));
   const gone = (state.results ?? []).filter((r) => drop.has(r.id));
   if (gone.length) setState("results", (l) => (l ?? []).filter((r) => !drop.has(r.id)));
-  return gone;
+  return [...gone, ...away];
 }
 
 export function restoreResults(list: ResultEntry[]) {
+  const away = list.filter((r) => hostOfSpace(r.space));
+  for (const host of new Set(away.map((r) => hostOfSpace(r.space)))) sayHost(host, "restoreResults", away.filter((r) => hostOfSpace(r.space) === host));
+  list = list.filter((r) => !hostOfSpace(r.space));
   if (!list.length) return;
   const have = new Set((state.results ?? []).map((r) => r.id));
   setState("results", (l) => [...(l ?? []), ...list.filter((r) => !have.has(r.id))].sort((a, b) => a.at - b.at).slice(-MAX));
 }
 
 export function pinResult(id: string, on: boolean) {
+  if (sayHost(hostHolding("results", id), "pinResult", id, on)) return;
   setState("results", (r) => r.id === id, "pinned", on || undefined);
 }
 
