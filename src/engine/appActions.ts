@@ -1,3 +1,4 @@
+import { lang } from "../i18n";
 import { pathsExist } from "../lib/native";
 import { addProject, inOrder, moveProject, projectsIn, projectsShown, removeProject, renameProject, setState, state, taskById, uid, ownSpaces } from "../state/store";
 import type { SpaceId, Task } from "../state/types";
@@ -5,6 +6,7 @@ import { mirror } from "../state/mirror";
 import { goMain, openTask, openView, setView, type SettingsTab } from "../state/ui";
 import { switchSpace } from "../state/workspace";
 import { callerOf, visibleJobs, type Caller } from "./jobs";
+import { NEWS, setNewsOpen } from "./news";
 import { expand } from "./rpc";
 
 type Args = Record<string, unknown>;
@@ -35,6 +37,14 @@ const remoteMod = () => import("./remote");
 const hostsMod = () => import("./hosts");
 
 export const ACTIONS: Record<string, Action> = {
+  "news.show": {
+    where: "업데이트한 뒤 뜨는 「새 소식」 창",
+    about: "Show the user the short videos of what is new in Ondra again",
+    run: () => {
+      setNewsOpen(true);
+      return { shown: true, version: NEWS.version, cards: NEWS.cards.map((c) => c[lang()].title) };
+    },
+  },
   "remote.status": {
     where: "설정 › 기기",
     about: "The devices connected to this Mac, both ways: each with whether this Mac is on it now (this one sends it work) and whether it is on this Mac now (it sends work here), and who is asking to connect",

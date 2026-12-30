@@ -6,16 +6,8 @@
   padding: 0;
   overflow-y: auto;
 }
-.rn-list {
-  display: flex;
-  flex-direction: column;
-}
 .rn-entry {
   padding: var(--s-16) var(--s-20) var(--s-20);
-  scroll-margin-top: 0;
-}
-.rn-entry + .rn-entry {
-  border-top: 1px solid var(--line-soft);
 }
 .rn-head {
   display: flex;

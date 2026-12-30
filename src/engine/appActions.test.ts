@@ -6,6 +6,7 @@ import type { Task } from "../state/types";
 import { view } from "../state/ui";
 import { handle } from "./bridge";
 import { ACTIONS } from "./appActions";
+import { NEWS, newsOpen, setNewsOpen } from "./news";
 
 vi.mock("../ui/AccountPicker", () => ({ accountName: (a: { id: string }) => a.id, service: (p: string) => p }));
 
@@ -97,5 +98,12 @@ describe("ondra_app: what the user could press, main and a job press too", () =>
     expect((await app("list", {}, "nobody")).error).toMatch(/only main or a job/);
     expect((await app("nothing.here")).error).toMatch(/no action/);
     expect(state.tasks.length).toBe(3);
+  });
+
+  it("shows what's new again when asked", async () => {
+    setNewsOpen(false);
+    expect(await app("news.show")).toMatchObject({ shown: true, version: NEWS.version });
+    expect(newsOpen()).toBe(true);
+    setNewsOpen(false);
   });
 });

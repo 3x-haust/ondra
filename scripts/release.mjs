@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { assetName, cacheDir, REPO, releaseUrl, sha256File } from "./components.mjs";
 import { pruneBuilds } from "./prune-target.mjs";
 import { mayJit } from "./signed.mjs";
+import { problems as newsProblems, releaseProblem } from "./whatsnew.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const args = process.argv.slice(2);
@@ -35,6 +36,8 @@ const onPath = (bin) => {
 };
 
 if (notes && !existsSync(notes)) die(`no notes file ${notes}`);
+const newsProblem = [...(args.includes("--no-news") ? [] : [releaseProblem(version)]), ...newsProblems()].filter(Boolean).join("\n");
+if (newsProblem) die(newsProblem);
 if (!process.env.TAURI_SIGNING_PRIVATE_KEY) die("TAURI_SIGNING_PRIVATE_KEY is not set: the updater checks the package with it");
 const dotenv = existsSync(join(root, ".env")) ? readFileSync(join(root, ".env"), "utf8") : "";
 for (const name of ["VITE_POSTHOG_KEY", "VITE_POSTHOG_SURVEY"])
