@@ -330,19 +330,19 @@ export function closePanelTab(id: number) {
   const i = list.findIndex((t) => t.id === id);
   if (i < 0) return;
   const rest = list.filter((t) => t.id !== id);
-  if (!rest.length) {
-    const fresh = () => {
-      const id = nextTab();
-      setPtabs([{ id, kind: "new" }]);
-      setActiveTab(id);
-    };
-    if (list[i].kind !== "new") return fresh();
-    closePanel();
-    setTimeout(fresh, 300);
+  const shown = (t: PTab) => !place || tabFits(place, t.kind) !== "keep";
+  const next = list.slice(i + 1).find(shown) ?? list.slice(0, i).reverse().find(shown);
+  if (!next) {
+    void closePanel().then(() => {
+      if (panelOpen() || !ptabs().some((t) => t.id === id)) return;
+      const fresh: PTab = { id: nextTab(), kind: "new" };
+      setPtabs([...rest, fresh]);
+      setActiveTab(fresh.id);
+    });
     return;
   }
   setPtabs(rest);
-  if (activeTab() === id) setActiveTab(rest[Math.min(i, rest.length - 1)].id);
+  if (activeTab() === id) setActiveTab(next.id);
 }
 
 type Place = string;

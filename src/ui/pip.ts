@@ -14,11 +14,11 @@ export function nearestCorner(x: number, y: number, w: number, h: number): Corne
 
 export const PIP_W = 320;
 const EDGE = { top: 60, bottom: 16, side: 16 };
-export interface Around { left: number; input?: { left: number; right: number; top: number } }
+export interface Around { input?: { left: number; right: number; top: number } }
 
-export function cornerSpot(c: Corner, w: number, h: number, pw: number, ph: number, around: Around = { left: 0 }): { x: number; y: number } {
+export function cornerSpot(c: Corner, w: number, h: number, pw: number, ph: number, around: Around = {}): { x: number; y: number } {
   const right = Math.max(EDGE.side, w - EDGE.side - pw);
-  const x = c.endsWith("l") ? Math.min(right, around.left + EDGE.side) : right;
+  const x = c.endsWith("l") ? EDGE.side : right;
   const box = around.input;
   const over = box && x < box.right && x + pw > box.left;
   const floor = over ? box.top - EDGE.bottom : h - EDGE.bottom;

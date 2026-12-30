@@ -10,16 +10,17 @@ import { Icon } from "./Icon";
 import { t } from "../i18n";
 
 const KEY = "ondra.pip.corner";
-const stored = () => {
+const MINI = "ondra.pip.mini";
+const stored = (key: string) => {
   try {
-    return localStorage.getItem(KEY);
+    return localStorage.getItem(key);
   } catch {
     return null;
   }
 };
-const store = (c: Corner) => {
+const store = (key: string, v: string) => {
   try {
-    localStorage.setItem(KEY, c);
+    localStorage.setItem(key, v);
   } catch {
   }
 };
@@ -29,7 +30,8 @@ const calm = () => window.matchMedia?.("(prefers-reduced-motion: reduce)").match
 const EASE = "cubic-bezier(0.32, 0.72, 0, 1)";
 
 export function BrowserPip() {
-  const [corner, setCorner] = createSignal<Corner>(cornerOf(stored()));
+  const [corner, setCorner] = createSignal<Corner>(cornerOf(stored(KEY)));
+  const [mini, setMini] = createSignal(stored(MINI) === "1");
   const job = createMemo(() =>
     state.settings.browserPip === false ? undefined : pipJob(state.tasks.filter((x) => x.space === state.space), closed(), ((v) => (v.name === "task" ? v.id : undefined))(view())),
   );
@@ -68,13 +70,12 @@ export function BrowserPip() {
   };
 
   let el: HTMLDivElement | undefined;
-  const size = () => ({ w: window.innerWidth, h: window.innerHeight, ph: el?.offsetHeight ?? PIP_W * 0.625 });
+  const size = () => ({ w: window.innerWidth, h: window.innerHeight, pw: el?.offsetWidth ?? PIP_W, ph: el?.offsetHeight ?? PIP_W * 0.625 });
   const inputBox = () => document.querySelector<HTMLElement>(".app .main .composer-wrap");
   const spotOf = (c: Corner) => {
     const s = size();
-    const main = document.querySelector(".app .main")?.getBoundingClientRect();
     const input = inputBox()?.getBoundingClientRect();
-    return cornerSpot(c, s.w, s.h, PIP_W, s.ph, { left: main?.left ?? 0, input: input?.height ? { left: input.left, right: input.right, top: input.top } : undefined });
+    return cornerSpot(c, s.w, s.h, s.pw, s.ph, { input: input?.height ? { left: input.left, right: input.right, top: input.top } : undefined });
   };
   let at = { x: 0, y: 0 };
   let anim: Animation | undefined;
@@ -94,6 +95,25 @@ export function BrowserPip() {
       { duration: Math.min(520, 280 + d * 0.35), easing: EASE },
     );
   };
+  const fold = (on: boolean) => {
+    anim?.cancel();
+    setMini(on);
+    store(MINI, on ? "1" : "0");
+    if (!el) return;
+    el.focus({ preventScroll: true });
+    const p = spotOf(corner());
+    put(p);
+    if (calm()) return;
+    const transformOrigin = `${corner().endsWith("l") ? "left" : "right"} ${corner().startsWith("t") ? "top" : "bottom"}`;
+    anim = el.animate(
+      [
+        { transformOrigin, opacity: 0.4, transform: `translate3d(${p.x}px, ${p.y}px, 0) scale(${on ? 1.08 : 0.9})` },
+        { transformOrigin, opacity: 1, transform: `translate3d(${p.x}px, ${p.y}px, 0) scale(1)` },
+      ],
+      { duration: 220, easing: EASE },
+    );
+  };
+  const act = () => (mini() ? fold(false) : open());
   const onResize = () => void (dragging() || leaving() || put(spotOf(corner())));
   onMount(() => window.addEventListener("resize", onResize));
   onCleanup(() => window.removeEventListener("resize", onResize));
@@ -158,16 +178,16 @@ export function BrowserPip() {
   const up = (e: PointerEvent) => {
     if (!press) return;
     press = undefined;
-    if (!dragging()) return open();
+    if (!dragging()) return act();
     setDragging(false);
     const first = trail[0];
     const dt = Math.max(16, e.timeStamp - first.t);
     const v = { x: (e.clientX - first.x) / dt, y: (e.clientY - first.y) / dt };
     const s = size();
-    const end = projectRelease({ x: at.x + PIP_W / 2, y: at.y + s.ph / 2 }, v);
+    const end = projectRelease({ x: at.x + s.pw / 2, y: at.y + s.ph / 2 }, v);
     const c = nearestCorner(end.x, end.y, s.w, s.h);
     setCorner(c);
-    store(c);
+    store(KEY, c);
     settle(c);
   };
   const cancel = () => {
@@ -181,36 +201,43 @@ export function BrowserPip() {
         <div
           ref={enter}
           class="pip"
-          classList={{ dragging: dragging(), leaving: leaving() }}
+          classList={{ dragging: dragging(), leaving: leaving(), mini: mini() }}
           role="button"
           tabindex="0"
-          aria-label={t("{name} 브라우저 크게 보기", { name: j().title })}
+          aria-label={t(mini() ? "{name} 브라우저 미리보기 펼치기" : "{name} 브라우저 크게 보기", { name: j().title })}
           onPointerDown={down}
           onPointerMove={move}
           onPointerUp={up}
           onPointerCancel={cancel}
-          onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), open())}
+          onKeyDown={(e) => e.target === e.currentTarget && (e.key === "Enter" || e.key === " ") && (e.preventDefault(), act())}
         >
-          <div class="pip-screen">
-            <Show
-              when={live.frame()}
-              fallback={<Show when={j().shot} fallback={<span class="pip-wait">{t("연결 중")}</span>}>{(p) => <img src={srcOf(p(), j().host)} alt="" draggable={false} onLoad={(e) => (e.currentTarget.style.visibility = "")} onError={(e) => (e.currentTarget.style.visibility = "hidden")} />}</Show>}
-            >
-              {(f) => <img src={f()} alt="" draggable={false} />}
-            </Show>
-          </div>
+          <Show when={!mini()}>
+            <div class="pip-screen">
+              <Show
+                when={live.frame()}
+                fallback={<Show when={j().shot} fallback={<span class="pip-wait">{t("연결 중")}</span>}>{(p) => <img src={srcOf(p(), j().host)} alt="" draggable={false} onLoad={(e) => (e.currentTarget.style.visibility = "")} onError={(e) => (e.currentTarget.style.visibility = "hidden")} />}</Show>}
+              >
+                {(f) => <img src={f()} alt="" draggable={false} />}
+              </Show>
+            </div>
+          </Show>
           <span class="pip-tag" aria-hidden="true">
             <i class="pip-live" />
             <span class="pip-title">{site() || t("연결 중")}</span>
           </span>
-          <span class="pip-acts">
-            <button class="pip-btn" title={t("크게 보기")} aria-label={t("크게 보기")} onClick={(e) => (e.stopPropagation(), open())}>
-              <Icon name="zoom" size={14} />
-            </button>
-            <button class="pip-btn" title={t("닫기")} aria-label={t("닫기")} onClick={close}>
-              <Icon name="x" size={14} />
-            </button>
-          </span>
+          <Show when={!mini()}>
+            <span class="pip-acts">
+              <button class="pip-btn" title={t("최소화")} aria-label={t("최소화")} onClick={(e) => (e.stopPropagation(), fold(true))}>
+                <Icon name="minus" size={14} />
+              </button>
+              <button class="pip-btn" title={t("크게 보기")} aria-label={t("크게 보기")} onClick={(e) => (e.stopPropagation(), open())}>
+                <Icon name="zoom" size={14} />
+              </button>
+              <button class="pip-btn" title={t("닫기")} aria-label={t("닫기")} onClick={close}>
+                <Icon name="x" size={14} />
+              </button>
+            </span>
+          </Show>
         </div>
       )}
     </Show>
