@@ -1,21 +1,4 @@
 #!/usr/bin/env bash
-# Open pages one after another in your ondra-browser tab and print one line per
-# page: load time, page errors, console errors, failed requests (4xx/5xx) and
-# the screen's first heading (BLANK when it shows almost nothing, hscroll when
-# it scrolls sideways).
-#
-#   sweep.sh <base-url> /path /other/path ...
-#   sweep.sh <base-url> < paths.txt          # one path per line, # comments ok
-#   sweep.sh <base-url> 'board=js:document.querySelector("[data-nav=board]").click()'
-#
-# A step `[label=]js:<expression>` runs that expression in the current page
-# instead of opening a path: for screens without their own URL (a nav click, a
-# tab). The base URL is opened once before the first such step.
-#
-# Uses the tab and settings you already have (viewport, dark mode, login): set
-# those first with `ondra-browser set ...`. QA_SLOW_MS (default 3000) marks a
-# slow load; QA_IGNORE is a regex of request URLs to leave out (noise you have
-# already explained, e.g. a missing favicon). Exit status 1 if any page failed.
 set -uo pipefail
 
 base=${1:?usage: sweep.sh <base-url> [path ...]}
@@ -48,8 +31,6 @@ for p in "${paths[@]}"; do
     ms=$(ab eval "Math.round(performance.getEntriesByType('navigation')[0]?.duration||0)" | tr -dc '0-9')
   fi
   opened=1
-  # what the screen shows: its first heading (to see you are where you meant), BLANK
-  # if almost no text, hscroll if the page scrolls sideways
   seen=$(ab eval "(() => { const t = document.body?.innerText.trim() || ''; const h = document.querySelector('h1,h2,[role=heading]')?.textContent.trim() || document.title; const x = document.documentElement.scrollWidth > innerWidth + 1 ? ' hscroll' : ''; return t.length < 20 ? 'BLANK' : h.replace(/\\s+/g, ' ').slice(0, 30) + x; })()" | tr -d '"')
   js=$(ab --json errors | jq '.data.errors | length' 2>/dev/null || echo "?")
   con=$(ab --json console | jq '[.data.messages[]? | select(.type == "error")] | length' 2>/dev/null || echo "?")

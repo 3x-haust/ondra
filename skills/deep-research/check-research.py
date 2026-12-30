@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check the research before (and after) writing: notes, quotes, claims, report.
+HELP = """Check the research before (and after) writing: notes, quotes, claims, report.
 
     python3 check-research.py "$R"            # notes + quotes + claims (+ report.html if there)
     python3 check-research.py "$R" --offline  # don't fetch pages missing a snapshot
@@ -20,9 +20,6 @@ number missing from its quote, an empty field, a citation or link with no
 source behind it): exit 1 while any is left. [warn] lines are about format or
 process (date format, tags, a counter-search, the --score targets): worth a
 look, they don't block. Python 3 stdlib only.
-The claim rules (independence by organisation, verbatim quotes checked against
-a saved copy, a counter-search for high-risk claims) follow insane-research
-(MIT, fivetaku); the code is our own.
 """
 import html, json, os, re, subprocess, sys, unicodedata
 from glob import glob
@@ -30,7 +27,7 @@ from urllib.parse import urlsplit
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-sys.dont_write_bytecode = True  # no __pycache__ inside the app's skill folder
+sys.dont_write_bytecode = True
 import web  # noqa: E402  (same folder: snapshots and the fetch chain)
 
 DATE = re.compile(r"^\d{4}(-\d{2}(-\d{2})?)?$")
@@ -42,7 +39,6 @@ BY_PATH = {"github.com", "gitlab.com", "huggingface.co", "medium.com", "x.com", 
 
 
 def org(url):
-    """Independence is counted per organisation, not per host: docs.x.com and blog.x.com are one."""
     if url.startswith("file://"):
         return "run"
     s = urlsplit(url)
@@ -67,7 +63,6 @@ def norm(s):
 
 
 def quote_on_page(quote, page):
-    """Verbatim after normalising spaces, quotes and markdown; '…' may skip text between parts."""
     parts = [p for p in (norm(x) for x in re.split(r"…|\.\.\.", quote)) if len(p) >= 6]
     at = 0
     for p in parts:
@@ -120,7 +115,7 @@ def page_of(r, rec, cache={}):
 
 
 def snapshot(r, url, snaps, offline):
-    if url.startswith("file://"):  # the output of a test this job ran
+    if url.startswith("file://"):
         path = url[7:]
         return {"file": path, "via": "run"} if os.path.isfile(path) else None
     key = web.norm_url(url)
@@ -135,7 +130,6 @@ def snapshot(r, url, snaps, offline):
 
 
 def published_part(item):
-    """A source line without the day it was read: only the page's own date counts."""
     return re.sub(r"읽은 날\s*\d{4}-\d{2}-\d{2}", "", re.sub(r"<[^>]+>", " ", item))
 
 
@@ -154,7 +148,7 @@ def report_parts(path):
 def main():
     args = [a for a in sys.argv[1:] if not a.startswith("--")]
     if not args:
-        sys.exit(__doc__)
+        sys.exit(HELP)
     r, offline, score = args[0], "--offline" in sys.argv, "--score" in sys.argv
     hits = []
     hit = lambda level, msg: hits.append((level, msg))
@@ -263,7 +257,7 @@ def print_score(r, notes, out, parts, conflicts, errors):
     recs = [json.loads(l) for l in open(index, encoding="utf-8")] if os.path.exists(index) else []
     failed = os.path.join(r, "sources", "failed.jsonl")
     fails = sum(1 for _ in open(failed, encoding="utf-8")) if os.path.exists(failed) else 0
-    rescued = [x for x in recs if x.get("via") != "direct"]  # pages plain HTTP would not have given
+    rescued = [x for x in recs if x.get("via") != "direct"]
     cited = [u for u in (parts["urls"] if parts else set())]
     by_url = {}
     for n in notes:
@@ -271,7 +265,6 @@ def print_score(r, notes, out, parts, conflicts, errors):
     primary = sum(any(n.get("source") == "primary" for n in by_url.get(web.norm_url(u), [])) for u in cited)
     dated = sum(bool(re.search(r"\d{4}-\d{2}", published_part(b))) for _, b in (parts["items"] if parts else []))
     checked = [n for n in notes if n["_quote"] != "unchecked"]
-    # check-writing.py only fails on template placeholders left in the report
     writing = subprocess.run([sys.executable, os.path.join(HERE, "check-writing.py"), os.path.join(r, "report.html")],
                              capture_output=True).returncode == 0 if parts else False
     m = {
@@ -288,7 +281,6 @@ def print_score(r, notes, out, parts, conflicts, errors):
         "no_placeholders": writing,
         "errors_left": len(errors),
     }
-    # pass = the facts hold up; the rest are targets worth a look, not gates
     gates = {"errors_left": m["errors_left"] == 0, "report": bool(parts), "no_placeholders": writing}
     targets = {"primary_share": m["primary_share"] >= 0.5, "dated_share": m["dated_share"] >= 0.7,
                "quote_match": m["quote_match"] >= 0.9, "conflicts_surfaced": m["conflicts_surfaced"]}

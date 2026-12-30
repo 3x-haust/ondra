@@ -223,11 +223,3 @@ nothing is built.
 
 Each ticket's job builds test-first from its 완료 기준: a test that fails, then
 the code that passes it. The done's evidence is those checks.
-
----
-
-Ideas from Matt Pocock's skills (grilling, grill-with-docs, to-spec,
-to-tickets; https://github.com/mattpocock/skills, MIT), the ambiguity score from
-oh-my-claudecode's deep-interview (https://github.com/Yeachan-Heo/oh-my-claudecode,
-MIT), closing checks from Ouroboros (https://github.com/Q00/ouroboros, MIT). No
-text copied.

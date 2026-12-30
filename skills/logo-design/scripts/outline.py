@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Set text in a font and write it as SVG outlines (no <text>, no font needed to view it).
+HELP = """Set text in a font and write it as SVG outlines (no <text>, no font needed to view it).
 
     python3 outline.py <font.ttf|otf|ttc> "Text" <out.svg> [--axes wght=650,opsz=32]
         [--tracking 20] [--kern "Ta:-40,ra:-10"] [--index 0] [--fill "#111"] [--info]
@@ -25,7 +25,6 @@ except ImportError:
 
 
 def gpos_kerning(font):
-    """Pair kerning from GPOS 'kern' (PairPos format 1 and 2), as {(left, right): x_advance}."""
     pairs, classes = {}, []
     if "GPOS" not in font:
         return pairs, classes
@@ -68,7 +67,7 @@ def class_kern(subs, left, right):
 
 
 def main():
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap = argparse.ArgumentParser(description=HELP, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("font")
     ap.add_argument("text")
     ap.add_argument("out")

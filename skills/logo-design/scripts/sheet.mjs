@@ -1,17 +1,4 @@
 #!/usr/bin/env node
-// Comparison sheet for logo concepts: one self-contained HTML page the user picks from,
-// plus a PNG of it. Every concept is shown the same way — big on light and dark, one
-// colour, real 16/32/64/128px renders (and 16px zoomed so the pixels show), in a browser
-// tab, as an app icon, in a header, as an avatar, its construction and outline views —
-// with the measured checks from measure.mjs next to it.
-//
-//   node sheet.mjs <concepts-dir> <out-dir> [--name "Brand"] [--refs <dir>] [--title "…"]
-//
-// <concepts-dir>/<id>/mark.svg            the mark (required; may hold <g id="construction">)
-//                    /wordmark.svg        lettering, optional (else --name is set in system type)
-//                    /mark-dark.svg       a drawn version for dark backgrounds, optional
-//                    /concept.json        {"title", "idea", "tile": "#hex", "ink": "#hex"}, optional
-// Writes <out-dir>/compare.html, compare.png, cards/<id>.png and measure.json.
 import fs from 'node:fs';
 import path from 'node:path';
 import { launch, libPage, dataUrlToBuffer } from './lib/chrome.mjs';
@@ -41,7 +28,7 @@ try {
   for (const [i, mk] of marks.entries()) {
     const cdir = mk.dir ?? path.dirname(mk.file);
     const raw = fs.readFileSync(mk.file, 'utf8');
-    const svg = await page.eval(`LOGO.clean(${JSON.stringify(raw)})`); // shown without its construction layer
+    const svg = await page.eval(`LOGO.clean(${JSON.stringify(raw)})`);
     const meta = mk.dir ? JSON.parse(read(path.join(cdir, 'concept.json')) ?? '{}') : {};
     const word = mk.dir ? read(path.join(cdir, 'wordmark.svg')) : null;
     const darkRaw = mk.dir ? read(path.join(cdir, 'mark-dark.svg')) : null;

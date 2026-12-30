@@ -1,10 +1,4 @@
 #!/usr/bin/env node
-// Contact sheet for exploring many SVG sketches at once: each one big, at 32 and 16px,
-// the real 16px pixels zoomed, and white on dark — so weak ideas drop out early.
-//
-//   node contact.mjs <dir | file.svg ...> <out.png> [--cols 4] [--big 160]
-//
-// A dir is searched for *.svg and <id>/mark.svg. Writes out.png (and out.html next to it).
 import fs from 'node:fs';
 import path from 'node:path';
 import { launch, libPage } from './lib/chrome.mjs';

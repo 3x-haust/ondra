@@ -40,9 +40,9 @@ describe("digest", () => {
   });
 
   it("takes the first line as the row's line and the rest as its points", () => {
-    expect(parseDigest("**윈도 + 아이폰은 안 돼요.**\n\n- 통화 음성은 맥에서만 이어져요\n- 요메이츠 PC는 맥에서만 가능해요\n")).toEqual({
+    expect(parseDigest("**윈도 + 아이폰은 안 돼요.**\n\n- 통화 음성은 맥에서만 이어져요\n- 화면 공유는 맥에서만 가능해요\n")).toEqual({
       line: "윈도 + 아이폰은 안 돼요.",
-      text: "- 통화 음성은 맥에서만 이어져요\n- 요메이츠 PC는 맥에서만 가능해요",
+      text: "- 통화 음성은 맥에서만 이어져요\n- 화면 공유는 맥에서만 가능해요",
     });
     expect(parseDigest("  \n")).toBeUndefined();
   });

@@ -282,7 +282,7 @@ describe("checking in the app", () => {
     for (const name of ["app-check", "app-check-upkeep"]) {
       const text = readFileSync(join(__dirname, "..", "skills", name, "SKILL.md"), "utf8");
       expect(text).toMatch(new RegExp(`^---\\nname: ${name}\\n`));
-      expect(text).toContain("MIT, Lauren Tan");
+      expect(readFileSync(join(__dirname, "..", "notices", "skills", name, "NOTICE.md"), "utf8")).toContain("Copyright (c) 2026 Lauren Tan");
     }
   });
 });

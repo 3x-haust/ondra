@@ -80,7 +80,7 @@ describe("only Metamong turns into someone", () => {
     const { reconcile } = await import("solid-js/store");
     const { freshState, setState } = await import("../state/store");
     setState(reconcile(freshState()));
-    setState("settings", "agent", { on: true, name: "도리", form: { who: "피카츄", until: Date.now() + 60_000 } });
+    setState("settings", "agent", { on: true, name: "두부", form: { who: "피카츄", until: Date.now() + 60_000 } });
     const { become, formNow, isDitto } = await import("./agentForm");
     const { chatRules, TRANSFORM } = await import("./discord");
     expect(isDitto()).toBe(false);

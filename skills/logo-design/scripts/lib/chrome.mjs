@@ -1,7 +1,3 @@
-// Headless Chrome over the DevTools protocol, no npm packages (Node 22+ has WebSocket).
-// Finds Ondra's bundled Chrome first ($ONDRA_BROWSER_EXECUTABLE_PATH), then $CHROME_PATH,
-// Google Chrome, Chromium and Playwright's cached builds. Starts a private instance with a
-// throwaway profile: it never touches the app browser or its logins.
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -10,7 +6,6 @@ import path from 'node:path';
 const home = os.homedir();
 function candidates() {
   const list = [process.env.ONDRA_BROWSER_EXECUTABLE_PATH, process.env.CHROME_PATH];
-  // running from the app bundle or a source checkout: <root>/skills/... next to resources/chrome
   for (let dir = path.dirname(new URL(import.meta.url).pathname), i = 0; i < 7; i++, dir = path.dirname(dir)) {
     for (const sub of ['chrome', 'resources/chrome', 'src-tauri/resources/chrome', 'Resources/chrome']) {
       const base = path.join(dir, sub);
@@ -27,7 +22,7 @@ function candidates() {
     for (const d of fs.readdirSync(pw).filter(d => d.startsWith('chromium')).sort().reverse()) {
       for (const sub of ['chrome-headless-shell-mac-arm64/chrome-headless-shell', 'chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing', 'chrome-mac/Chromium.app/Contents/MacOS/Chromium', 'chrome-linux/chrome', 'chrome-headless-shell-linux64/chrome-headless-shell']) list.push(path.join(pw, d, sub));
     }
-  } catch { /* no playwright cache */ }
+  } catch {}
   return list.filter(Boolean);
 }
 
@@ -58,7 +53,6 @@ class Page {
   async transparent(on = true) {
     await this.send('Emulation.setDefaultBackgroundColorOverride', on ? { color: { r: 0, g: 0, b: 0, a: 0 } } : {});
   }
-  /** Load a page from a file (keeps relative links) or from an HTML string. */
   async load({ file, html }) {
     let url = file ? 'file://' + path.resolve(file) : null;
     let tmp;
@@ -74,7 +68,6 @@ class Page {
     if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text);
     return r.result.value;
   }
-  /** PNG of the viewport, or of a clip {x, y, width, height}; fullPage takes the whole document. */
   async shot({ clip, fullPage = false, scale = 1 } = {}) {
     if (fullPage) {
       const { w, h } = await this.eval('({ w: document.documentElement.scrollWidth, h: document.documentElement.scrollHeight })');
@@ -95,7 +88,6 @@ async function socket(url) {
   return ws;
 }
 
-/** Unseen tabs in Ondra's built-in Chrome ($ONDRA_BROWSER_CDP). Returns { page(), close() }. */
 async function attach(port) {
   const v = await (await fetch(`http://127.0.0.1:${port}/json/version`)).json();
   const browser = new Page(await socket(v.webSocketDebuggerUrl));
@@ -112,14 +104,13 @@ async function attach(port) {
       return p;
     },
     async close() {
-      for (const p of pages) try { p.ws.close(); } catch { /* closed */ }
+      for (const p of pages) try { p.ws.close(); } catch {}
       for (const targetId of targets) await browser.send('Target.closeTarget', { targetId }).catch(() => {});
-      try { browser.ws.close(); } catch { /* closed */ }
+      try { browser.ws.close(); } catch {}
     },
   };
 }
 
-/** Start a private headless Chrome, or use Ondra's built-in one. Returns { page(), close() }. */
 export async function launch() {
   const ondra = process.env.ONDRA_BROWSER_CDP;
   if (ondra && !process.env.ONDRA_BROWSER_EXECUTABLE_PATH && !process.env.CHROME_PATH) return attach(ondra);
@@ -150,24 +141,22 @@ export async function launch() {
       return p;
     },
     async close() {
-      for (const p of pages) try { p.ws.close(); } catch { /* closed */ }
+      for (const p of pages) try { p.ws.close(); } catch {}
       if (proc.exitCode === null) {
         const exited = new Promise(r => { proc.once('exit', r); setTimeout(r, 3000); });
         proc.kill('SIGTERM');
         await exited;
       }
-      try { fs.rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } catch { /* the OS cleans its temp folder */ }
+      try { fs.rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } catch {}
     },
   };
 }
 
-/** The in-page helper library (lib/logo.js) as a <script> tag. */
 export function logoLibTag() {
   const src = fs.readFileSync(new URL('./logo.js', import.meta.url), 'utf8');
   return `<script>${src}</script>`;
 }
 
-/** A blank page with the helper library loaded. */
 export async function libPage(browser, width = 1024, height = 1024) {
   const page = await browser.page(width, height);
   await page.load({ html: `<!doctype html><meta charset="utf-8"><body style="margin:0">${logoLibTag()}</body>` });
