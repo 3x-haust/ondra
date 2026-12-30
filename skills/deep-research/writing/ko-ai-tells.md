@@ -1,8 +1,6 @@
-<!-- Vendored from epoko77-ai/im-not-ai (skills/humanize-korean/references/quick-rules.md), MIT License, Copyright (c) 2026 epoko77-ai. License text: the app's third-party notices. A reference of tells for Korean text, not a checklist: each line is a pattern and its fix; use what helps the reader. The change-rate guard, self-check and grading parts belong to the original tool's pipeline (its scripts aren't here); skip them. -->
+A reference of tells for Korean text, not a checklist: each line is a pattern and its fix; use what helps the reader. Skip the change-rate guard, self-check and grading parts: the scripts they name aren't here.
 
 # Quick Rules — Monolith Fast Path 전용 (v2.0)
-
-<!-- 이 파일은 build_quick_rules.py가 quick-rules.md를 생성할 때 앞부분에 그대로 붙이는 고정 템플릿이다. quick-rules.md를 직접 고치지 말 것 — 규칙 본문은 ai-tell-taxonomy.md(SSOT)에서 생성된다. 이 헤더·꼬리 고정부만 여기서 관리한다. -->
 
 `humanize-monolith` 에이전트가 한 콜에서 탐지·윤문·자체검증을 끝내기 위해 사용하는 슬림 룰북. 본진 `ai-tell-taxonomy.md`에서 `quick: true` 패턴만 처방과 함께 한 줄로 압축해 **자동 생성**한다.
 

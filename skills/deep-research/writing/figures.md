@@ -19,6 +19,26 @@ Draw the report's pictures the same way, in plain words.
 Most research questions with a "how" in them deserve one method diagram. A
 report with only bars and tables is usually missing it.
 
+## What each part of the template is for
+
+`report.html`, top to bottom. Replace every `{{…}}`, delete the parts you don't need.
+
+- **지금 할 일** (`.todo`): what the user can do with this, first, as verbs they can act on this week.
+- **A section per sub-question**: the answer first, in short sentences.
+- **Decision grid** (`table.grid`): options × the few criteria the user cares about. ●●● good, ●●○ so-so, ●○○ weak; the pick's row marked; a one-line verdict per option.
+- **Fact table**: a few words or a number per cell. Sentences belong in paragraphs.
+- **Method diagram** (`.flow`): below.
+- **Cards** (`.cards`): what there is, one card per vendor, option or finding, its one number big, the pick marked.
+- **A source's own figure** (`<img>`): below.
+- **Bars**: lengths on one scale from zero, the answer's bar in the accent color, the rest grey.
+- **Timeline**: dated events in order.
+- **말 풀이**: only when a term the user didn't use can't be avoided.
+
+`summary.html` is the report on one screen, with nothing the report doesn't say: 지금 할 일
+as one short line, the few numbers that carry the answer (drop the block when there are
+none), the takeaways one line each, and the most telling picture, smaller, copied with the
+same data and colors.
+
 ## The method diagram (`.flow`)
 
 - **Stages** numbered 1, 2, 3, named with a short verb phrase in the user's

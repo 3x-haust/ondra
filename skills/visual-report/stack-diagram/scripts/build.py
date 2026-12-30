@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Inline fonts and icons into a diagram HTML (or TSX) file as data URIs.
+HELP = """Inline fonts and icons into a diagram HTML (or TSX) file as data URIs.
 
 Usage:
   python3 build.py DRAFT ICONDIR OUT [--fonts FONTSDIR]
@@ -9,7 +9,7 @@ Replaces:
   %%FONT_JBM%%      base64 of FONTSDIR/JetBrainsMono.woff2
   %%ICON_<name>%%   data URI of ICONDIR/<name>.(svg|png|webp)
 
-Fails loudly if any %%...%% token is left unresolved.
+Fails loudly if any %%...%% token or a template slot such as {{TITLE}} is left.
 """
 import base64, pathlib, re, sys
 
@@ -24,7 +24,7 @@ def main():
     if "--fonts" in args:
         i = args.index("--fonts"); fontsdir = pathlib.Path(args[i + 1]); del args[i:i + 2]
     if len(args) != 3:
-        print(__doc__); sys.exit(1)
+        print(HELP); sys.exit(1)
     draft, icondir, out = pathlib.Path(args[0]), pathlib.Path(args[1]), pathlib.Path(args[2])
     html = draft.read_text(encoding="utf-8")
 
@@ -44,6 +44,9 @@ def main():
     if leftover:
         sys.exit(f"unresolved tokens: {', '.join(leftover)}\n"
                  f"(missing icon files in {icondir}? forgot --fonts?)")
+    slots = sorted(set(re.findall(r"\{\{(?:TITLE|KICKER|LEDE|FOOT-LEFT|FOOT-RIGHT)\}\}", html)))
+    if slots:
+        sys.exit(f"template slots left: {', '.join(slots)}")
     out.write_text(html, encoding="utf-8")
     print(f"built {out} ({len(html) // 1024} KB)")
 

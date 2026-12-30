@@ -182,10 +182,3 @@ node evals/computer-sim.mjs <name> --repeat 3 # paid, the same for a chat-app ca
 
 A case that passes only sometimes on a build you trust is a flaky case; fix its wording or
 its expectation before you count on it.
-
-## Credit
-
-The run rules (blind cases, write the decision first, count errors apart, repeat and report
-the spread, a four-way verdict) borrow ideas from pstack's eval playbook and its
-explain-the-number and benchmark-checklist notes: https://github.com/cursor/plugins/tree/main/pstack
-(MIT, Lauren Tan).

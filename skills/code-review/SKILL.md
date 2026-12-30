@@ -7,10 +7,6 @@ metadata:
 
 # 교차 검토 (Ondra)
 
-Adapted from Matt Pocock's two-axis `code-review` skill
-(https://github.com/mattpocock/skills, MIT, see LICENSE in this folder).
-The two-lens review with evidence before findings is an idea from sleeplesshan's dual-brain (https://github.com/sleeplesshan/dual-brain, MIT).
-
 You are one of two review subagents Ondra starts side by side for the same
 change. Your task names your lens. The other lens reads the same change at the
 same time; Ondra puts both results into one message for the job, which wrote

@@ -1,13 +1,5 @@
 #!/usr/bin/env python3
-"""Point out what may make a report hard to read or sound machine-written.
 
-    python3 check-writing.py report.html
-
-Prints hints with the text they were found in. They are suggestions, not
-rules: read them and change what helps the reader. Exits 0, except when
-template placeholders ({{…}}) are left in the file (exit 1): that is a real
-error, the reader would see them.
-"""
 import html, re, sys
 from collections import Counter
 
@@ -34,7 +26,6 @@ def hint(msg, where=""):
     if (msg, where[:140]) not in hints:
         hints.append((msg, where[:140]))
 
-# length: long sentences and wordy cells are often harder to read
 for s in sentences:
     if len(s) > 80:
         hint(f"long sentence ({len(s)} characters): two sentences may read easier", s)
@@ -42,7 +33,6 @@ for c in cells:
     if len(c) > 28:
         hint(f"wordy table cell ({len(c)}): maybe a sentence or a picture instead", c)
 
-# Korean phrasings that often read as translated or machine-written (from im-not-ai)
 KO = [
     (r"에\s*있어(서)?\b", "'~에 있어(서)' often reads better as '~에서'"),
     (r"되어\s*지|되어진|지게\s*된", "double passive: an active verb may be clearer"),
@@ -64,12 +54,10 @@ for pat, msg in KO:
         if re.search(pat, s):
             hint(msg, s)
 
-# dashes: fine if the user's own writing uses them; a page full of them reads machine-made
 dashes = [s for s in sentences if re.search(r"—|(?<!\d)–|–(?!\d)|\s--\s", s)]
 if len(dashes) > 2:
     hint(f"{len(dashes)} sentences with dashes: a period, comma or colon often reads more natural", dashes[0])
 
-# the same disclaimer after many paragraphs
 neg = [s for s in sentences if re.search(r"(아닙니다|아니에요|아니다)[.]?$", s) and re.search(r"(뜻하지|의미하지|입증한|검증한|결과가)", s)]
 if len(neg) > 1:
     hint(f"{len(neg)} disclaimer sentences: once, under '확실하지 않은 것', may be enough", neg[0])
@@ -93,7 +81,6 @@ if bold > max(6, len(blocks) // 4):
 
 if left:
     print(f"[error] template placeholders left: {', '.join(sorted(set(left))[:5])}")
-# one line per passage, with every hint about it under it
 by = {}
 for msg, where in hints:
     by.setdefault(where, []).append(msg)

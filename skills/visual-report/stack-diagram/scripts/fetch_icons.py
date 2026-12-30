@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Fetch brand logos with a fallback chain, unmodified, for diagram builds.
+HELP = """Fetch brand logos with a fallback chain, unmodified, for diagram builds.
 
 Usage:
   python3 fetch_icons.py OUTDIR spec [spec ...]
@@ -44,7 +44,7 @@ the source has a dark-theme variant (for group labels). Flags white/near-white f
 import base64, functools, http.client, io, json, pathlib, re, sys, urllib.request, urllib.error, urllib.parse, zipfile
 
 UA = {"User-Agent": "Mozilla/5.0 (stack-diagram-skill)"}
-NAME_RE = re.compile(r"[A-Za-z0-9_-]+")   # becomes a filename and an %%ICON_<name>%% token
+NAME_RE = re.compile(r"[A-Za-z0-9_-]+")
 AWS_ICONS_PAGE = "https://aws.amazon.com/architecture/icons/"
 AWS_PACKAGE_RE = re.compile(r"""(?:https:)?//[\w.-]+\.awsstatic\.com/[^"'\s]+/Icon-package_[^"'\s/]+\.zip""")
 AWS_ICON_RE = re.compile(r"Architecture-Service-Icons_[^/]+/[^/]+/64/Arch_(.+)_64\.svg"
@@ -63,7 +63,6 @@ AWS_ALIASES = {
 GCP_PACKAGES = ("https://services.google.com/fh/files/misc/core-products-icons.zip",
                 "https://services.google.com/fh/files/misc/category-icons.zip")
 GCP_ICON_RE = re.compile(r"(?:Unique|Category) Icons/([^/]+)/SVG/[^/]+\.svg")
-# Icon folder -> products, from Google's guide on cloud.google.com/icons; its bare "SQL" row is left out so gcp/sql is Cloud SQL
 GCP_PRODUCTS = {
     "Agents": "AI Applications & Agents, AI Testing agent, Automotive AI agent, Code Documentation agent, "
               "Deep Research agent, Food ordering AI agent, Idea Generation agent, Customer Engagement Suite, "
@@ -204,13 +203,10 @@ def get(url, timeout=15):
         return r.read()
 
 def read(url):
-    """Bytes of url; '<package URL>#<member>' reads from the already-downloaded zip."""
     zip_url, _, member = url.partition("#")
     return PACKAGES[zip_url].read(member) if zip_url in PACKAGES else get(url)
 
 def package_from_page(page, link_re):
-    """Download the zip a page links to, which changes with each release, and return its URL.
-    It is read once per run and stays in memory."""
     link = link_re.search(get(page).decode("utf-8", "ignore"))
     if not link:
         raise OSError(f"no icon package link on {page}")
@@ -227,8 +223,6 @@ def ext_of(b, url):
     return m.group(1) if m else None
 
 def white_fill(b):
-    """True only when the mark is white overall: at least one white paint and no
-    non-white paint anywhere (a white detail on a colored logo is not a white logo)."""
     if not looks_svg(b): return False
     s = b.decode("utf-8", "ignore")
     paints = re.findall(r'(?:fill|stroke|stop-color)[=:]\s*"?([#a-zA-Z][^";\s>]*)', s)
@@ -244,10 +238,6 @@ def white_fill(b):
 def norm(s): return re.sub(r"[^a-z0-9]", "", s.lower())
 
 def svgl_lookup(slug):
-    """Exact-normalized-title match on svgl's search API: (url, dark_url or None), or
-    None if no exact hit. svgl's search matches title substrings ('better-auth' misses
-    'Better Auth', 'nextjs' misses 'Next.js'), so also try the slug with separators
-    turned into spaces and without a trailing 'js' (svgl titles Vue 'Vue', not 'Vue.js')."""
     queries = [slug, re.sub(r"[-_.]+", " ", slug).strip()]
     targets = {norm(slug)}
     if len(slug) > 4 and slug.endswith("js"):
@@ -260,7 +250,7 @@ def svgl_lookup(slug):
         for it in items if isinstance(items, list) else []:
             if norm(it.get("title", "")) in targets:
                 route = it.get("route")
-                if isinstance(route, dict):    # light/dark split: tiles are white -> light
+                if isinstance(route, dict):
                     light, dark = route.get("light"), route.get("dark")
                     return (light, dark) if light else (dark, None)
                 return route, None
@@ -268,22 +258,18 @@ def svgl_lookup(slug):
 
 @functools.lru_cache(maxsize=1)
 def aws_index():
-    """AWS's icon package as {normalized name: (name, url, dark url or None)}."""
     url = package_from_page(AWS_ICONS_PAGE, AWS_PACKAGE_RE)
     files = set(PACKAGES[url].namelist())
     index = {}
     for f in sorted(files):
         m = AWS_ICON_RE.fullmatch(f)
         if m:
-            # the General- prefix keeps General-Shield from taking the short name of AWS-Shield
             name = m.group(1) or m.group(2) or f"General-{m.group(3)}"
             dark = f.replace("_Light", "_Dark") if m.group(3) else f[:-4] + "_Dark.svg"
             index.setdefault(norm(name), (name, f"{url}#{f}", f"{url}#{dark}" if dark in files else None))
     return index
 
 def aws_sources(query):
-    """Exact match on the package's names or an acronym, with the AWS-/Amazon- prefix optional.
-    A miss lists every name: a partial match could ship the wrong service's icon."""
     try:
         index = aws_index()
     except (OSError, zipfile.BadZipFile, http.client.HTTPException) as e:
@@ -298,7 +284,6 @@ def aws_sources(query):
 
 @functools.lru_cache(maxsize=1)
 def gcp_index():
-    """Google's core and category icons as {normalized folder name: (folder name, url)}."""
     index = {}
     for url in GCP_PACKAGES:
         PACKAGES[url] = zipfile.ZipFile(io.BytesIO(get(url)))
@@ -309,8 +294,6 @@ def gcp_index():
     return index
 
 def gcp_sources(query):
-    """Exact match on a product or icon name, with the Cloud/Google prefix optional. Most products
-    share their category's icon. A miss lists every name, as for AWS."""
     try:
         index = gcp_index()
     except (OSError, zipfile.BadZipFile, http.client.HTTPException) as e:
@@ -328,7 +311,6 @@ def gcp_sources(query):
 
 @functools.lru_cache(maxsize=1)
 def azure_index():
-    """Microsoft's icon package as {normalized name: (name, url)}. A name can sit in several folders."""
     url = package_from_page(AZURE_ICONS_PAGE, AZURE_PACKAGE_RE)
     index = {}
     for f in sorted(PACKAGES[url].namelist()):
@@ -338,8 +320,6 @@ def azure_index():
     return index
 
 def azure_sources(query):
-    """Exact match on the package's names or a short form, with the Azure-/Microsoft- prefix and a
-    plural s optional. A miss lists every name, as for AWS."""
     try:
         index = azure_index()
     except (OSError, zipfile.BadZipFile, http.client.HTTPException) as e:
@@ -374,7 +354,6 @@ def k8s_sources(query):
     return []
 
 def sources(slug):
-    # concept icons: slug "lucide/<icon-name>" -> Lucide line icon (browse: lucide.dev/icons)
     if slug.startswith("lucide/"):
         return [("lucide", f"https://cdn.jsdelivr.net/npm/lucide-static/icons/{slug[7:]}.svg", None)]
     if slug.startswith("aws/"):
@@ -410,10 +389,10 @@ def sources(slug):
 
 def main():
     if len(sys.argv) < 3:
-        print(__doc__); sys.exit(1)
+        print(HELP); sys.exit(1)
     outdir = pathlib.Path(sys.argv[1]); outdir.mkdir(parents=True, exist_ok=True)
     mpath = outdir / "manifest.json"
-    manifest = json.loads(mpath.read_text()) if mpath.exists() else {}   # merge across runs
+    manifest = json.loads(mpath.read_text()) if mpath.exists() else {}
     failed = []
     bad_names = False
     for spec in sys.argv[2:]:
@@ -433,17 +412,15 @@ def main():
             except (urllib.error.URLError, urllib.error.HTTPError, OSError):
                 continue
             ext = ext_of(b, url)
-            if not ext or len(b) < 50:      # 404 pages, empty bodies
+            if not ext or len(b) < 50:
                 continue
             got = (src, url, dark_url, b, ext); break
         if not got:
             failed.append(name); continue
         src, url, dark_url, b, ext = got
         if src == "lucide":
-            # concept icon, not a brand logo — tinting it to the diagram's slate ink is fine
             b = b.replace(b'stroke="currentColor"', b'stroke="#3d4660"')
             b = b.replace(b'stroke-width="2"', b'stroke-width="1.7"')
-        # build.py embeds whichever <name>.* sorts first, so a re-fetch must not leave the old file
         for old in [*outdir.glob(f"{name}.*"), *outdir.glob(f"{name}_dark.*")]:
             if old != mpath:
                 old.unlink()

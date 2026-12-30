@@ -1,18 +1,19 @@
 #!/usr/bin/env node
-// The code map: one JSON file per repo that says what the system is made of
-// (containers → components → files) and how the parts talk. This script reads
-// the repo for facts, checks a map against the code, says who owns a file, and
-// prints the map as Ondra chat blocks. Node only, no packages.
-//
-//   codemap.mjs where      [--repo DIR]                 the map's folder
-//   codemap.mjs survey     [--repo DIR] [--depth N]     facts to build a map from
-//   codemap.mjs check      [--repo DIR] [--stamp]       map vs code: errors, coverage, what changed
-//   codemap.mjs owner FILE [FILE…] [--repo DIR]        the component that owns a file, and its links
-//   codemap.mjs blocks     [--repo DIR] [--container ID | --component ID | --flow ID]
-//   codemap.mjs from-groma [--repo DIR]                 a draft map from an existing groma/ folder
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, extname, join, posix, relative, resolve } from "node:path";
+
+const USAGE = `The code map: one JSON file per repo that says what the system is made of
+(containers → components → files) and how the parts talk. This script reads
+the repo for facts, checks a map against the code, says who owns a file, and
+prints the map as Ondra chat blocks. Node only, no packages.
+
+  codemap.mjs where      [--repo DIR]                 the map's folder
+  codemap.mjs survey     [--repo DIR] [--depth N]     facts to build a map from
+  codemap.mjs check      [--repo DIR] [--stamp]       map vs code: errors, coverage, what changed
+  codemap.mjs owner FILE [FILE…] [--repo DIR]        the component that owns a file, and its links
+  codemap.mjs blocks     [--repo DIR] [--container ID | --component ID | --flow ID]
+  codemap.mjs from-groma [--repo DIR]                 a draft map from an existing groma/ folder`;
 
 const argv = process.argv.slice(2);
 const cmd = argv[0];
@@ -34,11 +35,6 @@ const start = resolve(typeof flag("repo") === "string" ? flag("repo") : process.
 const root = git(start, "rev-parse", "--show-toplevel") ?? start;
 const isGit = git(root, "rev-parse", "--git-dir") !== undefined;
 
-/**
- * Where the map lives: a map kept in the repo (.ondra/code-map/) when there is one,
- * else the repo's shared git folder (one map for every worktree, never committed),
- * else .ondra/code-map/ in a folder that isn't a repo.
- */
 function mapDir() {
   if (process.env.CODEMAP_DIR) return resolve(process.env.CODEMAP_DIR);
   const inRepo = join(root, ".ondra", "code-map");
@@ -47,8 +43,6 @@ function mapDir() {
   return common ? join(common, "ondra", "code-map") : inRepo;
 }
 const mapFile = () => join(mapDir(), "map.json");
-
-// ───────────── files
 
 const SKIP_DIRS = new Set(["node_modules", ".git", "dist", "build", "target", ".next", ".turbo", "vendor", "__pycache__", ".venv", "venv", "Pods", "DerivedData", ".gradle", "coverage", ".cache"]);
 const LANG = {
@@ -61,7 +55,6 @@ const LANG = {
 const isSource = (f) => LANG[extname(f).toLowerCase()] !== undefined;
 
 let fileCache;
-/** Repo files, relative, with / separators: what git tracks plus new files it doesn't ignore. */
 function files() {
   if (fileCache) return fileCache;
   let list;
@@ -102,7 +95,6 @@ function text(f) {
 }
 const lines = (f) => (text(f).match(/\n/g)?.length ?? 0) + 1;
 
-/** A path glob: `**` any depth, `*` within one folder; a bare folder means everything in it. */
 function globRe(pattern) {
   let p = pattern.replace(/^\.\//, "").replace(/\/$/, "");
   if (!/[*?]/.test(p) && !extname(p)) p += "/**";
@@ -119,10 +111,7 @@ function globRe(pattern) {
   }
   return new RegExp(`^${re}$`);
 }
-/** how specific a pattern is: an exact path beats any glob, then more literal characters win */
 const specificity = (pattern) => (/[*?]/.test(pattern) ? pattern.replace(/[*?]/g, "").length - (pattern.includes("**") ? 0.5 : 0) : 1000 + pattern.length);
-
-// ───────────── the map
 
 function loadMap(required = true) {
   const f = mapFile();
@@ -139,7 +128,6 @@ function loadMap(required = true) {
   }
 }
 
-/** Who owns each file: the component whose most specific pattern matches it. */
 function owners(map, list = files()) {
   const rules = [];
   for (const c of map.components ?? []) for (const p of c.paths ?? []) rules.push({ id: c.id, re: globRe(p), s: specificity(p), pattern: p });
@@ -158,8 +146,6 @@ const byIdOf = (map) => {
     for (const x of list ?? []) all.set(x.id, { ...x, level: kind });
   return all;
 };
-
-// ───────────── survey
 
 function manifests() {
   const out = [];
@@ -190,24 +176,21 @@ function manifests() {
   return out.slice(0, 60);
 }
 
-/** The folder a file is counted in: its first `depth` folders (a file at the top counts as "."). */
 const bucket = (f, depth) => {
   const parts = f.split("/").slice(0, -1);
   return parts.length ? parts.slice(0, depth).join("/") : ".";
 };
 
-/** Local imports between source files, resolved to repo paths where the language makes that simple. */
 function importEdges(src) {
   const set = new Set(src);
   const edges = [];
-  const outside = new Map(); // bucket file → package names
+  const outside = new Map();
   const tryResolve = (base) => {
     const cands = [base, ...[".ts", ".tsx", ".js", ".jsx", ".mjs", ".mts", ".vue", ".svelte", ".py", ".rs"].map((e) => base + e), ...["index.ts", "index.tsx", "index.js", "mod.rs", "__init__.py"].map((i) => `${base}/${i}`)];
     const noJs = base.replace(/\.(m|c)?js$/, "");
     if (noJs !== base) cands.push(`${noJs}.ts`, `${noJs}.tsx`, `${noJs}.mts`);
     return cands.find((c) => set.has(c));
   };
-  // tsconfig "paths" aliases such as "@/*": ["src/*"]
   const aliases = [];
   for (const f of files().filter((x) => /(^|\/)(tsconfig|jsconfig)\.json$/.test(x))) {
     try {
@@ -260,16 +243,13 @@ function importEdges(src) {
   return { edges, outside };
 }
 
-/** Calls across a process boundary that imports can't show. */
 function boundaryHints(src) {
   const out = [];
-  // Tauri: invoke("cmd") in the web side ↔ #[tauri::command] fn cmd in Rust
   const commands = new Map();
   for (const f of src.filter((x) => x.endsWith(".rs")))
     for (const m of text(f).matchAll(/#\[tauri::command[^\]]*\]\s*(?:#\[[^\]]*\]\s*)*(?:pub(?:\([^)]*\))?\s+)?(?:async\s+)?fn\s+(\w+)/g)) commands.set(m[1], f);
   if (commands.size) {
     const pairs = new Map();
-    // invoke("cmd") or a wrapper of it: any quoted name of a command counts
     for (const f of src.filter((x) => /\.[cm]?[jt]sx?$|\.vue$|\.svelte$/.test(x) && !/\.test\.|\.spec\./.test(x)))
       for (const m of text(f).matchAll(/["'`](\w{4,})["'`]/g)) {
         const target = commands.get(m[1]);
@@ -281,12 +261,10 @@ function boundaryHints(src) {
     out.push(`Tauri commands: ${commands.size} in Rust; named from the web side (file → Rust file, names):`);
     for (const [k, n] of [...pairs].sort((a, b) => b[1] - a[1]).slice(0, 25)) out.push(`  ${k} (${n})`);
   }
-  // HTTP routes served, and where requests are made
   const served = src.filter((f) => /\b(app|router|server|r)\.(get|post|put|delete|patch)\(\s*["'`]\/|@(Get|Post|Put|Delete)Mapping|@app\.(get|post|route)\(|HandleFunc\(\s*"|\.route\(\s*"\//.test(text(f)));
   if (served.length) out.push(`Serves HTTP routes: ${served.slice(0, 12).join(", ")}${served.length > 12 ? ` (+${served.length - 12})` : ""}`);
   const clients = src.filter((f) => /\bfetch\(|axios\.|reqwest::|URLSession|requests\.(get|post)|http\.(Get|Post)\(/.test(text(f)));
   if (clients.length) out.push(`Makes HTTP requests: ${clients.slice(0, 12).join(", ")}${clients.length > 12 ? ` (+${clients.length - 12})` : ""}`);
-  // child processes and sockets
   const spawns = src.filter((f) => /\bspawn\(|execFile\(|Command::new\(|Process\(\)|subprocess\.|exec\.Command\(/.test(text(f)));
   if (spawns.length) out.push(`Starts processes: ${spawns.slice(0, 12).join(", ")}${spawns.length > 12 ? ` (+${spawns.length - 12})` : ""}`);
   const sockets = src.filter((f) => /new WebSocket\(|UnixStream|UnixListener|TcpListener|createServer\(|NWConnection|net\.Listen\(/.test(text(f)));
@@ -340,7 +318,6 @@ function survey() {
     for (const [p, set] of [...pkgs].sort((a, b) => b[1].size - a[1].size).slice(0, 40)) out.push(`${p}: ${[...set].slice(0, 6).join(", ")}${set.size > 6 ? ` (+${set.size - 6})` : ""}`);
     out.push("");
   }
-  // the most imported files: usually the core types and services
   const fanIn = new Map();
   for (const [, b] of edges) fanIn.set(b, (fanIn.get(b) ?? 0) + 1);
   out.push("## Most imported files", [...fanIn].sort((a, b) => b[1] - a[1]).slice(0, 20).map(([f, n]) => `${f} (${n})`).join(", "), "");
@@ -352,8 +329,6 @@ function survey() {
   out.push(map ? `## A code map exists: ${mapFile()} (built ${map.built?.commit?.slice(0, 7) ?? "?"}) — run \`check\` before rebuilding` : `Map file to write: ${mapFile()}`);
   console.log(out.join("\n"));
 }
-
-// ───────────── check
 
 function check() {
   const map = loadMap();
@@ -382,7 +357,6 @@ function check() {
     if (!r.label) warn.push(`relation ${r.from} → ${r.to}: no label (a verb: "저장", "calls", "streams events")`);
   }
   for (const fl of map.flows ?? []) for (const s of fl.steps ?? []) if (!ids.has(s.from) || !ids.has(s.to)) errors.push(`flow ${fl.id}: step ${s.from} → ${s.to} names an unknown id`);
-  // pictures a newcomer can read: plain verbs, flows of six parts at most, names that fit
   for (const r of map.relations ?? []) if (codeLike(r.label)) warn.push(`relation ${r.from} → ${r.to}: "${r.label}" names code; say what happens and put the mechanism in tech`);
   if (!errors.length) {
     const byId = byIdOf(map);
@@ -414,7 +388,6 @@ function check() {
     for (const f of unowned) groups.set(bucket(f, 2), (groups.get(bucket(f, 2)) ?? 0) + 1);
     out.push(`Not on the map (folder: files): ${[...groups].sort((a, b) => b[1] - a[1]).slice(0, 15).map(([d, n]) => `${d}: ${n}`).join(", ")}`);
   }
-  // what changed since the map was last checked against the code
   const base = map.built?.commit;
   if (isGit && base) {
     const known = git(root, "cat-file", "-e", `${base}^{commit}`) !== undefined;
@@ -454,8 +427,6 @@ function check() {
   process.exitCode = errors.length ? 1 : 0;
 }
 
-// ───────────── owner
-
 function owner() {
   const map = loadMap();
   const byId = byIdOf(map);
@@ -487,10 +458,7 @@ function owner() {
   console.log(out.join("\n"));
 }
 
-// ───────────── blocks
-
 const home = process.env.HOME;
-/** a path the chat can open: absolute, with the home folder as ~ */
 const abs = (ref) => {
   if (!ref) return undefined;
   const p = ref.startsWith("/") ? ref : join(root, ref);
@@ -498,7 +466,6 @@ const abs = (ref) => {
 };
 const KINDS = new Set(["user", "app", "service", "function", "db", "cache", "queue", "storage", "external", "gateway"]);
 
-/** Relations seen at one level: each end lifted to the node that stands for it there, one entry per direction. */
 function lifted(map, standFor) {
   const seen = new Map();
   for (const r of map.relations ?? []) {
@@ -514,19 +481,12 @@ function lifted(map, standFor) {
     if (r.overview === true) x.overview = true;
     if (r.overview === false) x.out++;
   }
-  // forced in by any of its relations, left out only when all of them say so
   return [...seen.values()].map(({ out, ...x }) => ({ ...x, overview: x.overview ? true : out === x.count ? false : undefined }));
 }
 
-/** A label that names code (agent_spawn, bridge:call, invoke) instead of saying what happens. */
 const CODE_WORD = /^(invoke|emit|spawn|exec|rpc|ipc|dispatch|subscribe|listen|callback)$/i;
 const codeLike = (label) => !!label && (/[_`]|::|\w:\w|\(\)|=>|[a-z][A-Z]/.test(label) || label.split(/\s*[·,/]\s*/).some((w) => CODE_WORD.test(w.trim())));
 
-/**
- * The overview's lines: one per pair of boxes (the busier direction, the other one's verb
- * added), and only the main ones: every box keeps its busiest line, then the busiest of the
- * rest up to a cap. `overview: true|false` on a relation forces it in or out.
- */
 function overviewEdges(map, standFor, boxes, all_ = false) {
   const pairs = new Map();
   const order = new Map(boxes.map((id, i) => [id, i]));
@@ -537,7 +497,6 @@ function overviewEdges(map, standFor, boxes, all_ = false) {
       pairs.set(k, { ...e, label: e.labels[0], weight: e.count });
       continue;
     }
-    // both ways: one line, drawn the way a request goes (from the box listed first), both verbs on it
     const [main, back] = (order.get(e.from) ?? 0) < (order.get(p.from) ?? 0) ? [e, p] : [p, e];
     const label = [main.labels[0], back.labels[0] ?? back.label].filter(Boolean).join(" ⇄ ") || undefined;
     pairs.set(k, { ...main, label, weight: p.weight + e.count, async: main.async && back.async, overview: p.overview || e.overview ? true : p.overview === false && e.overview === false ? false : undefined });
@@ -555,7 +514,6 @@ function overviewEdges(map, standFor, boxes, all_ = false) {
 }
 
 const MAX_PARTS = 6;
-/** A flow as drawn: past six parts, components fold into their containers and the hops inside one container go. */
 function flowSteps(map, fl, byId, containerOf) {
   const parts = (st) => new Set(st.flatMap((s) => [s.from, s.to]));
   const plain = (s, from, to) => {
@@ -593,17 +551,14 @@ function blocks() {
     if (!cont || cont.level !== "container") throw new Error(`no container "${cId}"; containers: ${(map.containers ?? []).map((c) => c.id).join(", ")}`);
     const mine = (map.components ?? []).filter((c) => c.container === cId);
     const inside = new Set(mine.map((c) => c.id));
-    // a component of this container stands for itself; anything else for its container (or itself)
     const standFor = (id) => (inside.has(id) ? id : containerOf(id));
     const touching = lifted(map, standFor).filter((e) => inside.has(e.from) || inside.has(e.to));
     const outsideIds = [...new Set(touching.flatMap((e) => [e.from, e.to]).filter((id) => !inside.has(id)))];
-    // one line per pair here too, every pair shown (outside to outside never was)
     const near = (id) => {
       const x = standFor(id);
       return inside.has(x) || outsideIds.includes(x) ? x : undefined;
     };
     const edges = overviewEdges(map, near, [...inside, ...outsideIds], true).filter((e) => inside.has(e.from) || inside.has(e.to));
-    // the same picture as the system one, one level down: this container as the zone, its neighbours around it
     const nodes = [
       ...mine.map((c) => ({ id: c.id, label: c.label, zone: cId, kind: kindOf(c, "service"), note: c.note, logo: c.logo, ref: abs(c.entry ?? (c.paths?.[0] && !/[*?]/.test(c.paths[0]) && extname(c.paths[0]) ? c.paths[0] : undefined)) })),
       ...outsideIds.map((id) => {
@@ -627,7 +582,6 @@ function blocks() {
     if (parts.length > MAX_PARTS) console.error(`flow ${flowId}: ${parts.length} parts even at container level (at most ${MAX_PARTS}); cut minor hops in map.json`);
     out.push(clean({ type: "sequence", label: fl.label, actors: parts.map(name), steps: steps.map((s) => ({ from: name(s.from), to: name(s.to), label: s.label, note: s.note })) }));
   } else {
-    // the whole system: who uses it, its containers, what it talks to outside; the main lines only
     const sys = map.system?.label ?? basename(root);
     const zones = [{ id: "sys", label: sys }];
     if (map.externals?.length) zones.push({ id: "outside", label: map.system?.outside ?? "외부" });
@@ -642,9 +596,6 @@ function blocks() {
   console.log(["```blocks", ...out, "```"].join("\n"));
 }
 
-// ───────────── from-groma
-
-/** The small YAML Groma writes in frontmatter: nested maps, lists of maps, plain scalars. */
 function yaml(src) {
   const L = src.split("\n").filter((l) => l.trim() && !l.trim().startsWith("#"));
   let i = 0;
@@ -661,7 +612,7 @@ function yaml(src) {
     while (i < L.length && indentOf(L[i]) === ind && L[i].trim().startsWith("- ")) {
       const rest = L[i].trim().slice(2);
       if (/^[\w-]+:(\s|$)/.test(rest)) {
-        L[i] = " ".repeat(ind + 2) + rest; // the item's first key, as if on its own line
+        L[i] = " ".repeat(ind + 2) + rest;
         arr.push(map(ind + 2));
       } else {
         i++;
@@ -739,13 +690,11 @@ function fromGroma() {
     } else if (fm.type?.includes("Flow")) map.flows.push({ id, label: fm.title, steps: [], _body: body, _path: p });
     bodies.push({ p, id, body });
   }
-  // components placed straight under the system: one "unplaced" container, as Groma draws them
   const containerIds = new Set(map.containers.map((c) => c.id));
   if (map.components.some((c) => !containerIds.has(c.container))) {
     map.containers.push({ id: "unplaced", label: "Unplaced", note: "Groma: components without a container" });
     for (const c of map.components) if (!containerIds.has(c.container)) c.container = "unplaced";
   }
-  // relationship rows: | [source](link) | [target](link) | description | technology |
   const target = (from, link) => {
     const clean = decodeURIComponent(link.replace(/^<|>$/g, ""));
     const absPath = resolve(dirname(from), clean);
@@ -756,7 +705,6 @@ function fromGroma() {
     const parentDoc = basename(dirname(absPath));
     return titleOf.has(parentDoc) ? parentDoc : undefined;
   };
-  // inline links and reference-style ones ([Payments][payments] … [payments]: ../path.md)
   const linkIn = (cell, body) => {
     const inline = cell.match(/\]\(([^)]+)\)/)?.[1];
     if (inline) return inline;
@@ -800,8 +748,6 @@ function fromGroma() {
   console.log("Groma keeps one component per scanned file until someone curates it: merge them into real parts, then run check.");
 }
 
-// ───────────── main
-
 try {
   if (cmd === "where") console.log(mapFile());
   else if (cmd === "survey") survey();
@@ -810,7 +756,7 @@ try {
   else if (cmd === "blocks") blocks();
   else if (cmd === "from-groma") fromGroma();
   else {
-    console.log(readFileSync(new URL(import.meta.url), "utf8").split("\n").slice(1, 13).map((l) => l.replace(/^\/\/ ?/, "")).join("\n"));
+    console.log(USAGE);
     process.exitCode = cmd ? 2 : 0;
   }
 } catch (e) {

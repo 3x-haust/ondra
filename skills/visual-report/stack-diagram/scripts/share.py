@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Share a rendered diagram to the public stack-diagram gallery, or delete a shared one.
+HELP = """Share a rendered diagram to the public stack-diagram gallery, or delete a shared one.
 
 Usage:
   python3 share.py submit LIGHT.png DARK.png --title T --stack "A=a,B,C" --name N [--github LOGIN] [--icons DIR]
@@ -29,13 +29,12 @@ STORE = pathlib.Path.home() / ".config" / "stack-diagram" / "gallery.json"
 LOGIN_RE = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?")
 ICON_PREFIXES = ("https://svgl.app/library/", "https://cdn.jsdelivr.net/gh/gilbarbara/logos/logos/",
                  "https://raw.githubusercontent.com/devicons/devicon/master/icons/")
-MAX_SIDE, MAX_PIXELS, MAX_BITS = 4000, 8_000_000, 26   # a 27+ bit challenge outlives its 10 minutes
+MAX_SIDE, MAX_PIXELS, MAX_BITS = 4000, 8_000_000, 26
 
 def usage():
-    print(__doc__); sys.exit(1)
+    print(HELP); sys.exit(1)
 
 def call(method, path, body=None, headers=None):
-    """(status, parsed JSON or None); exits with the gallery's error message on 4xx/5xx."""
     req = urllib.request.Request(GALLERY + path, data=body, method=method, headers={**UA, **(headers or {})})
     try:
         with urllib.request.urlopen(req, timeout=60) as r:
@@ -55,14 +54,12 @@ def call(method, path, body=None, headers=None):
         sys.exit(f"unexpected non-JSON response from {GALLERY + path}")
 
 def solve(challenge, bits):
-    """Smallest n where sha256(f"{challenge}:{n}") has `bits` leading zero bits -> "challenge:n"."""
     target, n = 1 << (256 - bits), 0
     while int.from_bytes(hashlib.sha256(f"{challenge}:{n}".encode()).digest(), "big") >= target:
         n += 1
     return f"{challenge}:{n}"
 
 def multipart(parts):
-    """parts: (name, filename or None, str or bytes) -> (body, content-type header)."""
     boundary = uuid.uuid4().hex
     body = b""
     for name, filename, value in parts:
@@ -91,7 +88,6 @@ def load():
     return json.loads(STORE.read_text()) if STORE.exists() else []
 
 def save(entries):
-    """Swaps in a new file (mkstemp makes it 0600), so a crash never loses the keys already saved."""
     STORE.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=STORE.parent, prefix=".gallery-")
     try:
@@ -103,7 +99,6 @@ def save(entries):
         raise
 
 def stack_items(spec, icons):
-    """--stack "Name=key,Name" -> [{name, icon?, iconDark?}], URLs from the icons dir's manifest."""
     manifest, mpath = None, None
     if icons is not None:
         mpath = pathlib.Path(icons) / "manifest.json"
@@ -161,7 +156,7 @@ def submit(args):
     if github:
         meta["github"] = github
     entries = load()
-    save(entries)   # fail before upload if the key store is not writable
+    save(entries)
 
     _, ch = call("GET", "/api/challenge")
     challenge, bits = (ch.get("challenge"), ch.get("bits")) if isinstance(ch, dict) else (None, None)
@@ -171,7 +166,6 @@ def submit(args):
     proof = solve(challenge, bits)
     body, ctype = multipart([("meta", None, json.dumps(meta)), ("light", "light.png", light),
                              ("dark", "dark.png", dark)])
-    # in a header so the gallery can check it before reading the upload
     _, res = call("POST", "/api/stacks", body, {"Content-Type": ctype, "X-Proof-Of-Work": proof})
 
     entries.append({"id": res["id"], "url": res["url"], "title": title, "deleteKey": res["deleteKey"],

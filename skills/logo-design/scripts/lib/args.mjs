@@ -1,4 +1,3 @@
-// Tiny argv parser: positionals in `_`, `--key value` pairs, and the listed boolean flags.
 export function parseArgs(argv, booleans = []) {
   const out = { _: [] };
   for (let i = 0; i < argv.length; i++) {

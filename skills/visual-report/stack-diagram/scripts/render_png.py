@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Render a diagram HTML to PNG with headless Chromium (Playwright).
+HELP = """Render a diagram HTML to PNG with headless Chromium (Playwright).
 
 Usage:
   python3 render_png.py IN.html OUT.png [--selector .canvas] [--scale 2] [--full-page] [--single]
@@ -19,7 +19,7 @@ Sandboxed hosts without root, if launch fails on a missing shared library (e.g. 
   apt-get download libxdamage1 && dpkg -x libxdamage1_*.deb /tmp/libs
   (this script auto-adds /tmp/libs/usr/lib/*/ to LD_LIBRARY_PATH when that folder exists)
 
-In Ondra (added for Ondra's bundled copy): without Playwright, the same screenshots are
+In Ondra: without Playwright, the same screenshots are
 taken in an unseen tab of Ondra's built-in Chrome ($ONDRA_BROWSER_CDP in every job), or
 with a headless Chrome ($ONDRA_BROWSER_EXECUTABLE_PATH), driven over the DevTools protocol
 with the standard library only. Nothing to install.
@@ -30,10 +30,7 @@ SQUARE_CORNERS = (".scroller{border-radius:0!important;border:none!important}"
                   ".canvas{border-radius:0!important}")
 
 
-# ───────── Ondra: the bundled headless Chrome when Playwright isn't installed ─────────
-
 def ondra_chrome():
-    """The headless Chrome to use without Playwright: Ondra's (set in every job), else one on this Mac."""
     for env in ("ONDRA_BROWSER_EXECUTABLE_PATH", "CHROME_PATH"):
         p = os.environ.get(env)
         if p and os.path.isfile(p):
@@ -43,8 +40,6 @@ def ondra_chrome():
 
 
 class _Cdp:
-    """A DevTools protocol client over one WebSocket, standard library only."""
-
     def __init__(self, ws_url):
         import base64, socket, urllib.parse
         u = urllib.parse.urlparse(ws_url)
@@ -89,7 +84,7 @@ class _Cdp:
                 payload = bytes(c ^ mask[i % 4] for i, c in enumerate(payload))
             if b0 & 0x0F == 0x8:
                 raise OSError("DevTools closed the connection")
-            if b0 & 0x0F in (0x9, 0xA):  # ping / pong
+            if b0 & 0x0F in (0x9, 0xA):
                 continue
             data += payload
             if b0 & 0x80:
@@ -133,11 +128,10 @@ def _render(cdp, src, out, sel, scale, full, single):
     cdp.send("Page.enable")
     cdp.send("Page.navigate", url=src.as_uri())
     cdp.wait_event("Page.loadEventFired")
-    # .scroller clips a canvas wider than the viewport
     width = cdp.js("document.querySelector('.canvas')?.offsetWidth ?? 0") or 0
     if width + 100 > 1200:
         metrics(int(width) + 100)
-    time.sleep(1.0)  # let embedded fonts settle
+    time.sleep(1.0)
     cdp.js("document.head.appendChild(Object.assign(document.createElement('style'),"
            f"{{textContent:{json.dumps(SQUARE_CORNERS)}}})).sheet && 1")
 
@@ -167,7 +161,6 @@ def _render(cdp, src, out, sel, scale, full, single):
 
 
 def render_with_ondra(port, src, out, sel, scale, full, single):
-    """render_png's screenshots in an unseen tab of Ondra's built-in Chrome."""
     import json, urllib.request
     v = json.load(urllib.request.urlopen(f"http://127.0.0.1:{port}/json/version", timeout=10))
     browser = _Cdp(v["webSocketDebuggerUrl"])
@@ -182,7 +175,6 @@ def render_with_ondra(port, src, out, sel, scale, full, single):
 
 
 def render_with_chrome(chrome, src, out, sel, scale, full, single):
-    """render_png's screenshots without Playwright: the same viewport, waits and themes."""
     import base64, json, shutil, subprocess, tempfile, time, urllib.request
     profile = tempfile.mkdtemp(prefix="stack-diagram-chrome-")
     args = [chrome, "--remote-debugging-port=0", f"--user-data-dir={profile}", "--no-first-run",
@@ -221,7 +213,7 @@ def main():
     if "--single" in args:
         args.remove("--single"); single = True
     if len(args) != 2:
-        print(__doc__); sys.exit(1)
+        print(HELP); sys.exit(1)
     src, out = pathlib.Path(args[0]).resolve(), pathlib.Path(args[1])
 
     lib_dirs = glob.glob("/tmp/libs/usr/lib/*")
@@ -229,7 +221,6 @@ def main():
         os.environ["LD_LIBRARY_PATH"] = ":".join(
             lib_dirs + [os.environ.get("LD_LIBRARY_PATH", "")]).rstrip(":")
 
-    # Japanese text renders with Chinese-variant glyphs when no JP font is installed
     import subprocess
     try:
         ja = subprocess.run(["fc-list", ":lang=ja"], capture_output=True, text=True).stdout
@@ -264,15 +255,13 @@ def main():
         print(f"rendered {path}")
 
     with sync_playwright() as p:
-        # headless Chromium hints glyph advances to whole pixels by default: uneven letter spacing
         b = p.chromium.launch(args=["--no-sandbox", "--font-render-hinting=none"])
         page = b.new_page(viewport={"width": 1200, "height": 1000}, device_scale_factor=scale)
         page.goto(src.as_uri())
-        # .scroller clips a canvas wider than the viewport
         width = page.evaluate("document.querySelector('.canvas')?.offsetWidth ?? 0")
         if width + 100 > 1200:
             page.set_viewport_size({"width": width + 100, "height": 1000})
-        page.wait_for_timeout(1000)  # let embedded fonts settle
+        page.wait_for_timeout(1000)
         page.add_style_tag(content=SQUARE_CORNERS)
         if single:
             shoot(page, out)
