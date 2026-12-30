@@ -1,4 +1,5 @@
 import { onEvent, artifactsList, farPiece, farPut, farReal, farStat, fsFiles, fsGrep, fsRead, fsWrite, ghIssue, ghIssues, ghPrView, gitChanges, gitCommit, gitFileAt, gitMerged, gitPr, gitPush, openInEditor, ptyClose, ptyOpen, ptyResize, ptyWrite, reverseTrace, revealPath, spaceEnv, type Env } from "../lib/native";
+import { fileLeaving } from "./busy";
 import { homeDir, spaceById, state } from "../state/store";
 import type { Memory, Project, Task } from "../state/types";
 import { allowedPath, capText, cleanRoots, mentions, mirrorPath, normPath, realPath, repoPath, tooWide, under, windowsHome } from "./farPaths";
@@ -175,7 +176,11 @@ const FAR: Record<string, Fn> = {
   "far.grep": async (p, dir: string, q: string) => fsGrep(await reach(p, dir), String(q ?? ""), true),
   "far.write": async (p, path: string, text: string, expect?: number) => fsWrite(await reach(p, path), String(text ?? ""), typeof expect === "number" ? expect : undefined),
   "far.stat": async (p, path: string) => farStat(await reach(p, path, true)),
-  "far.piece": async (p, path: string, offset: number, len: number) => farPiece(await reach(p, path, true), Math.max(0, Number(offset) || 0), Math.min(MAX_PIECE, Math.max(0, Number(len) || MAX_PIECE))),
+  "far.piece": async (p, path: string, offset: number, len: number) => {
+    const real = await reach(p, path, true);
+    fileLeaving();
+    return farPiece(real, Math.max(0, Number(offset) || 0), Math.min(MAX_PIECE, Math.max(0, Number(len) || MAX_PIECE)));
+  },
   "far.changes": async (p, dir: string, base?: string, counts?: boolean) => {
     const c = await gitChanges(await reach(p, dir), typeof base === "string" ? base : undefined, true);
     if (counts === true) return { ...c, patch: "" };

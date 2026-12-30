@@ -119,6 +119,44 @@ describe("a restart waits for the jobs at work", () => {
     expect(native.installed).toEqual(["0.31.0"]);
   });
 
+  it("a job's closing words and the files they carry go out before the restart", async () => {
+    const { setState, u } = await load();
+    const busy = await import("./busy");
+    setState("tasks", jobs("running"));
+    await u.checkUpdate(true);
+    u.restartWhenIdle();
+
+    setState("captain", [{ id: "c1", at: 1, space: "home", from: "captain", pending: true, after: "j0" }]);
+    setState("tasks", 0, "status", "done");
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(native.installed).toEqual([]);
+
+    setState("captain", 0, "pending", false);
+    await vi.advanceTimersByTimeAsync(2_000);
+    busy.fileLeaving();
+    await vi.advanceTimersByTimeAsync(4_000);
+    busy.fileLeaving();
+    await vi.advanceTimersByTimeAsync(4_000);
+    expect(native.installed).toEqual([]);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(native.installed).toEqual(["0.31.0"]);
+  });
+
+  it("a message on its way to a messenger holds the restart, even one that fails", async () => {
+    const { u } = await load();
+    const busy = await import("./busy");
+    await u.checkUpdate(true);
+    let fail!: (e: Error) => void;
+    const sending = busy.holdRestart(new Promise((_, no) => (fail = no))).catch(() => {});
+    u.restartWhenIdle();
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(native.installed).toEqual([]);
+    fail(new Error("offline"));
+    await sending;
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(native.installed).toEqual(["0.31.0"]);
+  });
+
   it("a queued restart can still go now", async () => {
     const { setState, u } = await load();
     setState("tasks", jobs("running"));

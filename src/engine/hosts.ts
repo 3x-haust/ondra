@@ -27,6 +27,34 @@ function status(host: string, s: HostStatus, reason?: string) {
   if (was === "ok" && s !== "ok") setState("settings", "hosts", (l) => (l ?? []).map((x) => (x.id === host ? { ...x, seen: Date.now() } : x)));
   if (!mirror.hosts[host]) setMirror("hosts", host, { status: s, reason, since, projects: [], tasks: [] });
   else setMirror("hosts", host, (h) => ({ ...h, status: s, reason, since }));
+  if (s === "ok" || !mayReturn(host)) for (const done of [...(returns.get(host) ?? [])]) done(s === "ok");
+}
+
+export class HostGone extends Error {}
+const RETURNS_WITHIN = 90_000;
+const RETURN_TRIES = 4;
+const returns = new Map<string, Set<(back: boolean) => void>>();
+
+function mayReturn(host: string): boolean {
+  const h = mirror.hosts[host];
+  return !!hostOf(host) && !!h?.since && h.status !== "off" && h.status !== "denied" && h.reason !== "dropped";
+}
+
+function hostReturns(host: string): Promise<boolean> {
+  if (mirror.hosts[host]?.status === "ok") return Promise.resolve(true);
+  const left = mayReturn(host) ? mirror.hosts[host].since! + RETURNS_WITHIN - Date.now() : 0;
+  if (left <= 0) return Promise.resolve(false);
+  return new Promise((ok) => {
+    const waiting = returns.get(host) ?? new Set();
+    returns.set(host, waiting);
+    const done = (back: boolean) => {
+      clearTimeout(timer);
+      waiting.delete(done);
+      ok(back);
+    };
+    const timer = setTimeout(() => done(false), left);
+    waiting.add(done);
+  });
 }
 
 export function reconnect(host: string) {
@@ -38,7 +66,7 @@ export function reconnect(host: string) {
 }
 
 function dropPending(host: string) {
-  for (const [n, p] of pending) if (p.host === host) (pending.delete(n), p.no(new Error(t("{name} 연결이 끊겼어요", { name: hostName(host) }))));
+  for (const [n, p] of pending) if (p.host === host) (pending.delete(n), p.no(new HostGone(t("{name} 연결이 끊겼어요", { name: hostName(host) }))));
 }
 
 export function disconnectHost(host: string) {
@@ -66,7 +94,7 @@ export function viaHost<T = unknown>(host: string, fn: string, args: unknown[]):
 }
 
 export function askHost<T = unknown>(host: string, fn: string, args: unknown[], wait = 30_000): Promise<T> {
-  if (mirror.hosts[host]?.status !== "ok") return Promise.reject(new Error(t("{name}에 연결되지 않았어요", { name: hostName(host) })));
+  if (mirror.hosts[host]?.status !== "ok") return Promise.reject(new HostGone(t("{name}에 연결되지 않았어요", { name: hostName(host) })));
   const n = ++seq;
   return new Promise<T>((ok, no) => {
     const timer = setTimeout(() => pending.delete(n) && no(new Error(t("{name}이(가) 답하지 않아요", { name: hostName(host) }))), wait);
@@ -74,6 +102,16 @@ export function askHost<T = unknown>(host: string, fn: string, args: unknown[], 
     pending.set(n, { host, ok: done(ok as (v: unknown) => void), no: done(no) });
     void sendTo(host, { t: "call", seq: n, fn, args }).catch((e) => (pending.delete(n), clearTimeout(timer), no(e)));
   });
+}
+
+export async function askThrough<T = unknown>(host: string, fn: string, args: unknown[]): Promise<T> {
+  for (let tries = 1; ; tries++) {
+    try {
+      return await askHost<T>(host, fn, args);
+    } catch (e) {
+      if (!(e instanceof HostGone) || tries >= RETURN_TRIES || !(await hostReturns(host))) throw e;
+    }
+  }
 }
 
 export const tellHost = (host: string, data: Record<string, unknown>) => void sendTo(host, data).catch(() => {});
