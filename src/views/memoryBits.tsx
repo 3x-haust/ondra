@@ -1,8 +1,8 @@
 import { awaitsMerge } from "../state/needs";
 import { Show } from "solid-js";
-import { expand } from "../engine/rpc";
 import { userOwned } from "../engine/memory";
-import { state } from "../state/store";
+import { taskById } from "../state/store";
+import { bookJournal, bookPath, bookSpaces } from "../state/memoryBook";
 import { discarded } from "../state/progress";
 import type { JournalEntry, Memory } from "../state/types";
 import { Icon } from "../ui/Icon";
@@ -14,7 +14,7 @@ export const base = (p: string) => p.split("/").filter(Boolean).pop() ?? p;
 export const OUTCOME: Record<Outcome, string> = { done: "완료", failed: "실패", stopped: "중단", review: "병합 필요", discarded: "버림" };
 export type Outcome = JournalEntry["outcome"] | "review" | "discarded";
 export function outcomeOf(e: JournalEntry): Outcome {
-  const task = state.tasks.find((x) => x.id === e.taskId);
+  const task = taskById(e.taskId);
   if (task && discarded(task)) return "discarded";
   if (e.outcome !== "done") return e.outcome;
   return task && awaitsMerge(task) ? "review" : "done";
@@ -29,13 +29,13 @@ export function stampOf(at: number) {
 }
 
 export function citePath(m: Memory, c: string) {
-  if (c.startsWith("/") || c.startsWith("~")) return expand(c);
-  const root = m.project ? expand(m.project) : m.space ? expand(state.spaces.find((s) => s.id === m.space)?.folder ?? "") : "";
+  if (c.startsWith("/") || c.startsWith("~")) return bookPath(c);
+  const root = m.project ? bookPath(m.project) : m.space ? bookPath(bookSpaces().find((s) => s.id === m.space)?.folder ?? "") : "";
   return root ? `${root.replace(/\/$/, "")}/${c.replace(/^\.\//, "")}` : c;
 }
 
 export function learnedIn(m: Memory): JournalEntry | undefined {
-  const list = state.journal ?? [];
+  const list = bookJournal();
   return list.find((e) => e.learned?.includes(m.id)) ?? (m.taskId ? list.find((e) => e.taskId === m.taskId) : undefined);
 }
 
