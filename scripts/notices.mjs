@@ -128,6 +128,7 @@ export function writeAppNotices(outDir = join(root, "src-tauri", "resources", "n
     { heading: "Ondra app: web view (npm)", pkgs: appNpm() },
     { heading: "Ondra app: native (Rust crates)", pkgs: cargoCrates(join(root, "src-tauri", "Cargo.toml")) },
     { heading: "ondra-remote (Rust crates)", pkgs: cargoCrates(join(root, "remote", "host", "Cargo.toml")) },
+    { heading: "Fonts in the drawing canvas", pkgs: [{ name: "@excalidraw/excalidraw fonts", version: "0.18.1", license: "named below", source: "https://github.com/excalidraw/excalidraw", dir: join(root, "notices", "drawing-fonts") }] },
     { heading: "Ondra skills: the works they draw on", pkgs: skillSources() },
     ...(dictate
       ? [

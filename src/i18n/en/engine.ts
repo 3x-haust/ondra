@@ -174,6 +174,8 @@ export default {
   "{f}에 적는 중": "Writing to {f}",
   "{f} 수정 중": "Editing {f}",
   "{f} 작성 중": "Writing {f}",
+  "{f} 그리는 중": "Drawing {f}",
+  "{f} 보는 중": "Looking at {f}",
   "서브에이전트 {n}개 기다리는 중": "Waiting for {n} subagent|Waiting for {n} subagents",
   "백그라운드 명령 {n}개 기다리는 중": "Waiting for {n} background command|Waiting for {n} background commands",
 

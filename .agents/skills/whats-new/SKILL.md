@@ -15,7 +15,7 @@ Only what came after the version the person had shows, fixes last. The videos sh
 | File | What it holds |
 |---|---|
 | `src/whatsnew/news.json` | `releases`, newest first: the version and its cards. A card has an `id` (its video) or `"fixes": true` (no video, the Ondra mark instead), then `title` and `points` in `ko` and `en` |
-| `src/whatsnew/media/<id>.<ko or en>.mp4` | One video per card and language |
+| `src/whatsnew/media/<id>.<ko or en>.<light or dark>.mp4` | Four videos per card. The window plays the one that matches the app's language and theme |
 | `scripts/whatsnew/scenes.mjs` | What happens in each video, and the English for the sample data |
 | `scripts/whatsnew.mjs` | Films the real app with sample data and checks the result |
 
@@ -34,14 +34,14 @@ Only what came after the version the person had shows, fixes last. The videos sh
 
    ```sh
    node scripts/whatsnew.mjs record --sheet "$TMPDIR/news"
-   node scripts/whatsnew.mjs record <id> --lang ko --sheet "$TMPDIR/news"
+   node scripts/whatsnew.mjs record <id> --lang ko --theme dark --sheet "$TMPDIR/news"
    ```
 
    It needs `ffmpeg`, and downloads the pinned Chrome once.
 5. Open the sheets (12 frames per video) and look at every one: the action really happened, nothing important is cut off, the English one has no Korean. Text the English sample data lacks is printed as `add it to words`.
 6. Look at the window at `pnpm dev`, then `/?fixture&news`: light and dark, Korean and English, about 700px wide.
 7. `node scripts/whatsnew.mjs check` and `pnpm test`.
-8. Show the user the videos before the release.
+8. Before every release, leave `/?fixture&news` open in the user's browser, give them the address, and wait until they have seen it.
 
 ## A scene
 
@@ -72,4 +72,5 @@ A target is a CSS selector, or `{ text, in }` with the Korean sample text: the E
 - 6 to 10 seconds, one idea, one or two actions. It loops, so end on a still second.
 - Zoom in on what is pressed: the window is about 720px wide, and the whole app is hard to read in it.
 - The screen is 1120 by 700, and the film is 1440 by 900 at 60 frames a second. Time is simulated, so a slow computer makes the same film.
+- GIFs, the pet too, follow the film's clock, so they move at their real speed.
 - A feature the sample data does not show needs data in `src/state/fixture.ts`. Never film a real account.

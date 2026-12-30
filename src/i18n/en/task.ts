@@ -100,6 +100,8 @@ export default {
   "편집": "Edit",
   "닫기": "Close",
   "파일이 너무 커요": "File too large",
+  "그림을 열지 못했어요": "Couldn't open the drawing",
+  "그림을 저장하지 못했어요": "Couldn't save the drawing",
   "내용 검색": "Search in files",
   "파일 검색": "Search files",
   "이름": "Name",

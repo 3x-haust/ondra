@@ -413,6 +413,10 @@ function describeTool(name: string, args: any): ToolCall & { now: string } {
       return { name, kind: "read", target: jobName(args?.id), detail: JSON.stringify(args ?? {}), now: "작업 살펴보는 중" };
     case "job_tell":
       return { name, kind: "other", target: jobName(args?.id), detail: String(args?.message ?? ""), now: "다른 작업에 전달하는 중" };
+    case "drawing": {
+      const draws = [args?.add, args?.change, args?.remove].some((x) => Array.isArray(x) && x.length);
+      return { name, kind: draws ? "edit" : "read", target: base(path), detail: path, now: `${base(path)} ${draws ? "그리는 중" : "보는 중"}` };
+    }
     case "computer": {
       const s = computerStep(args);
       return { name, kind: "desktop", act: s.action, target: s.target ?? "", detail: JSON.stringify(args ?? {}), now: describeComputer(s.action, s.target).nowKo };

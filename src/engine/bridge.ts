@@ -64,6 +64,7 @@ export async function handle(c: Call): Promise<unknown> {
     if (a.get === "adb" || a.get === "emulator") await androidSdkGet(a.get);
     return androidSdkStatus(a.full === true);
   }
+  if (c.op === "drawing") return (await import("./drawings")).drawingHands(a);
   if (c.op === "app") return (await import("./appActions")).appHands(c.worker, a);
   if (c.op === "services") {
     const space = t?.space ?? (c.worker?.startsWith("captain:") ? c.worker.slice(8).replace(/^sim\d*:/, "").split("~")[0] : undefined);
