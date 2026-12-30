@@ -5,7 +5,8 @@ import { isShortcutId, parseChord, UNBOUND } from "../lib/shortcuts";
 import { petConfig, pickPet, removePet, wearPet } from "./pet";
 import { menuHidden } from "./skillMenu";
 import { ownSpaces, projectsShown, setState, state, updateAccount } from "../state/store";
-import { addCustomServer, addServer, PRESETS, readServers, removeServer, serverConfig, serverStates, setEnabled, signIn } from "./services";
+import { addCustomServer, addServer, PRESETS, readServers, removeServer, serverConfig, serverStates, setEnabled, signIn, signInRelay } from "./services";
+import { beginRun } from "./farRuns";
 import { secretsDelete, secretsDeleteGroup, secretsNow, secretsSet, secretsSync } from "./secretOps";
 import { inLang, t, type Lang } from "../i18n";
 import { EVENTS, saveHooks, type Hook } from "./hooksData";
@@ -84,7 +85,7 @@ const PAGES: Record<string, { read: (l: Lang) => Promise<unknown>; write?: (v: u
           return setEnabled(space, name, o.on as boolean);
         case "signIn":
           known();
-          return signIn(space, name);
+          return o.relay === true ? beginRun((say, onStop) => signInRelay(space, name, say, onStop)) : signIn(space, name);
       }
       throw bad();
     },
@@ -344,7 +345,7 @@ const PAGES: Record<string, { read: (l: Lang) => Promise<unknown>; write?: (v: u
         const providers = inTauri ? await accountProviders(a.id).catch(() => a.providers) : a.providers;
         if (providers.join() !== a.providers.join()) updateAccount(a.id, (x) => (x.providers = providers));
         await loadEmail(a.id).catch(() => {});
-        if (providers.length && !a.connection) void refreshLimits(a.id);
+        if (providers.length && (!a.connection || a.connection.pool)) void refreshLimits(a.id);
       }
       return inLang(l, () => accountsView());
     },
@@ -480,7 +481,7 @@ async function accountsOp(v: unknown): Promise<unknown> {
     case "saveSpace": {
       const sv = (o.save ?? {}) as Record<string, unknown>;
       need((sv.id === undefined || ownSpace(sv.id)) && str(sv.label, 80) && str(sv.rules, 20_000) && typeof sv.command === "string" && /^[a-z0-9_-]{0,40}$/.test(sv.command));
-      need(str(sv.folder, 1000) && (sv.folder === "~" || (sv.folder as string).startsWith("~/") || (sv.folder as string).startsWith("/")));
+      need(str(sv.folder, 1000) && (sv.folder === "~" || (sv.folder as string).startsWith("~/") || (sv.folder as string).startsWith("/") || /^(?:~\\|[A-Za-z]:[\\/])/.test(sv.folder as string)));
       const git = sv.git as { name?: unknown; email?: unknown } | undefined;
       need(git === undefined || (str(git.name, 200) && str(git.email, 200)));
       return page.saveSpace({ id: sv.id as string | undefined, label: sv.label as string, folder: sv.folder as string, rules: sv.rules as string, command: sv.command as string, git: git as { name: string; email: string } | undefined });
@@ -493,9 +494,13 @@ async function accountsOp(v: unknown): Promise<unknown> {
       const at = await page.dirsAt(o.path as string);
       return setState("spaces", (x) => x.id === o.space, { cliHome: at.path });
     }
-    case "ghLogin":
+    case "ghLogin": {
       need(ownSpace(o.space));
-      return spaceGhLogin(state.spaces.find((s) => s.id === o.space)!);
+      const s = state.spaces.find((x) => x.id === o.space)!;
+      if (o.relay !== true) return spaceGhLogin(s);
+      const { ghLoginRelay } = await import("./ghLogin");
+      return beginRun((say, onStop) => ghLoginRelay(s, say, onStop));
+    }
     case "deleteSpace":
       need(ownSpace(o.id) && o.id !== "home");
       return page.deleteSpace(o.id as string);
@@ -504,8 +509,15 @@ async function accountsOp(v: unknown): Promise<unknown> {
       const { busyIn, moveSpace, moving } = await import("./spaceMove");
       if (moving()) throw new Error(t("다른 워크스페이스를 옮기는 중이에요"));
       if (busyIn(state, o.id as string).length) throw new Error(t("진행 중인 작업 {n}개가 끝나야 옮길 수 있어요", { n: busyIn(state, o.id as string).length }));
-      void moveSpace(o.id as string, o.host as string).catch(() => {});
-      return;
+      if (o.relay !== true) return void moveSpace(o.id as string, o.host as string).catch(() => {});
+      return beginRun(async (say) => {
+        const tick = setInterval(() => moving() && say({ done: moving()!.done, total: moving()!.total }), 400);
+        try {
+          return await moveSpace(o.id as string, o.host as string);
+        } finally {
+          clearInterval(tick);
+        }
+      });
     }
   }
   throw bad();

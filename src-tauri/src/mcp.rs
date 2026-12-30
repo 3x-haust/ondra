@@ -19,18 +19,26 @@ fn account(dir: &Path, server: &str) -> String {
 }
 
 pub fn inject(cmd: &mut Command, env: &[(String, String)]) {
-    let Some(dir) = env.iter().rev().find(|(k, _)| k == "PI_MCP_DIR").map(|(_, v)| PathBuf::from(v)) else { return };
-    let Ok(text) = std::fs::read_to_string(dir.join("mcp.json")) else { return };
-    let Ok(v) = serde_json::from_str::<Value>(&text) else { return };
-    let Some(servers) = v["mcpServers"].as_object() else { return };
+    for (var, value) in secret_env(env) {
+        cmd.env(var, value);
+    }
+}
+
+pub fn secret_env(env: &[(String, String)]) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    let Some(dir) = env.iter().rev().find(|(k, _)| k == "PI_MCP_DIR").map(|(_, v)| PathBuf::from(v)) else { return out };
+    let Ok(text) = std::fs::read_to_string(dir.join("mcp.json")) else { return out };
+    let Ok(v) = serde_json::from_str::<Value>(&text) else { return out };
+    let Some(servers) = v["mcpServers"].as_object() else { return out };
     for (name, s) in servers {
         let var = secret_var(name);
         if s["oauth"]["clientSecret"].as_str() == Some(format!("${{{var}}}").as_str()) {
             if let Some(value) = crate::secrets::vault_get(&account(&dir, name)) {
-                cmd.env(var, value);
+                out.push((var, value));
             }
         }
     }
+    out
 }
 
 #[tauri::command]
