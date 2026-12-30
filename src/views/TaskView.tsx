@@ -475,7 +475,7 @@ export function TaskView(props: { id: string }) {
                   draftKey={`task:${task().id}`}
                   top={<><BtwCard scope={`task:${task().id}`} />{strips()}</>}
                   plus={plusFor({})}
-                  status={task().host ? <HostStatus place={{ host: task().host! }} account={task().accountId} space={task().space} /> : <StatusLine
+                  status={task().host ? <HostStatus place={{ host: task().host! }} account={task().accountId} space={task().space} running={task().status === "running"} onAccount={(id) => setTaskAccount(task().id, id)} /> : <StatusLine
                   accountId={task().accountId}
                   space={task().space}
                   running={task().status === "running"}
@@ -529,7 +529,7 @@ export function TaskView(props: { id: string }) {
                       accountId={task().accountId}
                       accounts={!task().host && task().status !== "running" && task().status !== "waiting" && autoRouted(task()) ? modelPool(task().space, pickFor(task())) : undefined}
                       model={task().model ?? ""}
-                      thinking={task().thinking || effortFor(task().accountId, task().model) || ""}
+                      thinking={task().thinking || (task().host ? hostAccount({ host: task().host! }, task().space, task().accountId)?.effort : effortFor(task().accountId, task().model)) || ""}
                       onChange={(m, th) => void setTaskModel(task().id, m, th)}
                     />
                     </>

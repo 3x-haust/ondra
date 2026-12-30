@@ -5,7 +5,6 @@ import { reconcile } from "solid-js/store";
 import { setState, state } from "../state/store";
 import { windowLabel } from "../state/limits";
 import { setView } from "../state/ui";
-import { Logo } from "./Logos";
 import { ModelPicker, type RemoteModels } from "./ModelPicker";
 import { FarAccountPicker, type FarAccount } from "./AccountPicker";
 import { t } from "../i18n";
@@ -97,7 +96,7 @@ export function HostModel(props: { place: Place; space?: string; up?: boolean; r
 
 const NEAR = 80;
 
-export function HostStatus(props: { place: Place; account?: string; space?: string }) {
+export function HostStatus(props: { place: Place; account?: string; space?: string; running?: boolean; onAccount?: (id: string) => void }) {
   const mine = () => props.space ?? state.space;
   const info = () => infoOf(props.place.host);
   const sp = () => props.place.space ?? hostSpace(props.place.host, mine());
@@ -117,24 +116,16 @@ export function HostStatus(props: { place: Place; account?: string; space?: stri
     <div class="status-line">
       <Show when={acc()}>
         {(a) => (
-          <Show
-            when={!props.account}
-            fallback={
-              <span class="st-acc">
-                <For each={a().services}>{(x) => <Logo name={x === "Claude" ? "claude" : x} size={12} />}</For>
-                <span class="st-acc-name">{a().name}</span>
-              </span>
-            }
-          >
-            <FarAccountPicker
-              accounts={pool().map(far)}
-              current={far(a())}
-              auto={auto()}
-              only={autoOf(props.place.account)}
-              onPick={(id) => setComputer(mine(), id ? { host: props.place.host, account: id } : { host: props.place.host })}
-              onManage={() => setView({ name: "settings", tab: "remote" })}
-            />
-          </Show>
+          <FarAccountPicker
+            accounts={pool().map(far)}
+            current={far(a())}
+            auto={auto()}
+            only={autoOf(props.place.account)}
+            own={!!props.onAccount}
+            running={props.running}
+            onPick={(id) => (props.onAccount ? id && props.onAccount(id) : setComputer(mine(), id ? { host: props.place.host, account: id } : { host: props.place.host }))}
+            onManage={() => setView({ name: "settings", tab: "remote" })}
+          />
         )}
       </Show>
       <For each={used().filter((l) => l.used >= NEAR)}>

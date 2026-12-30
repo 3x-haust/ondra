@@ -4,7 +4,7 @@ import { freshState, setState, state, taskById } from "../state/store";
 import type { Task } from "../state/types";
 import { engine } from "./rpc";
 import { onPeer } from "./hosts";
-import { mirror, setMirror } from "../state/mirror";
+import { mirror, setMirror, type HostInfo } from "../state/mirror";
 import { seeChannels } from "./discordPeople";
 
 let hear: (ev: Record<string, unknown>) => void = () => {};
@@ -88,6 +88,19 @@ describe("Windows projects mirrored to a Mac", () => {
       win.mockRestore();
       setMirror("hosts", DEV, undefined!);
     }
+  });
+});
+
+describe("what a Mac allowed in learns about the accounts", () => {
+  it("covers the model in use even when the engine's list leaves it out", async () => {
+    const model = "openai-codex/gpt-6.3-astra";
+    setState("accounts", [{ ...state.accounts[0], id: "gpt", space: "home", providers: ["openai-codex"], model }]);
+    hear({ ev: "msg", conn: 1, data: { t: "projects" } });
+    const last = () => sent.map((c) => c.data as { t?: string; info?: HostInfo } | undefined).filter((m) => m?.t === "info").pop()?.info?.accounts.find((a) => a.id === "gpt");
+    await vi.waitFor(() => expect(last()).toBeDefined());
+    expect(last()!.models).not.toContain(model);
+    expect(last()!.levels?.[model]).toContain("persistent");
+    expect(last()!.speeds?.[model]).toEqual(["fast"]);
   });
 });
 

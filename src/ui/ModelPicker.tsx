@@ -133,7 +133,10 @@ export function ModelPicker(props: {
     const own = props.effortOf(m);
     return own && !props.remote ? modeShown(owner(m), m, effortOf(own)) : own;
   };
-  const all = () => models() ?? [];
+  const all = () => {
+    const l = models();
+    return l ? [...new Set([...l, current()])].filter(Boolean) : [];
+  };
   const routed = () => all().filter((m) => !direct(m));
   const ranked = () => rankModels(routed());
   const long = () => routed().length > 6;
