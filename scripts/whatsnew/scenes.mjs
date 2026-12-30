@@ -26,7 +26,44 @@ const drawJob = (ko) => {
   };
 };
 
+const pricing = (ko) => {
+  const card = (x, dark, name, price) => `<rect x="${x}" y="112" width="150" height="210" rx="12" fill="${dark ? "#1b2129" : "#f6f7f9"}"/><text x="${x + 75}" y="150" font-size="13" text-anchor="middle" fill="${dark ? "#b8c4d2" : "#4d5765"}">${name}</text><text x="${x + 75}" y="186" font-size="24" font-weight="700" text-anchor="middle" fill="${dark ? "#fff" : "#1b2129"}">${price}</text>`;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 400" font-family="-apple-system, sans-serif"><rect width="640" height="400" fill="#fff"/><text x="320" y="72" font-size="24" font-weight="700" text-anchor="middle" fill="#1b2129">${ko ? "요금제" : "Pricing"}</text>${card(70, false, ko ? "무료" : "Free", ko ? "₩0" : "$0")}${card(245, true, ko ? "프로" : "Pro", ko ? "₩19,000" : "$19")}${card(420, false, ko ? "팀" : "Team", ko ? "문의" : "Ask us")}<rect x="268" y="276" width="104" height="30" rx="8" fill="#2a7bc0"/></svg>`;
+  return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
+};
+const browseJob = (ko) => {
+  const now = Date.now();
+  const ask = ko ? "acme.dev 요금제 페이지에서 결제 버튼이 되는지 확인해 줘" : "Check that the buy button works on the acme.dev pricing page";
+  const step = (id, ago, target) => ({ id, at: now - ago, kind: "tool", tool: { name: "browser", kind: "browser", target, ok: true, endedAt: now - ago + 900 } });
+  return {
+    id: "browse", space: "work", topic: "acme", title: ko ? "결제 버튼 확인" : "Check the buy button", ask, cwd: "~/acme",
+    status: "running", priority: 2, weight: "light", accountId: "default", createdAt: now - 20000, startedAt: now - 20000, now: "", browser: true, shot: pricing(ko), plan: [], legs: [{ startedAt: now - 20000 }], shells: [], inbox: [],
+    entries: [
+      { id: "u", at: now - 20000, kind: "user", text: ask },
+      step("o", 15000, "open https://acme.dev/pricing"),
+      { id: "t", at: now - 9000, kind: "text", text: ko ? "요금제 페이지를 열었어요. 이제 결제 버튼을 눌러 볼게요." : "The pricing page is open. Next I'll press the buy button." },
+    ],
+  };
+};
+
 export const scenes = {
+  "browser-preview": async (s) => {
+    const ko = s.lang === "ko";
+    await s.run(`window.__ui.store.setState("tasks", (l) => [...l, ${JSON.stringify(browseJob(ko))}])`);
+    await s.open({ name: "task", id: "browse" });
+    await s.wait(0.7);
+    await s.drag(".pip", { x: 90, y: 560, w: 180, h: 40 });
+    await s.wait(0.6);
+    await s.camera({ x: 0, y: 350, w: 560, h: 350 }, { pad: 0, seconds: 0.7 });
+    await s.click(".pip-acts .pip-btn");
+    await s.wait(0.15);
+    await s.move(".pip.mini");
+    await s.wait(0.9);
+    await s.click(".pip.mini");
+    await s.wait(0.6);
+    await s.camera("all", { seconds: 0.7 });
+    await s.wait(1.2);
+  },
   drawing: async (s) => {
     const ko = s.lang === "ko";
     const draws = [
