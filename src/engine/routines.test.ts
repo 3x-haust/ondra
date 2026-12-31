@@ -493,6 +493,21 @@ describe("the Discord agent's routines", () => {
     vi.restoreAllMocks();
   });
 
+  it("switches only a matching agent routine to the approved local webhook", async () => {
+    const { setWebhookRoutes } = await import("./routines");
+    const id = addRoutine({ space: "home", project: "p-app", title: "감시", prompt: "원본 확인", when: { kind: "every", minutes: 30 }, mode: "continue", agent: { channel: "c9" } });
+    const change = { kind: "routine", id, when: { kind: "webhook", name: "app" } };
+    try {
+      setWebhookRoutes([{ name: "app", project: "/repo/other", channel: "c9" }]);
+      await applyRoutes("home~@agent", [change], "웹훅으로 전환");
+      expect(routineById(id)?.when.kind).toBe("every");
+      setWebhookRoutes([{ name: "app", project: "/repo/app", channel: "c9" }]);
+      await applyRoutes("home~@agent", [change], "웹훅으로 전환");
+      expect(routineById(id)).toMatchObject({ when: change.when, mode: "fresh", quiet: true, enabled: true, prompt: "원본 확인" });
+      expect(routineById(id)?.nextAt).toBeUndefined();
+    } finally { setWebhookRoutes([]); }
+  });
+
   it("asked for on Discord, it is on at once (no card to save it from), and is the agent's", async () => {
     const out = await applyRoutes("home~@agent", [{ kind: "routine", title: "아침 정리", task: "어제 머지된 PR 요약", when: { kind: "daily", time: "09:00", days: [1, 2, 3, 4, 5] }, project: "app" }], "평일 9시마다 PR 정리해서 알려줘");
     const r = routineById((out[0] as { routineId: string }).routineId)!;

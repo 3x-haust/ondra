@@ -7,7 +7,7 @@ import { liveKeys } from "./live";
 import { readFields } from "./form";
 import { clearExtensionUi, extensionUi } from "./extensionUi";
 import { readClarity, readRound, roundDecision } from "./round";
-import { addRoutine, removeRoutine, routineById, saidNothing, saveRoutine } from "./routines";
+import { addRoutine, removeRoutine, routineById, saidNothing, saveRoutine, webhookRoutes } from "./routines";
 import { describeWhen, parseWhen } from "./routineTime";
 import { t as tr } from "../i18n";
 import { logError, logInfo, logWarn } from "../lib/log";
@@ -1390,7 +1390,17 @@ export async function applyRoutes(space: string, raw: any[], original: string, c
         out.push({ kind: "answer", text: tr("그 루틴을 찾지 못했어요."), blocks: [] });
         continue;
       }
-      if (r.drop === true) removeRoutine(had.id);
+      if (r.when?.kind === "webhook") {
+        const local = webhookRoutes().find((x) => x.name === r.when.name && x.channel === had.agent?.channel);
+        const selected = local && projectsShown(had.space).find((p) => p.id === had.project && p.folder === local.project && !p.host);
+        const taken = (state.routines ?? []).some((x) => x.id !== had.id && x.when.kind === "webhook" && x.when.name === r.when.name);
+        if (!fromUser || !isAgentChat(space) || !local || !selected || had.host || had.alarm || had.draft || taken) {
+          out.push({ kind: "answer", text: tr("웹훅 설정을 다시 확인해 주세요"), blocks: [] });
+          continue;
+        }
+        saveRoutine(had.id, { when: { kind: "webhook", name: local.name }, mode: "fresh", quiet: true, enabled: true });
+        out.push({ kind: "routine", routineId: had.id });
+      } else if (r.drop === true) removeRoutine(had.id);
       else if (typeof r.on === "boolean") {
         saveRoutine(had.id, { enabled: r.on });
         out.push({ kind: "routine", routineId: had.id, ...(had.alarm ? { alarm: true } : {}) });
