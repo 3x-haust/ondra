@@ -129,6 +129,24 @@
     }
   };
 
+  const reels = new WeakMap();
+  const reel = async (ms) => {
+    for (const v of document.querySelectorAll("video")) {
+      if (!reels.has(v)) {
+        v.pause();
+        v.controls = false;
+        reels.set(v, 0);
+      }
+      if (v.readyState < 1) await new Promise((r) => v.addEventListener("loadedmetadata", r, { once: true }));
+      const to = Math.min(reels.get(v) + ms / 1000, v.duration - 0.02);
+      reels.set(v, to);
+      if (Math.abs(v.currentTime - to) < 0.001) continue;
+      const shown = new Promise((r) => v.addEventListener("seeked", r, { once: true }));
+      v.currentTime = to;
+      await shown;
+    }
+  };
+
   const inner = () => [...document.querySelectorAll("iframe")].flatMap((f) => {
     try {
       return f.contentWindow?.__clip ?? [];
@@ -154,6 +172,7 @@
       run(now + ms);
       animate(ms);
       await gifs();
+      await reel(ms);
       for (const clip of inner()) await clip.tick(ms);
     },
     async step(ms, x, y, press) {

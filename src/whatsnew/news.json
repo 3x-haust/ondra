@@ -1,61 +1,20 @@
 {
   "releases": [
     {
-      "version": "1.2.1",
+      "version": "1.3.0",
       "cards": [
         {
-          "id": "browser-preview",
+          "id": "promo-film",
           "ko": {
-            "title": "브라우저 미리보기 최소화",
+            "title": "모션그래픽 영상을 개선했어요",
             "points": [
-              "미리보기의 빼기 버튼을 누르면 주소만 작게 남아요. 주소를 누르면 다시 펼쳐져요.",
-              "왼쪽 사이드바 위까지, 앱의 네 모서리 어디로든 끌어다 놓을 수 있어요."
+              "어색한 애니메이션과 클로드 특유의 노래, 효과음 대신 더 자연스러운 애니메이션과 노래, 효과음으로 모션그래픽이 나와요."
             ]
           },
           "en": {
-            "title": "Minimize the browser preview",
+            "title": "Better motion graphics",
             "points": [
-              "Press the minus button on the preview to leave just its address. Press the address to bring it back.",
-              "Drag it to any of the app's four corners, over the left sidebar too."
-            ]
-          }
-        },
-        {
-          "fixes": true,
-          "ko": {
-            "title": "수정된 문제",
-            "points": [
-              "옆 패널의 마지막 탭을 닫으면 새 탭이 뜨지 않고 패널이 닫혀요.",
-              "연결한 컴퓨터가 업데이트로 다시 켜져도 답변에 붙인 파일이 빠지지 않아요."
-            ]
-          },
-          "en": {
-            "title": "Fixes",
-            "points": [
-              "Closing the last tab in the side panel closes the panel instead of opening a new tab.",
-              "Replies keep their files when a connected computer restarts for an update."
-            ]
-          }
-        }
-      ]
-    },
-    {
-      "version": "1.2.0",
-      "cards": [
-        {
-          "id": "drawing",
-          "ko": {
-            "title": "엑스칼리드로 그림을 앱 안에서",
-            "points": [
-              ".excalidraw 파일을 누르면 대화 옆에서 열려요. 고치면 바로 저장돼요.",
-              "작업에 그림을 부탁하면 에이전트가 그려요. 그리는 동안 같이 고쳐도 돼요."
-            ]
-          },
-          "en": {
-            "title": "Excalidraw drawings in the app",
-            "points": [
-              "Press an .excalidraw file to open it beside the chat. Your edits save as you go.",
-              "Ask a task for a drawing and the agent draws it. You can edit it at the same time."
+              "Motion graphics now come out with more natural animation, music and sound effects, instead of stiff moves and that telltale Claude soundtrack."
             ]
           }
         }
