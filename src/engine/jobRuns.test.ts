@@ -434,6 +434,22 @@ async function shows(...blocks: unknown[]) {
   await tick();
 }
 
+it("does not carry a discard request into a resumed job", async () => {
+  await working([job()]);
+  setState("tasks", 0, "worktree", { state: "open", repo: "/repo", path: "/repo/job", branch: "fix/job", base: "abc", sub: "" });
+  const remove = vi.spyOn(native, "worktreeRemove").mockResolvedValue();
+  const check = vi.spyOn(native, "gitChanges").mockImplementationOnce(async () => {
+    setState("tasks", 0, { status: "running", finishedAt: undefined });
+    return { isRepo: true, branch: "fix/job", files: [], patch: "" };
+  });
+  await shows({ type: "plan", steps: [{ text: "확인", done: true }] }, { type: "discard" }, { type: "done", summary: "완료" });
+  emit({ type: "agent_settled" });
+  await tick();
+  expect(check).toHaveBeenCalled();
+  expect(remove).not.toHaveBeenCalled();
+  expect(task("job").status).toBe("running");
+});
+
 describe("a card that keeps changing", () => {
   it("sent again with the same key, replaces the earlier one: one card, the newest, at the end", async () => {
     await working([job()]);

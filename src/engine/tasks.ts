@@ -22,7 +22,7 @@ import { FULL } from "../state/usageTrail";
 import { ctx, noteCall, noteCtx, reuse, setCtx, setReuse } from "../state/ctx";
 import { handoffAt, handoffSteer, windowFor } from "./handoff";
 import { closePlan, moveTo, nextPlan, openAsked, planText, unexplained } from "./plan";
-import type { Account, Block, Decision, Entry, Evidence, Handoff, Permission, Priority, PrWatch, Shell, Size, Task, TokenStats, ToolCall, Usage, Weight } from "../state/types";
+import type { Account, Block, Decision, Entry, Evidence, Handoff, Permission, Priority, PrWatch, Shell, Size, Task, TokenStats, ToolCall, Usage, Weight, Worktree } from "../state/types";
 import { live, setLive, toast } from "../state/ui";
 import { allowedDevices, refreshDevices } from "../state/devices";
 import { secretSet, inTauri, jobDevicesRelease, accountDirPath, agentKill, agentStopCommand, agentSpawn, browserCheck, browserRelease, type Env, gitChanges, spaceEnv, workerEnv, workerExtensions, worktreeCreate, worktreeLanded, worktreeMerge, worktreeRemove, fsRead, ghPrState, gitOnGithub, gitSyncHome, ghWatch } from "../lib/native";
@@ -2395,25 +2395,50 @@ function finish(id: string, summary: string, run?: Run) {
   } else if (t && !drainQueue(id)) {
     releaseBrowser(id);
     const land = run?.land;
-    void dropEmptyBranch(id).then(() => landBranch(id, land));
+    void dropEmptyBranch(id, () => landBranch(id, land));
     endedHook?.(t);
   }
 }
 
-async function dropEmptyBranch(id: string) {
+const cleaning = new Map<string, { current: () => boolean; done: Promise<void> }>();
+
+async function dropEmptyBranch(id: string, land?: () => Promise<void>) {
   const t = taskById(id);
   const w = t?.worktree;
   if (!t || !w || w.state !== "open" || t.status !== "done") return;
-  const c = await gitChanges(w.path, w.base).catch(() => null);
-  if (!c?.isRepo) return;
+  const { finishedAt } = t;
+  const { path, branch, base } = w;
+  const current = () => taskById(id) === t && t.status === "done" && t.finishedAt === finishedAt &&
+    t.worktree === w && w.state === "open" && w.path === path && w.branch === branch && w.base === base;
+  let pending = cleaning.get(path);
+  while (pending && !pending.current()) {
+    await pending.done;
+    if (!current()) return;
+    pending = cleaning.get(path);
+  }
+  if (!pending) {
+    const done = cleanBranch(t, w, current).finally(() => cleaning.delete(path));
+    pending = { current, done };
+    cleaning.set(path, pending);
+  }
+  await pending.done;
+  if (land && current()) await land();
+}
+
+async function cleanBranch(t: Task, w: Worktree, current: () => boolean) {
+  const { id } = t;
+  const { path, base } = w;
+  const c = await gitChanges(path, base).catch(() => null);
+  if (!c?.isRepo || !current()) return;
   const env = await gitEnv(t);
   if (c.files.length) {
-    let into = await worktreeLanded(w.path, env).catch(() => null);
+    let into = await worktreeLanded(path, env).catch(() => null);
     const pr = into ? undefined : prOf(t);
     if (pr && prMerged(await ghPrState(pr.url, env).catch(() => ""))) into = `PR #${pr.n}`;
-    if (!into) return;
+    if (!into || !current()) return;
     if (prOf(t)) void syncHome(t);
     const left = await dropWorktree(t, !!pr, env);
+    if (!current()) return;
     updateTask(id, (x) => {
       x.cwd = homeDir(x);
       x.worktree = { ...w, state: "merged", into, ...(left ? { left } : {}) };
@@ -2422,7 +2447,10 @@ async function dropEmptyBranch(id: string) {
     });
     return;
   }
-  if (await dropWorktree(t, false, env)) return updateTask(id, (x) => ((x.cwd = homeDir(x)), (x.worktree = { ...w, state: "merged", into: w.into ?? "", left: true })));
+  if (!current()) return;
+  const left = await dropWorktree(t, false, env);
+  if (!current()) return;
+  if (left) return updateTask(id, (x) => ((x.cwd = homeDir(x)), (x.worktree = { ...w, state: "merged", into: w.into ?? "", left: true })));
   updateTask(id, (x) => {
     x.cwd = homeDir(x);
     x.worktree = undefined;
