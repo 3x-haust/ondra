@@ -7,7 +7,7 @@ import { liveKeys } from "./live";
 import { readFields } from "./form";
 import { clearExtensionUi, extensionUi } from "./extensionUi";
 import { readClarity, readRound, roundDecision } from "./round";
-import { addRoutine, removeRoutine, routineById, saidNothing, saveRoutine } from "./routines";
+import { addRoutine, removeRoutine, routineById, saidNothing, saveRoutine, webhookRoutes } from "./routines";
 import { describeWhen, parseWhen } from "./routineTime";
 import { t as tr } from "../i18n";
 import { logError, logInfo, logWarn } from "../lib/log";
@@ -22,7 +22,7 @@ import { placeFor } from "./agentPlaces";
 import { jobAgent } from "./agentJobs";
 import { chatChannel } from "./agentFarAccount";
 import { viaOf } from "./messengers/common";
-import { jobChannel } from "./workLog";
+import { jobChannel, webhookRoot } from "./workLog";
 import type { Block, CaptainMessage, Decision, Memory, Priority, Route, Space, SpaceId, Task, Project } from "../state/types";
 import { setLive, toast } from "../state/ui";
 import { mcpArgs, mcpSig } from "./services";
@@ -80,7 +80,7 @@ export const openHow = (r: any, channel?: string): InOpen => {
   };
 };
 const farAgentJobs = () => allTasks().filter((t) => !!t.host && !!t.agent);
-const resultChannel = (id: string) => jobChannel(jobAgent(taskById(id)));
+const resultChannel = (id: string) => jobChannel(taskById(id));
 const agentChannel = (key: string) => {
   const reply = answering.get(key);
   const at = reply ? state.captain.findIndex((m) => m.id === reply && inChat(m, key)) : -1;
@@ -93,7 +93,8 @@ const agentChannel = (key: string) => {
 };
 const inRoom = (t: Task, channel: string | undefined) => {
   const a = jobAgent(t);
-  return !!a && (!channel || (a.room || a.channel) === channel || jobChannel(a) === channel);
+  if (webhookRoot(t)) return !!channel && jobChannel(t) === channel;
+  return !!a && (!channel || (a.room || a.channel) === channel || jobChannel(t) === channel);
 };
 const projectOf = (key: string): (Pick<Project, "id" | "space" | "name" | "folder"> & { host?: string; hostName?: string }) | undefined =>
   pid(key) ? (worlds.get(key)?.projects ?? projectsShown(sp(key))).find((p) => p.id === pid(key) && p.space === sp(key)) : undefined;
@@ -201,6 +202,7 @@ export function throwThought(text: string, spaceId: SpaceId, opts: { cwd?: strin
 export { userParked } from "./jobs";
 
 export function endChat(t: Task): { project?: string; space?: SpaceId } | undefined {
+  if (webhookRoot(t)) return !t.parentId && jobChannel(t) ? { project: AGENT_CHAT } : undefined;
   const owners = state.captain.filter((m) => (m.routes ?? []).some((r) => r.kind === "new" && r.taskId === t.id));
   const own = owners.filter((m) => m.space === t.space);
   const m = t.agent ? (own.find((x) => x.project === AGENT_CHAT) ?? owners.find((x) => x.project === AGENT_CHAT)) : (own.find((x) => x.project && x.project !== AGENT_CHAT) ?? own[0] ?? owners[0]);
@@ -223,17 +225,20 @@ function jobEnded(t: Task) {
   void digestJob(t);
   const from = endChat(t);
   if (!from) return;
-  if (groupGoing(t)) return;
-  const destination = jobChannel(jobAgent(t));
-  const batch = endedBatch(t).filter((x) => jobChannel(jobAgent(x)) === destination);
+  const webhook = webhookRoot(t);
+  if (!webhook && groupGoing(t)) return;
+  const destination = jobChannel(t);
+  const batch = webhook ? [t] : endedBatch(t).filter((x) => !webhookRoot(x) && jobChannel(x) === destination);
   if (!t.agent) keepJobResult(t, undefined, batch);
   const home = from.space ?? t.space;
   if (farOf(home)) return;
   const space = chatKey(home, from.project);
   const handed = from.project ? requestsOf(space).find((q) => batch.some((x) => q.jobs.has(x.id)))?.ask : undefined;
-  const n = (followUps.get(space) ?? 0) + 1;
-  if (n > 6) return;
-  followUps.set(space, n);
+  if (!webhook) {
+    const n = (followUps.get(space) ?? 0) + 1;
+    if (n > 6) return;
+    followUps.set(space, n);
+  }
   const asked = userFollowUps(home, batch.map((x) => x.id), destination);
   const chat = state.captain.filter((m) => m.space === home && (m.project ?? undefined) === from.project);
   const sentBack = chat.slice(chat.map((m) => m.from).lastIndexOf("me") + 1).some((m) => m.after && (m.routes ?? []).some((r) => r.kind === "append" && r.taskId === t.id));
@@ -1271,7 +1276,7 @@ export async function applyRoutes(space: string, raw: any[], original: string, c
       out.push({ kind: "stop", taskId: r.taskId });
     } else if (r?.kind === "append" && job(r.taskId ?? r.workerId)) {
       const target = job(r.taskId ?? r.workerId)!;
-      const open = isAgentChat(space) && target.agent ? inOpen(r) : {};
+      const open = isAgentChat(space) && target.agent && !webhookRoot(target) ? inOpen(r) : {};
       if (Object.keys(open).length) updateTask(target.id, (x) => x.agent && Object.assign(x.agent, open));
       const message = String(r.message ?? "").trim();
       if (!message) {
@@ -1385,7 +1390,17 @@ export async function applyRoutes(space: string, raw: any[], original: string, c
         out.push({ kind: "answer", text: tr("그 루틴을 찾지 못했어요."), blocks: [] });
         continue;
       }
-      if (r.drop === true) removeRoutine(had.id);
+      if (r.when?.kind === "webhook") {
+        const local = webhookRoutes().find((x) => x.name === r.when.name && x.channel === had.agent?.channel);
+        const selected = local && projectsShown(had.space).find((p) => p.id === had.project && p.folder === local.project && !p.host);
+        const taken = (state.routines ?? []).some((x) => x.id !== had.id && x.when.kind === "webhook" && x.when.name === r.when.name);
+        if (!fromUser || !isAgentChat(space) || !local || !selected || had.host || had.alarm || had.draft || taken) {
+          out.push({ kind: "answer", text: tr("웹훅 설정을 다시 확인해 주세요"), blocks: [] });
+          continue;
+        }
+        saveRoutine(had.id, { when: { kind: "webhook", name: local.name }, mode: "fresh", quiet: true, enabled: true });
+        out.push({ kind: "routine", routineId: had.id });
+      } else if (r.drop === true) removeRoutine(had.id);
       else if (typeof r.on === "boolean") {
         saveRoutine(had.id, { enabled: r.on });
         out.push({ kind: "routine", routineId: had.id, ...(had.alarm ? { alarm: true } : {}) });

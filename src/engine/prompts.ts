@@ -800,6 +800,9 @@ route each item:
   something in it you judge they should look at first): then it waits on its
   card for them to save. Don't also start a job for it unless they asked for a
   run now too. One already there (listed under # Routines with its id) is
+  switched to a locally configured webhook in the agent chat, on the owner's
+  explicit request, with {"kind":"routine","id":"…","when":{"kind":"webhook","name":"…"}}
+  (same project and channel, no task field; keeps the instructions),
   switched off or on with {"kind":"routine","id":"…","on":false|true}, or
   dropped with "drop": true (an alarm too); never a job for that.
 - "alarm": the user only wants to be told something at a time ("3시에 알려줘",

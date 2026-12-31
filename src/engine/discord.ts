@@ -25,7 +25,7 @@ import {
 import { logError, logInfo } from "../lib/log";
 import { applyDigest, callMemory, digestPrompt, memoryLines, type Heard } from "./agentMemory";
 import { readWays, waysNow, waysPath } from "./agentWays";
-import { jobChannel, workTick } from "./workLog";
+import { jobChannel, startThreadLog, webhookRoot, workTick } from "./workLog";
 import { holdRestart } from "./busy";
 import { expand, isRefusal } from "./rpc";
 import { maybeScout, offerNote } from "./agentScout";
@@ -401,7 +401,7 @@ export function ownerNote(m: DiscordMessage, a: AgentSettings, ways?: { path: st
 export function channelNote(channel: string, spoken = false): string {
   const here = (t: Task) => {
     const g = jobAgent(t);
-    return !t.parentId && !!g && [g.channel, g.room, g.threadIn, g.thread].includes(channel);
+    return !t.parentId && !!g && (webhookRoot(t) ? jobChannel(t) === channel : [g.channel, g.room, g.threadIn, g.thread].includes(channel));
   };
   const jobs = agentTasks().filter(here).sort((x, y) => y.createdAt - x.createdAt).slice(0, 6);
   return [
@@ -1303,7 +1303,7 @@ async function mainSaid(replyId: string) {
   const ended = msg.after ? taskById(msg.after) : undefined;
   const channel = asked?.channel ?? (msg.after ? channelOf(msg.after) : undefined);
   if (!channel) return;
-  const call = asked ? callRequests.get(asked.message) : msg.after ? callJobs.get(msg.after) : undefined;
+  const call = asked ? callRequests.get(asked.message) : msg.after && !webhookRoot(ended) ? callJobs.get(msg.after) : undefined;
   if (call && asked) {
     for (const r of msg.routes ?? []) {
       if (r.kind === "new" || r.kind === "append") callJobs.set(r.taskId, { uid: call.uid, channel: call.channel, room: call.room, origin: call.origin, links: call.links });
@@ -1415,7 +1415,7 @@ async function mainSaid(replyId: string) {
 export function myState(space: string, now = Date.now()): string {
   const label = (id: string) => state.spaces.find((x) => x.id === id)?.label ?? id;
   const mins = (t: Task) => Math.max(1, Math.round((now - (t.legs?.[0]?.startedAt ?? t.createdAt)) / 60_000));
-  const jobs = agentTasks();
+  const jobs = agentTasks().filter((t) => !webhookRoot(t));
   const snags = (t: Task) => (t.shells ?? []).filter((x) => x.ok === false).length + jobs.filter((k) => k.parentId === t.id && k.status === "failed").length;
   const live = jobs.filter((t) => !t.parentId && (t.status === "running" || t.status === "waiting" || t.status === "queued"));
   const lines: string[] = [];
@@ -1445,20 +1445,49 @@ export function myState(space: string, now = Date.now()): string {
 }
 
 export function channelOf(taskId: string): string | undefined {
-  const t = taskById(taskId);
-  const a = jobAgent(t) ?? (t?.parentId ? jobAgent(taskById(t.parentId)) : undefined);
-  return jobChannel(a);
+  return jobChannel(taskById(taskId));
 }
 
 const THREAD_CLOSE_AFTER = 10 * 60_000;
 const jobOpen = (t: Task) => t.status !== "done" && t.status !== "failed";
+
+const opening = new Map<string, Promise<{ thread: string }>>();
+
+export async function openJobThread(t: Task, title: string) {
+  const channel = t.agent?.channel;
+  if (t.parentId || t.host || t.status !== "running" || !webhookRoot(t) || typeof channel !== "string" || !/^\d+$/.test(channel)) {
+    throw new Error("Only a running webhook job with a Discord channel can open its own thread");
+  }
+  const thread = jobChannel(t);
+  if (thread) return { thread };
+  const pending = opening.get(t.id);
+  if (pending) return pending;
+  const a = settings();
+  if (!a?.on || a.messengers?.discord === false) throw new Error("Discord is off");
+  const name = cut(title.trim(), 100);
+  if (!name) throw new Error("A thread name is required");
+  const request = discordApi("POST", `/channels/${channel}/threads`, { name, type: 11, auto_archive_duration: 1440 }).then((value) => {
+    const made = value as { id?: string; parent_id?: string; type?: number } | undefined;
+    if (typeof made?.id !== "string" || !/^\d+$/.test(made.id) || made.id === channel ||
+        (made.parent_id !== undefined && made.parent_id !== channel) || (made.type !== undefined && made.type !== 11)) {
+      throw new Error("Discord did not return the requested thread");
+    }
+    const current = taskById(t.id);
+    if (!current || current.status !== "running" || current.agent?.channel !== channel || !webhookRoot(current)) throw new Error("Webhook job no longer active");
+    startThreadLog(current);
+    setJobAgent(t.id, { thread: made.id, threadIn: channel, threadClosed: false, head: undefined });
+    return { thread: made.id };
+  }).finally(() => opening.delete(t.id));
+  opening.set(t.id, request);
+  return request;
+}
 
 export async function openThreads() {
   if (!me) return;
   for (const t of agentTasks()) {
     const a = jobAgent(t);
     const place = a?.room || a?.channel;
-    if (!a || !place || t.parentId || !jobOpen(t) || (a.thread !== undefined && a.threadIn === place)) continue;
+    if (!a || !place || t.parentId || webhookRoot(t) || !jobOpen(t) || (a.thread !== undefined && a.threadIn === place)) continue;
     if (a.thread && a.threadIn) await leaveThread(t, a.thread, a.threadIn, a.head, place);
     const dm = !servers.has(place) && (chats.has(place) || place === (await dmChannel().catch(() => undefined)));
     if (a.flat || dm) {
@@ -1495,7 +1524,7 @@ const HEAD_WAITS = 3 * 60_000;
 export async function foldThreads(now = Date.now()) {
   for (const t of agentTasks()) {
     const a = jobAgent(t);
-    if (!a?.head || !a.threadIn || t.parentId || !!a.folded === !jobOpen(t)) continue;
+    if (!a?.head || !a.threadIn || t.parentId || webhookRoot(t) || !!a.folded === !jobOpen(t)) continue;
     if (!jobOpen(t) && t.status === "done" && !t.digest && (t.finishedAt ?? now) > now - HEAD_WAITS) continue;
     setJobAgent(t.id, { folded: !jobOpen(t) });
     await discordApi("PATCH", `/channels/${a.threadIn}/messages/${a.head}`, { content: headLine(t), allowed_mentions: { parse: [] } }).catch(() => {});
@@ -1505,7 +1534,7 @@ export async function foldThreads(now = Date.now()) {
 export async function closeThreads(now = Date.now()) {
   for (const t of agentTasks()) {
     const a = jobAgent(t);
-    if (!a?.thread || a.threadClosed || t.parentId || jobOpen(t) || (t.finishedAt ?? now) > now - THREAD_CLOSE_AFTER) continue;
+    if (!a?.thread || a.threadClosed || t.parentId || webhookRoot(t) || jobOpen(t) || (t.finishedAt ?? now) > now - THREAD_CLOSE_AFTER) continue;
     setJobAgent(t.id, { threadClosed: true });
     await discordApi("PATCH", `/channels/${a.thread}`, { name: cut(`${t.status === "failed" ? "❌" : "✅"} ${t.title || t.ask}`, 100), archived: true }).catch(() => {});
   }
@@ -1574,7 +1603,7 @@ export async function postApprovals(a: AgentSettings | undefined = settings()) {
   }
   if (!a?.on || !a.ownerId) return;
   for (const d of jobDecisions()) {
-    if (!d.ui || approvals.has(d.id) || posted.has(d.id) || !agentsOwn(d.taskId)) continue;
+    if (!d.ui || approvals.has(d.id) || posted.has(d.id) || webhookRoot(taskById(d.taskId)) || !agentsOwn(d.taskId)) continue;
     approvals.set(d.id, { channel: "", d });
     const to = await dmFor(channelOf(d.taskId) ?? "", a);
     if (!to || !decisionById(d.id)) {

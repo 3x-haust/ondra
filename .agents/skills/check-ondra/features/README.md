@@ -25,6 +25,14 @@ did from its session file. Automated computer evals stay VM-only.
 3. [Secure computer](agent-computer.md): `targets`/`target` on an open sheet,
    `fill-secret` deny then allow, cancel, `resume`, `stop`.
 
+4. Webhook routines (separate from the secure-input journey): on a device
+   configured for a test relay, select its local project in the routine editor,
+   choose the webhook and save. Check the channel and connection in Agent →
+   Routines. Send a signed event, compare the job and repository with the
+   relay's acknowledgment after the first prompt, and redeliver it. Expect one
+   independent job, no post for ignored events and only a standalone thread
+   for confirmed work. Never enable a second gateway for an active bot.
+
 Journey: save dummy → job asks to fill it → deny → allow → cancel the target
 sheet → delete dummy. Run on the host with Keychain Access's `새로운 암호 항목`
 sheet as the target; the sheet was cancelled, nothing was added.

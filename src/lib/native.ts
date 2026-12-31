@@ -9,6 +9,17 @@ import { FIXTURE_HUB, FIXTURE_HUB_MODELS, FIXTURE_USAGE } from "../state/fixture
 
 export const inTauri = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 
+export type WebhookRoute = { name: string; project: string; channel: string };
+export const webhookList = () => call<WebhookRoute[]>("webhook_list", {}, []);
+export const webhookCheck = (route: WebhookRoute) => call<void>("webhook_check", { ...route });
+export const webhookStop = (name: string) => call<void>("webhook_stop", { name });
+export const webhookAck = (route: WebhookRoute, id: string, task: string) => call<void>("webhook_ack", { ...route, id, task });
+export function webhookStream(route: WebhookRoute, receive: (event: unknown) => void) {
+  const events = new Channel<unknown>();
+  events.onmessage = receive;
+  return call<void>("webhook_stream", { ...route, events });
+}
+
 const call = <T>(cmd: string, args?: Record<string, unknown>, fallback?: T): Promise<T> =>
   inTauri ? invoke<T>(cmd, args).catch((e) => (failed(cmd, e), Promise.reject(e))) : Promise.resolve(fallback as T);
 

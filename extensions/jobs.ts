@@ -58,6 +58,17 @@ export default function (pi: any) {
 
   if (MAIN) return;
   pi.registerTool({
+    name: "job_thread",
+    label: "Job thread",
+    exposure,
+    description: "Only for a webhook job that has verified there is work to do. Open its Discord thread once. Subsequent progress, questions and results go there automatically. Skip when there is nothing to handle.",
+    parameters: Type.Object({ name: Type.String({ description: "Short public title for the confirmed work" }) }),
+    async execute(_id: string, p: any, signal?: AbortSignal) {
+      const r = await call("job_thread", p, signal);
+      return out(r?.error ? `job_thread failed: ${r.error}` : r);
+    },
+  });
+  pi.registerTool({
     name: "job_tell",
     label: "Job tell",
     exposure: "deferred",

@@ -109,6 +109,44 @@ describe("routine runs", () => {
     expect(taskById(second)!.follows).toBe(first);
   });
 
+  it("runs the webhook in the selected repository rather than the space home", () => {
+    const r = make({ when: { kind: "webhook", name: "inbox" }, agent: { channel: "123" } });
+    const id = runRoutine(r.id, { webhook: "a".repeat(64), happened: "issue" })!;
+    expect(taskById(id)?.cwd).toBe("/repo/app");
+  });
+
+  it("retries a failed webhook only if the engine never accepted the request", () => {
+    const r = make({ when: { kind: "webhook", name: "inbox" }, agent: { channel: "123" } });
+    const event = { webhook: "a".repeat(64), happened: "issue" };
+    const first = runRoutine(r.id, event)!;
+    setState("tasks", (x) => x.id === first, { status: "failed", legs: [{ startedAt: 123 }] });
+    settleRun(taskById(first)!);
+    saveRoutine(r.id, { enabled: true });
+    const second = runRoutine(r.id, event)!;
+    expect(second).not.toBe(first);
+    setState("tasks", (x) => x.id === second, { status: "failed", webhookAcceptedAt: 567 });
+    expect(runRoutine(r.id, event)).toBe(second);
+  });
+
+  it("only runs an enabled webhook on delivery, without inheriting another job", async () => {
+    const r = make({ when: { kind: "webhook", name: "inbox" }, agent: { channel: "123" }, enabled: false });
+    const delivery = { webhook: "a".repeat(64), happened: "github issues #1" };
+    expect(runRoutine(r.id, delivery)).toBeUndefined();
+    saveRoutine(r.id, { enabled: true });
+    await tickRoutines();
+    expect(runRoutine(r.id, { manual: true })).toBeUndefined();
+    const first = runRoutine(r.id, delivery)!;
+    expect(taskById(first)).toMatchObject({ webhook: delivery.webhook, agent: { channel: "123" }, status: "queued" });
+    expect(taskById(first)!.ask).toContain("job_thread");
+    const next = { ...delivery, webhook: "b".repeat(64) };
+    expect(runRoutine(r.id, next)).toBeUndefined();
+    setState("tasks", (x) => x.id === first, { status: "done" });
+    expect(runRoutine(r.id, delivery)).toBe(first);
+    const second = runRoutine(r.id, next)!;
+    expect(taskById(second)!.follows).toBeUndefined();
+    expect(routineById(r.id)!.runs).toBe(2);
+  });
+
   it("continue: the next run goes on in the last run's conversation", () => {
     const r = make({ mode: "continue" });
     const first = runRoutine(r.id, { manual: true })!;
@@ -453,6 +491,21 @@ describe("the Discord agent's routines", () => {
   afterEach(() => {
     for (const t of state.tasks) markDead(agentOf(t.id));
     vi.restoreAllMocks();
+  });
+
+  it("switches only a matching agent routine to the approved local webhook", async () => {
+    const { setWebhookRoutes } = await import("./routines");
+    const id = addRoutine({ space: "home", project: "p-app", title: "감시", prompt: "원본 확인", when: { kind: "every", minutes: 30 }, mode: "continue", agent: { channel: "c9" } });
+    const change = { kind: "routine", id, when: { kind: "webhook", name: "app" } };
+    try {
+      setWebhookRoutes([{ name: "app", project: "/repo/other", channel: "c9" }]);
+      await applyRoutes("home~@agent", [change], "웹훅으로 전환");
+      expect(routineById(id)?.when.kind).toBe("every");
+      setWebhookRoutes([{ name: "app", project: "/repo/app", channel: "c9" }]);
+      await applyRoutes("home~@agent", [change], "웹훅으로 전환");
+      expect(routineById(id)).toMatchObject({ when: change.when, mode: "fresh", quiet: true, enabled: true, prompt: "원본 확인" });
+      expect(routineById(id)?.nextAt).toBeUndefined();
+    } finally { setWebhookRoutes([]); }
   });
 
   it("asked for on Discord, it is on at once (no card to save it from), and is the agent's", async () => {
