@@ -52,6 +52,38 @@ describe("mergeTask", () => {
   });
 });
 
+describe("worktree cleanup", () => {
+  const empty = { isRepo: true, branch: "fix/login", files: [], patch: "" };
+
+  it("removes an empty worktree only once when sweeps overlap", async () => {
+    setState("tasks", [job()]);
+    vi.spyOn(native, "gitChanges").mockResolvedValue(empty);
+    await Promise.all([sweepLanded(), sweepLanded()]);
+    expect(native.worktreeRemove).toHaveBeenCalledTimes(1);
+    expect(state.tasks[0].worktree).toBeUndefined();
+  });
+
+  it("does not remove a replacement worktree with the old one's result", async () => {
+    setState("tasks", [job()]);
+    vi.spyOn(native, "gitChanges").mockResolvedValue(empty);
+    const sweep = sweepLanded();
+    setState("tasks", 0, "worktree", "path", "/repo/.ondra/next");
+    await sweep;
+    expect(native.worktreeRemove).not.toHaveBeenCalled();
+    expect(state.tasks[0].worktree?.path).toBe("/repo/.ondra/next");
+  });
+
+  it("keeps the new worktree when the old removal finishes", async () => {
+    setState("tasks", [job()]);
+    vi.spyOn(native, "gitChanges").mockResolvedValue(empty);
+    vi.mocked(native.worktreeRemove).mockImplementationOnce(async () => {
+      setState("tasks", 0, "worktree", "path", "/repo/.ondra/next");
+    });
+    await sweepLanded();
+    expect(state.tasks[0].worktree?.path).toBe("/repo/.ondra/next");
+  });
+});
+
 describe("the merge question", () => {
   const changes = { isRepo: true, files: [{ path: "src/a.ts", add: 3, del: 1 }] } as never;
   beforeEach(() => {
