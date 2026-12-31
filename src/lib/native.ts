@@ -11,6 +11,7 @@ export const inTauri = typeof window !== "undefined" && "__TAURI_INTERNALS__" in
 
 export type WebhookRoute = { name: string; project: string; channel: string };
 export const webhookList = () => call<WebhookRoute[]>("webhook_list", {}, []);
+export const webhookCheck = (route: WebhookRoute) => call<void>("webhook_check", { ...route });
 export const webhookStop = (name: string) => call<void>("webhook_stop", { name });
 export const webhookAck = (route: WebhookRoute, id: string, task: string) => call<void>("webhook_ack", { ...route, id, task });
 export function webhookStream(route: WebhookRoute, receive: (event: unknown) => void) {

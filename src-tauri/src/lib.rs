@@ -526,6 +526,7 @@ pub fn run() {
             dictate::dictate_cancel,
             tools::worker_env,
             webhooks::webhook_list,
+            webhooks::webhook_check,
             webhooks::webhook_stream,
             webhooks::webhook_stop,
             webhooks::webhook_ack,

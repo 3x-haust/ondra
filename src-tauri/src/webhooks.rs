@@ -262,6 +262,11 @@ impl Drop for Stream {
 }
 
 #[tauri::command]
+pub async fn webhook_check(name: String, project: String, channel: String) -> Result<(), &'static str> {
+    approved(&name, &project, &channel).map(|_| ())
+}
+
+#[tauri::command]
 pub async fn webhook_stop(name: String) {
     let tx = STREAMS.lock().unwrap().get(&name).cloned();
     if let Some(tx) = tx {

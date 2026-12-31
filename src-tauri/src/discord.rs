@@ -369,7 +369,7 @@ pub fn api_path(p: &str) -> Result<(), String> {
 pub fn secret_file(path: &str) -> bool {
     let l = path.replace('\\', "/").to_ascii_lowercase();
     let name = l.rsplit('/').next().unwrap_or("");
-    ["/.ssh/", "/.codex/", "/.aws/", "/.gnupg/", "/.config/gh/", "/.kube/", "/.docker/", "/library/keychains/", "/dev.3xhaust.ondra/secrets", "/dev.3xhaust.ondra/keys"].iter().any(|d| l.contains(d))
+    ["/.ssh/", "/.codex/", "/.aws/", "/.gnupg/", "/.config/gh/", "/.config/ondra/webhooks/", "/.kube/", "/.docker/", "/library/keychains/", "/dev.3xhaust.ondra/secrets", "/dev.3xhaust.ondra/keys"].iter().any(|d| l.contains(d))
         || name.starts_with(".env")
         || name.starts_with("id_rsa")
         || name.starts_with("id_ed25519")
@@ -745,7 +745,7 @@ mod tests {
 
     #[test]
     fn files_with_keys_or_sign_ins_never_go_up() {
-        for f in ["/Users/me/.codex/auth.json", "/Users/me/.ssh/id_ed25519", "/p/.env.local", "/p/server.pem", "/Users/me/Library/Application Support/dev.3xhaust.ondra/keys.json", "/p/aws-credentials.txt"] {
+        for f in ["/Users/me/.config/ondra/webhooks/repo.json", "/Users/me/.codex/auth.json", "/Users/me/.ssh/id_ed25519", "/p/.env.local", "/p/server.pem", "/Users/me/Library/Application Support/dev.3xhaust.ondra/keys.json", "/p/aws-credentials.txt"] {
             assert!(super::secret_file(f), "{f}");
         }
         for f in ["/tmp/after.png", "/Users/me/p/report.pdf", "/p/README.md"] {
