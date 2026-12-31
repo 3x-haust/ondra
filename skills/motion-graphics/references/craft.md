@@ -3,7 +3,7 @@
 Starting points that usually work, from versions that didn't work, measured
 reference films and public motion skills (sources at the end). Change a
 number when the film calls for it. Render defects (flashes, double images,
-drift) are correctness, not taste. 1920×1080 at 30 fps unless noted; f = frames.
+drift) are correctness, not taste. 1920×1080; f = 1/30 s, the timing grid; delivered at 60 fps.
 
 ## Text
 
@@ -88,7 +88,8 @@ Not a caption chip at the bottom of the frame: it reads as subtitles, not design
 
 Spring presets (stiffness/damping): 320/30 snappy UI, 170/26 containers and
 camera, 120/24 heavy type and logos. Elastic and bounce eases tend to read as
-cheap in a product film; use them on purpose or not at all.
+cheap in a product film; use them on purpose or not at all. Names, uses
+and helpers for each curve: `techniques.md`.
 
 **Avoid quint/expo *in-out* on short moves** (a render defect): peak speed ~5×
 average puts the move in 2–3 frames and motion blur turns it into a double
@@ -150,7 +151,8 @@ show stepped ghosts.
   arrive where the cursor needs to be, then hold while the UI acts.
 - Slow push-ins toward what is being read; pull-backs to reveal. Shake
   fights readable UI; a move without a destination (idle breathing, a late
-  creeping push) reads as filler.
+  creeping push) reads as filler. A held picture gets a one-way slow drift
+  from its first frame instead (`techniques.md`).
 - 3D tilt (perspective ~1800–2400 px, 8–20°) while something enters or as a
   hero angle; face the camera before the viewer must read.
 - Station tour: fly ~20 f, dwell around 24 f (under ~15 f reads as a scan).
@@ -184,7 +186,8 @@ show stepped ghosts.
 - Don't type over text already on screen (it reads as a glitch); the placeholder
   vanishes on the first key. Retyping: delete back to the change, then type,
   like a person; an error-and-retype beat works once, not as a habit.
-- Key sounds land on the key frames, heavier on space and enter.
+- Typing sounds like one person typing: one continuous recording, not a
+  tick per character.
 
 ## Color and look
 
@@ -222,22 +225,15 @@ show stepped ghosts.
 
 ## Sound
 
-- Visual hits want a sound, peaking ~1 f after the picture, 3–6 dB over
-  the bed. Clicks are press + release; pick-up and drop have their own.
-  Whooshes pan with the movement.
-- Repeated sounds alternate 2–3 takes, step down in gain along a run
-  (0.40 → 0.25 over six), and merge into one swoosh when too dense.
-- Closing phrase: riser → impact → sparkle, or swell into the final chord.
-- The old way sits near silence; the music opens when the product appears.
-  Before the drop, 0.1–1.5 s of near silence.
-- Bed energy below ~150 Hz is inaudible on phones; high-pass pads where
-  they stack. A mix around −16 to −14 LUFS with sections within ~8–10 LU suits
-  most platforms; keep peaks under −1 dBFS so the encode doesn't clip.
-- Ending: half-time drums → drums out → bass held, filter closing, plucks
-  thinning 8th → quarter → half → the final chord opening slowly. Cutting
-  the music to zero and restarting a chord just before the logo sounds like
-  a song that ends with a hard cut.
+What to choose is in `sound.md`; these are the numbers for the mix.
+
+- A hit's loudest instant sits 0–1 f after the picture contact, 3–6 dB over
+  the music. A mouse click is press + release, one recording.
+- The song starts on the first frame, lighter; it opens up when the product
+  appears.
+- Around −16 to −14 LUFS with sections within ~8–10 LU, except silences left
+  on purpose; peaks under −1 dBFS so the encode doesn't clip. Below ~150 Hz is
+  inaudible on phones: a moment must not depend on it.
 - AAC adds priming silence (~1 f): check sync by comparing a sharp hit's
   peak in the rendered MP4 with its picture frame.
-- Deliver with music and, if asked, an SFX-only master from the same cues.
 - Swap only audio: `ffmpeg -i film.mp4 -i new.wav -map 0:v -map 1:a -c:v copy -c:a aac -b:a 192k -shortest out.mp4`.

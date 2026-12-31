@@ -5,7 +5,7 @@ const argv = process.argv.slice(2);
 const pos = argv.filter((a, i) => !a.startsWith('--') && !argv[i - 1]?.startsWith('--'));
 const opt = (k, d) => { const i = argv.indexOf('--' + k); return i >= 0 ? argv[i + 1] : d; };
 const [html, out] = pos;
-if (!html || !out) { console.error('usage: node export-film.mjs <film.html> <out.mp4> [--dur s] [--ar h|v|s] [--sub n] [--workers n] [--start s] [--wav file]'); process.exit(2); }
+if (!html || !out) { console.error('usage: node export-film.mjs <film.html> <out.mp4> [--dur s] [--ar h|v|s] [--fps n] [--sub n] [--shutter 0-1] [--workers n] [--start s] [--wav file]'); process.exit(2); }
 
 const req = createRequire(path.join(process.cwd(), 'noop.js'));
 let chromium;
@@ -13,7 +13,8 @@ try { ({ chromium } = req('playwright')); } catch { ({ chromium } = await import
 
 const AR = { h: [1920, 1080], v: [1080, 1920], s: [1080, 1080] };
 const ar = opt('ar', 'h'), [W, H] = AR[ar];
-const FPS = +opt('fps', 30), SUB = Math.max(1, +opt('sub', 10)), WORKERS = Math.max(1, +opt('workers', 5)), START = +opt('start', 0);
+const FPS = +opt('fps', 60), SUB = Math.max(1, +opt('sub', 6)), WORKERS = Math.max(1, +opt('workers', 5)), START = +opt('start', 0);
+const SHUTTER = Math.min(1, Math.max(0, +opt('shutter', .5)));
 const wav = opt('wav');
 const url = 'file://' + path.resolve(html);
 
@@ -47,7 +48,7 @@ async function worker(w) {
   const { b, p, errors } = await open();
   for (let f = f0; f < f1; f++) for (let i = 0; i < SUB; i++) {
     const tf = START + f / FPS;
-    let t = START + (f * SUB + i - (SUB - 1)) / (FPS * SUB);
+    let t = tf - (SUB - 1 - i) * SHUTTER / (FPS * SUB);
     t = Math.max(t, cutBefore(tf), 0);
     await p.evaluate(x => window.__film.render(x), t);
     const buf = await p.screenshot({ type: 'png' });
@@ -59,7 +60,7 @@ async function worker(w) {
 }
 
 const t0 = Date.now();
-console.log(`rendering ${DUR}s from ${START}s · ${W}×${H} · ${FPS} fps × ${SUB} sub · ${WORKERS} workers`);
+console.log(`rendering ${DUR}s from ${START}s · ${W}×${H} · ${FPS} fps × ${SUB} sub · shutter ${SHUTTER} · ${WORKERS} workers`);
 const segs = (await Promise.all([...Array(WORKERS)].map((_, w) => worker(w)))).filter(Boolean);
 const list = path.join(tmp, 'list.txt'); fs.writeFileSync(list, segs.map(s => `file '${s}'`).join('\n'));
 const audio = wav && fs.existsSync(wav) ? ['-ss', String(START), '-i', wav] : [];
