@@ -15,6 +15,13 @@ films. For each write:
 - the beat chain in one line
 - look and sound in a line each
 
+A device that holds a short film together: **one plain thing from the
+product's own screen carries every beat**. A password field stays put while
+the pages around it change; its dots become the zeros of "0 servers, 0 won";
+at the end the logo lands in the same field. The viewer always knows where to
+look, scenes join without a transition, and the ending answers frame 0. The
+product's own mascot can do the carrying, hopping on the beat.
+
 Save as `STORYLINES.md`, show them, let the user pick. Pick for story,
 not for the most striking frame.
 
@@ -44,8 +51,9 @@ each shot "what new information does this give?" and cut repeats.
 
 ```
 GOAL      one sentence the film must leave
-OUTPUT    1920×1080 (+ 1080×1920), 30 fps, mp4, ko + en
-TIME      38 s · 120 BPM · 15 frames per beat · bars at 0, 2, 4 … s
+OUTPUT    1920×1080 (+ 1080×1920), 60 fps, mp4, ko + en
+TIME      38 s · 101.3 BPM (measured from the track, first beat 0.21 s) · bars from the beat index
+SOUND     song: funk guitar trio, 101.3 BPM, bass enters at 9.5 with the product, last hit on the logo · effects: a till at 24.1, someone typing · not: pads, whooshes, chimes
 LOOK      ground #0b0b0c / #f3f2f0, accent #ff6a2a (one word per shot, the payoff, the end card),
           type Pretendard 700 hero 128 px, lines 56 px min, 12-col grid, 96 px margins
 OBJECTS   prompt bar, generated page, mark (selection square with 4 handles), cursor (134 px)
@@ -67,8 +75,9 @@ One row per shot; status goes outline → posed → built → animated.
 ```
 ## 03 · ask  (5.30–9.30 s, f 159–279)        status: posed
 hero move   prompt bar rises 80 px and settles; camera follows the caret at 1.3×
+technique   typewriter (a person asking), slow drift while it types
 reads       5.6–6.4 "<앱>에게 요청하기" (placeholder) · 6.5–9.0 the typed request
-sound       bed: pad, filter half open · hits: key ticks on typing times, enter at 9.1 · silence 9.1–9.3
+sound       song: verse, bass enters on 9.5 · someone really typing, one take, from 6.4 · placeholder: silent
 seam out    cut-the-curve upward into 04; carrier: the page thumbnail
 notes
 ```
@@ -88,6 +97,7 @@ the brand or the user asks for one; otherwise reach for something specific.
 - copy words: "Introducing", "unlock", "seamless", "supercharge",
   "game-changer", "effortless", "in seconds" (unless measured)
 - idle floating/breathing loops on UI or titles
+- synth pads, a whoosh per move, a riser into the logo (`sound.md`)
 
 A new default you spot in a render can go on the film's `BANNED` line.
 Rewrite the copy once the picture is locked.

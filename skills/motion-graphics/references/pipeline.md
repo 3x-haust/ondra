@@ -1,8 +1,8 @@
 # Pipeline
 
 HTML scenes → deterministic `render(t)` → Playwright screenshots of sub-frames
-→ ffmpeg averages them into motion-blurred frames → MP4 with a synthesized
-WAV. No video editor, no timeline app; everything is code and can be
+→ ffmpeg averages them into motion-blurred frames → MP4 with a WAV mixed
+from real recordings. No video editor, no timeline app; everything is code and can be
 re-rendered from any time.
 
 ## Requirements
@@ -25,7 +25,7 @@ pipeline.
   README.md                     versions, feedback per round, what changed, how to rebuild
   refs/                         downloaded references and their contact sheets
   src/<name>.src.html           the film (copied from scripts/film.html)
-  src/sound.py                  cues for this film, importing scripts/sfx.py
+  src/sound.py                  cues for this film, importing scripts/sounds.py
   src/build.py|mjs              optional: inline fonts, images, strings per language
   out/                          wav, mp4, stills, sheets
 ```
@@ -50,12 +50,20 @@ window.__film = {
 - Per aspect ratio: `pick(h, v, s)` for positions and scales. Design 16:9
   first unless the film is a reel.
 - Motion helpers in `film.html`: `prog`, `tw(t, a, b, from, to, ease)`,
-  easings `E.sine/cubic/out/back/spring`, `rng(seed)`, `keyTimes(text,
-  start, seed)` for human typing, `typed(text, times, t)`.
+  easings `E.lin/sine/cubic/in/out/expo/anticip/bounce/back/spring`,
+  `springAt(seconds, {k, c})`, `stagger(t, i, {at, gap, dur})`,
+  `drift(t, dur, amount)`, `parallax(cam, depth)`, `dolly(k, …)`,
+  `squash(v)`, `arc(k, from, to, bow)`, `ramp(t, keys)` for slowed time,
+  `onFrames(t, rate)` for held poses, `matched(shape, to)` for match cuts,
+  `rng(seed)`, `keyTimes(text, start, seed)` for human typing,
+  `typed(text, times, t)`.
+- Anything that switches rather than moves (a held pose, an image in a
+  match-cut run) is chosen with `frameOf(t)` or `onFrames(t, rate)`, or
+  listed in `CUTS`; otherwise the sub-frames average the old and the new.
 - The stage background follows the current scene's color so camera moves
   and scale-downs never reveal another color.
 - Strings live in one table (`TXT[LANG]`); `?lang=en` or a build flag
-  switches language. Sound cues read the same table so key ticks match the
+  switches language. Sound cues read the same times so contacts match the
   number of characters in each language.
 - Fonts: subset to the glyphs the film uses and inline as woff2 data URIs
   (`pyftsubset Font.otf --text-file=glyphs.txt --flavor=woff2`), or load
@@ -79,10 +87,12 @@ S=<this skill>/scripts
 node $S/film-snap.mjs src/film.src.html out/board h 1,3.5,8,12       # stills board (board.jpg); omit times for one per second
 node $S/film-snap.mjs src/film.src.html out/cuts h --cuts             # strip across every cut: -0.2 s, last frame, cut, +0.2 s
 node $S/export-film.mjs src/film.src.html out/draft.mp4 --sub 1      # full-length draft for rhythm
-node $S/export-film.mjs src/film.src.html out/clip.mp4 --start 12 --dur 3 --sub 10    # check a fast part
-python3 src/sound.py out/film.wav                                      # cues → wav
-node $S/export-film.mjs src/film.src.html out/film-16x9.mp4 --sub 10 --workers 5 --wav out/film.wav
-node $S/export-film.mjs src/film.src.html out/film-9x16.mp4 --ar v --sub 10 --wav out/film.wav
+node $S/export-film.mjs src/film.src.html out/clip.mp4 --start 12 --dur 3 --fps 60 --sub 6    # check a fast part
+python3 $S/sounds.py find "wooden drawer" --max 20                      # recordings; music, get, check: sound.md
+python3 src/sound.py                                                   # cues → out/film.wav, cues, credits
+python3 $S/sounds.py check out/film.cues.json                          # habits that make it sound generated
+node $S/export-film.mjs src/film.src.html out/film-16x9.mp4 --fps 60 --sub 6 --workers 5 --wav out/film.wav
+node $S/export-film.mjs src/film.src.html out/film-9x16.mp4 --ar v --fps 60 --sub 6 --wav out/film.wav
 python3 $S/frames.py out/film-16x9.mp4 --known 5.3,16.5,25.8          # flashes, pops, unexpected cuts, dead stretches
 python3 $S/frames.py refs/reference.mp4 --cuts                             # a reference's cuts and shot lengths
 bash $S/sheet.sh out/film-16x9.mp4 out/sheet.jpg 2                     # whole film at a glance
@@ -90,8 +100,9 @@ bash $S/loudness.sh out/film.wav 0,5.3,16.5,25.8,39.2                  # per-sec
 ffmpeg -i out/film-16x9.mp4 -i out/new.wav -map 0:v -map 1:a -c:v copy -c:a aac -b:a 192k -shortest out/film-v2.mp4   # swap audio only
 ```
 
-Render time: ~25 s of wall time per film second at `--sub 10 --workers 5`
-(39 s film ≈ 18 min). Use `--sub 1` for drafts, 4 for review, 8–10 final.
+Render time: 6–25 s of wall time per film second at `--fps 60 --sub 6 --workers 5`
+(39 s film ≈ 18 min). Use `--sub 1` for drafts. `--shutter`
+(default 0.5) is the share of each frame that is blurred: 0.5 at 60 fps, 0.3 at 30.
 Run long renders in the background and keep working on sound meanwhile.
 
 ## Checks and what they catch
@@ -107,6 +118,7 @@ Run long renders in the background and keep working on sound meanwhile.
 | cut strips | seams: direction, carrier continuity, mid-motion on both sides | `film-snap.mjs --cuts` |
 | phone read | text too small on a phone | stills downscaled to 480 px wide |
 | contact sheet | rhythm, composition jumping between shots, repeated looks | `sheet.sh` at 2 fps |
+| sound habits | too many events narrated, stock effects, repeated takes, no rest, recordings from the last films | `sounds.py check` |
 | loudness | inaudible build-up, drop too loud, ending level | `loudness.sh`, neighbours within 8–10 LU |
 | ffprobe | duration, resolution, audio present | `ffprobe -show_streams` |
 | page errors | broken scene code | printed by the scripts |
