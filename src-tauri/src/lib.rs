@@ -23,6 +23,7 @@ mod secrets;
 mod winvault;
 mod mcp;
 mod discord;
+mod webhooks;
 mod messengers;
 mod hub;
 mod providers;
@@ -524,6 +525,10 @@ pub fn run() {
             dictate::dictate_stop,
             dictate::dictate_cancel,
             tools::worker_env,
+            webhooks::webhook_list,
+            webhooks::webhook_stream,
+            webhooks::webhook_stop,
+            webhooks::webhook_ack,
             discord::discord_start,
             discord::discord_stop,
             discord::discord_send,
