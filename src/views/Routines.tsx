@@ -4,7 +4,7 @@ import type { Route, Routine, RoutineEvent, RoutineWhen, SpaceId } from "../stat
 import { openTask, setView, toast } from "../state/ui";
 import { Icon } from "../ui/Icon";
 import { t } from "../i18n";
-import { addRoutine, removeRoutine, routineById, routineLine, routinesIn, runRoutine, runsOf, saveRoutine, SNOOZE_MIN, snoozeAlarm } from "../engine/routines";
+import { addRoutine, removeRoutine, routineById, routineLine, routinesIn, runRoutine, runsOf, saveRoutine, SNOOZE_MIN, snoozeAlarm, webhookRoutes } from "../engine/routines";
 import { dayTime, describeWhen, EVENT_LABEL, MIN_EVERY, validTime } from "../engine/routineTime";
 import { EmptyState, PageHead, Switch_ } from "./Settings";
 import { setAgentPart } from "./agentPart";
@@ -18,7 +18,7 @@ const openRoutine = (id: string) => {
 };
 
 const DAYS = ["일|day", "월|day", "화|day", "수|day", "목|day", "금|day", "토|day"];
-type Kind = "daily" | "every" | "once" | "event";
+type Kind = RoutineWhen["kind"];
 
 const pad = (n: number) => String(n).padStart(2, "0");
 const localInput = (at: number) => {
@@ -74,6 +74,9 @@ function Editor(props: { r: Routine; onDone: () => void }) {
   const [mode, setMode] = createSignal(r.mode);
   const [quiet, setQuiet] = createSignal(r.quiet);
   const projects = createMemo(() => src.projects(r.space));
+  const routes = createMemo(() => src === localRoutines && project() ? webhookRoutes().filter((x) => x.project === projectById(project())?.folder && !(state.routines ?? []).some((other) => other.id !== r.id && other.when.kind === "webhook" && other.when.name === x.name)) : []);
+  const [name, setName] = createSignal(r.when.kind === "webhook" ? r.when.name : "");
+  const route = () => routes().find((x) => x.name === name()) ?? (!name() ? routes()[0] : undefined);
 
   const when = (): RoutineWhen | undefined => {
     switch (kind()) {
@@ -85,13 +88,15 @@ function Editor(props: { r: Routine; onDone: () => void }) {
         const ms = Date.parse(at());
         return Number.isFinite(ms) && ms > Date.now() ? { kind: "once", at: ms } : undefined;
       }
+      case "webhook":
+        return route() ? { kind: "webhook", name: route()!.name } : undefined;
       case "event":
         return { kind: "event", event: event(), ...(filter().trim() ? { filter: filter().trim() } : {}) };
     }
   };
   const alarm = !!r.alarm;
   const problem = () =>
-    !prompt().trim() ? (alarm ? t("알려 줄 말을 적어 주세요") : t("할 일을 적어 주세요")) : !when() ? (kind() === "once" ? t("지나지 않은 시간을 골라 주세요") : t("시간을 확인해 주세요")) : kind() === "event" && !project() ? t("GitHub 사건은 프로젝트가 필요해요") : "";
+    !prompt().trim() ? (alarm ? t("알려 줄 말을 적어 주세요") : t("할 일을 적어 주세요")) : !when() ? (kind() === "webhook" ? t("프로젝트에 맞는 웹훅을 골라 주세요") : kind() === "once" ? t("지나지 않은 시간을 골라 주세요") : t("시간을 확인해 주세요")) : kind() === "event" && !project() ? t("GitHub 사건은 프로젝트가 필요해요") : "";
   const save = () => {
     const w = when();
     if (!w || problem()) return;
@@ -100,7 +105,7 @@ function Editor(props: { r: Routine; onDone: () => void }) {
       toast(t("알람 «{name}»: {when}", { name: prompt().trim().slice(0, 40), when: describeWhen(w) }));
       return props.onDone();
     }
-    src.save(r.id, { title: title().trim() || prompt().trim().slice(0, 40), prompt: prompt().trim(), project: project() || undefined, when: w, mode: mode(), quiet: quiet(), ...(r.draft ? { draft: false, enabled: true } : {}) });
+    src.save(r.id, { title: title().trim() || prompt().trim().slice(0, 40), prompt: prompt().trim(), project: project() || undefined, when: w, ...(w.kind === "webhook" ? { mode: "fresh", quiet: true, agent: { channel: route()!.channel } } : { mode: mode(), quiet: quiet() }), ...(r.draft ? { draft: false, enabled: true } : {}) });
     toast(t("루틴 «{name}»: {when}", { name: title().trim() || prompt().trim().slice(0, 40), when: describeWhen(w) }));
     props.onDone();
   };
@@ -125,6 +130,7 @@ function Editor(props: { r: Routine; onDone: () => void }) {
           <option value="every">{t("간격마다")}</option>
           <option value="once">{t("한 번")}</option>
           <Show when={!alarm}><option value="event">{t("GitHub에서 일이 생기면")}</option></Show>
+          <Show when={!alarm && (routes().length || kind() === "webhook")}><option value="webhook">{t("웹훅이 오면")}</option></Show>
         </select>
         <Show when={kind() === "daily"}>
           <input class="input rt-time" type="time" value={time()} onInput={(e) => setTime(e.currentTarget.value)} aria-label={t("시간")} />
@@ -144,6 +150,11 @@ function Editor(props: { r: Routine; onDone: () => void }) {
         <Show when={kind() === "once"}>
           <input class="input rt-at" type="datetime-local" value={at()} onInput={(e) => setAt(e.currentTarget.value)} aria-label={t("시간")} />
         </Show>
+        <Show when={kind() === "webhook"}>
+          <select class="select" aria-label={t("웹훅")} value={route()?.name ?? ""} onChange={(e) => setName(e.currentTarget.value)}>
+            <For each={routes()}>{(x) => <option value={x.name}>{x.name} · Discord {x.channel}</option>}</For>
+          </select>
+        </Show>
         <Show when={kind() === "event"}>
           <select class="select" value={event()} onChange={(e) => setEvent(e.currentTarget.value as RoutineEvent)} aria-label={t("사건")}>
             <For each={Object.keys(EVENT_LABEL) as RoutineEvent[]}>{(ev) => <option value={ev}>{t(EVENT_LABEL[ev])}</option>}</For>
@@ -157,6 +168,7 @@ function Editor(props: { r: Routine; onDone: () => void }) {
           <option value="">{t("프로젝트 없이")}</option>
           <For each={projects()}>{(p) => <option value={p.id}>{p.label}</option>}</For>
         </select>
+        <Show when={kind() !== "webhook"} fallback={<span>{t("에이전트가 매번 새 작업을 시작해요")}</span>}>
         <select class="select" value={mode()} onChange={(e) => setMode(e.currentTarget.value as Routine["mode"])} aria-label={t("실행 방식")}>
           <option value="continue">{t("지난 실행에 이어서")}</option>
           <option value="fresh">{t("매번 새로")}</option>
@@ -165,6 +177,7 @@ function Editor(props: { r: Routine; onDone: () => void }) {
           <Switch_ on={quiet()} set={setQuiet} label={t("할 일 없으면 조용히")} />
           {t("할 일 없으면 조용히")}
         </label>
+        </Show>
       </div>
       </Show>
       <div class="rt-foot">
@@ -208,7 +221,7 @@ export function RoutineRow(props: { r: Routine }) {
           <Show when={!r().alarm && last()}>
             <button class="icon-btn sm" title={t("실행 기록")} aria-label={t("최근 실행 보기")} onClick={() => last()?.()}><Icon name="history" size={14} /></button>
           </Show>
-          <Show when={!r().alarm}>
+          <Show when={!r().alarm && r().when.kind !== "webhook"}>
             <button class="icon-btn sm" title={t("지금 실행")} aria-label={t("지금 실행")} onClick={() => src.run(r().id)}><Icon name="play" size={14} /></button>
           </Show>
           <button class="icon-btn sm rt-del" title={t("삭제")} aria-label={t("삭제")} onClick={() => setConfirm(true)}><Icon name="trash" size={14} /></button>

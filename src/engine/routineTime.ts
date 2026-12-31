@@ -16,7 +16,7 @@ export const validTime = (time: string) => !!hm(time);
 export function nextRun(when: RoutineWhen, from: number): number | undefined {
   if (when.kind === "every") return from + Math.max(MIN_EVERY, Math.round(when.minutes)) * 60_000;
   if (when.kind === "once") return when.at > from ? when.at : undefined;
-  if (when.kind === "event") return undefined;
+  if (when.kind === "event" || when.kind === "webhook") return undefined;
   const at = hm(when.time);
   if (!at) return undefined;
   const days = when.days?.length ? new Set(when.days) : undefined;
@@ -52,6 +52,8 @@ export function describeWhen(when: RoutineWhen, now = Date.now()): string {
     }
     case "once":
       return t("{date} 한 번", { date: dayTime(when.at, now) });
+    case "webhook":
+      return t("웹훅 · {name}", { name: when.name });
     case "event":
       return EVENT_LABEL[when.event] ? t(EVENT_LABEL[when.event]) : when.event;
     case "daily": {

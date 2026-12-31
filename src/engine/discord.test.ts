@@ -1037,6 +1037,32 @@ describe("the whole way round", () => {
     await vi.waitFor(() => expect(native.discordInteractionReply).toHaveBeenCalledWith("i3", expect.objectContaining({ content: "다 돌고 있어" })));
   });
 
+  it("never opens a webhook job automatically and sends questions and late replies only into its thread", async () => {
+    vi.useFakeTimers();
+    try {
+      await ready();
+      const api = vi.mocked(native.discordApi);
+      setState("tasks", [
+        { id: "root", title: "Review", webhook: "event", routine: "r", status: "running", entries: [], agent: { channel: "100" } },
+        { id: "child", parentId: "root", title: "Check", status: "running", entries: [], agent: { channel: "100" } },
+      ] as never);
+      setState("decisions", [{ id: "pending", taskId: "child", at: 1, kind: "ask", question: "Proceed?", context: [], options: [{ id: "a", label: "OK" }] }]);
+      setState("captain", [{ id: "end", project: "@agent", space: "home", from: "captain", at: 1, after: "root", reply: "Result" }]);
+      said.hook?.("end");
+      await vi.advanceTimersByTimeAsync(3100);
+      expect(api).not.toHaveBeenCalled();
+      expect(native.discordSend).not.toHaveBeenCalled();
+      setState("tasks", 0, "agent", { channel: "100", thread: "200", threadIn: "100" });
+      said.hook?.("end");
+      await vi.advanceTimersByTimeAsync(3100);
+      expect(posts(api, "200")).toHaveLength(1);
+      expect(posts(api, "100")).toHaveLength(0);
+      expect(native.discordSend).toHaveBeenCalledWith("200", "Result", undefined);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("a job's question is posted in its own thread with its choices as buttons, and a number answers it", async () => {
     said.answer = "";
     await ready();

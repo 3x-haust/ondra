@@ -178,6 +178,11 @@ async function jobOp(op: string, worker: string | undefined, a: Record<string, u
       if (!j || !visibleJobs(who).includes(j)) return { error: `no job ${String(a.id ?? "")} in this space (find it with jobs_search)` };
       return { text: readJob(who, j, { messages: Number(a.messages) || undefined }) };
     }
+    case "job_thread": {
+      if (!who.task) return { error: "only a webhook job can open its own thread" };
+      const { openJobThread } = await import("./discord");
+      return openJobThread(who.task, typeof a.name === "string" ? a.name : "").catch((e) => ({ error: String(e) }));
+    }
     case "job_tell": {
       const j = taskById(String(a.id ?? ""));
       if (j && !sameSpace(who, j)) return { error: "that job is in another space; it can't be messaged from here" };

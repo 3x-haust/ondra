@@ -1305,6 +1305,7 @@ export async function startTask(id: string, resume = false, rewind?: { from: str
     });
     markTaken(owed.kids);
     await request(agent, { type: "prompt", message });
+    if (fresh.webhook) updateTask(id, (x) => { x.webhookAcceptedAt ??= Date.now(); });
   } catch (e) {
     if (runs.get(id) !== run) return;
     fail(id, e instanceof Error ? e.message : String(e));
@@ -2588,6 +2589,7 @@ export function createTask(f: {
   thinking?: string;
   from?: Task["from"];
   routine?: string;
+  webhook?: string;
   self?: Task["self"];
   agent?: Task["agent"];
   talk?: boolean;
@@ -2637,6 +2639,7 @@ export function createTask(f: {
     permission: f.permission ?? state.settings.permission ?? "auto",
     ...(f.from ? { from: f.from } : {}),
     ...(f.routine ? { routine: f.routine } : {}),
+    ...(f.webhook ? { webhook: f.webhook } : {}),
     ...(f.self ? { self: f.self } : {}),
     ...((f.agent ?? prev?.agent) ? { agent: f.agent ?? prev!.agent } : {}),
   };

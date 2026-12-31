@@ -20,17 +20,31 @@ const QUIET_NOTE = (min: number) =>
 export const TYPING_EVERY = 8000;
 const MAX_LINE = 1800;
 
-export function jobChannel(a: Task["agent"]): string | undefined {
+export function webhookRoot(t: Task | undefined): Task | undefined {
+  while (t?.parentId) t = taskById(t.parentId);
+  return t?.webhook && t.routine && t.agent?.channel ? t : undefined;
+}
+
+export function jobChannel(t: Task | undefined): string | undefined {
+  const root = webhookRoot(t);
+  if (root) {
+    const a = jobAgent(root)!;
+    return a.thread && a.thread !== a.channel && a.threadIn === a.channel && !a.head ? a.thread : undefined;
+  }
+  const a = jobAgent(t) ?? (t?.parentId ? jobAgent(taskById(t.parentId)) : undefined);
   const place = a?.room || a?.channel;
   return a?.thread && a.threadIn === place ? a.thread : place;
 }
-const roomOf = (t: Task) => jobChannel(jobAgent(t));
+
+export function startThreadLog(t: Task) {
+  watching.set(t.id, { seen: new Set(t.entries.map((e) => e.id)), typingAt: -Infinity, saidAt: Date.now(), plan: planKey(t.plan) });
+}
 const out = (s: string) => redact(s).trim();
 const ended = (t: Task) => t.status === "done" || t.status === "failed" || t.status === "paused";
 
 export async function workTick(now = Date.now()) {
   since ??= now;
-  const jobs = agentTasks().filter((t) => !t.parentId && !jobAgent(t)!.quiet && roomOf(t));
+  const jobs = agentTasks().filter((t) => !t.parentId && !jobAgent(t)!.quiet && jobChannel(t));
   for (const t of jobs) {
     if (done.has(t.id)) continue;
     let w = watching.get(t.id);
@@ -56,7 +70,8 @@ export async function workTick(now = Date.now()) {
 }
 
 async function relay(t: Task, w: Watch, now: number) {
-  const room = roomOf(t)!;
+  const room = jobChannel(t);
+  if (!room) return;
   const lines: string[] = [];
   for (const e of t.entries) {
     const line = lineOf(t, e, w);
@@ -66,7 +81,7 @@ async function relay(t: Task, w: Watch, now: number) {
   const pics = jobAgent(t)?.shots !== false ? (w.pictures ?? []) : [];
   const shots = grab ? await grabAll(pics, grab) : pics;
   w.pictures = [];
-  const shared = [...watching.keys()].some((id) => id !== t.id && (() => { const o = taskById(id); return !!o && roomOf(o) === room && !ended(o); })());
+  const shared = [...watching.keys()].some((id) => id !== t.id && (() => { const o = taskById(id); return !!o && jobChannel(o) === room && !ended(o); })());
   const key = planKey(t.plan);
   if (key !== w.plan && !ended(t)) {
     w.plan = key;

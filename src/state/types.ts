@@ -190,6 +190,8 @@ export interface Task {
   follows?: string;
   group?: string;
   routine?: string;
+  webhook?: string;
+  webhookAcceptedAt?: number;
   self?: "check";
   uncheckedOk?: string[];
   uncheckedAsked?: { at: number; items: string[] };
@@ -638,6 +640,7 @@ export type RoutineWhen =
   | { kind: "daily"; time: string; days?: number[] }
   | { kind: "every"; minutes: number }
   | { kind: "once"; at: number }
+  | { kind: "webhook"; name: string }
   | { kind: "event"; event: RoutineEvent; filter?: string };
 
 export type RoutineEvent = "issue" | "pr" | "review" | "comment" | "ci" | "release";
