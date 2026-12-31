@@ -98,6 +98,28 @@ describe("guards the user turned on", () => {
     expect(await call(`rm -rf "${root}/no-main"`)).toBeUndefined();
   });
 
+  it("runs a registered shell check whose filename contains a change verb", async () => {
+    const dir = join(data, "checks", "phone-check");
+    const script = join(dir, "install.sh");
+    const command = `/bin/bash "${script}"`;
+    expect((await call(command)).block).toBe(true);
+    mkdirSync(dir, { recursive: true });
+    const register = (run = '  /bin/bash "{dir}/install.sh"  ', off = false) => writeFileSync(join(dir, "check.json"), JSON.stringify({ rule: "Run the phone check", project: repo, run, off }));
+    register();
+    writeFileSync(script, "exit 0\n");
+    expect(await call(command)).toBeUndefined();
+    expect((await call(`rm "${script}"`)).block).toBe(true);
+    expect((await call(`${command} > "${script}"`)).block).toBe(true);
+    expect((await call(command, data)).block).toBe(true);
+    register('/bin/bash "{dir}/install.sh" > "{dir}/install.sh"');
+    expect((await call(`${command} > "${script}"`)).block).toBe(true);
+    register();
+    guard({}, "process.exit(2);");
+    expect((await call(command)).reason).toContain("[사용자가 켠 막음]");
+    register(undefined, true);
+    expect((await call(command)).reason).toContain("검사는 작업이 고치거나 끌 수 없어요");
+  });
+
   it("the user's own hooks stay out of the main chat", async () => {
     writeFileSync(join(data, "hooks.json"), JSON.stringify([{ id: "h", event: "before_tool", command: "exit 1", enabled: true }]));
     expect((await call("ls")).block).toBe(true);
