@@ -63,6 +63,25 @@ describe("worktree cleanup", () => {
     expect(state.tasks[0].worktree).toBeUndefined();
   });
 
+  it("checks again when a new run finishes while the old branch check is pending", async () => {
+    setState("tasks", [job()]);
+    const changes = vi.spyOn(native, "gitChanges").mockResolvedValue({ ...empty, files: [{ path: "a", status: "M", add: 1, del: 0 }] });
+    const landed = vi.spyOn(native, "worktreeLanded").mockResolvedValue(null);
+    let next!: Promise<void>;
+    landed.mockImplementationOnce(async () => {
+      setState("tasks", 0, { status: "running", finishedAt: undefined });
+      setState("tasks", 0, { status: "done", finishedAt: 6 });
+      next = sweepLanded();
+      return "main";
+    });
+    await sweepLanded();
+    await next;
+    expect(native.worktreeRemove).not.toHaveBeenCalled();
+    expect(changes).toHaveBeenCalledTimes(2);
+    expect(landed).toHaveBeenCalledTimes(2);
+    expect(state.tasks[0].worktree?.state).toBe("open");
+  });
+
   it("does not remove a replacement worktree with the old one's result", async () => {
     setState("tasks", [job()]);
     vi.spyOn(native, "gitChanges").mockResolvedValue(empty);
