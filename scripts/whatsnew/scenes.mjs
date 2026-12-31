@@ -18,10 +18,10 @@ export const words = {
 const FILM = "/x/promo/presto.mp4";
 const promoJob = (ko) => {
   const now = Date.now();
-  const ask = ko ? "Presto 홍보 영상 하나 만들어 줘. 20초쯤, 노래도 넣어서" : "Make a promo film for Presto. About 20 seconds, with music";
+  const ask = ko ? "Presto 모션그래픽 영상 하나 만들어 줘. 20초쯤, 노래도 넣어서" : "Make a motion graphics film for Presto. About 20 seconds, with music";
   const step = (id, ago, name, kind, target) => ({ id, at: now - ago, kind: "tool", tool: { name, kind, target, ok: true, endedAt: now - ago + 900 } });
   return {
-    id: "promo", space: "work", topic: "presto", title: ko ? "Presto 홍보 영상" : "Presto promo film", ask, cwd: "~/presto",
+    id: "promo", space: "work", topic: "presto", title: ko ? "Presto 모션그래픽" : "Presto motion graphics", ask, cwd: "~/presto",
     status: "running", priority: 2, weight: "light", accountId: "default", createdAt: now - 900000, startedAt: now - 900000, now: "", plan: [], legs: [{ startedAt: now - 900000 }], shells: [], inbox: [],
     entries: [
       { id: "u", at: now - 900000, kind: "user", text: ask },
@@ -41,7 +41,7 @@ export const scenes = {
     await s.open({ name: "task", id: "promo" });
     await s.wait(1);
     await add({ id: "t", kind: "text", text: ko ? "20초 영상이 나왔어요. 장면이 바뀌는 곳은 전부 박자에 맞췄어요." : "The 20-second film is ready. Every scene change lands on the beat." });
-    await add({ id: "l", kind: "block", block: { type: "link", kind: "video", title: ko ? "Presto 홍보 영상" : "Presto promo film", ref: FILM } });
+    await add({ id: "l", kind: "block", block: { type: "link", kind: "video", title: ko ? "Presto 모션그래픽" : "Presto motion graphics", ref: FILM } });
     await s.run(`window.__ui.store.setState("tasks", (t) => t.id === "promo", { status: "done", finishedAt: Date.now() })`);
     await s.wait(0.7);
     await s.click(".blk-link");

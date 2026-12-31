@@ -6,17 +6,15 @@
         {
           "id": "promo-film",
           "ko": {
-            "title": "노래에 맞춘 홍보 영상",
+            "title": "모션그래픽 영상을 개선했어요",
             "points": [
-              "작업에 홍보 영상을 부탁하면 노래를 먼저 고르고, 장면을 박자에 맞춰 만들어요.",
-              "「스태거」, 「매치컷」 같은 모션 용어로 움직임을 짚어 말해도 돼요."
+              "어색한 애니메이션과 클로드 특유의 노래, 효과음 대신 더 자연스러운 애니메이션과 노래, 효과음으로 모션그래픽이 나와요."
             ]
           },
           "en": {
-            "title": "Promo films cut to a real song",
+            "title": "Better motion graphics",
             "points": [
-              "Ask a task for a promo film. It picks a song first, then times each scene to the beat.",
-              "You can direct the motion by name, like “stagger” or “match cut”."
+              "Motion graphics now come out with more natural animation, music and sound effects, instead of stiff moves and that telltale Claude soundtrack."
             ]
           }
         }
