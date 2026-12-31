@@ -2395,29 +2395,39 @@ function finish(id: string, summary: string, run?: Run) {
   } else if (t && !drainQueue(id)) {
     releaseBrowser(id);
     const land = run?.land;
-    void dropEmptyBranch(id).then(() => landBranch(id, land));
+    void dropEmptyBranch(id, () => landBranch(id, land));
     endedHook?.(t);
   }
 }
 
-const cleaning = new Map<string, Promise<void>>();
+const cleaning = new Map<string, { current: () => boolean; done: Promise<void> }>();
 
-async function dropEmptyBranch(id: string) {
+async function dropEmptyBranch(id: string, land?: () => Promise<void>) {
   const t = taskById(id);
   const w = t?.worktree;
   if (!t || !w || w.state !== "open" || t.status !== "done") return;
-  const { path } = w;
-  const pending = cleaning.get(path);
-  if (pending) return pending;
-  const cleanup = cleanBranch(t, w).finally(() => cleaning.delete(path));
-  cleaning.set(path, cleanup);
-  return cleanup;
+  const { finishedAt } = t;
+  const { path, branch, base } = w;
+  const current = () => taskById(id) === t && t.status === "done" && t.finishedAt === finishedAt &&
+    t.worktree === w && w.state === "open" && w.path === path && w.branch === branch && w.base === base;
+  let pending = cleaning.get(path);
+  while (pending && !pending.current()) {
+    await pending.done;
+    if (!current()) return;
+    pending = cleaning.get(path);
+  }
+  if (!pending) {
+    const done = cleanBranch(t, w, current).finally(() => cleaning.delete(path));
+    pending = { current, done };
+    cleaning.set(path, pending);
+  }
+  await pending.done;
+  if (land && current()) await land();
 }
 
-async function cleanBranch(t: Task, w: Worktree) {
+async function cleanBranch(t: Task, w: Worktree, current: () => boolean) {
   const { id } = t;
-  const { path, branch, base } = w;
-  const current = () => taskById(id) === t && t.status === "done" && t.worktree === w && w.state === "open" && w.path === path && w.branch === branch && w.base === base;
+  const { path, base } = w;
   const c = await gitChanges(path, base).catch(() => null);
   if (!c?.isRepo || !current()) return;
   const env = await gitEnv(t);
