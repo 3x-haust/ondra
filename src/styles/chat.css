@@ -6207,6 +6207,11 @@ button.model-list-title:hover,
   font-size: var(--fs-sm);
 }
 
+.decision.dock > .fold > .fold-in:has(> .decision-body) {
+  margin: 0 calc(-1 * var(--s-8));
+  padding: 0 var(--s-8);
+}
+
 .decision-body {
   display: grid;
   gap: var(--s-12);
