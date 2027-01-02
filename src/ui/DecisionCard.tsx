@@ -293,7 +293,7 @@ export function DecisionCard(props: { d: Decision; showTask?: boolean; crumb?: b
         <div class="decision-chips"><button class="decision-chip open" onClick={toggle}>{tr("답하기")}</button></div>
       </Show>
           <Show when={!shut()}>
-          <div class="decision-chips" classList={{ rows: roomy(), split: !roomy() && !writing() }} role="group" aria-label={props.d.question}>
+          <div class="decision-chips" classList={{ rows: roomy() && !writing(), split: !roomy() && !writing() }} role="group" aria-label={props.d.question}>
             <Show
               when={!writing()}
               fallback={

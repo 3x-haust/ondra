@@ -2033,6 +2033,7 @@ body.resizing .panel,
 }
 
 .app .sidebar .mbar-mac.on {
+  flex: 0 1 auto;
   padding: 0 var(--s-12) 0 var(--s-8);
   background: color-mix(in oklab, var(--tint) 12%, transparent);
   color: var(--tint);
